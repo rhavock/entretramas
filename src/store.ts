@@ -1,0 +1,122 @@
+import { create } from 'zustand'
+import { del, get, set } from 'idb-keyval'
+import type { Assinatura, Config, Livro } from './types'
+import { novaAssinatura } from './planos'
+
+const CHAVE = 'entretramas:estado'
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+interface Estado {
+  pronto: boolean
+  livros: Livro[]
+  sub: Assinatura
+  config: Config
+  salvoEm: number | null
+  erro: string | null
+  iniciar(): Promise<void>
+  criarLivro(dados: Partial<Livro>): string
+  inserirLivro(l: Livro): void
+  excluirLivro(id: string): void
+  editarLivro(id: string, fn: (l: Livro) => void): void
+  setSub(fn: (s: Assinatura) => Assinatura): void
+  setConfig(c: Partial<Config>): void
+}
+
+const CORES = ['#16294a', '#1c6f73', '#7a2e3b', '#5b4a8a', '#8a5a1f', '#2f5d3a']
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function agendar() {
+  clearTimeout(timer)
+  timer = setTimeout(async () => {
+    const { livros, sub, config } = useApp.getState()
+    try {
+      await set(CHAVE, { livros, sub, config })
+      useApp.setState({ salvoEm: Date.now(), erro: null })
+    } catch (e) {
+      useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
+    }
+  }, 400)
+}
+
+export const useApp = create<Estado>((setState, getState) => ({
+  pronto: false,
+  livros: [],
+  sub: novaAssinatura(),
+  config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', ia: 'local', iaModelo: '' },
+  salvoEm: null,
+  erro: null,
+  async iniciar() {
+    const salvo = await get(CHAVE)
+    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, pronto: true })
+    else {
+      setState({ pronto: true })
+      agendar()
+    }
+  },
+  criarLivro(dados) {
+    const id = uid()
+    const n = getState().livros.length
+    const livro: Livro = {
+      id, titulo: 'Livro sem título', autor: '', genero: '', cor: CORES[n % CORES.length], meta: 50000,
+      criadoEm: Date.now(), atualizadoEm: Date.now(),
+      capitulos: [{ id: uid(), titulo: 'Capítulo 1', html: '<p></p>' }], fichas: [], cenas: [], relacoes: [], imagens: [],
+      ...dados,
+    }
+    setState(s => ({ livros: [...s.livros, livro] }))
+    agendar()
+    return id
+  },
+  inserirLivro(l) {
+    setState(s => ({ livros: [...s.livros, l] }))
+    agendar()
+  },
+  excluirLivro(id) {
+    const livro = getState().livros.find(l => l.id === id)
+    livro?.imagens.forEach(i => apagarImagem(i.id))
+    setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
+    agendar()
+  },
+  editarLivro(id, fn) {
+    setState(s => ({
+      livros: s.livros.map(l => {
+        if (l.id !== id) return l
+        const copia = structuredClone(l)
+        fn(copia)
+        copia.atualizadoEm = Date.now()
+        return copia
+      }),
+    }))
+    agendar()
+  },
+  setSub(fn) {
+    setState(s => ({ sub: fn(s.sub) }))
+    agendar()
+  },
+  setConfig(c) {
+    setState(s => ({ config: { ...s.config, ...c } }))
+    agendar()
+  },
+}))
+
+// Imagens ficam em registros próprios do IndexedDB, fora do estado principal.
+const cache = new Map<string, string>()
+export async function salvarImagem(id: string, dataUrl: string) {
+  cache.set(id, dataUrl)
+  await set('img:' + id, dataUrl)
+}
+export async function carregarImagem(id: string): Promise<string | undefined> {
+  if (cache.has(id)) return cache.get(id)
+  const v = await get('img:' + id)
+  if (v) cache.set(id, v)
+  return v
+}
+export function apagarImagem(id: string) {
+  cache.delete(id)
+  return del('img:' + id)
+}
+
+export const palavras = (html: string) => {
+  const t = html.replace(/<[^>]+>/g, ' ').trim()
+  return t ? t.split(/\s+/).length : 0
+}
+export const palavrasLivro = (l: Livro) => l.capitulos.reduce((n, c) => n + palavras(c.html), 0)

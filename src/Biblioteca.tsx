@@ -1,0 +1,102 @@
+import { useRef, useState } from 'react'
+import { palavrasLivro, useApp } from './store'
+import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
+import { importarDocx, lerBackup } from './exportar'
+import { Modal } from './ui'
+import type { Tela } from './App'
+
+export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
+  const { livros, sub, criarLivro, inserirLivro, excluirLivro } = useApp()
+  const [limite, setLimite] = useState(false)
+  const [novo, setNovo] = useState(false)
+  const [form, setForm] = useState({ titulo: '', autor: '', genero: '' })
+  const [msg, setMsg] = useState('')
+  const [excluir, setExcluir] = useState<string | null>(null)
+  const docx = useRef<HTMLInputElement>(null)
+  const backup = useRef<HTMLInputElement>(null)
+  const ac = acesso(sub)
+
+  const exigirVaga = (fn: () => void) => () => (podeCriarLivro(sub, livros) ? fn() : setLimite(true))
+
+  async function aoImportarDocx(f?: File) {
+    if (!f) return
+    setMsg('Importando manuscrito…')
+    try {
+      const capitulos = await importarDocx(f)
+      const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos })
+      setMsg('')
+      ir({ nome: 'livro', id, extrair: true })
+    } catch (e) { setMsg('Não foi possível importar: ' + (e as Error).message) }
+  }
+  async function aoRestaurar(f?: File) {
+    if (!f) return
+    try { inserirLivro(await lerBackup(f)); setMsg('Backup restaurado.') } catch (e) { setMsg((e as Error).message) }
+  }
+
+  const alvo = livros.find(l => l.id === excluir)
+  return (
+    <section className="pagina">
+      <div className="cabecalho">
+        <div>
+          <h1>Sua estante</h1>
+          <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'livro guardado' : 'livros guardados'} neste navegador` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
+        </div>
+        <div className="acoes">
+          <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
+          <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
+          <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
+          <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
+          <input ref={backup} type="file" accept=".json,.autor" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
+        </div>
+      </div>
+      {msg && <div className="aviso">{msg}</div>}
+
+      {!livros.length && <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>}
+      <div className="estante">
+        {livros.map(l => {
+          const n = palavrasLivro(l)
+          const editavel = podeEditar(sub, livros, l.id)
+          return (
+            <article key={l.id} className="livro">
+              <button className="capa" style={{ background: l.cor }} onClick={() => ir({ nome: 'livro', id: l.id })}>
+                <strong>{l.titulo}</strong>
+                <span>{l.autor}</span>
+              </button>
+              <div className="progresso" title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
+              <p className="meta">
+                {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap.
+                {!editavel && <span className="etiqueta">Leitura</span>}
+              </p>
+              <p className="meta">Editado em {new Date(l.atualizadoEm).toLocaleDateString('pt-BR')} <button className="link perigo" onClick={() => setExcluir(l.id)}>Excluir</button></p>
+            </article>
+          )
+        })}
+      </div>
+
+      {novo && (
+        <Modal titulo="Novo livro" onClose={() => setNovo(false)}>
+          <form onSubmit={e => { e.preventDefault(); const id = criarLivro({ ...form, titulo: form.titulo.trim() || 'Livro sem título' }); setNovo(false); setForm({ titulo: '', autor: '', genero: '' }); ir({ nome: 'livro', id }) }}>
+            <label>Título<input autoFocus value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} /></label>
+            <label>Autor(a)<input value={form.autor} onChange={e => setForm({ ...form, autor: e.target.value })} /></label>
+            <label>Gênero<input value={form.genero} onChange={e => setForm({ ...form, genero: e.target.value })} placeholder="Fantasia, romance, suspense…" /></label>
+            <div className="rodape"><button type="button" onClick={() => setNovo(false)}>Cancelar</button><button className="primario">Criar livro</button></div>
+          </form>
+        </Modal>
+      )}
+      {limite && (
+        <Modal titulo={ac.tipo === 'expirado' ? 'Acesso encerrado' : 'Limite de livros do Essencial'} onClose={() => setLimite(false)}>
+          {ac.tipo === 'expirado'
+            ? <p>Para criar ou importar livros é preciso um plano ativo. Seus livros atuais continuam disponíveis para leitura e exportação em DOCX.</p>
+            : <p>O plano Essencial comporta até {PLANOS.essencial.livros} livros. Seus livros atuais continuam acessíveis normalmente. No Premium os livros são ilimitados.</p>}
+          <div className="rodape"><button onClick={() => setLimite(false)}>Agora não</button><button className="primario" onClick={() => ir({ nome: 'conta' })}>Ver planos</button></div>
+        </Modal>
+      )}
+      {alvo && (
+        <Modal titulo="Excluir livro" onClose={() => setExcluir(null)}>
+          <p>Excluir <strong>{alvo.titulo}</strong> com todos os capítulos, fichas e imagens? Isso não pode ser desfeito. Se quiser guardar uma cópia, faça antes o backup na aba Exportar.</p>
+          <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { excluirLivro(alvo.id); setExcluir(null) }}>Excluir definitivamente</button></div>
+        </Modal>
+      )}
+    </section>
+  )
+}

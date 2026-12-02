@@ -1,0 +1,348 @@
+import { useRef, useState } from 'react'
+import type { Ficha, Imagem, Livro } from './types'
+import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
+import { analisar, TRACOS, type Sugestao } from './analise'
+import { converter, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, type Opcoes } from './imagens'
+import { acesso, consumirCredito, creditos, data } from './planos'
+import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
+
+const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
+const ORIGEM = { manuscrito: 'Do manuscrito', autor: 'Definido pelo autor', criativa: 'Escolha criativa' }
+
+export default function Universo({ livro, editavel }: { livro: Livro; editavel: boolean }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const [sel, setSel] = useState<string | null>(livro.fichas[0]?.id ?? null)
+  const [galeria, setGaleria] = useState(false)
+  const ficha = livro.fichas.find(f => f.id === sel)
+
+  function nova(tipo: Ficha['tipo']) {
+    const id = uid()
+    editarLivro(livro.id, l => { l.fichas.push({ id, tipo, nome: tipo === 'personagem' ? 'Novo personagem' : tipo === 'lugar' ? 'Novo lugar' : 'Novo objeto', apelidos: '', descricao: '', campos: [], tracos: {} }) })
+    setSel(id)
+    setGaleria(false)
+  }
+
+  return (
+    <div className="universo">
+      <aside className="capitulos">
+        {(Object.keys(TIPOS) as Ficha['tipo'][]).map(tipo => (
+          <div key={tipo}>
+            <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={() => nova(tipo)} title={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
+            <ol>
+              {livro.fichas.filter(f => f.tipo === tipo).map(f => (
+                <li key={f.id} className={!galeria && f.id === sel ? 'ativo' : ''}>
+                  <button className="nome linha" onClick={() => { setSel(f.id); setGaleria(false) }}><Retrato id={f.retratoId} nome={f.nome} tam={28} /> {f.nome}</button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+        <button className={galeria ? 'ativo' : ''} onClick={() => setGaleria(true)}>Galeria do livro ({livro.imagens.length})</button>
+      </aside>
+      <div className="conteudo">
+        {galeria ? (
+          <>
+            <h2>Galeria do livro</h2>
+            {!livro.imagens.length && <p className="dica">Ainda não há imagens. Abra a ficha de um personagem para gerar ou importar referências.</p>}
+            <div className="grade">
+              {livro.imagens.map(i => { const f = livro.fichas.find(x => x.id === i.fichaId); return <figure key={i.id} className="cartao-img"><Miniatura id={i.id} /><figcaption>{f?.nome ?? '—'}{i.fase && <small>{i.fase}</small>}</figcaption></figure> })}
+            </div>
+          </>
+        ) : ficha ? <FichaView key={ficha.id} livro={livro} ficha={ficha} editavel={editavel} aoExcluir={() => setSel(null)} /> : <p className="dica">Crie uma ficha de personagem, lugar ou objeto para organizar o seu universo.</p>}
+      </div>
+    </div>
+  )
+}
+
+function Miniatura({ id }: { id: string }) {
+  const src = useImagem(id)
+  return src ? <img src={src} alt="" /> : <div className="img-vazia" />
+}
+
+function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha: Ficha; editavel: boolean; aoExcluir(): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const [sugestoes, setSugestoes] = useState<Sugestao[] | null>(null)
+  const [gerando, setGerando] = useState<{ refId?: string; base?: Imagem } | null>(null)
+  const [erro, setErro] = useState('')
+  const arquivo = useRef<HTMLInputElement>(null)
+  const mudar = (fn: (f: Ficha) => void) => editarLivro(livro.id, l => { const f = l.fichas.find(x => x.id === ficha.id); if (f) fn(f) })
+  const personagem = ficha.tipo === 'personagem'
+  const imagens = livro.imagens.filter(i => i.fichaId === ficha.id)
+
+  async function aoEnviar(f?: File) {
+    if (!f) return
+    try {
+      const id = uid()
+      await salvarImagem(id, await importarArquivo(f))
+      editarLivro(livro.id, l => { l.imagens.push({ id, fichaId: ficha.id, origem: 'importada', criadaEm: Date.now() }); const fx = l.fichas.find(x => x.id === ficha.id)!; if (!fx.retratoId) fx.retratoId = id })
+      setErro('')
+    } catch (e) { setErro((e as Error).message) }
+  }
+  function excluirImagem(id: string) {
+    if (!confirm('Excluir esta imagem da galeria?')) return
+    editarLivro(livro.id, l => {
+      l.imagens = l.imagens.filter(i => i.id !== id)
+      l.imagens.forEach(i => { if (i.refId === id) delete i.refId })
+      l.fichas.forEach(f => { if (f.retratoId === id) delete f.retratoId })
+    })
+    apagarImagem(id)
+  }
+  async function download(img: Imagem, tipo: 'png' | 'jpeg') {
+    const d = await carregarImagem(img.id)
+    if (d) baixar(await converter(d, tipo), `${arquivoSeguro(ficha.nome)}.${tipo === 'jpeg' ? 'jpg' : 'png'}`)
+  }
+
+  return (
+    <>
+      <div className="ficha-topo">
+        <Retrato id={ficha.retratoId} nome={ficha.nome} tam={120} />
+        <div className="campos">
+          <input className="nome-ficha" value={ficha.nome} disabled={!editavel} aria-label="Nome" onChange={e => mudar(f => { f.nome = e.target.value })} />
+          <label>Apelidos e outros nomes (separados por vírgula)<input value={ficha.apelidos} disabled={!editavel} onChange={e => mudar(f => { f.apelidos = e.target.value })} /></label>
+          <label>Descrição<textarea rows={3} value={ficha.descricao} disabled={!editavel} onChange={e => mudar(f => { f.descricao = e.target.value })} /></label>
+        </div>
+      </div>
+
+      {personagem && (
+        <section>
+          <div className="secao-topo">
+            <h3>Características físicas</h3>
+            {editavel && <button onClick={() => setSugestoes(analisar(livro, ficha))}>Analisar manuscrito</button>}
+          </div>
+          <table className="tracos">
+            <tbody>
+              {TRACOS.map(t => {
+                const tr = ficha.tracos[t.chave]
+                return (
+                  <tr key={t.chave}>
+                    <th>{t.rotulo}</th>
+                    <td>
+                      <input value={tr?.valor ?? ''} disabled={!editavel} placeholder="Não informado" aria-label={t.rotulo}
+                        onChange={e => mudar(f => { const v = e.target.value; if (!v) delete f.tracos[t.chave]; else f.tracos[t.chave] = { valor: v, origem: f.tracos[t.chave]?.origem === 'criativa' ? 'criativa' : 'autor' } })} />
+                      {tr?.trecho && <q className="trecho">{tr.trecho}</q>}
+                    </td>
+                    <td className="origem">
+                      {tr ? <span className={'etiqueta ' + tr.origem}>{ORIGEM[tr.origem]}</span> : <span className="etiqueta ausente">Ausente</span>}
+                      {tr && tr.origem !== 'manuscrito' && editavel && (
+                        <label className="check"><input type="checkbox" checked={tr.origem === 'criativa'} onChange={e => mudar(f => { f.tracos[t.chave].origem = e.target.checked ? 'criativa' : 'autor' })} /> escolha criativa</label>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {sugestoes && (
+            <div className="sugestoes">
+              <h4>Encontrado no manuscrito <button className="link" onClick={() => setSugestoes(null)}>fechar</button></h4>
+              {!sugestoes.length && <p className="dica">Nenhuma descrição física encontrada nas frases que citam {ficha.nome}. Complete os campos acima; o que não vier do texto pode ser marcado como escolha criativa.</p>}
+              {sugestoes.map((s, i) => (
+                <div key={i} className="sugestao">
+                  <div><strong>{TRACOS.find(t => t.chave === s.chave)?.rotulo}:</strong> {s.valor} <small>({s.capitulo})</small><q className="trecho">{s.trecho}</q></div>
+                  <button onClick={() => mudar(f => { f.tracos[s.chave] = { valor: s.valor, origem: 'manuscrito', trecho: s.trecho, capituloId: s.capituloId } })}>Usar na ficha</button>
+                </div>
+              ))}
+              <p className="dica">São sugestões: confira e ajuste antes de usar. A análise roda neste computador.</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section>
+        <div className="secao-topo">
+          <h3>Campos personalizados</h3>
+          {editavel && <button onClick={() => mudar(f => { f.campos.push({ rotulo: 'Novo campo', valor: '' }) })}>+ Campo</button>}
+        </div>
+        {ficha.campos.map((c, i) => (
+          <div key={i} className="campo-livre">
+            <input value={c.rotulo} disabled={!editavel} aria-label="Nome do campo" onChange={e => mudar(f => { f.campos[i].rotulo = e.target.value })} />
+            <input value={c.valor} disabled={!editavel} aria-label="Valor" onChange={e => mudar(f => { f.campos[i].valor = e.target.value })} />
+            {editavel && <button className="icone" title="Remover campo" onClick={() => mudar(f => { f.campos.splice(i, 1) })}>×</button>}
+          </div>
+        ))}
+      </section>
+
+      <section>
+        <div className="secao-topo">
+          <h3>Galeria {imagens.length > 0 && `(${imagens.length})`}</h3>
+          {editavel && (
+            <span className="acoes">
+              {personagem && <button className="primario" onClick={() => setGerando({})}>Gerar imagem</button>}
+              <button onClick={() => arquivo.current?.click()}>Importar imagem</button>
+              <input ref={arquivo} type="file" accept="image/*" hidden onChange={e => { aoEnviar(e.target.files?.[0]); e.target.value = '' }} />
+            </span>
+          )}
+        </div>
+        {erro && <div className="aviso erro">{erro}</div>}
+        {!imagens.length && <p className="dica">Nenhuma imagem ainda. As referências visuais ficam guardadas aqui, sem alterar a ficha nem o texto.</p>}
+        <div className="grade">
+          {imagens.map(img => (
+            <figure key={img.id} className={'cartao-img' + (ficha.retratoId === img.id ? ' oficial' : '')}>
+              <Miniatura id={img.id} />
+              <figcaption>
+                {ficha.retratoId === img.id && <span className="etiqueta manuscrito">Retrato oficial</span>}
+                <small>{img.origem === 'gerada' ? `${img.estilo} · ${img.enquadramento}` : 'Importada'} · {data(img.criadaEm)}</small>
+                {editavel ? (
+                  <>
+                    <input value={img.fase ?? ''} placeholder="Fase (ex.: após a batalha)" aria-label="Fase narrativa" onChange={e => editarLivro(livro.id, l => { l.imagens.find(i => i.id === img.id)!.fase = e.target.value })} />
+                    <select value={img.capituloId ?? ''} aria-label="Capítulo" onChange={e => editarLivro(livro.id, l => { l.imagens.find(i => i.id === img.id)!.capituloId = e.target.value || undefined })}>
+                      <option value="">Sem capítulo</option>{livro.capitulos.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}
+                    </select>
+                    <select value={img.cenaId ?? ''} aria-label="Cena" onChange={e => editarLivro(livro.id, l => { l.imagens.find(i => i.id === img.id)!.cenaId = e.target.value || undefined })}>
+                      <option value="">Sem cena</option>{livro.cenas.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}
+                    </select>
+                  </>
+                ) : img.fase && <small>{img.fase}</small>}
+                <span className="botoes">
+                  {editavel && ficha.retratoId !== img.id && <button onClick={() => mudar(f => { f.retratoId = img.id })}>Tornar oficial</button>}
+                  <button onClick={() => download(img, 'png')}>PNG</button>
+                  <button onClick={() => download(img, 'jpeg')}>JPEG</button>
+                  {editavel && personagem && <button onClick={() => setGerando({ refId: img.id, base: img })} title="Gerar nova versão usando esta como referência">Nova versão</button>}
+                  {editavel && <button className="perigo" onClick={() => excluirImagem(img.id)}>Excluir</button>}
+                </span>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+
+      {editavel && (
+        <p><button className="link perigo" onClick={() => { if (confirm(`Excluir a ficha “${ficha.nome}” e as imagens dela?`)) { imagens.forEach(i => apagarImagem(i.id)); editarLivro(livro.id, l => { l.fichas = l.fichas.filter(f => f.id !== ficha.id); l.imagens = l.imagens.filter(i => i.fichaId !== ficha.id); l.relacoes = l.relacoes.filter(r => r.a !== ficha.id && r.b !== ficha.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== ficha.id) }) }); aoExcluir() } }}>Excluir ficha</button></p>
+      )}
+      {gerando && <Gerador livro={livro} ficha={ficha} inicial={gerando} onClose={() => setGerando(null)} />}
+    </>
+  )
+}
+
+function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Ficha; inicial: { refId?: string; base?: Imagem }; onClose(): void }) {
+  const { sub, setSub, config, editarLivro } = useApp()
+  const [tracos, setTracos] = useState<Record<string, string>>(() => Object.fromEntries(TRACOS.map(t => [t.chave, ficha.tracos[t.chave]?.valor ?? ''])))
+  const [op, setOp] = useState<Opcoes>({ estilo: inicial.base?.estilo ?? 'Realista', enquadramento: (inicial.base?.enquadramento as Opcoes['enquadramento']) ?? 'Retrato', expressao: 'Neutra', vestimenta: '', contexto: '' })
+  const [refId, setRefId] = useState(inicial.refId ?? '')
+  const [fase, setFase] = useState('')
+  const [capituloId, setCapituloId] = useState('')
+  const [cenaId, setCenaId] = useState('')
+  const [atualizarFicha, setAtualizarFicha] = useState(false)
+  const [autorizo, setAutorizo] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+  const [previa, setPrevia] = useState<{ dataUrl: string; seed: number; prompt: string } | null>(null)
+  const emVoo = useRef(false)
+
+  const cr = creditos(sub)
+  const ac = acesso(sub)
+  const externo = config.provedor === 'externo'
+  const prompt = montarPrompt(tracos, op)
+  const ref = livro.imagens.find(i => i.id === refId)
+  const refs = livro.imagens.filter(i => i.fichaId === ficha.id)
+  let servico = ''
+  try { servico = new URL(config.endpoint).host } catch { servico = config.endpoint }
+
+  async function gerarAgora() {
+    if (emVoo.current) return // evita cobrança duplicada em cliques repetidos
+    if (cr.saldo < 1) { setErro('Você não tem créditos de imagem disponíveis. Nada foi enviado.'); return }
+    emVoo.current = true
+    setOcupado(true)
+    setErro('')
+    try {
+      // usar a mesma semente da referência mantém a identidade visual no gerador de demonstração
+      const seed = ref?.seed !== undefined ? ref.seed : Math.floor(Math.random() * 1e9)
+      const dataUrl = await gerar(config, tracos, op, seed)
+      setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou
+      setPrevia({ dataUrl, seed, prompt })
+    } catch (e) {
+      setErro((e as Error).message + ' Nenhum crédito foi descontado.')
+    } finally {
+      emVoo.current = false
+      setOcupado(false)
+    }
+  }
+
+  async function salvar(oficial: boolean) {
+    if (!previa) return
+    const id = uid()
+    await salvarImagem(id, previa.dataUrl)
+    editarLivro(livro.id, l => {
+      l.imagens.push({ id, fichaId: ficha.id, origem: 'gerada', estilo: op.estilo, enquadramento: op.enquadramento, expressao: op.expressao, prompt: previa.prompt, seed: previa.seed, refId: refId || undefined, capituloId: capituloId || undefined, cenaId: cenaId || undefined, fase: fase || undefined, criadaEm: Date.now() })
+      const f = l.fichas.find(x => x.id === ficha.id)!
+      if (oficial || !f.retratoId) f.retratoId = id
+      // a ficha só muda se o autor pedir; a imagem em si nunca altera características
+      if (atualizarFicha) for (const t of TRACOS) {
+        const v = tracos[t.chave].trim(), atual = f.tracos[t.chave]
+        if (!v) delete f.tracos[t.chave]
+        else if (v !== atual?.valor) f.tracos[t.chave] = { valor: v, origem: 'autor' }
+      }
+    })
+    onClose()
+  }
+
+  return (
+    <Modal titulo={`Gerar imagem · ${ficha.nome}`} onClose={onClose} largo>
+      {previa ? (
+        <div className="previa">
+          <img src={previa.dataUrl} alt={`Prévia de ${ficha.nome}`} />
+          <div>
+            <p><strong>Prévia gerada.</strong> 1 crédito foi usado. Saldo: {cr.saldo}.</p>
+            <p className="dica">A imagem é uma referência de apoio: não altera a ficha nem o manuscrito. Semelhança entre versões é um objetivo, não uma garantia.</p>
+            <div className="coluna">
+              <button className="primario" onClick={() => salvar(false)}>Salvar na galeria</button>
+              <button onClick={() => salvar(true)}>Salvar como retrato oficial</button>
+              <button onClick={() => setPrevia(null)}>Descartar e ajustar</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="gerador">
+          <div>
+            <h4>1. Confirme a aparência</h4>
+            {TRACOS.map(t => {
+              const tr = ficha.tracos[t.chave]
+              return (
+                <label key={t.chave} className="traco-linha">
+                  <span>{t.rotulo} {!tracos[t.chave].trim() ? <em className="etiqueta ausente">Ausente</em> : tr && tracos[t.chave] === tr.valor ? <em className={'etiqueta ' + tr.origem}>{ORIGEM[tr.origem]}</em> : <em className="etiqueta autor">Ajuste desta geração</em>}</span>
+                  <input value={tracos[t.chave]} onChange={e => setTracos({ ...tracos, [t.chave]: e.target.value })} placeholder="Deixe em branco para o gerador escolher" />
+                  {tr?.trecho && tracos[t.chave] === tr.valor && <q className="trecho">{tr.trecho}</q>}
+                </label>
+              )
+            })}
+            <label className="check"><input type="checkbox" checked={atualizarFicha} onChange={e => setAtualizarFicha(e.target.checked)} /> Gravar estes ajustes também na ficha</label>
+          </div>
+          <div>
+            <h4>2. Escolha o estilo</h4>
+            <div className="chips">{ESTILOS.map(e => <button key={e} className={op.estilo === e ? 'ativo' : ''} onClick={() => setOp({ ...op, estilo: e })}>{e}</button>)}</div>
+            <div className="duas">
+              <label>Enquadramento<select value={op.enquadramento} onChange={e => setOp({ ...op, enquadramento: e.target.value as Opcoes['enquadramento'] })}><option>Retrato</option><option>Corpo inteiro</option></select></label>
+              <label>Expressão<select value={op.expressao} onChange={e => setOp({ ...op, expressao: e.target.value })}>{EXPRESSOES.map(x => <option key={x}>{x}</option>)}</select></label>
+            </div>
+            <label>Vestimenta<input value={op.vestimenta} onChange={e => setOp({ ...op, vestimenta: e.target.value })} placeholder="Ex.: capa de viagem verde" /></label>
+            <label>Contexto<input value={op.contexto} onChange={e => setOp({ ...op, contexto: e.target.value })} placeholder="Ex.: taverna à noite" /></label>
+            {refs.length > 0 && <label>Imagem de referência<select value={refId} onChange={e => setRefId(e.target.value)}><option value="">Nenhuma</option>{refs.map((i, n) => <option key={i.id} value={i.id}>{i.fase || `Imagem ${n + 1}`} ({i.origem})</option>)}</select></label>}
+            <h4>3. Vincule à história (opcional)</h4>
+            <label>Fase narrativa<input value={fase} onChange={e => setFase(e.target.value)} placeholder="Ex.: epílogo, envelhecido" /></label>
+            <div className="duas">
+              <label>Capítulo<select value={capituloId} onChange={e => setCapituloId(e.target.value)}><option value="">—</option>{livro.capitulos.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}</select></label>
+              <label>Cena<select value={cenaId} onChange={e => setCenaId(e.target.value)}><option value="">—</option>{livro.cenas.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}</select></label>
+            </div>
+          </div>
+          <div className="envio">
+            <h4>4. Revise e gere</h4>
+            <p className="prompt">{prompt}</p>
+            <p>Custo: <strong>1 crédito</strong> · Saldo: <strong>{cr.saldo} de {cr.limite}</strong>{ac.tipo === 'teste' ? ' (teste gratuito)' : cr.renova ? ` · renova em ${data(cr.renova)}` : ''}</p>
+            {externo ? (
+              <label className="check autorizacao">
+                <input type="checkbox" checked={autorizo} onChange={e => setAutorizo(e.target.checked)} />
+                <span>Autorizo o envio <strong>somente da descrição acima</strong> ao serviço externo <strong>{servico}</strong> para gerar esta imagem. O manuscrito e o nome do personagem não são enviados{ref ? '; a imagem de referência também não é enviada' : ''}. O uso da imagem segue os termos desse serviço.</span>
+              </label>
+            ) : <p className="dica">Gerador de demonstração: ilustração simples feita neste computador, sem envio de dados. Para imagens de qualidade, configure um serviço externo em Conta e planos › Strella.</p>}
+            {cr.saldo < 1 && <div className="aviso">Sem créditos de imagem neste período{cr.renova ? ` (renovam em ${data(cr.renova)})` : ''}. A solicitação não será enviada.</div>}
+            {erro && <div className="aviso erro">{erro}</div>}
+            <div className="rodape">
+              <button onClick={onClose}>Cancelar</button>
+              <button className="primario" disabled={ocupado || cr.saldo < 1 || (externo && !autorizo)} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}

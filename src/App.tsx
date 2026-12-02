@@ -1,0 +1,46 @@
+import { useEffect, useState } from 'react'
+import { useApp } from './store'
+import { acesso, creditos, PLANOS } from './planos'
+import Biblioteca from './Biblioteca'
+import Oficina from './Oficina'
+import Conta from './Conta'
+
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' }
+
+export default function App() {
+  const { pronto, iniciar, sub, erro } = useApp()
+  const [tela, setTela] = useState<Tela>({ nome: 'biblioteca' })
+  useEffect(() => { iniciar() }, [iniciar])
+  if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
+
+  const ac = acesso(sub)
+  const cr = creditos(sub)
+  const rotulo = ac.tipo === 'teste' ? `Teste gratuito · ${ac.dias} ${ac.dias === 1 ? 'dia' : 'dias'}` : ac.tipo === 'plano' ? `Plano ${PLANOS[ac.plano].nome}` : 'Modo leitura'
+
+  return (
+    <div className="app">
+      <header className="topo">
+        <button className="marca" onClick={() => setTela({ nome: 'biblioteca' })}><span className="florao">❦</span> EntreTramas</button>
+        <nav>
+          <button className={tela.nome !== 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
+          <button className={tela.nome === 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
+        </nav>
+        <button className={'selo ' + ac.tipo} onClick={() => setTela({ nome: 'conta' })} title="Ver assinatura">
+          {rotulo}{ac.tipo !== 'expirado' && <> · {cr.saldo} {cr.saldo === 1 ? 'crédito' : 'créditos'} de imagem</>}
+        </button>
+      </header>
+      {erro && <div className="aviso erro">{erro}</div>}
+      {ac.tipo === 'expirado' && tela.nome !== 'conta' && (
+        <div className="aviso">
+          Seu acesso terminou. Todos os livros continuam aqui, em modo leitura e com exportação em DOCX.{' '}
+          <button className="link" onClick={() => setTela({ nome: 'conta' })}>Ver planos</button>
+        </div>
+      )}
+      <main>
+        {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
+        {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
+        {tela.nome === 'conta' && <Conta />}
+      </main>
+    </div>
+  )
+}

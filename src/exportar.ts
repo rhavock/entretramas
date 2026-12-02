@@ -1,0 +1,210 @@
+import { Document, HeadingLevel, Packer, Paragraph, TextRun, AlignmentType } from 'docx'
+import JSZip from 'jszip'
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
+import mammoth from 'mammoth/mammoth.browser'
+import type { Capitulo, Livro } from './types'
+import { apagarImagem, carregarImagem, salvarImagem, uid } from './store'
+
+interface Trecho { t: string; b: boolean; i: boolean }
+interface Bloco { tipo: 'p' | 'h'; trechos: Trecho[] }
+
+function blocos(html: string): Bloco[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const out: Bloco[] = []
+  const coletar = (n: Node, b: boolean, i: boolean, acc: Trecho[]) => {
+    if (n.nodeType === 3) { if (n.textContent) acc.push({ t: n.textContent, b, i }); return }
+    const tag = (n as Element).tagName
+    if (tag === 'BR') { acc.push({ t: ' ', b, i }); return }
+    n.childNodes.forEach(f => coletar(f, b || tag === 'STRONG' || tag === 'B', i || tag === 'EM' || tag === 'I', acc))
+  }
+  const visitar = (el: Element) => {
+    if (/^(UL|OL|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
+    const trechos: Trecho[] = []
+    coletar(el, false, false, trechos)
+    if (trechos.some(t => t.t.trim())) out.push({ tipo: /^H\d$/.test(el.tagName) ? 'h' : 'p', trechos })
+  }
+  ;[...doc.body.children].forEach(visitar)
+  return out
+}
+
+// ---------- DOCX ----------
+
+export async function importarDocx(arquivo: File): Promise<Capitulo[]> {
+  const { value } = await mammoth.convertToHtml({ arrayBuffer: await arquivo.arrayBuffer() })
+  const doc = new DOMParser().parseFromString(value, 'text/html')
+  const caps: Capitulo[] = []
+  let atual: Capitulo | null = null
+  for (const el of [...doc.body.children]) {
+    if (el.tagName === 'H1') { atual = { id: uid(), titulo: el.textContent?.trim() || `Capítulo ${caps.length + 1}`, html: '' }; caps.push(atual); continue }
+    if (el.tagName === 'TABLE' || !el.textContent?.trim()) continue
+    if (!atual) { atual = { id: uid(), titulo: 'Capítulo 1', html: '' }; caps.push(atual) }
+    el.querySelectorAll('img, a[id]').forEach(x => x.remove())
+    atual.html += el.outerHTML
+  }
+  if (!caps.length) throw new Error('O arquivo não contém texto para importar.')
+  return caps.map(c => ({ ...c, html: c.html || '<p></p>' }))
+}
+
+export async function gerarDocx(livro: Livro): Promise<Blob> {
+  const filhos: Paragraph[] = [
+    new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
+    new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
+  ]
+  for (const cap of livro.capitulos) {
+    filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }))
+    for (const b of blocos(cap.html))
+      filhos.push(new Paragraph({
+        heading: b.tipo === 'h' ? HeadingLevel.HEADING_2 : undefined,
+        children: b.trechos.map(t => new TextRun({ text: t.t, bold: t.b, italics: t.i })),
+      }))
+  }
+  return Packer.toBlob(new Document({ creator: livro.autor || 'EntreTramas', title: livro.titulo, sections: [{ children: filhos }] }))
+}
+
+// ---------- PDF de miolo ----------
+
+export const FORMATOS: Record<string, { nome: string; w: number; h: number }> = {
+  '14x21': { nome: '14 × 21 cm', w: 140, h: 210 },
+  '16x23': { nome: '16 × 23 cm', w: 160, h: 230 },
+  a5: { nome: 'A5 (14,8 × 21 cm)', w: 148, h: 210 },
+  '6x9': { nome: '6 × 9 pol (KDP)', w: 152.4, h: 228.6 },
+}
+const MM = 72 / 25.4
+export const SANGRIA_MM = 5
+
+export async function gerarPdf(livro: Livro, formato: string, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number }> {
+  const f = FORMATOS[formato]
+  const off = sangria ? SANGRIA_MM * MM : 0
+  const w = f.w * MM, h = f.h * MM, W = w + off * 2, H = h + off * 2
+  const interna = 20 * MM, externa = 15 * MM, topo = 20 * MM, base = 22 * MM
+  const larg = w - interna - externa
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(livro.titulo)
+  if (livro.autor) pdf.setAuthor(livro.autor)
+  const fontes: Record<string, PDFFont> = {
+    n: await pdf.embedFont(StandardFonts.TimesRoman), b: await pdf.embedFont(StandardFonts.TimesRomanBold),
+    i: await pdf.embedFont(StandardFonts.TimesRomanItalic), bi: await pdf.embedFont(StandardFonts.TimesRomanBoldItalic),
+  }
+  const conjunto = new Set(fontes.n.getCharacterSet())
+  const limpo = (s: string) => [...s.replace(/\s+/g, ' ')].map(c => (conjunto.has(c.codePointAt(0)!) ? c : '?')).join('')
+  const tam = 11, entre = 15.2, recuo = 5 * MM
+  const preto = rgb(0, 0, 0)
+
+  let pagina = pdf.addPage([W, H])
+  let n = 1
+  let y = 0
+  const xEsq = () => off + (n % 2 ? interna : externa)
+  const yTopo = () => H - off - topo
+  const nova = () => { pagina = pdf.addPage([W, H]); n++; y = yTopo() }
+  const centro = (t: string, fonte: PDFFont, size: number, yy: number) => {
+    const s = limpo(t)
+    pagina.drawText(s, { x: xEsq() + (larg - fonte.widthOfTextAtSize(s, size)) / 2, y: yy, size, font: fonte, color: preto })
+  }
+
+  // folha de rosto
+  centro(livro.titulo, fontes.b, 24, H - off - h * 0.35)
+  if (livro.autor) centro(livro.autor, fontes.n, 14, H - off - h * 0.35 - 34)
+
+  const semNumero = new Set<number>([1])
+  for (const cap of livro.capitulos) {
+    nova()
+    centro(cap.titulo, fontes.b, 17, H - off - h * 0.25)
+    y = H - off - h * 0.25 - 48
+    for (const b of blocos(cap.html)) {
+      const titulo = b.tipo === 'h'
+      const pal = b.trechos.flatMap(t => limpo(t.t).split(' ').filter(Boolean).map(p => {
+        const fonte = fontes[titulo ? 'b' : (t.b ? 'b' : '') + (t.i ? 'i' : '') || 'n']
+        return { p, fonte, l: fonte.widthOfTextAtSize(p, tam) }
+      }))
+      if (titulo) y -= entre * 0.6
+      const esp = fontes.n.widthOfTextAtSize(' ', tam)
+      let i = 0, primeira = true
+      while (i < pal.length) {
+        const disp = larg - (primeira && !titulo ? recuo : 0)
+        let j = i, soma = 0
+        while (j < pal.length && soma + pal[j].l + (j > i ? esp : 0) <= disp) { soma += pal[j].l + (j > i ? esp : 0); j++ }
+        if (j === i) j = i + 1
+        if (y < off + base) nova()
+        const linha = pal.slice(i, j)
+        const ultima = j >= pal.length
+        const vao = !ultima && !titulo && linha.length > 1 ? (disp - linha.reduce((s, p) => s + p.l, 0)) / (linha.length - 1) : esp
+        let x = xEsq() + (primeira && !titulo ? recuo : 0)
+        for (const p of linha) { pagina.drawText(p.p, { x, y, size: tam, font: p.fonte, color: preto }); x += p.l + vao }
+        y -= entre
+        i = j
+        primeira = false
+      }
+      if (titulo) y -= entre * 0.3
+    }
+  }
+
+  pdf.getPages().forEach((p, idx) => {
+    n = idx + 1
+    if (!semNumero.has(n)) {
+      const s = String(n)
+      p.drawText(s, { x: xEsq() + (larg - fontes.n.widthOfTextAtSize(s, 9)) / 2, y: off + 10 * MM, size: 9, font: fontes.n, color: preto })
+    }
+    if (sangria) {
+      const c = 3.5 * MM
+      const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
+      for (const xx of [off, W - off]) { marca(xx, 0, xx, c); marca(xx, H, xx, H - c) }
+      for (const yy of [off, H - off]) { marca(0, yy, c, yy); marca(W, yy, W - c, yy) }
+    }
+  })
+  return { bytes: await pdf.save(), paginas: pdf.getPageCount() }
+}
+
+// ---------- EPUB ----------
+
+const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+export async function gerarEpub(livro: Livro): Promise<Blob> {
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
+  zip.file('META-INF/container.xml', `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
+  const ser = new XMLSerializer()
+  const pagina = (titulo: string, corpo: string) => `<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><meta charset="utf-8"/><title>${xml(titulo)}</title><link rel="stylesheet" type="text/css" href="estilo.css"/></head><body>${corpo}</body></html>`
+  livro.capitulos.forEach((c, i) => {
+    const d = new DOMParser().parseFromString(c.html, 'text/html')
+    const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, `<h1>${xml(c.titulo)}</h1>${corpo}`))
+  })
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p{margin:0;text-indent:1.5em;text-align:justify}')
+  zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
+  zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo)}</dc:title><dc:creator>${xml(livro.autor || 'Autor')}</dc:creator><dc:language>pt-BR</dc:language><meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="estilo.css" media-type="text/css"/>${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<spine>${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
+</package>`)
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' })
+}
+
+// ---------- Backup local ----------
+
+export async function gerarBackup(livro: Livro): Promise<Blob> {
+  const imagens: Record<string, string> = {}
+  for (const i of livro.imagens) { const d = await carregarImagem(i.id); if (d) imagens[i.id] = d }
+  return new Blob([JSON.stringify({ formato: 'entretramas.autor', versao: 1, livro, imagens })], { type: 'application/json' })
+}
+
+export async function lerBackup(arquivo: File): Promise<Livro> {
+  let dados: any
+  try { dados = JSON.parse(await arquivo.text()) } catch { throw new Error('O arquivo não é um backup válido.') }
+  if (dados?.formato !== 'entretramas.autor' || !dados.livro?.capitulos) throw new Error('O arquivo não é um backup do EntreTramas.')
+  const livro: Livro = { ...dados.livro, id: uid(), criadoEm: Date.now(), atualizadoEm: Date.now() }
+  // novas chaves para as imagens, para não sobrescrever as do livro original
+  const troca = new Map<string, string>()
+  for (const img of livro.imagens) {
+    const novo = uid()
+    troca.set(img.id, novo)
+    const d = dados.imagens?.[img.id]
+    if (d) await salvarImagem(novo, d)
+    img.id = novo
+  }
+  livro.imagens.forEach(i => { if (i.refId) i.refId = troca.get(i.refId) })
+  livro.fichas.forEach(f => { if (f.retratoId) f.retratoId = troca.get(f.retratoId) })
+  return livro
+}
+
+export { apagarImagem }

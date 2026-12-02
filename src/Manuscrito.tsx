@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { EditorContent, useEditor } from '@tiptap/react'
+import { Extension } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { Plugin } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Capitulo, Ficha, Livro } from './types'
+import { palavras, palavrasLivro, uid, useApp } from './store'
+import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
+import { FORMATOS, gerarPdf } from './exportar'
+import { Retrato } from './ui'
+
+interface Nomes { re: RegExp; mapa: Map<string, string> }
+
+function indiceNomes(fichas: Ficha[]): Nomes | null {
+  const mapa = new Map<string, string>()
+  for (const f of fichas) if (f.tipo === 'personagem') for (const n of nomesDe(f)) mapa.set(n.toLowerCase(), f.id)
+  return mapa.size ? { re: regexNomes([...mapa.keys()], 'giu'), mapa } : null
+}
+
+/** Sublinha os nomes dos personagens no texto (só visualmente) e avisa quando o autor clica em um. */
+function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: string, r: DOMRect) => void) {
+  return Extension.create({
+    name: 'refPersonagens',
+    addProseMirrorPlugins() {
+      return [new Plugin({
+        props: {
+          decorations(state) {
+            const n = nomes.current
+            if (!n) return null
+            const decos: Decoration[] = []
+            state.doc.descendants((node, pos) => {
+              if (!node.isText || !node.text) return
+              n.re.lastIndex = 0
+              for (let m; (m = n.re.exec(node.text));)
+                decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: 'ref-personagem', 'data-ficha': n.mapa.get(m[0].toLowerCase())! }))
+            })
+            return DecorationSet.create(state.doc, decos)
+          },
+          handleClick(_v, _p, ev) {
+            const el = (ev.target as HTMLElement).closest?.('.ref-personagem') as HTMLElement | null
+            if (el?.dataset.ficha) aoClicar(el.dataset.ficha, el.getBoundingClientRect())
+            return false
+          },
+        },
+      })]
+    },
+  })
+}
+
+function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo; editavel: boolean; nomes: Nomes | null; aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void }) {
+  const refNomes = useRef(nomes)
+  refNomes.current = nomes
+  const refClique = useRef(aoClicarNome)
+  refClique.current = aoClicarNome
+  const refMudar = useRef(aoMudar)
+  refMudar.current = aoMudar
+  const pendente = useRef<{ t: ReturnType<typeof setTimeout>; html: string } | null>(null)
+  const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
+
+  const editor = useEditor({
+    extensions: [StarterKit, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    content: cap.html,
+    editable: editavel,
+    onUpdate({ editor }) {
+      if (pendente.current) clearTimeout(pendente.current.t)
+      pendente.current = { html: editor.getHTML(), t: setTimeout(descarregar, 350) }
+    },
+    onBlur: descarregar,
+  })
+  useEffect(() => descarregar, [])
+  useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
+
+  return (
+    <>
+      {editavel && editor && (
+        <div className="ferramentas">
+          <button className={editor.isActive('bold') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
+          <button className={editor.isActive('italic') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
+          <button className={editor.isActive('heading', { level: 2 }) ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Intertítulo">Intertítulo</button>
+          <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer">↶</button>
+          <button onClick={() => editor.chain().focus().redo().run()} title="Refazer">↷</button>
+        </div>
+      )}
+      <EditorContent editor={editor} className="texto" />
+    </>
+  )
+}
+
+export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const [capId, setCapId] = useState<string | undefined>(livro.capitulos[0]?.id)
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | null>('fichas')
+  const [aberta, setAberta] = useState<string | null>(null)
+  const [balao, setBalao] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [formato, setFormato] = useState('14x21')
+  const [paginas, setPaginas] = useState<number | null>(null)
+  const cap = livro.capitulos.find(c => c.id === capId) ?? livro.capitulos[0]
+  const nomes = useMemo(() => indiceNomes(livro.fichas), [livro.fichas])
+  const total = palavrasLivro(livro)
+
+  // contagem de páginas no formato escolhido, usando o mesmo motor do PDF
+  useEffect(() => {
+    let vivo = true
+    const t = setTimeout(() => gerarPdf(livro, formato, false).then(r => vivo && setPaginas(r.paginas)).catch(() => vivo && setPaginas(null)), 900)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [livro.capitulos, formato])
+
+  useEffect(() => {
+    const fechar = (e: KeyboardEvent) => { if (e.key === 'Escape') { setBalao(null); setFoco(false) } }
+    window.addEventListener('keydown', fechar)
+    return () => window.removeEventListener('keydown', fechar)
+  }, [setFoco])
+
+  const mover = (i: number, d: number) => editarLivro(livro.id, l => { const [c] = l.capitulos.splice(i, 1); l.capitulos.splice(i + d, 0, c) })
+  const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
+  const fichaBalao = livro.fichas.find(f => f.id === balao?.id)
+
+  return (
+    <div className="manuscrito" onClick={() => balao && setBalao(null)}>
+      {!foco && (
+        <aside className="capitulos">
+          <h4>Capítulos</h4>
+          <ol>
+            {livro.capitulos.map((c, i) => (
+              <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
+                <button className="nome" onClick={() => setCapId(c.id)}>{c.titulo || 'Sem título'}<small>{palavras(c.html).toLocaleString('pt-BR')} palavras</small></button>
+                {editavel && (
+                  <span className="mini">
+                    <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
+                    <button disabled={i === livro.capitulos.length - 1} onClick={() => mover(i, 1)} title="Descer">↓</button>
+                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={() => { if (confirm(`Excluir “${c.titulo}” e todo o seu texto?`)) { editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }); if (capId === c.id) setCapId(livro.capitulos.find(x => x.id !== c.id)?.id) } }}>×</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+          {editavel && <button onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: `Capítulo ${l.capitulos.length + 1}`, html: '<p></p>' }) }); setCapId(id) }}>+ Novo capítulo</button>}
+        </aside>
+      )}
+
+      <div className="mesa">
+        <div className="status">
+          <span>{palavras(cap?.html ?? '').toLocaleString('pt-BR')} palavras no capítulo · {total.toLocaleString('pt-BR')} no livro</span>
+          <span>
+            {paginas ? `≈ ${paginas} páginas em ` : 'Páginas em '}
+            <select value={formato} onChange={e => setFormato(e.target.value)} aria-label="Formato do livro">{Object.entries(FORMATOS).map(([k, f]) => <option key={k} value={k}>{f.nome}</option>)}</select>
+          </span>
+          <span className="direita">
+            {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
+            {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
+            <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
+          </span>
+        </div>
+        {cap && (
+          <div className="folha">
+            <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+            <div className="ornamento" aria-hidden="true">❦</div>
+            <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes}
+              aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
+              aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />
+          </div>
+        )}
+      </div>
+
+      {!foco && painel === 'fichas' && (
+        <aside className="lateral">
+          <h4>Fichas para consulta</h4>
+          {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Os nomes dos personagens ficam sublinhados no texto: clique em um para ver o retrato.</p>}
+          {livro.fichas.map(f => (
+            <div key={f.id} className="ficha-mini">
+              <button onClick={() => setAberta(aberta === f.id ? null : f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={34} /><span>{f.nome}<small>{f.tipo}</small></span></button>
+              {aberta === f.id && <Resumo f={f} />}
+            </div>
+          ))}
+        </aside>
+      )}
+      {!foco && painel === 'revisao' && (
+        <aside className="lateral">
+          <h4>Revisão deste capítulo</h4>
+          <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.</p>
+          {!alertas.length && <p>Nenhum apontamento.</p>}
+          {alertas.map((a, i) => <div key={i} className="alerta"><strong>{a.tipo}</strong>{a.texto && <span> — {a.texto}</span>}<q>{a.trecho}</q></div>)}
+        </aside>
+      )}
+
+      {balao && fichaBalao && (
+        <div className="balao" style={{ left: balao.x, top: balao.y }} onClick={e => e.stopPropagation()}>
+          <Retrato id={fichaBalao.retratoId} nome={fichaBalao.nome} tam={96} />
+          <div><strong>{fichaBalao.nome}</strong><Resumo f={fichaBalao} /></div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Resumo({ f }: { f: Ficha }) {
+  const tr = TRACOS.filter(t => f.tracos[t.chave]?.valor)
+  return (
+    <div className="resumo">
+      {f.descricao && <p>{f.descricao}</p>}
+      {tr.map(t => <p key={t.chave}><em>{t.rotulo}:</em> {f.tracos[t.chave].valor}</p>)}
+      {f.campos.filter(c => c.valor).map((c, i) => <p key={i}><em>{c.rotulo}:</em> {c.valor}</p>)}
+      {!f.descricao && !tr.length && !f.campos.length && <p className="dica">Ficha ainda sem detalhes.</p>}
+    </div>
+  )
+}
