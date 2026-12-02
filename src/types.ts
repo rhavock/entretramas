@@ -38,6 +38,8 @@ export interface Capitulo {
   id: string
   titulo: string
   html: string
+  /** página avulsa (capa, dedicatória, epígrafe…): sem título de capítulo na folha nem nas exportações */
+  avulsa?: boolean
 }
 
 export interface Cena {

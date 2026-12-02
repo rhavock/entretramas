@@ -146,7 +146,7 @@ function lerParagrafo(p: Element, est: ReturnType<typeof lerEstilos>, cont: { im
   }
 }
 
-type Item = { tipo: 'p' | 'h2' | 'h3'; html: string; attrs: string } | { tipo: 'hr' } | { tipo: 'vazio' }
+type Item = { tipo: 'p' | 'h2' | 'h3'; html: string; attrs: string } | { tipo: 'hr'; pagina?: boolean } | { tipo: 'vazio' }
 
 /** Tira o que só servia para posicionar texto na página do Word: pilhas de linhas em branco, quebras nas pontas. */
 function limpar(itens: Item[]): Item[] {
@@ -163,7 +163,7 @@ function limpar(itens: Item[]): Item[] {
   return out
 }
 
-const paraHtml = (itens: Item[]) => itens.map(it => (it.tipo === 'hr' ? '<hr>' : it.tipo === 'vazio' ? '<p></p>' : `<${it.tipo}${it.attrs}>${it.html}</${it.tipo}>`)).join('')
+const paraHtml = (itens: Item[]) => itens.map(it => (it.tipo === 'hr' ? (it.pagina ? '<hr data-quebra="pagina">' : '<hr>') : it.tipo === 'vazio' ? '<p></p>' : `<${it.tipo}${it.attrs}>${it.html}</${it.tipo}>`)).join('')
 
 export async function importarDocx(arquivo: Blob): Promise<{ capitulos: Capitulo[]; imagens: number }> {
   let zip: JSZip
@@ -212,32 +212,41 @@ export async function importarDocx(arquivo: Blob): Promise<{ capitulos: Capitulo
     return { tipo, html: tipo === 'p' ? b.html : b.html.replace(/<\/?strong>/g, ''), attrs }
   }
 
-  // capítulos: cada Título 1 com texto abre um; sem Título 1, cada quebra de página abre um
+  // Capítulos: cada Título 1 com texto abre um. Antes do primeiro, cada página do Word (capa, dedicatória…)
+  // vira uma página avulsa. Sem Título 1 no arquivo, cada quebra de página abre um capítulo.
   const temH1 = blocos.some(b => b.nivel === 1 && b.texto)
-  const caps: { titulo: string; itens: Item[]; abertura?: boolean }[] = []
-  let atual: (typeof caps)[number] | null = null
-  const abrir = (titulo: string, abertura = false) => { atual = { titulo, itens: [], abertura }; caps.push(atual) }
+  interface Parte { titulo: string; itens: Item[]; avulsa: boolean }
+  const partes: Parte[] = []
+  let atual = null as Parte | null
+  let antesDoH1 = temH1, vazios = 0
+  const temConteudo = (p: Parte) => p.itens.some(i => i.tipo !== 'vazio' && i.tipo !== 'hr')
   for (const b of blocos) {
-    if (temH1 && b.nivel === 1) { if (b.texto) abrir(b.texto); continue }
-    if (!temH1 && b.quebraAntes && atual && (atual as { itens: Item[] }).itens.some(i => i.tipo === 'p' || i.tipo === 'h2')) atual = null
-    if (!atual) {
-      if (!b.texto) continue
-      if (temH1) abrir('Abertura', true)
-      else if (b.texto.length < 80 && (b.nivel || b.titulo || b.jc === 'center' || /^<strong>.*<\/strong>$/.test(b.html))) { abrir(b.texto); continue }
-      else abrir(`Capítulo ${caps.length + 1}`)
+    if (!b.texto && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) atual.itens.push({ tipo: 'vazio' }); continue }
+    // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
+    const quebraAntes = b.quebraAntes || vazios >= 5
+    vazios = 0
+    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false }; partes.push(atual); antesDoH1 = false } continue }
+    const porPagina = antesDoH1 || !temH1
+    if (quebraAntes && atual && temConteudo(atual)) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true }) }
+    if (b.texto) {
+      if (!atual) {
+        const curto = b.texto.length < 80
+        atual = { titulo: antesDoH1 ? (curto ? b.texto : 'Abertura') : `Capítulo ${partes.length + 1}`, itens: [], avulsa: antesDoH1 }
+        partes.push(atual)
+        // sem Título 1: uma primeira linha curta e destacada é o título do capítulo
+        if (!temH1 && curto && (b.nivel || b.titulo || b.jc === 'center' || /^<strong>.*<\/strong>$/.test(b.html))) { atual.titulo = b.texto; continue }
+      }
+      atual.itens.push(item(b))
     }
-    const c = atual as unknown as { itens: Item[] }
-    if (b.quebraAntes) c.itens.push({ tipo: 'hr' })
-    c.itens.push(b.texto ? item(b) : { tipo: 'vazio' })
-    if (b.quebraDepois) { if (temH1) c.itens.push({ tipo: 'hr' }); else atual = null }
+    if (b.quebraDepois && atual) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true }) }
   }
+  // a primeira página avulsa, quando só traz o título do livro, é a capa
+  if (partes[0]?.avulsa && partes[0].itens.filter(i => i.tipo !== 'vazio').length <= 3) partes[0].titulo = 'Capa'
 
-  const capitulos = caps
-    .map(c => ({ ...c, itens: limpar(c.itens) }))
-    // folha de rosto com só título e autor não vira capítulo: o livro já tem esses campos
-    .filter(c => !(c.abertura && c.itens.filter(i => i.tipo !== 'vazio' && i.tipo !== 'hr').length <= 2 && c.itens.some(i => i.tipo === 'h2')) || caps.length === 1)
-    .filter(c => !c.abertura || c.itens.length)
-    .map(c => ({ id: uid(), titulo: c.titulo, html: paraHtml(c.itens) || '<p></p>' }))
+  const capitulos: Capitulo[] = partes
+    .map(p => ({ ...p, itens: limpar(p.itens) }))
+    .filter(p => !p.avulsa || p.itens.length)
+    .map(p => ({ id: uid(), titulo: p.titulo, html: paraHtml(p.itens) || '<p></p>', ...(p.avulsa ? { avulsa: true } : {}) }))
   if (!capitulos.length) throw new Error('O arquivo não contém texto para importar.')
   return { capitulos, imagens: cont.imagens }
 }

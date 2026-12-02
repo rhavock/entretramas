@@ -50,6 +50,18 @@ const Diagramacao = Extension.create({
   },
 })
 
+/** Quebra de página dentro do capítulo: um separador marcado, diferente do separador de cena. */
+const QuebraPagina = Extension.create({
+  name: 'quebraPagina',
+  addGlobalAttributes() {
+    return [{ types: ['horizontalRule'], attributes: { quebra: {
+      default: null as string | null,
+      parseHTML: (el: HTMLElement) => el.getAttribute('data-quebra'),
+      renderHTML: (at: { quebra?: string | null }) => (at.quebra ? { 'data-quebra': at.quebra } : {}),
+    } } }]
+  },
+})
+
 /** Transforma em link (só visualmente, sem alterar o texto) cada nome que tem ficha, e avisa quando o autor clica em um. */
 function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: string, r: DOMRect) => void) {
   return Extension.create({
@@ -93,7 +105,7 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
 
   const editor = useEditor({
-    extensions: [StarterKit, Diagramacao, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [StarterKit, Diagramacao, QuebraPagina, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     editable: editavel,
     onUpdate({ editor }) {
@@ -122,6 +134,7 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
           <button className={alinhado('center') ? 'ativo' : ''} onClick={() => alinhar('center')} title="Centralizar">Centro</button>
           <button className={alinhado('right') ? 'ativo' : ''} onClick={() => alinhar('right')} title="Alinhar à direita">Direita</button>
           <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Separador de cena">⁂</button>
+          <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página">Quebra</button>
           <span className="sep" />
           <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer">↶</button>
           <button onClick={() => editor.chain().focus().redo().run()} title="Refazer">↷</button>
@@ -171,7 +184,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           <ol>
             {livro.capitulos.map((c, i) => (
               <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
-                <button className="nome" onClick={() => setCapId(c.id)}>{c.titulo || 'Sem título'}<small>{palavras(c.html).toLocaleString('pt-BR')} palavras</small></button>
+                <button className="nome" onClick={() => setCapId(c.id)}>{c.titulo || 'Sem título'}<small>{c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras</small></button>
                 {editavel && (
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
@@ -182,7 +195,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               </li>
             ))}
           </ol>
-          {editavel && <button onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: `Capítulo ${l.capitulos.length + 1}`, html: '<p></p>' }) }); setCapId(id) }}>+ Novo capítulo</button>}
+          {editavel && <button onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: `Capítulo ${l.capitulos.filter(c => !c.avulsa).length + 1}`, html: '<p></p>' }) }); setCapId(id) }}>+ Novo capítulo</button>}
+          {editavel && <button title="Capa, dedicatória, epígrafe: uma página sem título de capítulo" onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: 'Página avulsa', html: '<p></p>', avulsa: true }) }); setCapId(id) }}>+ Página avulsa</button>}
         </aside>
       )}
 
@@ -202,8 +216,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
         </div>
         {cap && (
           <div className="folha">
-            <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
-            <div className="ornamento" aria-hidden="true">❦</div>
+            <input className={'titulo-cap' + (cap.avulsa ? ' avulsa' : '')} title={cap.avulsa ? 'Página avulsa: este nome aparece só na lista ao lado, não no livro' : undefined} value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+            {!cap.avulsa && <div className="ornamento" aria-hidden="true">❦</div>}
             <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes}
               aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
               aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />

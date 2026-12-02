@@ -118,6 +118,8 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .texto p[data-alinha], .texto p[data-esq] { hyphens: manual; }
 .texto h3 { font: 600 20px var(--titulo); margin: 1.4em 0 .5em; text-align: center; }
 .texto hr { border: 0; height: auto; margin: 1.5em 0; text-align: center; color: var(--ouro); } .texto hr::after { content: '⁂'; font-size: 20px; }
+.texto hr[data-quebra] { margin: 2.2em -84px; border-top: 1px dashed var(--borda-forte); color: var(--suave); } .texto hr[data-quebra]::after { content: 'quebra de página'; font: 11px var(--ui); letter-spacing: .1em; text-transform: uppercase; position: relative; top: -9px; background: var(--papel); padding: 0 10px; }
+.titulo-cap.avulsa { font: 12px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--suave); margin-bottom: 34px; }
 .texto hr.ProseMirror-selectednode { outline: 1px dashed var(--ouro); }
 .texto u { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .ferramentas .sep { width: 1px; background: var(--borda); margin: 4px 6px; }

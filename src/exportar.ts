@@ -1,11 +1,11 @@
-import { Document, HeadingLevel, Packer, Paragraph, TextRun, AlignmentType } from 'docx'
+import { Document, HeadingLevel, Packer, PageBreak, Paragraph, TextRun, AlignmentType } from 'docx'
 import JSZip from 'jszip'
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import type { Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid } from './store'
 
 interface Trecho { t: string; b: boolean; i: boolean }
-interface Bloco { tipo: 'p' | 'h' | 'hr' | 'vazio'; trechos: Trecho[]; alinha?: 'center' | 'right'; semRecuo?: boolean; esq?: number }
+interface Bloco { tipo: 'p' | 'h' | 'hr' | 'pg' | 'vazio'; trechos: Trecho[]; alinha?: 'center' | 'right'; semRecuo?: boolean; esq?: number }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -20,7 +20,7 @@ function blocos(html: string): Bloco[] {
     if (/^(UL|OL|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
     const trechos: Trecho[] = []
     coletar(el, false, false, trechos)
-    if (el.tagName === 'HR') { out.push({ tipo: 'hr', trechos: [] }); return }
+    if (el.tagName === 'HR') { out.push({ tipo: el.hasAttribute('data-quebra') ? 'pg' : 'hr', trechos: [] }); return }
     const a = el.getAttribute('data-alinha')
     if (trechos.some(t => t.t.trim())) out.push({ tipo: /^H\d$/.test(el.tagName) ? 'h' : 'p', trechos, alinha: a === 'center' || a === 'right' ? a : undefined, semRecuo: el.getAttribute('data-recuo') === '0', esq: Number(el.getAttribute('data-esq')) || 0 })
     else if (el.tagName === 'P' && out.length) out.push({ tipo: 'vazio', trechos: [] })
@@ -32,14 +32,16 @@ function blocos(html: string): Bloco[] {
 // ---------- DOCX ----------
 
 export async function gerarDocx(livro: Livro): Promise<Blob> {
-  const filhos: Paragraph[] = [
+  // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
+  const filhos: Paragraph[] = livro.capitulos[0]?.avulsa ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
   ]
   for (const cap of livro.capitulos) {
-    filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }))
+    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }))
+    else if (filhos.length) filhos.push(new Paragraph({ children: [new PageBreak()] }))
     for (const b of blocos(cap.html))
-      filhos.push(b.tipo === 'hr'
+      filhos.push(b.tipo === 'pg' ? new Paragraph({ children: [new PageBreak()] }) : b.tipo === 'hr'
         ? new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })
         : new Paragraph({
           heading: b.tipo === 'h' ? HeadingLevel.HEADING_2 : undefined,
@@ -93,16 +95,19 @@ export async function gerarPdf(livro: Livro, formato: string, sangria: boolean):
   }
 
   // folha de rosto
-  centro(livro.titulo, fontes.b, 24, H - off - h * 0.35)
-  if (livro.autor) centro(livro.autor, fontes.n, 14, H - off - h * 0.35 - 34)
+  const comRosto = !livro.capitulos[0]?.avulsa
+  if (comRosto) centro(livro.titulo, fontes.b, 24, H - off - h * 0.35)
+  if (comRosto && livro.autor) centro(livro.autor, fontes.n, 14, H - off - h * 0.35 - 34)
 
   const semNumero = new Set<number>([1])
   for (const cap of livro.capitulos) {
-    nova()
-    centro(cap.titulo, fontes.b, 17, H - off - h * 0.25)
-    y = H - off - h * 0.25 - 48
+    if (comRosto || cap !== livro.capitulos[0]) nova()
+    if (!cap.avulsa) centro(cap.titulo, fontes.b, 17, H - off - h * 0.25)
+    y = H - off - h * 0.25 - (cap.avulsa ? 0 : 48)
+    if (cap.avulsa) semNumero.add(n)
     for (const b of blocos(cap.html)) {
       if (b.tipo === 'vazio') { y -= entre; continue }
+      if (b.tipo === 'pg') { nova(); continue }
       if (b.tipo === 'hr') { y -= entre; if (y < off + base) nova(); centro('* * *', fontes.n, tam, y); y -= entre * 2; continue }
       const titulo = b.tipo === 'h'
       const solto = titulo || !!b.alinha
@@ -164,9 +169,9 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
   livro.capitulos.forEach((c, i) => {
     const d = new DOMParser().parseFromString(c.html, 'text/html')
     const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
-    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, `<h1>${xml(c.titulo)}</h1>${corpo}`))
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `<h1>${xml(c.titulo)}</h1>`) + corpo))
   })
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify}p:empty{height:1.5em}p[data-recuo="0"],p[data-alinha]{text-indent:0}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify}p:empty{height:1.5em}p[data-recuo="0"],p[data-alinha]{text-indent:0}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
