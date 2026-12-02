@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { palavrasLivro, useApp } from './store'
 import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
-import { importarDocx, lerBackup } from './exportar'
+import { lerBackup } from './exportar'
+import { importarDocx } from './docx'
 import { Modal } from './ui'
 import type { Tela } from './App'
 
@@ -22,7 +23,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     if (!f) return
     setMsg('Importando manuscrito…')
     try {
-      const capitulos = await importarDocx(f)
+      const { capitulos } = await importarDocx(f)
       const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos })
       setMsg('')
       ir({ nome: 'livro', id, extrair: true })

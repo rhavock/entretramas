@@ -20,6 +20,36 @@ function indiceNomes(fichas: Ficha[]): Nomes | null {
   return mapa.size ? { re: regexNomes([...mapa.keys()], 'giu'), mapa } : null
 }
 
+const ALINHA = ['center', 'right']
+/** Diagramação do parágrafo: alinhamento, margens laterais e parágrafo sem recuo de primeira linha. */
+const Diagramacao = Extension.create({
+  name: 'diagramacao',
+  addGlobalAttributes() {
+    const pct = (a: string) => ({
+      default: null as number | null,
+      parseHTML: (el: HTMLElement) => Number(el.getAttribute('data-' + a)) || null,
+      renderHTML: (at: Record<string, number | null>) => (at[a] ? { ['data-' + a]: at[a], style: `margin-${a === 'esq' ? 'left' : 'right'}:${at[a]}%` } : {}),
+    })
+    return [{
+      types: ['paragraph', 'heading'],
+      attributes: {
+        alinha: {
+          default: null as string | null,
+          parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-alinha') || el.style.textAlign; return ALINHA.includes(v) ? v : null },
+          renderHTML: (at: { alinha?: string | null }) => (at.alinha ? { 'data-alinha': at.alinha, style: 'text-align:' + at.alinha } : {}),
+        },
+        esq: pct('esq'),
+        dir: pct('dir'),
+        recuo: {
+          default: null as string | null,
+          parseHTML: (el: HTMLElement) => (el.getAttribute('data-recuo') === '0' ? '0' : null),
+          renderHTML: (at: { recuo?: string | null }) => (at.recuo === '0' ? { 'data-recuo': '0' } : {}),
+        },
+      },
+    }]
+  },
+})
+
 /** Transforma em link (só visualmente, sem alterar o texto) cada nome que tem ficha, e avisa quando o autor clica em um. */
 function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: string, r: DOMRect) => void) {
   return Extension.create({
@@ -63,7 +93,7 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
 
   const editor = useEditor({
-    extensions: [StarterKit, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [StarterKit, Diagramacao, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     editable: editavel,
     onUpdate({ editor }) {
@@ -77,6 +107,9 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   // os links são recalculados a cada transação; quando as fichas ou a opção mudam, força uma
   useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
 
+  const alinhar = (alinha: string | null) => editor?.chain().focus().updateAttributes('paragraph', { alinha }).updateAttributes('heading', { alinha }).run()
+  const alinhado = (v: string) => !!editor && (editor.isActive('paragraph', { alinha: v }) || editor.isActive('heading', { alinha: v }))
+
   return (
     <>
       {editavel && editor && (
@@ -84,6 +117,12 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
           <button className={editor.isActive('bold') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
           <button className={editor.isActive('italic') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
           <button className={editor.isActive('heading', { level: 2 }) ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Intertítulo">Intertítulo</button>
+          <span className="sep" />
+          <button className={!alinhado('center') && !alinhado('right') ? 'ativo' : ''} onClick={() => alinhar(null)} title="Texto corrido (justificado)">Corrido</button>
+          <button className={alinhado('center') ? 'ativo' : ''} onClick={() => alinhar('center')} title="Centralizar">Centro</button>
+          <button className={alinhado('right') ? 'ativo' : ''} onClick={() => alinhar('right')} title="Alinhar à direita">Direita</button>
+          <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Separador de cena">⁂</button>
+          <span className="sep" />
           <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer">↶</button>
           <button onClick={() => editor.chain().focus().redo().run()} title="Refazer">↷</button>
         </div>

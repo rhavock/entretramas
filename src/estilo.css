@@ -114,7 +114,13 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .ferramentas { display: flex; gap: 2px; margin: -18px 0 26px; justify-content: center; opacity: .55; transition: opacity .2s; } .folha:hover .ferramentas, .ferramentas:focus-within { opacity: 1; }
 .ferramentas button { padding: 2px 10px; font-size: 13px; border-color: transparent; } .ferramentas button:hover:not(:disabled) { border-color: var(--borda-forte); }
 .texto .ProseMirror { outline: none; font: 400 17.5px/1.72 var(--leitura); min-height: 520px; color: #241c17; }
-.texto p { margin: 0; text-indent: 1.7em; text-align: justify; hyphens: auto; } .texto h2 + p, .texto p:first-child { text-indent: 0; }
+.texto p { margin: 0; text-indent: 1.7em; text-align: justify; hyphens: auto; } .texto h2 + p, .texto h3 + p, .texto hr + p, .texto p:first-child, .texto p[data-recuo="0"], .texto p[data-alinha] { text-indent: 0; }
+.texto p[data-alinha], .texto p[data-esq] { hyphens: manual; }
+.texto h3 { font: 600 20px var(--titulo); margin: 1.4em 0 .5em; text-align: center; }
+.texto hr { border: 0; height: auto; margin: 1.5em 0; text-align: center; color: var(--ouro); } .texto hr::after { content: '⁂'; font-size: 20px; }
+.texto hr.ProseMirror-selectednode { outline: 1px dashed var(--ouro); }
+.texto u { text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ferramentas .sep { width: 1px; background: var(--borda); margin: 4px 6px; }
 .texto h2 { font: 600 24px var(--titulo); margin: 1.6em 0 .6em; text-align: center; }
 .ref-ficha { color: var(--vinho, #6b1f2a); border-bottom: 1px solid var(--ouro); cursor: pointer; } .ref-ficha:hover { background: rgba(176,141,87,.18); }
 .ref-lugar, .ref-objeto { border-bottom-style: dotted; }

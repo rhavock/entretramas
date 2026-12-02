@@ -1,12 +1,11 @@
 import { Document, HeadingLevel, Packer, Paragraph, TextRun, AlignmentType } from 'docx'
 import JSZip from 'jszip'
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
-import mammoth from 'mammoth/mammoth.browser'
-import type { Capitulo, Livro } from './types'
+import type { Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid } from './store'
 
 interface Trecho { t: string; b: boolean; i: boolean }
-interface Bloco { tipo: 'p' | 'h'; trechos: Trecho[] }
+interface Bloco { tipo: 'p' | 'h' | 'hr' | 'vazio'; trechos: Trecho[]; alinha?: 'center' | 'right'; semRecuo?: boolean; esq?: number }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -14,36 +13,23 @@ function blocos(html: string): Bloco[] {
   const coletar = (n: Node, b: boolean, i: boolean, acc: Trecho[]) => {
     if (n.nodeType === 3) { if (n.textContent) acc.push({ t: n.textContent, b, i }); return }
     const tag = (n as Element).tagName
-    if (tag === 'BR') { acc.push({ t: ' ', b, i }); return }
+    if (tag === 'BR') { if (acc.length) acc.push({ t: ' ', b, i }); return }
     n.childNodes.forEach(f => coletar(f, b || tag === 'STRONG' || tag === 'B', i || tag === 'EM' || tag === 'I', acc))
   }
   const visitar = (el: Element) => {
     if (/^(UL|OL|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
     const trechos: Trecho[] = []
     coletar(el, false, false, trechos)
-    if (trechos.some(t => t.t.trim())) out.push({ tipo: /^H\d$/.test(el.tagName) ? 'h' : 'p', trechos })
+    if (el.tagName === 'HR') { out.push({ tipo: 'hr', trechos: [] }); return }
+    const a = el.getAttribute('data-alinha')
+    if (trechos.some(t => t.t.trim())) out.push({ tipo: /^H\d$/.test(el.tagName) ? 'h' : 'p', trechos, alinha: a === 'center' || a === 'right' ? a : undefined, semRecuo: el.getAttribute('data-recuo') === '0', esq: Number(el.getAttribute('data-esq')) || 0 })
+    else if (el.tagName === 'P' && out.length) out.push({ tipo: 'vazio', trechos: [] })
   }
   ;[...doc.body.children].forEach(visitar)
   return out
 }
 
 // ---------- DOCX ----------
-
-export async function importarDocx(arquivo: File): Promise<Capitulo[]> {
-  const { value } = await mammoth.convertToHtml({ arrayBuffer: await arquivo.arrayBuffer() })
-  const doc = new DOMParser().parseFromString(value, 'text/html')
-  const caps: Capitulo[] = []
-  let atual: Capitulo | null = null
-  for (const el of [...doc.body.children]) {
-    if (el.tagName === 'H1') { atual = { id: uid(), titulo: el.textContent?.trim() || `Capítulo ${caps.length + 1}`, html: '' }; caps.push(atual); continue }
-    if (el.tagName === 'TABLE' || !el.textContent?.trim()) continue
-    if (!atual) { atual = { id: uid(), titulo: 'Capítulo 1', html: '' }; caps.push(atual) }
-    el.querySelectorAll('img, a[id]').forEach(x => x.remove())
-    atual.html += el.outerHTML
-  }
-  if (!caps.length) throw new Error('O arquivo não contém texto para importar.')
-  return caps.map(c => ({ ...c, html: c.html || '<p></p>' }))
-}
 
 export async function gerarDocx(livro: Livro): Promise<Blob> {
   const filhos: Paragraph[] = [
@@ -53,10 +39,15 @@ export async function gerarDocx(livro: Livro): Promise<Blob> {
   for (const cap of livro.capitulos) {
     filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }))
     for (const b of blocos(cap.html))
-      filhos.push(new Paragraph({
-        heading: b.tipo === 'h' ? HeadingLevel.HEADING_2 : undefined,
-        children: b.trechos.map(t => new TextRun({ text: t.t, bold: t.b, italics: t.i })),
-      }))
+      filhos.push(b.tipo === 'hr'
+        ? new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })
+        : new Paragraph({
+          heading: b.tipo === 'h' ? HeadingLevel.HEADING_2 : undefined,
+          alignment: b.alinha === 'center' ? AlignmentType.CENTER : b.alinha === 'right' ? AlignmentType.RIGHT : undefined,
+          // recuo de primeira linha de livro (1,25 cm); 9000 = largura útil aproximada, para a margem proporcional
+          indent: b.tipo === 'p' && !b.alinha ? { firstLine: b.semRecuo ? 0 : 709, left: b.esq ? Math.round(b.esq * 90) : undefined } : undefined,
+          children: b.trechos.map(t => new TextRun({ text: t.t, bold: t.b, italics: t.i })),
+        }))
   }
   return Packer.toBlob(new Document({ creator: livro.autor || 'EntreTramas', title: livro.titulo, sections: [{ children: filhos }] }))
 }
@@ -111,7 +102,12 @@ export async function gerarPdf(livro: Livro, formato: string, sangria: boolean):
     centro(cap.titulo, fontes.b, 17, H - off - h * 0.25)
     y = H - off - h * 0.25 - 48
     for (const b of blocos(cap.html)) {
+      if (b.tipo === 'vazio') { y -= entre; continue }
+      if (b.tipo === 'hr') { y -= entre; if (y < off + base) nova(); centro('* * *', fontes.n, tam, y); y -= entre * 2; continue }
       const titulo = b.tipo === 'h'
+      const solto = titulo || !!b.alinha
+      const rec = solto || b.semRecuo ? 0 : recuo
+      const margem = solto ? 0 : larg * (b.esq ?? 0) / 100
       const pal = b.trechos.flatMap(t => limpo(t.t).split(' ').filter(Boolean).map(p => {
         const fonte = fontes[titulo ? 'b' : (t.b ? 'b' : '') + (t.i ? 'i' : '') || 'n']
         return { p, fonte, l: fonte.widthOfTextAtSize(p, tam) }
@@ -120,15 +116,16 @@ export async function gerarPdf(livro: Livro, formato: string, sangria: boolean):
       const esp = fontes.n.widthOfTextAtSize(' ', tam)
       let i = 0, primeira = true
       while (i < pal.length) {
-        const disp = larg - (primeira && !titulo ? recuo : 0)
+        const disp = larg - margem - (primeira ? rec : 0)
         let j = i, soma = 0
         while (j < pal.length && soma + pal[j].l + (j > i ? esp : 0) <= disp) { soma += pal[j].l + (j > i ? esp : 0); j++ }
         if (j === i) j = i + 1
         if (y < off + base) nova()
         const linha = pal.slice(i, j)
         const ultima = j >= pal.length
-        const vao = !ultima && !titulo && linha.length > 1 ? (disp - linha.reduce((s, p) => s + p.l, 0)) / (linha.length - 1) : esp
-        let x = xEsq() + (primeira && !titulo ? recuo : 0)
+        const vao = !ultima && !solto && linha.length > 1 ? (disp - linha.reduce((s, p) => s + p.l, 0)) / (linha.length - 1) : esp
+        const sobra = disp - linha.reduce((s, p) => s + p.l, 0) - esp * (linha.length - 1)
+        let x = xEsq() + margem + (primeira ? rec : 0) + (solto ? (b.alinha === 'right' ? sobra : titulo || b.alinha === 'center' ? sobra / 2 : 0) : 0)
         for (const p of linha) { pagina.drawText(p.p, { x, y, size: tam, font: p.fonte, color: preto }); x += p.l + vao }
         y -= entre
         i = j
@@ -169,7 +166,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, `<h1>${xml(c.titulo)}</h1>${corpo}`))
   })
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p{margin:0;text-indent:1.5em;text-align:justify}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify}p:empty{height:1.5em}p[data-recuo="0"],p[data-alinha]{text-indent:0}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
