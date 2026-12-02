@@ -172,6 +172,37 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
     return () => window.removeEventListener('keydown', fechar)
   }, [setFoco])
 
+  // Leitura contínua: rolar além do fim da página leva à seguinte; além do topo, à anterior.
+  const mesa = useRef<HTMLDivElement>(null)
+  const rolagem = useRef({ soma: 0, quando: 0, trava: 0, chegar: null as 'topo' | 'fim' | null })
+  const indice = livro.capitulos.findIndex(c => c.id === cap?.id)
+  const anterior = livro.capitulos[indice - 1], seguinte = livro.capitulos[indice + 1]
+  const virar = (d: 1 | -1) => {
+    const alvo = d > 0 ? seguinte : anterior
+    if (!alvo) return
+    rolagem.current.chegar = d > 0 ? 'topo' : 'fim'
+    rolagem.current.trava = Date.now() + 700 // segura a inércia da rolagem para não pular duas páginas
+    setCapId(alvo.id)
+  }
+  useEffect(() => {
+    const m = mesa.current, r = rolagem.current
+    if (!m || !r.chegar) return
+    const onde = r.chegar
+    r.chegar = null
+    requestAnimationFrame(() => { m.scrollTop = onde === 'topo' ? 0 : m.scrollHeight })
+  }, [cap?.id])
+  function aoRolar(e: React.WheelEvent) {
+    const m = mesa.current, r = rolagem.current
+    if (!m || e.ctrlKey) return
+    const agora = Date.now()
+    const naBorda = e.deltaY > 0 ? m.scrollTop + m.clientHeight >= m.scrollHeight - 2 : m.scrollTop <= 0
+    if (!naBorda || agora < r.trava) { r.soma = 0; return }
+    if (agora - r.quando > 500 || Math.sign(e.deltaY) !== Math.sign(r.soma)) r.soma = 0
+    r.soma += e.deltaY
+    r.quando = agora
+    if (Math.abs(r.soma) >= 280) { r.soma = 0; virar(e.deltaY > 0 ? 1 : -1) }
+  }
+
   const mover = (i: number, d: number) => editarLivro(livro.id, l => { const [c] = l.capitulos.splice(i, 1); l.capitulos.splice(i + d, 0, c) })
   const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
   const fichaBalao = livro.fichas.find(f => f.id === balao?.id)
@@ -200,7 +231,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
         </aside>
       )}
 
-      <div className="mesa">
+      <div className="mesa" ref={mesa} onWheel={aoRolar}>
         <div className="status">
           <span>{palavras(cap?.html ?? '').toLocaleString('pt-BR')} palavras no capítulo · {total.toLocaleString('pt-BR')} no livro</span>
           <span>
@@ -222,6 +253,12 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
               aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />
           </div>
+        )}
+        {cap && (anterior || seguinte) && (
+          <nav className="virar">
+            {anterior ? <button onClick={() => virar(-1)}>← {anterior.titulo || 'Sem título'}</button> : <span />}
+            {seguinte ? <button onClick={() => virar(1)} title="Ou continue rolando">{seguinte.titulo || 'Sem título'} →</button> : <span />}
+          </nav>
         )}
       </div>
 
