@@ -91,6 +91,9 @@ export interface Config {
   provedor: 'demo' | 'externo'
   endpoint: string
   modelo: string
-  ia: 'local' | 'claude'
   iaModelo: string
+  /** nomes com ficha aparecem como links no manuscrito */
+  links: boolean
+  /** o autor já autorizou o envio do manuscrito à Strella */
+  iaAutorizada: boolean
 }

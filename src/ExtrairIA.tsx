@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react'
 import type { Livro } from './types'
 import { palavrasLivro, useApp } from './store'
 import { TRACOS } from './analise'
-import { aplicar, extrairLocal, extrairUniverso, gravarChaveClaude, lerChaveClaude, modelosLocais, type Extracao, type Selecao } from './extracao'
+import { aplicar, extrairLocal, extrairNuvem, modelosLocais, STRELLA, type Extracao, type Selecao } from './extracao'
 import { Modal } from './ui'
 
 export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose(): void }) {
   const { editarLivro, config, setConfig } = useApp()
-  const local = config.ia !== 'claude'
+  // Com o serviço da Strella publicado, a análise roda lá; sem ele, usa a IA instalada neste computador, se houver.
+  const local = !STRELLA
   const [modelos, setModelos] = useState<string[] | null | 'erro'>(null)
-  const [chave, setChave] = useState(lerChaveClaude())
-  const [autorizo, setAutorizo] = useState(false)
+  const [autorizo, setAutorizo] = useState(config.iaAutorizada)
   const [ocupado, setOcupado] = useState(false)
   const [progresso, setProgresso] = useState('')
   const [erro, setErro] = useState('')
@@ -23,17 +23,18 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     setModelos(null)
     modelosLocais().then(m => { setModelos(m); if (m.length && !m.includes(useApp.getState().config.iaModelo)) setConfig({ iaModelo: m[0] }) }).catch(() => setModelos('erro'))
   }
-  useEffect(() => { if (local) procurarOllama() }, [local])
+  useEffect(() => { if (local) procurarOllama() }, [])
   const prontoLocal = Array.isArray(modelos) && modelos.length > 0 && !!config.iaModelo
 
   async function rodar() {
     setOcupado(true)
+    if (!local) setConfig({ iaAutorizada: true })
     setErro('')
     setProgresso('')
     try {
       const r = local
         ? await extrairLocal(livro, config.iaModelo, (f, t) => setProgresso(`Trecho ${Math.min(f + 1, t)} de ${t}.`))
-        : await extrairUniverso(livro, chave.trim(), c => setProgresso(`${c.toLocaleString('pt-BR')} caracteres de fichas recebidos.`))
+        : await extrairNuvem(livro, c => setProgresso(`${c.toLocaleString('pt-BR')} caracteres de fichas escritos.`))
       setEx(r)
       setSel({ personagens: r.personagens.map(() => true), lugares: r.lugares.map(() => true), objetos: r.objetos.map(() => true), relacoes: true, cenas: true })
     } catch (e) {
@@ -55,7 +56,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
   const vazio = ex && !ex.personagens.length && !ex.lugares.length && !ex.objetos.length && !ex.cenas.length
 
   return (
-    <Modal titulo="Montar o universo com IA" onClose={onClose} largo={!!ex && !feito}>
+    <Modal titulo="Montar o universo com a Strella" onClose={onClose} largo={!!ex && !feito}>
       {feito ? (
         <>
           <p><strong>Universo atualizado.</strong> {feito.fichas} {feito.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.completadas} {feito.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.relacoes} {feito.relacoes === 1 ? 'relação' : 'relações'} e {feito.cenas} {feito.cenas === 1 ? 'cena' : 'cenas'} no enredo.</p>
@@ -64,8 +65,8 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
         </>
       ) : ex && sel ? (
         <>
-          <p className="dica">Revise o que a IA encontrou e desmarque o que não quiser. Características físicas trazem a citação do manuscrito; as que a IA não conseguiu citar literalmente entram como “escolha criativa” para você conferir.</p>
-          {vazio && <div className="aviso">A IA não encontrou personagens, lugares ou cenas neste texto.</div>}
+          <p className="dica">Revise o que a Strella encontrou e desmarque o que não quiser. Características físicas trazem a citação do manuscrito; as que ela não conseguiu citar literalmente entram como “escolha criativa” para você conferir.</p>
+          {vazio && <div className="aviso">A Strella não encontrou personagens, lugares ou cenas neste texto.</div>}
           <div className="extracao">
             <section>
               <h4>Personagens ({ex.personagens.length})</h4>
@@ -101,46 +102,27 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
         </>
       ) : (
         <>
-          <p>A IA lê o manuscrito e propõe as fichas de <strong>personagens</strong> (com aparência e a citação de origem), <strong>lugares</strong>, <strong>objetos</strong>, as <strong>relações</strong> entre personagens e as <strong>cenas</strong> principais. Você revisa tudo antes de gravar.</p>
-          <div className="chips">
-            <button className={local ? 'ativo' : ''} disabled={ocupado} onClick={() => setConfig({ ia: 'local' })}>Strella local (neste computador)</button>
-            <button className={!local ? 'ativo' : ''} disabled={ocupado} onClick={() => setConfig({ ia: 'claude' })}>Claude, com chave própria</button>
-          </div>
+          <p>A Strella lê o manuscrito e propõe as fichas de <strong>personagens</strong> (com aparência e a citação de origem), <strong>lugares</strong>, <strong>objetos</strong>, as <strong>relações</strong> entre personagens e as <strong>cenas</strong> principais. Você revisa tudo antes de gravar, e nada do que já escreveu nas fichas é substituído.</p>
           {local ? (
             <>
-              {modelos === null && <p className="dica">Procurando o Ollama neste computador…</p>}
-              {modelos === 'erro' && (
-                <div className="aviso">
-                  <strong>Ollama não encontrado.</strong> A IA local usa o Ollama, um programa gratuito que roda os modelos no seu computador. Instale-o em ollama.com, abra-o e baixe um modelo (por exemplo, no terminal: <code>ollama pull llama3.1:8b</code>). Depois clique em <button className="link" onClick={procurarOllama}>procurar de novo</button>.
-                  {!/^(localhost|127.0.0.1)$/.test(location.hostname) && <> Como você está usando o app pela internet, o Ollama também precisa autorizar este site: defina a variável de ambiente <code>OLLAMA_ORIGINS</code> com o valor <code>{location.origin}</code> e reinicie o Ollama.</>}
-                </div>
-              )}
-              {Array.isArray(modelos) && !modelos.length && <div className="aviso">O Ollama está aberto, mas sem nenhum modelo instalado. Baixe um (por exemplo: <code>ollama pull llama3.1:8b</code>) e clique em <button className="link" onClick={procurarOllama}>procurar de novo</button>.</div>}
-              {Array.isArray(modelos) && modelos.length > 0 && (
-                <label>Modelo instalado
-                  <select value={config.iaModelo} disabled={ocupado} onChange={e => setConfig({ iaModelo: e.target.value })}>{modelos.map(m => <option key={m}>{m}</option>)}</select>
-                </label>
-              )}
-              <p className="dica">O manuscrito é analisado capítulo por capítulo e <strong>não sai deste computador</strong>. Funciona sem internet. Modelos pequenos são mais rápidos, mas erram mais; revise com atenção.</p>
+              {modelos === null && <p className="dica">Preparando a Strella…</p>}
+              {(modelos === 'erro' || (Array.isArray(modelos) && !modelos.length)) && <div className="aviso"><strong>A Strella não está disponível agora.</strong> Tente de novo em instantes. <button className="link" onClick={procurarOllama}>Tentar de novo</button></div>}
+              {prontoLocal && <p className="dica">A análise é feita capítulo por capítulo, neste computador. Livros longos podem levar alguns minutos.</p>}
             </>
+          ) : config.iaAutorizada ? (
+            <p className="dica">O texto do livro é enviado à Strella apenas para montar estas fichas. Livros longos podem levar alguns minutos.</p>
           ) : (
-            <>
-              <label>Sua chave da API da Anthropic (Claude)
-                <input type="password" value={chave} autoComplete="off" placeholder="sk-ant-…" onChange={e => { setChave(e.target.value); gravarChaveClaude(e.target.value) }} />
-              </label>
-              <p className="dica">A chave fica só nesta aba do navegador e é usada apenas para este pedido. O uso é cobrado na sua conta da Anthropic.</p>
-              <label className="check autorizacao">
-                <input type="checkbox" checked={autorizo} onChange={e => setAutorizo(e.target.checked)} />
-                <span>Autorizo o envio do <strong>texto completo deste livro</strong> ({n.toLocaleString('pt-BR')} palavras, {livro.capitulos.length} {livro.capitulos.length === 1 ? 'capítulo' : 'capítulos'}) à API da Anthropic, somente para extrair estas informações. O tratamento do texto segue os termos da sua conta na Anthropic.</span>
-              </label>
-            </>
+            <label className="check autorizacao">
+              <input type="checkbox" checked={autorizo} onChange={e => setAutorizo(e.target.checked)} />
+              <span>Autorizo o envio do texto deste livro ({n.toLocaleString('pt-BR')} palavras) ao serviço de IA da Strella, somente para montar estas fichas. Não vou perguntar de novo.</span>
+            </label>
           )}
           {n === 0 && <div className="aviso">Este livro ainda não tem texto para analisar.</div>}
           {erro && <div className="aviso erro">{erro}</div>}
-          {ocupado && <p className="dica">Lendo o manuscrito… {progresso || 'livros longos podem levar alguns minutos.'}</p>}
+          {ocupado && <p className="dica">Lendo o manuscrito… {progresso}</p>}
           <div className="rodape">
             <button onClick={onClose}>{ocupado ? 'Fechar' : 'Agora não'}</button>
-            <button className="primario" disabled={ocupado || n === 0 || (local ? !prontoLocal : !autorizo || !chave.trim())} onClick={rodar}>{ocupado ? 'Analisando…' : 'Analisar manuscrito'}</button>
+            <button className="primario" disabled={ocupado || n === 0 || (local ? !prontoLocal : !autorizo)} onClick={rodar}>{ocupado ? 'Analisando…' : 'Analisar manuscrito'}</button>
           </div>
         </>
       )}

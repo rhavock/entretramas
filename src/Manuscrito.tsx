@@ -10,15 +10,17 @@ import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise
 import { FORMATOS, gerarPdf } from './exportar'
 import { Retrato } from './ui'
 
-interface Nomes { re: RegExp; mapa: Map<string, string> }
+interface Nomes { re: RegExp; mapa: Map<string, { id: string; tipo: Ficha['tipo'] }> }
 
+/** Nomes e apelidos de todas as fichas (personagens, lugares e objetos); personagens têm prioridade em nomes repetidos. */
 function indiceNomes(fichas: Ficha[]): Nomes | null {
-  const mapa = new Map<string, string>()
-  for (const f of fichas) if (f.tipo === 'personagem') for (const n of nomesDe(f)) mapa.set(n.toLowerCase(), f.id)
+  const mapa: Nomes['mapa'] = new Map()
+  for (const tipo of ['objeto', 'lugar', 'personagem'] as const)
+    for (const f of fichas) if (f.tipo === tipo) for (const n of nomesDe(f)) mapa.set(n.toLowerCase(), { id: f.id, tipo })
   return mapa.size ? { re: regexNomes([...mapa.keys()], 'giu'), mapa } : null
 }
 
-/** Sublinha os nomes dos personagens no texto (só visualmente) e avisa quando o autor clica em um. */
+/** Transforma em link (só visualmente, sem alterar o texto) cada nome que tem ficha, e avisa quando o autor clica em um. */
 function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: string, r: DOMRect) => void) {
   return Extension.create({
     name: 'refPersonagens',
@@ -32,13 +34,15 @@ function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: st
             state.doc.descendants((node, pos) => {
               if (!node.isText || !node.text) return
               n.re.lastIndex = 0
-              for (let m; (m = n.re.exec(node.text));)
-                decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: 'ref-personagem', 'data-ficha': n.mapa.get(m[0].toLowerCase())! }))
+              for (let m; (m = n.re.exec(node.text));) {
+                const f = n.mapa.get(m[0].toLowerCase())!
+                decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, { class: 'ref-ficha ref-' + f.tipo, 'data-ficha': f.id, title: 'Ver a ficha' }))
+              }
             })
             return DecorationSet.create(state.doc, decos)
           },
           handleClick(_v, _p, ev) {
-            const el = (ev.target as HTMLElement).closest?.('.ref-personagem') as HTMLElement | null
+            const el = (ev.target as HTMLElement).closest?.('.ref-ficha') as HTMLElement | null
             if (el?.dataset.ficha) aoClicar(el.dataset.ficha, el.getBoundingClientRect())
             return false
           },
@@ -70,6 +74,8 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   })
   useEffect(() => descarregar, [])
   useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
+  // os links são recalculados a cada transação; quando as fichas ou a opção mudam, força uma
+  useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
 
   return (
     <>
@@ -87,8 +93,10 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   )
 }
 
-export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void }) {
+export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
+  const links = useApp(s => s.config.links)
+  const setConfig = useApp(s => s.setConfig)
   const [capId, setCapId] = useState<string | undefined>(livro.capitulos[0]?.id)
   const [painel, setPainel] = useState<'fichas' | 'revisao' | null>('fichas')
   const [aberta, setAberta] = useState<string | null>(null)
@@ -96,7 +104,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: 
   const [formato, setFormato] = useState('14x21')
   const [paginas, setPaginas] = useState<number | null>(null)
   const cap = livro.capitulos.find(c => c.id === capId) ?? livro.capitulos[0]
-  const nomes = useMemo(() => indiceNomes(livro.fichas), [livro.fichas])
+  const nomes = useMemo(() => (links ? indiceNomes(livro.fichas) : null), [livro.fichas, links])
   const total = palavrasLivro(livro)
 
   // contagem de páginas no formato escolhido, usando o mesmo motor do PDF
@@ -147,6 +155,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: 
             <select value={formato} onChange={e => setFormato(e.target.value)} aria-label="Formato do livro">{Object.entries(FORMATOS).map(([k, f]) => <option key={k} value={k}>{f.nome}</option>)}</select>
           </span>
           <span className="direita">
+            <button className={links ? 'ativo' : ''} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
             {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
             {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
             <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
@@ -166,7 +175,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: 
       {!foco && painel === 'fichas' && (
         <aside className="lateral">
           <h4>Fichas para consulta</h4>
-          {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Os nomes dos personagens ficam sublinhados no texto: clique em um para ver o retrato.</p>}
+          {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
           {livro.fichas.map(f => (
             <div key={f.id} className="ficha-mini">
               <button onClick={() => setAberta(aberta === f.id ? null : f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={34} /><span>{f.nome}<small>{f.tipo}</small></span></button>
@@ -187,7 +196,12 @@ export default function Manuscrito({ livro, editavel, foco, setFoco }: { livro: 
       {balao && fichaBalao && (
         <div className="balao" style={{ left: balao.x, top: balao.y }} onClick={e => e.stopPropagation()}>
           <Retrato id={fichaBalao.retratoId} nome={fichaBalao.nome} tam={96} />
-          <div><strong>{fichaBalao.nome}</strong><Resumo f={fichaBalao} /></div>
+          <div>
+            <small className="tipo">{fichaBalao.tipo}</small>
+            <strong>{fichaBalao.nome}</strong>
+            <Resumo f={fichaBalao} />
+            <button className="link" onClick={() => abrirFicha(fichaBalao.id)}>Abrir a ficha completa →</button>
+          </div>
         </div>
       )}
     </div>

@@ -16,6 +16,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
   const [aba, setAba] = useState<(typeof ABAS)[number]>('Manuscrito')
   const [foco, setFoco] = useState(false)
   const [ia, setIa] = useState(!!extrair)
+  const [fichaInicial, setFichaInicial] = useState<string | undefined>()
   if (!livro) return <section className="pagina"><p>Livro não encontrado.</p></section>
   const editavel = podeEditar(sub, livros, id)
 
@@ -28,15 +29,15 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
           <div className="abas">
             {ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} onClick={() => setAba(a)}>{a}</button>)}
           </div>
-          {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, relações e cenas do manuscrito">✦ Universo com IA</button>}
+          {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, relações e cenas do manuscrito">✦ Montar universo</button>}
           <span className="salvo">{!editavel ? 'Modo leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
         </div>
       )}
       {!editavel && !foco && (
         <div className="aviso">Este livro está em modo leitura: o texto, as fichas e as imagens continuam disponíveis, e a exportação em DOCX segue liberada. <button className="link" onClick={() => ir({ nome: 'conta' })}>Ver planos</button></div>
       )}
-      {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} />}
-      {aba === 'Universo' && <Universo livro={livro} editavel={editavel} />}
+      {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} abrirFicha={f => { setFichaInicial(f); setFoco(false); setAba('Universo') }} />}
+      {aba === 'Universo' && <Universo livro={livro} editavel={editavel} inicial={fichaInicial} />}
       {aba === 'Enredo' && <Enredo livro={livro} editavel={editavel} />}
       {ia && editavel && <ExtrairIA livro={livro} onClose={() => setIa(false)} />}
       {aba === 'Exportar' && <Exportar livro={livro} editavel={editavel} />}

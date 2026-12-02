@@ -1,87 +1,44 @@
-import Anthropic from '@anthropic-ai/sdk'
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod'
 import { z } from 'zod'
 import type { Livro } from './types'
-import { textoDe, TRACOS } from './analise'
+import { textoDe } from './analise'
 import { uid } from './store'
+import { Esquema, SISTEMA, type Extracao } from './esquema'
 
-const CHAVE_SESSAO = 'entretramas:chave-claude'
-// Como a chave de imagens: só nesta aba, fora do IndexedDB e dos backups.
-export const lerChaveClaude = () => sessionStorage.getItem(CHAVE_SESSAO) ?? ''
-export const gravarChaveClaude = (k: string) => (k ? sessionStorage.setItem(CHAVE_SESSAO, k) : sessionStorage.removeItem(CHAVE_SESSAO))
-
-const CHAVES = TRACOS.map(t => t.chave) as [string, ...string[]]
-
-const Esquema = z.object({
-  genero: z.string().describe('Gênero literário provável, em poucas palavras. Vazio se não der para dizer.'),
-  personagens: z.array(z.object({
-    nome: z.string().describe('Nome principal, como aparece no texto.'),
-    apelidos: z.array(z.string()).describe('Outros nomes, apelidos e títulos usados para o mesmo personagem.'),
-    papel: z.string().describe('Papel na história: protagonista, antagonista, mentor, coadjuvante…'),
-    descricao: z.string().describe('Quem é, em uma ou duas frases, só com o que o texto sustenta.'),
-    tracos: z.array(z.object({
-      chave: z.enum(CHAVES),
-      valor: z.string().describe('A característica, curta. Ex.: "ruivos e longos".'),
-      trecho: z.string().describe('Citação literal e curta do manuscrito que sustenta a característica.'),
-    })).describe('Somente características físicas ditas no texto. Não invente nem deduza.'),
-  })),
-  lugares: z.array(z.object({ nome: z.string(), descricao: z.string() })),
-  objetos: z.array(z.object({ nome: z.string(), descricao: z.string() })).describe('Objetos com importância narrativa, não adereços de passagem.'),
-  relacoes: z.array(z.object({
-    a: z.string().describe('Nome principal de um personagem da lista.'),
-    b: z.string().describe('Nome principal de outro personagem da lista.'),
-    rotulo: z.string().describe('Relação de A para B, curta. Ex.: "irmã de", "mentor de".'),
-  })),
-  cenas: z.array(z.object({
-    titulo: z.string(),
-    resumo: z.string().describe('O que acontece, em uma ou duas frases.'),
-    virada: z.boolean().describe('Verdadeiro se for um ponto de virada do enredo.'),
-    quando: z.string().describe('Marcação de tempo dada pelo texto, se houver. Vazio se não houver.'),
-    capitulo: z.number().describe('Número do capítulo (como nos marcadores do manuscrito) em que a cena acontece.'),
-    personagens: z.array(z.string()).describe('Nomes principais dos personagens presentes.'),
-  })).describe('As cenas principais na ordem em que acontecem; de uma a quatro por capítulo.'),
-})
-
-export type Extracao = z.infer<typeof Esquema>
-
-const SISTEMA = `Você ajuda um autor de ficção a organizar o próprio livro no EntreTramas, uma oficina de escrita. A partir do manuscrito, você preenche as fichas do universo da história: personagens, lugares, objetos, relações e as cenas principais.
-
-O autor vai revisar tudo antes de gravar, e depois vai confiar nessas fichas para manter a coerência enquanto escreve. Por isso, registre apenas o que está no texto. Uma ficha com campo vazio é útil; uma ficha com um detalhe inventado engana o autor mais tarde. Características físicas só entram quando o manuscrito as afirma, sempre com a citação literal que as sustenta, copiada exatamente como está escrita.
-
-Quando o mesmo personagem aparece com nomes diferentes, reúna-os em uma ficha só, com os demais nomes como apelidos. Deixe de fora figurantes sem nome e sem papel na história. Escreva em português do Brasil, no registro do próprio autor.`
+export type { Extracao }
 
 export const textoDoLivro = (l: Livro) => l.capitulos.map((c, i) => `=== Capítulo ${i + 1}: ${c.titulo} ===\n${textoDe(c.html)}`).join('\n\n')
 
-/** Envia o texto do livro à API da Anthropic (com a chave do próprio autor) e devolve o universo extraído. */
-export async function extrairUniverso(livro: Livro, chave: string, aoAvancar?: (caracteres: number) => void): Promise<Extracao> {
-  // O app roda inteiro no navegador e a chave é do próprio usuário, digitada por ele nesta sessão.
-  const client = new Anthropic({ apiKey: chave, dangerouslyAllowBrowser: true })
+// ---------- Serviço da Strella: a chave do modelo fica no servidor, nunca no navegador ----------
+
+/** Endereço do serviço (pasta servico/), definido na publicação. Vazio = usa a IA deste computador, se houver. */
+export const STRELLA = ((import.meta.env.VITE_STRELLA_URL as string | undefined) ?? '').replace(/\/+$/, '')
+const MARCA_ERRO = '\u0000ERRO:'
+
+export async function extrairNuvem(livro: Livro, aoAvancar?: (caracteres: number) => void): Promise<Extracao> {
+  let resp: Response
   try {
-    const stream = client.beta.messages.stream({
-      model: 'claude-opus-5-5',
-      max_tokens: 64000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system: SISTEMA,
-      output_config: { effort: 'medium', format: betaZodOutputFormat(Esquema) },
-      messages: [{ role: 'user', content: `<manuscrito titulo="${livro.titulo}">\n${textoDoLivro(livro)}\n</manuscrito>\n\nExtraia o universo deste manuscrito.` }],
-    })
-    let n = 0
-    stream.on('text', t => { n += t.length; aoAvancar?.(n) })
-    const msg = await stream.finalMessage()
-    if (msg.stop_reason === 'refusal') throw new Error('A IA recusou este pedido. Nada foi alterado no livro.')
-    if (msg.stop_reason === 'max_tokens') throw new Error('A resposta ficou longa demais e foi cortada. Tente com menos capítulos por vez.')
-    const texto = msg.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).join('')
-    return Esquema.parse(JSON.parse(texto))
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('A chave de API foi recusada. Confira se ela está correta e ativa.')
-    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('Esta chave não tem permissão para usar o modelo.')
-    if (e instanceof Anthropic.RateLimitError) throw new Error('Limite de uso da sua conta na API atingido. Aguarde um pouco e tente de novo.')
-    if (e instanceof Anthropic.BadRequestError) throw new Error('A API não aceitou o pedido (o manuscrito pode ser grande demais): ' + e.message)
-    if (e instanceof Anthropic.APIConnectionError) throw new Error('Não foi possível conectar à API. Verifique a internet.')
-    if (e instanceof Anthropic.APIError) throw new Error(`A API respondeu com erro ${e.status ?? ''}. Tente de novo em instantes.`)
-    if (e instanceof SyntaxError || e instanceof z.ZodError) throw new Error('A resposta da IA veio em formato inesperado. Tente de novo.')
-    throw e
+    resp = await fetch(STRELLA + '/extrair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titulo: livro.titulo, texto: textoDoLivro(livro) }) })
+  } catch {
+    throw new Error('Não foi possível falar com a Strella. Verifique a internet e tente de novo.')
+  }
+  if (resp.status === 429) throw new Error('Muitas análises em pouco tempo. Aguarde um minuto e tente de novo.')
+  if (resp.status === 413) throw new Error('Este manuscrito é grande demais para uma análise só.')
+  if (!resp.ok || !resp.body) throw new Error('A Strella está indisponível no momento. Tente de novo em instantes.')
+  // a resposta chega aos poucos; um erro no meio do caminho vem marcado no fim
+  const leitor = resp.body.getReader(), dec = new TextDecoder()
+  let tudo = ''
+  for (;;) {
+    const { done, value } = await leitor.read()
+    if (done) break
+    tudo += dec.decode(value, { stream: true })
+    aoAvancar?.(tudo.length)
+  }
+  const e = tudo.indexOf(MARCA_ERRO)
+  if (e >= 0) throw new Error(tudo.slice(e + MARCA_ERRO.length) || 'A Strella não conseguiu concluir a análise.')
+  try {
+    return Esquema.parse(JSON.parse(tudo))
+  } catch {
+    throw new Error('A análise veio incompleta. Tente de novo.')
   }
 }
 

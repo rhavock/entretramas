@@ -9,9 +9,9 @@ import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
 const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
 const ORIGEM = { manuscrito: 'Do manuscrito', autor: 'Definido pelo autor', criativa: 'Escolha criativa' }
 
-export default function Universo({ livro, editavel }: { livro: Livro; editavel: boolean }) {
+export default function Universo({ livro, editavel, inicial }: { livro: Livro; editavel: boolean; inicial?: string }) {
   const editarLivro = useApp(s => s.editarLivro)
-  const [sel, setSel] = useState<string | null>(livro.fichas[0]?.id ?? null)
+  const [sel, setSel] = useState<string | null>((livro.fichas.find(f => f.id === inicial) ?? livro.fichas[0])?.id ?? null)
   const [galeria, setGaleria] = useState(false)
   const ficha = livro.fichas.find(f => f.id === sel)
 

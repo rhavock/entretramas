@@ -116,7 +116,10 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .texto .ProseMirror { outline: none; font: 400 17.5px/1.72 var(--leitura); min-height: 520px; color: #241c17; }
 .texto p { margin: 0; text-indent: 1.7em; text-align: justify; hyphens: auto; } .texto h2 + p, .texto p:first-child { text-indent: 0; }
 .texto h2 { font: 600 24px var(--titulo); margin: 1.6em 0 .6em; text-align: center; }
-.ref-personagem { border-bottom: 1px dotted var(--ouro); cursor: pointer; }
+.ref-ficha { color: var(--vinho, #6b1f2a); border-bottom: 1px solid var(--ouro); cursor: pointer; } .ref-ficha:hover { background: rgba(176,141,87,.18); }
+.ref-lugar, .ref-objeto { border-bottom-style: dotted; }
+.balao .tipo { display: block; text-transform: uppercase; letter-spacing: .08em; font-size: 11px; color: var(--suave); }
+.balao .link { margin-top: 8px; }
 .foco .mesa, .foco .status { background: #1d1714; } .foco .status { color: #9c8c78; } .foco .status button { color: #c9bba3; border-color: #4a3d33; } .foco .status select { color: #c9bba3; }
 .foco .folha { box-shadow: 0 0 80px rgba(0,0,0,.5); }
 .lateral { width: 300px; background: var(--papel); border-left: 1px solid var(--borda); padding: 20px 16px; overflow: auto; flex-shrink: 0; }

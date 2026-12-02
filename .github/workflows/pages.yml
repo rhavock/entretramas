@@ -21,6 +21,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_STRELLA_URL: ${{ vars.STRELLA_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
