@@ -5,6 +5,7 @@ import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, u
 import { nomeFonte, paginaDe } from './pagina'
 import { docxSobreOriginal } from './docxSaida'
 import type { Original } from './docx'
+import { capaJpeg } from './capa'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; br?: boolean }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number }
@@ -112,13 +113,19 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `<h1>${xml(c.titulo)}</h1>`) + corpo))
   })
+  // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
+  const capa = livro.capa ? await capaJpeg(livro).catch(() => null) : null
+  if (capa) {
+    zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
+    zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
+  }
   zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
-<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo)}</dc:title><dc:creator>${xml(livro.autor || 'Autor')}</dc:creator><dc:language>pt-BR</dc:language><meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
-<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="estilo.css" media-type="text/css"/>${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
-<spine>${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo)}</dc:title><dc:creator>${xml(livro.autor || 'Autor')}</dc:creator><dc:language>pt-BR</dc:language>${capa ? '<meta name="cover" content="capa-img"/>' : ''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="estilo.css" media-type="text/css"/>${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<spine>${capa ? '<itemref idref="capa"/>' : ''}${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
 </package>`)
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' })
 }
@@ -128,6 +135,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
 export async function gerarBackup(livro: Livro): Promise<Blob> {
   const imagens: Record<string, string> = {}
   for (const i of livro.imagens) { const d = await carregarImagem(i.id); if (d) imagens[i.id] = d }
+  if (livro.capa?.imagemId) { const d = await carregarImagem(livro.capa.imagemId); if (d) imagens[livro.capa.imagemId] = d }
   const docx = await carregarDocx<Original>(livro.id)
   const base64 = (b: ArrayBuffer) => { let s = ''; const v = new Uint8Array(b); for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
   return new Blob([JSON.stringify({ formato: 'entretramas.autor', versao: 1, livro, imagens, docx: docx ? { ...docx, bytes: base64(docx.bytes) } : undefined })], { type: 'application/json' })
@@ -146,6 +154,10 @@ export async function lerBackup(arquivo: File): Promise<Livro> {
     const d = dados.imagens?.[img.id]
     if (d) await salvarImagem(novo, d)
     img.id = novo
+  }
+  if (livro.capa?.imagemId) {
+    const d = dados.imagens?.[livro.capa.imagemId]
+    if (d) { livro.capa.imagemId = uid(); await salvarImagem(livro.capa.imagemId, d) } else delete livro.capa.imagemId
   }
   livro.imagens.forEach(i => { if (i.refId) i.refId = troca.get(i.refId) })
   livro.fichas.forEach(f => { if (f.retratoId) f.retratoId = troca.get(f.retratoId) })

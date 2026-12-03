@@ -28,7 +28,9 @@ let timer: ReturnType<typeof setTimeout> | undefined
 function agendar() {
   clearTimeout(timer)
   timer = setTimeout(async () => {
-    const { livros, sub, config } = useApp.getState()
+    const { livros, sub, config, pronto } = useApp.getState()
+    // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
+    if (!pronto) return
     try {
       await set(CHAVE, { livros, sub, config })
       useApp.setState({ salvoEm: Date.now(), erro: null })
@@ -73,6 +75,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     livro?.imagens.forEach(i => apagarImagem(i.id))
+    if (livro?.capa?.imagemId) void apagarImagem(livro.capa.imagemId)
     void apagarDocx(id)
     setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
     agendar()
@@ -126,3 +129,6 @@ export const palavras = (html: string) => {
   return t ? t.split(/\s+/).length : 0
 }
 export const palavrasLivro = (l: Livro) => l.capitulos.reduce((n, c) => n + palavras(c.html), 0)
+
+// Em desenvolvimento, mudar este arquivo recarrega a página inteira: uma segunda cópia do estado, vazia, não pode conviver com a primeira.
+if (import.meta.hot) import.meta.hot.accept(() => location.reload())

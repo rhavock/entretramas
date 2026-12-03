@@ -1,11 +1,33 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { palavrasLivro, salvarDocx, useApp } from './store'
 import { PAGINA_PADRAO } from './pagina'
 import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
 import { lerBackup } from './exportar'
 import { importarDocx } from './docx'
 import { Modal } from './ui'
+import { capaMiniatura } from './capa'
+import type { Livro } from './types'
 import type { Tela } from './App'
+
+const miniaturas = new Map<string, string>()
+/** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
+function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
+  const chave = livro.capa ? JSON.stringify([livro.id, livro.capa, livro.titulo, livro.autor, livro.pagina?.largura, livro.pagina?.altura]) : ''
+  const [src, setSrc] = useState(miniaturas.get(chave))
+  useEffect(() => {
+    if (!chave || miniaturas.has(chave)) return setSrc(miniaturas.get(chave))
+    let vivo = true
+    void capaMiniatura(livro).then(d => { miniaturas.set(chave, d); if (vivo) setSrc(d) }).catch(() => {})
+    return () => { vivo = false }
+  }, [chave])
+  if (src) return <button className="capa com-arte" onClick={abrir} aria-label={`${livro.titulo}, de ${livro.autor}`}><img src={src} alt="" /></button>
+  return (
+    <button className="capa" style={{ background: livro.cor }} onClick={abrir}>
+      <strong>{livro.titulo}</strong>
+      <span>{livro.autor}</span>
+    </button>
+  )
+}
 
 export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const { livros, sub, criarLivro, inserirLivro, excluirLivro } = useApp()
@@ -61,10 +83,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           const editavel = podeEditar(sub, livros, l.id)
           return (
             <article key={l.id} className="livro">
-              <button className="capa" style={{ background: l.cor }} onClick={() => ir({ nome: 'livro', id: l.id })}>
-                <strong>{l.titulo}</strong>
-                <span>{l.autor}</span>
-              </button>
+              <CapaEstante livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />
               <div className="progresso" title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
               <p className="meta">
                 {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap.

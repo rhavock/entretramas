@@ -95,6 +95,32 @@ export interface Relacao {
   rotulo: string
 }
 
+export interface Capa {
+  modelo: 'classica' | 'faixa' | 'moderna'
+  fundo: string
+  tinta: string
+  destaque: string
+  fonte: string
+  subtitulo: string
+  /** texto da contracapa */
+  sinopse: string
+  sobre: string
+  editora: string
+  /** arte: imagem enviada pelo autor ou escolhida na galeria do livro */
+  imagemId?: string
+  /** a arte cobre a primeira capa, a capa aberta inteira, ou fica em uma janela */
+  imagemEm: 'capa' | 'aberta' | 'janela'
+  /** véu escuro sobre a arte, em %, para o título ler bem */
+  escurecer: number
+  papel: string
+  /** espessura do papel por página, em mm */
+  mmPorPagina: number
+  /** número de páginas informado pelo autor; 0 = usar a contagem do miolo */
+  paginas: number
+  /** reservar a área branca do código de barras na contracapa */
+  barras: boolean
+}
+
 export interface Livro {
   id: string
   titulo: string
@@ -110,6 +136,7 @@ export interface Livro {
   relacoes: Relacao[]
   imagens: Imagem[]
   pagina?: Pagina
+  capa?: Capa
   /** nome do DOCX de origem; o arquivo fica guardado à parte, intacto */
   docx?: string
 }

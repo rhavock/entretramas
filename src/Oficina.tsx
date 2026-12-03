@@ -4,11 +4,12 @@ import { podeEditar } from './planos'
 import Manuscrito from './Manuscrito'
 import Universo from './Universo'
 import Enredo from './Enredo'
+import Capa from './TelaCapa'
 import Exportar from './TelaExportar'
 import ExtrairIA from './ExtrairIA'
 import type { Tela } from './App'
 
-const ABAS = ['Manuscrito', 'Universo', 'Enredo', 'Exportar'] as const
+const ABAS = ['Manuscrito', 'Universo', 'Enredo', 'Capa', 'Exportar'] as const
 
 export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): void; extrair?: boolean }) {
   const { livros, sub, editarLivro, salvoEm } = useApp()
@@ -39,6 +40,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
       {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} abrirFicha={f => { setFichaInicial(f); setFoco(false); setAba('Universo') }} />}
       {aba === 'Universo' && <Universo livro={livro} editavel={editavel} inicial={fichaInicial} />}
       {aba === 'Enredo' && <Enredo livro={livro} editavel={editavel} />}
+      {aba === 'Capa' && <Capa livro={livro} editavel={editavel} />}
       {ia && editavel && <ExtrairIA livro={livro} onClose={() => setIa(false)} />}
       {aba === 'Exportar' && <Exportar livro={livro} editavel={editavel} />}
     </section>
