@@ -2,7 +2,7 @@
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { geoDe, nomeFonte, numeroDe, paginaDe } from './pagina'
+import { geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe } from './pagina'
 import { paginar } from './paginar'
 import { medirLivro, montar } from './medir'
 
@@ -118,7 +118,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
 
   for (let c = 0; c < livro.capitulos.length; c++) {
     const cap = livro.capitulos[c], med = medida.caps[c]
-    const { folha, raiz, desmontar } = montar(cap, pg)
+    const { folha, raiz, desmontar } = montar(cap, pg, numeroCap(livro, cap.id))
     try {
       const { tops } = paginar(raiz, g.util, med.inicio)
       const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
@@ -195,8 +195,15 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
       }
 
       // separadores de cena, imagens e bordas de tabela
+      // ornamento da abertura: o mesmo desenho da tela, em vetor
+      const ornamento = (id: string, r: { left: number; top: number; width: number }, yMeio: number) => {
+        const d = ponto(r.left, r.top, qual(yMeio - cy))
+        d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: preto, borderWidth: 0 })
+      }
+      for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2) }
       for (const hr of raiz.querySelectorAll('hr:not([data-quebra])')) {
         const r = hr.getBoundingClientRect()
+        if (ORNAMENTOS[pg.abertura.separador]) { ornamento(pg.abertura.separador, { left: (r.left + r.right) / 2 - ORN_W / 2, top: (r.top + r.bottom) / 2 - ORN_H / 2, width: ORN_W }, (r.top + r.bottom) / 2); continue }
         const { f } = await fonte(pg.fonte, false, false)
         const size = pg.tamanho, s = '* * *'
         const d = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, qual((r.top + r.bottom) / 2 - cy))

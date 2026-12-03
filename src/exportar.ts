@@ -2,7 +2,7 @@ import { AlignmentType, Document, Footer, Header, HeadingLevel, LineRuleType, Nu
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
-import { nomeFonte, paginaDe } from './pagina'
+import { nomeFonte, numeroCap, paginaDe } from './pagina'
 import { docxSobreOriginal } from './docxSaida'
 import type { Original } from './docx'
 import { capaJpeg } from './capa'
@@ -108,10 +108,22 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
   zip.file('META-INF/container.xml', `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
   const ser = new XMLSerializer()
   const pagina = (titulo: string, corpo: string) => `<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR"><head><meta charset="utf-8"/><title>${xml(titulo)}</title><link rel="stylesheet" type="text/css" href="estilo.css"/></head><body>${corpo}</body></html>`
+  // imagens do texto viram arquivos do e-book (leitores e lojas recusam imagem embutida no próprio texto)
+  const figuras: { nome: string; tipo: string }[] = []
+  const comRotulo = paginaDe(livro).abertura.numero
   livro.capitulos.forEach((c, i) => {
     const d = new DOMParser().parseFromString(c.html, 'text/html')
+    for (const img of d.querySelectorAll('img')) {
+      const m = (img.getAttribute('src') ?? '').match(/^data:(image\/(png|jpe?g|gif|webp|svg\+xml));base64,(.+)$/i)
+      if (!m) continue
+      const nome = `img${figuras.length + 1}.${m[2].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg')}`
+      zip.file('OEBPS/' + nome, m[3], { base64: true })
+      figuras.push({ nome, tipo: m[1].toLowerCase() })
+      img.setAttribute('src', nome)
+      if (!img.hasAttribute('alt')) img.setAttribute('alt', '')
+    }
     const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
-    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `<h1>${xml(c.titulo)}</h1>`) + corpo))
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1>${xml(c.titulo)}</h1>`) + corpo))
   })
   // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
   const capa = livro.capa ? await capaJpeg(livro).catch(() => null) : null
@@ -119,12 +131,12 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
     zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
   }
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo)}</dc:title><dc:creator>${xml(livro.autor || 'Autor')}</dc:creator><dc:language>pt-BR</dc:language>${capa ? '<meta name="cover" content="capa-img"/>' : ''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
-<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="estilo.css" media-type="text/css"/>${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="estilo.css" media-type="text/css"/>${figuras.map((f, i) => `<item id="fig${i + 1}" href="${f.nome}" media-type="${f.tipo}"/>`).join('')}${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
 <spine>${capa ? '<itemref idref="capa"/>' : ''}${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
 </package>`)
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip' })

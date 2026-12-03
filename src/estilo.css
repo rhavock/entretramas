@@ -121,15 +121,15 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .folha { position: relative; margin: 12px auto 0; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 12px 30px -10px rgba(42,33,28,.28); }
 .medicao { position: absolute; left: -30000px; top: 0; visibility: hidden; pointer-events: none; }
 .pg-topo { position: absolute; left: 0; right: 0; top: 0; }
-.cabeca-cap { height: 118px; overflow: hidden; text-align: center; }
+.cabeca-cap { height: 118px; overflow: hidden; text-align: center; box-sizing: border-box; } .rotulo-cap { height: 26px; padding-top: 10px; box-sizing: border-box; font: 500 12px/16px var(--titulo); color: var(--tinta); white-space: nowrap; }
 .cabeca-cap .titulo-cap { display: block; width: 100%; height: 56px; margin: 0; padding: 18px 0 0; border: 0; background: none; font: 600 26px/1.2 var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cabeca-cap .ornamento { margin: 4px 0 0; text-align: center; color: var(--ouro); font-size: 18px; line-height: 1; }
+.cabeca-cap .ornamento { margin: 4px 0 0; height: 18px; text-align: center; color: var(--tinta); line-height: 1; } .cabeca-cap .ornamento svg { display: inline-block; vertical-align: top; }
 .texto .ProseMirror { outline: none; font-family: var(--pg-fonte); font-size: var(--pg-tam); line-height: var(--pg-entre); font-weight: 400; color: #1d1814; white-space: break-spaces; overflow-wrap: break-word; tab-size: 1.27cm; -moz-tab-size: 1.27cm; font-variant-ligatures: none; }
 .texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: manual; }
 .texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child, .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
 .texto h2, .texto h3 { margin: 0; font-family: inherit; font-weight: 700; line-height: 1.25; text-align: center; color: inherit; }
 .texto h2 { font-size: 1.45em; padding: 1.1em 0 .5em; } .texto h3 { font-size: 1.2em; padding: .9em 0 .4em; }
-.texto hr { border: 0; height: auto; margin: 0; padding: .9em 0; text-align: center; line-height: 1; color: inherit; } .texto hr::after { content: '* * *'; }
+.texto hr { border: 0; height: auto; margin: 0; padding: .9em 0; text-align: center; line-height: 1; color: inherit; } .texto hr::after { content: var(--pg-sep-txt, '* * *'); display: inline-block; min-width: var(--pg-sep-w, 0); height: var(--pg-sep-h, auto); background: var(--pg-sep-img, none) center / contain no-repeat; vertical-align: top; }
 .texto hr[data-quebra] { height: 14px; padding: 0; margin: 6px 0 0; border-top: 1px dashed var(--borda-forte); color: var(--suave); } .texto hr[data-quebra]::after { content: 'quebra de página'; font: 9px/1 var(--ui); letter-spacing: .1em; text-transform: uppercase; position: relative; top: -8px; background: var(--papel); padding: 0 8px; }
 .texto img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .texto div[data-tabela] { padding: .4em 0; } .texto table { border-collapse: collapse; margin: 0 auto; font-size: .92em; } .texto td, .texto th { border: 1px solid #8a8076; padding: 2px 6px; vertical-align: top; text-align: left; text-indent: 0; }
@@ -238,3 +238,5 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .revisor { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--borda); } .revisor h4 { margin: 0 0 6px; } .revisor > button { margin-top: 10px; } .revisor .autorizacao { margin: 8px 0; }
 .correcao .trecho-de { width: 100%; } .correcao strong { display: block; } .correcao .trecho-de { display: block; border: 0; background: none; padding: 2px 0; text-align: left; font: 13px/1.45 var(--leitura); color: var(--suave); cursor: pointer; white-space: normal; }
 .correcao ins { display: block; text-decoration: none; font: 13px/1.45 var(--leitura); color: #2f5d3a; } .correcao small { display: block; color: var(--suave); margin-top: 3px; } .correcao .botoes { display: flex; gap: 6px; margin-top: 6px; } .correcao .botoes button { padding: 2px 10px; font-size: 12px; }
+
+.texto hr[data-quebra]::after { background: none; min-width: 0; height: auto; }

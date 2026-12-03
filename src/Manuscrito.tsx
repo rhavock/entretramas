@@ -9,7 +9,7 @@ import type { Capitulo, Ficha, Livro, Pagina } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
-import { CABECA, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroDe, paginaDe, PX_CM, TAMANHOS } from './pagina'
+import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, TAMANHOS } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { medirLivro, type MedidaCap } from './medir'
 import { Modal, Retrato } from './ui'
@@ -61,6 +61,20 @@ interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | nul
 
 const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
 
+/** Imagem para o miolo: reduzida a no máximo 1.800 px (cerca de 300 dpi na largura de uma página), em JPEG ou PNG. */
+async function imagemDoTexto(f: File): Promise<string> {
+  const url = URL.createObjectURL(f)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = url })
+    const k = Math.min(1, 1800 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * k)
+    c.height = Math.round(img.height * k)
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    return f.type === 'image/png' ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9)
+  } finally { URL.revokeObjectURL(url) }
+}
+
 function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar }: {
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
   aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void; aoCriar?(e: TEditor | null): void
@@ -74,6 +88,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const pendente = useRef<{ t: ReturnType<typeof setTimeout>; html: string } | null>(null)
   const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
   const [pincel, setPincel] = useState<Copiado | null>(null)
+  const refImagem = useRef<HTMLInputElement>(null)
 
   const editor = useEditor({
     extensions: [...extensoes(), Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
@@ -195,6 +210,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <span className="sep" />
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
+        <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
+        <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { alert('Não foi possível abrir esta imagem.') } }} />
         <button className={pincel ? 'ativo' : ''} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
         <span className="sep" />
         <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer (Ctrl+Z)">↶</button>
@@ -255,6 +272,20 @@ function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
         </div>
         <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
         <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
+        <h4>Abertura dos capítulos</h4>
+        <div className="grade">
+          <label>Posição do título
+            <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
+          </label>
+          <label>Ornamento sob o título
+            <select value={ORNAMENTOS[pg.abertura.ornamento] ? pg.abertura.ornamento : 'nenhum'} onChange={e => mudar({ abertura: { ...pg.abertura, ornamento: e.target.value } })}>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}<option value="nenhum">Nenhum</option></select>
+          </label>
+          <label>Separador de cena
+            <select value={ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
+          </label>
+        </div>
+        <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
+        <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
         <h4>Numeração das páginas</h4>
         <label className="check"><input type="checkbox" checked={pg.num.ativa} onChange={e => mudarNum({ ativa: e.target.checked })} /> Numerar as páginas</label>
         {pg.num.ativa && (
@@ -323,7 +354,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const anterior = livro.capitulos[indice - 1], seguinte = livro.capitulos[indice + 1]
   const med = medida?.caps[indice]
   const primeira = med?.pagina ?? 1
-  const inicio = med?.inicio ?? (cap?.avulsa ? 0 : CABECA)
+  const inicio = med?.inicio ?? (cap?.avulsa ? 0 : cabecaDe(pg))
 
   // ----- páginas: qual está à vista, ir para outra -----
   const cabecas = () => [...(folha.current?.querySelectorAll<HTMLElement>('.pg-quebra:not(.final) .pg-cabeca') ?? [])]
@@ -455,9 +486,10 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           <div className="folha paginada" ref={folha} style={{ ...estiloFolha(pg), zoom }}>
             <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + pg.num.alinha} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
             {!cap.avulsa && (
-              <div className="cabeca-cap">
+              <div className="cabeca-cap" style={{ height: cabecaDe(pg), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
+                {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
                 <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
-                <div className="ornamento" aria-hidden="true">❦</div>
+                <div className="ornamento" aria-hidden="true">{ORNAMENTOS[pg.abertura.ornamento] && <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H}><path d={ORNAMENTOS[pg.abertura.ornamento].d} fill="currentColor" /></svg>}</div>
               </div>
             )}
             <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}

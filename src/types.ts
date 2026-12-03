@@ -65,6 +65,17 @@ export interface Pagina {
   depois: number
   /** cada capítulo começa em uma página nova */
   capNova: boolean
+  /** como cada capítulo abre */
+  abertura: {
+    /** o título fica no alto da página ou desce para perto de um terço dela */
+    altura: 'alto' | 'terco'
+    /** mostra "Capítulo N" acima do título */
+    numero: boolean
+    /** ornamento sob o título */
+    ornamento: string
+    /** separador de cena: 'asteriscos' ou um ornamento */
+    separador: string
+  }
   num: {
     ativa: boolean
     onde: 'cabecalho' | 'rodape'

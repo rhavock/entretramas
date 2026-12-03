@@ -1,7 +1,7 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import type { Capitulo, Livro, Pagina } from './types'
-import { CABECA, chavePagina, estiloFolha, geoDe, paginaDe } from './pagina'
+import { cabecaDe, chavePagina, estiloFolha, geoDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, rotuloCap } from './pagina'
 import { paginar } from './paginar'
 
 /** Parágrafos vazios precisam de uma linha para ocupar altura, como no editor. */
@@ -19,7 +19,22 @@ function sanear(html: string): DocumentFragment {
   return f
 }
 
-export function montar(cap: Capitulo, pg: Pagina) {
+/** Abertura do capítulo: "Capítulo N" (opcional), título e ornamento. A mesma na medição e no PDF; a tela desenha igual. */
+export function ornamentoSvg(id: string) {
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${ORN_W} ${ORN_H}`)
+  svg.setAttribute('width', String(ORN_W))
+  svg.setAttribute('height', String(ORN_H))
+  svg.dataset.orn = id
+  const p = document.createElementNS(NS, 'path')
+  p.setAttribute('d', ORNAMENTOS[id].d)
+  p.setAttribute('fill', 'currentColor')
+  svg.append(p)
+  return svg
+}
+
+export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const host = document.createElement('div')
   host.className = 'medicao'
   const folha = document.createElement('div')
@@ -31,13 +46,15 @@ export function montar(cap: Capitulo, pg: Pagina) {
   if (!cap.avulsa) {
     const cabeca = document.createElement('div')
     cabeca.className = 'cabeca-cap'
+    cabeca.style.height = cabecaDe(pg) + 'px'
+    cabeca.style.paddingTop = cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) + 'px'
+    if (pg.abertura.numero) { const r = document.createElement('div'); r.className = 'rotulo-cap'; r.textContent = rotuloCap(numero); cabeca.append(r) }
     const t = document.createElement('div')
     t.className = 'titulo-cap'
     t.textContent = cap.titulo
     const o = document.createElement('div')
     o.className = 'ornamento'
-    o.dataset.semPdf = ''
-    o.textContent = '❦'
+    if (ORNAMENTOS[pg.abertura.ornamento]) o.append(ornamentoSvg(pg.abertura.ornamento))
     cabeca.append(t, o)
     folha.append(cabeca)
   }
@@ -81,8 +98,8 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
   let prox = 1, usado = 0, antAvulsa = true
   for (const cap of livro.capitulos) {
     if (!vivo()) return null
-    const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= CABECA + 90
-    const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : CABECA)
+    const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg) + 90
+    const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg))
     const chave = [base, inicio, cap.html].join('\u0001')
     let m = memo.get(chave)
     if (!m) {
