@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { palavrasLivro, useApp } from './store'
+import { palavrasLivro, salvarDocx, useApp } from './store'
+import { PAGINA_PADRAO } from './pagina'
 import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
 import { lerBackup } from './exportar'
 import { importarDocx } from './docx'
@@ -23,8 +24,9 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     if (!f) return
     setMsg('Importando manuscrito…')
     try {
-      const { capitulos } = await importarDocx(f)
-      const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos })
+      const { capitulos, pagina, original } = await importarDocx(f, f.name)
+      const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos, pagina: { ...PAGINA_PADRAO, ...pagina }, docx: f.name })
+      await salvarDocx(id, original)
       setMsg('')
       ir({ nome: 'livro', id, extrair: true })
     } catch (e) { setMsg('Não foi possível importar: ' + (e as Error).message) }

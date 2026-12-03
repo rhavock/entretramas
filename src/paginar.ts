@@ -1,0 +1,209 @@
+// Paginação visual: mede o texto já diagramado e decide onde cada página termina.
+// Nada é inserido no conteúdo: as páginas são derivadas do texto e da configuração a cada mudança.
+import { Extension } from '@tiptap/core'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { VAO, type Geo } from './pagina'
+
+export interface Quebra {
+  el: HTMLElement
+  /** antes do bloco, depois dele (quebra manual) ou no começo de uma linha do parágrafo */
+  tipo: 'antes' | 'depois' | 'linha'
+  /** topo, na tela, da linha que abre a página nova (só para 'linha') */
+  vivo: number
+  /** espaço que sobrou em branco no pé da página que termina */
+  resto: number
+}
+export interface Resultado {
+  quebras: Quebra[]
+  /** onde cada página começa, em px a partir do topo do texto */
+  tops: number[]
+  paginas: number
+  /** espaço em branco no pé da última página */
+  restoFinal: number
+}
+
+const FORA = '.pg-quebra, .ProseMirror-gapcursor, .ProseMirror-separator, .ProseMirror-trailingBreak'
+
+/**
+ * Distribui os blocos de `raiz` em páginas de altura útil `util`.
+ * `inicio` é o quanto da primeira página já está ocupado (título do capítulo, fim do capítulo anterior).
+ * Funciona tanto no editor (descontando as faixas de quebra já desenhadas) quanto em uma cópia estática.
+ */
+export function paginar(raiz: HTMLElement, util: number, inicio = 0): Resultado {
+  const caixa = raiz.getBoundingClientRect()
+  const escala = raiz.offsetWidth ? caixa.width / raiz.offsetWidth : 1
+  const faixas = [...raiz.querySelectorAll<HTMLElement>('.pg-quebra')].map(w => { const r = w.getBoundingClientRect(); return { top: r.top, h: r.height } }).sort((a, b) => a.top - b.top)
+  /** posição "natural": como se nenhuma faixa de quebra estivesse desenhada */
+  const nat = (y: number) => { let s = 0; for (const f of faixas) { if (f.top < y - 0.5) s += f.h; else break } return (y - s - caixa.top) / escala }
+
+  let T = -inicio
+  const quebras: Quebra[] = [], tops = [T]
+  const fim = () => T + util + 0.5
+  const quebrar = (el: HTMLElement, tipo: Quebra['tipo'], y: number, vivo = 0) => { quebras.push({ el, tipo, vivo, resto: Math.max(0, T + util - y) }); T = y; tops.push(y) }
+
+  const linhas = (b: HTMLElement) => {
+    const cs = getComputedStyle(b)
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2
+    const rs: { t: number; b: number }[] = []
+    const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT)
+    const faixa = document.createRange()
+    for (let n; (n = tw.nextNode());) {
+      if (n.parentElement?.closest('.pg-quebra')) continue
+      faixa.selectNodeContents(n)
+      for (const r of faixa.getClientRects()) if (r.height > 0) rs.push({ t: r.top, b: r.bottom })
+    }
+    rs.sort((x, y) => x.t - y.t)
+    const grupos: { t: number; b: number }[] = []
+    for (const r of rs) {
+      const g = grupos.at(-1)
+      if (g && r.t < g.b - Math.min(r.b - r.t, g.b - g.t) / 2) g.b = Math.max(g.b, r.b)
+      else grupos.push({ ...r })
+    }
+    return grupos.map(g => { const c = nat((g.t + g.b) / 2), h = Math.max(lh, (g.b - g.t) / escala); return { top: c - h / 2, bottom: c + h / 2, vivo: g.t } })
+  }
+
+  const filhos = ([...raiz.children] as HTMLElement[]).filter(e => !e.matches(FORA))
+  let ultimo = 0
+  filhos.forEach((b, i) => {
+    const r = b.getBoundingClientRect()
+    const top = nat(r.top), bottom = nat(r.bottom)
+    ultimo = bottom
+    if (b.matches('hr[data-quebra]')) { quebrar(b, 'depois', bottom); return }
+    if (bottom <= fim()) {
+      // um título não fica sozinho no pé da página: vai junto com o parágrafo que o segue
+      const prox = filhos[i + 1]
+      if (/^H\d$/.test(b.tagName) && top > T + 0.5 && prox && !prox.matches('hr')) {
+        const l = linhas(prox)[0]
+        if ((l ? l.bottom : nat(prox.getBoundingClientRect().bottom)) > fim()) quebrar(b, 'antes', top)
+      }
+      return
+    }
+    const ls = linhas(b)
+    if (ls.length < 2) { if (top > T + 0.5) quebrar(b, 'antes', top); return }
+    ls.forEach((l, k) => {
+      if (l.bottom <= fim()) return
+      if (k === 0) { if (top > T + 0.5) quebrar(b, 'antes', top) }
+      else if (l.top > T + 0.5) quebrar(b, 'linha', l.top, l.vivo)
+    })
+  })
+  return { quebras, tops, paginas: tops.length, restoFinal: Math.max(0, T + util - ultimo) }
+}
+
+// ---------- no editor: as quebras viram faixas desenhadas entre as páginas ----------
+
+export interface Contexto {
+  geo: Geo
+  /** altura já ocupada no alto da primeira página */
+  inicio: number
+  /** número impresso na k-ésima página deste capítulo (0 = a primeira) */
+  numero(k: number): string
+  onde: 'cabecalho' | 'rodape'
+  alinha: 'esq' | 'centro' | 'dir'
+  aoPaginar(paginas: number): void
+}
+
+interface Faixa { pos: number; linha: boolean; final: boolean; resto: number; esq: number; pe: string; cabeca: string }
+
+const chave = new PluginKey<DecorationSet>('paginacao')
+
+function desenhar(f: Faixa, c: Contexto): HTMLElement {
+  const g = c.geo
+  const el = document.createElement(f.linha ? 'span' : 'div')
+  el.className = 'pg-quebra' + (f.linha ? ' na-linha' : '') + (f.final ? ' final' : '')
+  el.contentEditable = 'false'
+  el.style.width = g.W + 'px'
+  el.style.marginLeft = -f.esq + 'px'
+  const parte = (classe: string, altura: number, num = '') => {
+    const d = document.createElement('span')
+    d.className = classe
+    d.style.height = altura + 'px'
+    if (num) { const n = document.createElement('span'); n.className = 'pg-num ' + c.alinha; n.style.padding = `0 ${g.dir}px 0 ${g.esq}px`; n.textContent = num; d.append(n) }
+    el.append(d)
+    return d
+  }
+  parte('pg-resto', f.resto)
+  parte('pg-pe', g.inf, c.onde === 'rodape' ? f.pe : '')
+  if (!f.final) {
+    parte('pg-vao', VAO)
+    parte('pg-cabeca', g.sup, c.onde === 'cabecalho' ? f.cabeca : '')
+  }
+  return el
+}
+
+function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: number } {
+  const raiz = view.dom as HTMLElement
+  const res = paginar(raiz, c.geo.util, c.inicio)
+  const nos = new Map<Element, { pos: number; tam: number }>()
+  view.state.doc.forEach((no, pos) => { const d = view.nodeDOM(pos); if (d) nos.set(d as Element, { pos, tam: no.nodeSize }) })
+  const esqRaiz = raiz.getBoundingClientRect().left
+  const escala = raiz.offsetWidth ? raiz.getBoundingClientRect().width / raiz.offsetWidth : 1
+  const faixas: Faixa[] = []
+  res.quebras.forEach((q, i) => {
+    const no = nos.get(q.el)
+    if (!no) return
+    let pos = q.tipo === 'depois' ? no.pos + no.tam : no.pos
+    let esq = c.geo.esq
+    if (q.tipo === 'linha') {
+      // primeira posição do parágrafo que já está na linha que abre a página nova
+      let a = no.pos + 1, b = no.pos + no.tam - 1
+      while (a < b) {
+        const m = (a + b) >> 1
+        let naLinha = false
+        try { naLinha = view.coordsAtPos(m, 1).top >= q.vivo - 1.5 } catch { naLinha = false }
+        if (naLinha) b = m; else a = m + 1
+      }
+      pos = a
+      esq += (q.el.getBoundingClientRect().left - esqRaiz) / escala
+    }
+    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.numero(i), cabeca: c.numero(i + 1) })
+  })
+  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.numero(res.paginas - 1), cabeca: '' })
+  return { faixas, paginas: res.paginas }
+}
+
+/** Extensão do editor que mantém as faixas de quebra de página em dia com o texto e com a configuração. */
+export function Paginacao(ctx: { current: Contexto | null }) {
+  return Extension.create({
+    name: 'paginacao',
+    addProseMirrorPlugins() {
+      let ultima = '', pedido = 0, voltas = 0
+      const refazer = (view: EditorView) => {
+        cancelAnimationFrame(pedido)
+        pedido = requestAnimationFrame(() => {
+          const c = ctx.current
+          if (!c || view.isDestroyed) return
+          const { faixas, paginas } = calcular(view, c)
+          const nova = JSON.stringify(faixas) + '|' + [c.geo.W, c.geo.sup, c.geo.inf, c.onde, c.alinha].join()
+          c.aoPaginar(paginas)
+          if (nova === ultima) { voltas = 0; return }
+          if (++voltas > 6) return // a medição não estabilizou; fica com o último desenho em vez de girar em falso
+          ultima = nova
+          const decos = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.alinha + c.geo.W }))
+          view.dispatch(view.state.tr.setMeta(chave, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false))
+        })
+      }
+      return [new Plugin<DecorationSet>({
+        key: chave,
+        state: {
+          init: () => DecorationSet.empty,
+          apply: (tr, set) => (tr.getMeta(chave) as DecorationSet | undefined) ?? set.map(tr.mapping, tr.doc),
+        },
+        props: { decorations: state => chave.getState(state) },
+        view(view) {
+          const obs = new ResizeObserver(() => refazer(view))
+          obs.observe(view.dom)
+          document.fonts?.ready.then(() => refazer(view))
+          refazer(view)
+          return {
+            update: (v, antes) => { if (!v.state.doc.eq(antes.doc)) voltas = 0; refazer(v) },
+            destroy: () => { obs.disconnect(); cancelAnimationFrame(pedido) },
+          }
+        },
+      })]
+    },
+  })
+}
+
+/** Pede ao editor que refaça a paginação (a configuração da página mudou). */
+export const repaginar = (view: EditorView) => view.dispatch(view.state.tr.setMeta('repaginar', true).setMeta('addToHistory', false))

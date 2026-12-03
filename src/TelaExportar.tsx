@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { Livro } from './types'
-import { FORMATOS, gerarBackup, gerarDocx, gerarEpub, gerarPdf, SANGRIA_MM } from './exportar'
+import { gerarBackup, gerarDocx, gerarEpub } from './exportar'
+import { gerarPdf, SANGRIA_MM } from './pdf'
+import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
 
 export default function Exportar({ livro, editavel }: { livro: Livro; editavel: boolean }) {
-  const [formato, setFormato] = useState('14x21')
+  const pg = paginaDe(livro)
   const [sangria, setSangria] = useState(true)
   const [msg, setMsg] = useState('')
   const nome = arquivoSeguro(livro.titulo)
@@ -21,21 +23,21 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
       <section className="bloco">
         <h3>Miolo em PDF para gráfica</h3>
         <div className="duas">
-          <label>Formato<select value={formato} onChange={e => setFormato(e.target.value)}>{Object.entries(FORMATOS).map(([k, f]) => <option key={k} value={k}>{f.nome}</option>)}</select></label>
+          <p>Página de {String(pg.largura).replace('.', ',')} × {String(pg.altura).replace('.', ',')} mm, fonte {pg.fonte} {String(pg.tamanho).replace('.', ',')} pt.</p>
           <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
         </div>
-        <p className="dica">Margens espelhadas, texto justificado e numeração. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, formato, sangria); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`); return `PDF gerado com ${r.paginas} páginas.` })}>Gerar PDF</button>
+        <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar, use o botão Página de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`); return `PDF gerado com ${r.paginas} páginas.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">
         <h3>E-book (EPUB)</h3>
-        <p className="dica">EPUB 3 com sumário, para leitores digitais e envio ao Kindle.</p>
+        <p className="dica">EPUB 3 com sumário, para leitores digitais e envio ao Kindle. O texto é fluido: a paginação fica por conta do aparelho de leitura.</p>
         <button className="primario" disabled={!editavel} onClick={() => rodar('EPUB', async () => baixar(await gerarEpub(livro), `${nome}.epub`))}>Gerar EPUB</button>
       </section>
       <section className="bloco">
         <h3>Word (DOCX)</h3>
-        <p className="dica">Sempre disponível, mesmo em modo leitura: o seu texto é seu.</p>
-        <button className="primario" onClick={() => rodar('DOCX', async () => baixar(await gerarDocx(livro), `${nome}.docx`))}>Exportar DOCX</button>
+        <p className="dica">Sempre disponível, mesmo em modo leitura: o seu texto é seu.{livro.docx ? ` Este livro veio de “${livro.docx}”: sem edições, você recebe o arquivo original, idêntico; com edições, elas são aplicadas sobre ele e o restante fica como estava.` : ''}</p>
+        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(livro); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
       </section>
       <section className="bloco">
         <h3>Backup local</h3>

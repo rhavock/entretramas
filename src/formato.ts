@@ -1,0 +1,129 @@
+// O que o editor sabe formatar: caracteres (fonte, corpo, negrito, itálico, sublinhado),
+// parágrafos (alinhamento, recuos, espaçamentos), tabulação, imagens e tabelas preservadas do Word.
+import { Editor, Extension, Node, type Extensions } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
+import Image from '@tiptap/extension-image'
+
+type At = Record<string, any>
+const numero = (nome: string, css?: (v: number) => string) => ({
+  default: null as number | null,
+  parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-' + nome); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) },
+  renderHTML: (at: At) => (at[nome] == null ? {} : { ['data-' + nome]: at[nome], ...(css ? { style: css(at[nome]) } : {}) }),
+})
+
+export const ALINHAMENTOS = ['left', 'center', 'right', 'justify'] as const
+/** Atributos de parágrafo que o painel de Layout e o pincel copiam e aplicam. */
+export const ATRIBUTOS_PARAGRAFO = ['alinha', 'esq', 'dir', 'recuo', 'antes', 'depois', 'entre'] as const
+
+const Diagramacao = Extension.create({
+  name: 'diagramacao',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['paragraph', 'heading'],
+        attributes: {
+          alinha: {
+            default: null as string | null,
+            parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-alinha') || el.style.textAlign; return (ALINHAMENTOS as readonly string[]).includes(v) ? v : null },
+            renderHTML: (at: At) => (at.alinha ? { 'data-alinha': at.alinha, style: 'text-align:' + at.alinha } : {}),
+          },
+          esq: numero('esq', v => `margin-left:${v}%`),
+          dir: numero('dir', v => `margin-right:${v}%`),
+          recuo: numero('recuo', v => `text-indent:${v}cm`),
+          antes: numero('antes', v => `padding-top:${v}pt`),
+          depois: numero('depois', v => `padding-bottom:${v}pt`),
+          entre: numero('entre', v => `line-height:${v}`),
+        },
+      },
+      // posição do bloco no DOCX de origem, para exportar sobre a estrutura original
+      { types: ['paragraph', 'heading', 'horizontalRule', 'image', 'tabela'], attributes: { o: numero('o') } },
+      {
+        types: ['horizontalRule'],
+        attributes: { quebra: {
+          default: null as string | null,
+          parseHTML: (el: HTMLElement) => el.getAttribute('data-quebra'),
+          renderHTML: (at: At) => (at.quebra ? { 'data-quebra': at.quebra } : {}),
+        } },
+      },
+    ]
+  },
+})
+
+/** Tab insere uma tabulação no texto, em vez de levar o foco para outro controle. */
+const Tabulacao = Extension.create({
+  name: 'tabulacao',
+  priority: 200,
+  addKeyboardShortcuts() {
+    return {
+      Tab: () => {
+        if (this.editor.isActive('listItem')) return false
+        const { state, view } = this.editor
+        view.dispatch(state.tr.insertText('\t').scrollIntoView())
+        return true
+      },
+      'Shift-Tab': () => {
+        if (this.editor.isActive('listItem')) return false
+        const { state, view } = this.editor
+        const { from, empty } = state.selection
+        if (empty && from > 0 && state.doc.textBetween(from - 1, from) === '\t') view.dispatch(state.tr.delete(from - 1, from))
+        return true
+      },
+    }
+  },
+})
+
+const PERMITIDAS = new Set(['TABLE', 'TBODY', 'TR', 'TD', 'TH', 'BR', 'STRONG', 'EM', 'U'])
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** Refaz o HTML de uma tabela só com as marcas permitidas e sem atributos. */
+function limparTabela(no: globalThis.Node): string {
+  if (no.nodeType === 3) return esc(no.textContent ?? '')
+  if (no.nodeType !== 1) return ''
+  const el = no as Element
+  const dentro = [...el.childNodes].map(limparTabela).join('')
+  if (!PERMITIDAS.has(el.tagName)) return dentro
+  const tag = el.tagName.toLowerCase()
+  return tag === 'br' ? '<br>' : `<${tag}>${dentro}</${tag}>`
+}
+
+/** Tabela vinda do Word: aparece no texto, mas não é editada aqui; na exportação DOCX volta como era. */
+const Tabela = Node.create({
+  name: 'tabela',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { html: { default: '', parseHTML: (el: HTMLElement) => [...el.childNodes].map(limparTabela).join(''), renderHTML: () => ({}) } }
+  },
+  parseHTML() { return [{ tag: 'div[data-tabela]' }] },
+  renderHTML({ node, HTMLAttributes }) {
+    const d = document.createElement('div')
+    d.setAttribute('data-tabela', '')
+    for (const [k, v] of Object.entries(HTMLAttributes)) if (v != null) d.setAttribute(k, String(v))
+    d.innerHTML = node.attrs.html
+    return d
+  },
+})
+
+export function extensoes(): Extensions {
+  // sem parágrafo vazio automático no fim: o texto fica exatamente como o autor (ou o arquivo importado) o deixou
+  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Image.configure({ inline: false, allowBase64: true }), Tabela, Diagramacao, Tabulacao]
+}
+
+/** Opções de leitura do HTML: espaços e tabulações do autor são conteúdo, não se descartam. */
+export const LEITURA = { preserveWhitespace: 'full' as const }
+
+/** Passa o HTML pelo mesmo esquema do editor, para que o texto importado já nasça na forma que o editor grava. */
+export function canonizar(htmls: string[]): string[] {
+  const ed = new Editor({ extensions: extensoes(), content: '', parseOptions: LEITURA })
+  try {
+    return htmls.map(h => { ed.commands.setContent(h, { emitUpdate: false, parseOptions: LEITURA }); return ed.getHTML() })
+  } finally { ed.destroy() }
+}
+
+/** Assinatura curta de um texto (para saber se algo mudou desde a importação). */
+export function assinar(s: string): string {
+  let a = 5381, b = 52711
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 33) ^ c }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36)
+}

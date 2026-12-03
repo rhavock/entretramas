@@ -73,6 +73,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     livro?.imagens.forEach(i => apagarImagem(i.id))
+    void apagarDocx(id)
     setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
     agendar()
   },
@@ -114,6 +115,11 @@ export function apagarImagem(id: string) {
   cache.delete(id)
   return del('img:' + id)
 }
+
+// O DOCX de origem de um livro importado fica guardado inteiro, à parte, para poder ser devolvido sem alterações.
+export const salvarDocx = (livroId: string, original: unknown) => set('docx:' + livroId, original)
+export const carregarDocx = <T,>(livroId: string) => get<T>('docx:' + livroId)
+export const apagarDocx = (livroId: string) => del('docx:' + livroId)
 
 export const palavras = (html: string) => {
   const t = html.replace(/<[^>]+>/g, ' ').trim()

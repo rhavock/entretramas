@@ -1,0 +1,240 @@
+// PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
+// e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import type { Livro } from './types'
+import { geoDe, nomeFonte, numeroDe, paginaDe } from './pagina'
+import { paginar } from './paginar'
+import { medirLivro, montar } from './medir'
+
+import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
+import litB from '@fontsource/literata/files/literata-latin-700-normal.woff?url'
+import litI from '@fontsource/literata/files/literata-latin-400-italic.woff?url'
+import litBI from '@fontsource/literata/files/literata-latin-700-italic.woff?url'
+import ebN from '@fontsource/eb-garamond/files/eb-garamond-latin-400-normal.woff?url'
+import ebB from '@fontsource/eb-garamond/files/eb-garamond-latin-700-normal.woff?url'
+import ebI from '@fontsource/eb-garamond/files/eb-garamond-latin-400-italic.woff?url'
+import ebBI from '@fontsource/eb-garamond/files/eb-garamond-latin-700-italic.woff?url'
+import coN from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-400-normal.woff?url'
+import coB from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-700-normal.woff?url'
+import coI from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-400-italic.woff?url'
+import coBI from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-700-italic.woff?url'
+
+type Variante = 'n' | 'b' | 'i' | 'bi'
+const EMBUTIDAS: Record<string, Record<Variante, string>> = {
+  literata: { n: litN, b: litB, i: litI, bi: litBI },
+  'eb garamond': { n: ebN, b: ebB, i: ebI, bi: ebBI },
+  'cormorant garamond': { n: coN, b: coB, i: coI, bi: coBI },
+}
+const PADRAO: Record<'serif' | 'sans' | 'mono', Record<Variante, StandardFonts>> = {
+  serif: { n: StandardFonts.TimesRoman, b: StandardFonts.TimesRomanBold, i: StandardFonts.TimesRomanItalic, bi: StandardFonts.TimesRomanBoldItalic },
+  sans: { n: StandardFonts.Helvetica, b: StandardFonts.HelveticaBold, i: StandardFonts.HelveticaOblique, bi: StandardFonts.HelveticaBoldOblique },
+  mono: { n: StandardFonts.Courier, b: StandardFonts.CourierBold, i: StandardFonts.CourierOblique, bi: StandardFonts.CourierBoldOblique },
+}
+
+export const SANGRIA_MM = 5
+const PT = 0.75 // pontos por px de tela
+const MM = 72 / 25.4
+
+/** Abre um arquivo WOFF (tabelas comprimidas) e devolve a fonte TrueType/OpenType que ele embrulha. */
+async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
+  const v = new DataView(bytes)
+  if (v.getUint32(0) !== 0x774f4646) return new Uint8Array(bytes)
+  const n = v.getUint16(12)
+  const tabelas: { tag: number; soma: number; dados: Uint8Array }[] = []
+  for (let i = 0; i < n; i++) {
+    const p = 44 + i * 20
+    const off = v.getUint32(p + 4), comp = v.getUint32(p + 8), orig = v.getUint32(p + 12)
+    let dados = new Uint8Array(bytes, off, comp)
+    if (comp < orig) dados = new Uint8Array(await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+    tabelas.push({ tag: v.getUint32(p), soma: v.getUint32(p + 16), dados })
+  }
+  const total = 12 + n * 16 + tabelas.reduce((s, t) => s + ((t.dados.length + 3) & ~3), 0)
+  const saida = new Uint8Array(total), o = new DataView(saida.buffer)
+  const pot = 2 ** Math.floor(Math.log2(n))
+  o.setUint32(0, v.getUint32(4)); o.setUint16(4, n); o.setUint16(6, pot * 16); o.setUint16(8, Math.log2(pot)); o.setUint16(10, n * 16 - pot * 16)
+  let pos = 12 + n * 16
+  tabelas.forEach((t, i) => {
+    const p = 12 + i * 16
+    o.setUint32(p, t.tag); o.setUint32(p + 4, t.soma); o.setUint32(p + 8, pos); o.setUint32(p + 12, t.dados.length)
+    saida.set(t.dados, pos)
+    pos += (t.dados.length + 3) & ~3
+  })
+  return saida
+}
+
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string }
+
+export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number }> {
+  const pg = paginaDe(livro), g = geoDe(pg)
+  const medida = await medirLivro(livro)
+  if (!medida) throw new Error('medição interrompida')
+  const off = sangria ? SANGRIA_MM * MM : 0
+  const W = g.W * PT + off * 2, H = g.H * PT + off * 2
+  const pdf = await PDFDocument.create()
+  pdf.setTitle(livro.titulo)
+  if (livro.autor) pdf.setAuthor(livro.autor)
+  const preto = rgb(0, 0, 0)
+
+  // fontes, carregadas só quando alguma palavra as usa
+  const fontes = new Map<string, Promise<{ f: PDFFont; tem: Set<number> }>>()
+  let comFontkit = false
+  const fonte = (fam: string, b: boolean, i: boolean) => {
+    const v: Variante = b && i ? 'bi' : b ? 'b' : i ? 'i' : 'n'
+    const nome = fam.toLowerCase()
+    const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
+    const chave = (EMBUTIDAS[nome] ? nome : generica) + '|' + v
+    let p = fontes.get(chave)
+    if (!p) {
+      p = (async () => {
+        let f: PDFFont
+        const url = EMBUTIDAS[nome]?.[v]
+        if (url) {
+          if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
+          f = await pdf.embedFont(await woffParaSfnt(await (await fetch(url)).arrayBuffer()))
+        } else f = await pdf.embedFont(PADRAO[generica][v])
+        return { f, tem: new Set(f.getCharacterSet()) }
+      })()
+      fontes.set(chave, p)
+    }
+    return p
+  }
+
+  const paginas: PDFPage[] = []
+  const pagina = (n: number) => { while (paginas.length <= n) paginas.push(pdf.addPage([W, H])); return paginas[n] }
+  const imagens = new Map<string, Promise<PDFImage | null>>()
+  const imagem = (src: string) => {
+    let p = imagens.get(src)
+    if (!p) {
+      p = (async () => {
+        const m = src.match(/^data:image\/(png|jpe?g);base64,(.+)$/i)
+        if (!m) return null
+        const bin = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))
+        try { return m[1].toLowerCase() === 'png' ? await pdf.embedPng(bin) : await pdf.embedJpg(bin) } catch { return null }
+      })()
+      imagens.set(src, p)
+    }
+    return p
+  }
+
+  for (let c = 0; c < livro.capitulos.length; c++) {
+    const cap = livro.capitulos[c], med = medida.caps[c]
+    const { folha, raiz, desmontar } = montar(cap, pg)
+    try {
+      const { tops } = paginar(raiz, g.util, med.inicio)
+      const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
+      /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
+      const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
+      /** converte um ponto da medição para a página e as coordenadas do PDF */
+      const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k), x: off + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
+      pagina(med.pagina - 1 + tops.length - 1)
+
+      const estilos = new WeakMap<Element, Estilo>()
+      const estiloDe = (el: Element): Estilo => {
+        let e = estilos.get(el)
+        if (!e) {
+          const cs = getComputedStyle(el)
+          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u'), css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
+          estilos.set(el, e)
+        }
+        return e
+      }
+      // distância do topo da caixa do texto até a linha de base, por estilo de letra
+      const bases = new Map<string, number>()
+      const faixa = document.createRange()
+      const baseDe = (e: Estilo) => {
+        let d = bases.get(e.css)
+        if (d === undefined) {
+          const s = document.createElement('span')
+          s.style.cssText = e.css + ';position:absolute;visibility:hidden;white-space:nowrap;line-height:normal'
+          s.textContent = 'x'
+          const marca = document.createElement('i')
+          marca.style.cssText = 'display:inline-block;width:0;height:0'
+          s.append(marca)
+          folha.append(s)
+          faixa.selectNodeContents(s.firstChild!)
+          d = marca.getBoundingClientRect().top - faixa.getBoundingClientRect().top
+          s.remove()
+          bases.set(e.css, d)
+        }
+        return d
+      }
+
+      const escrever = async (t: string, r: DOMRect, e: Estilo) => {
+        const { f, tem } = await fonte(e.fam, e.b, e.i)
+        const s = [...t].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : ch === ' ' ? ' ' : '?')).join('')
+        const k = qual((r.top + r.bottom) / 2 - cy)
+        const d = ponto(r.left, r.top + baseDe(e), k)
+        const size = e.px * PT
+        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: preto })
+        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + r.width * PT, y: d.y - size * 0.12 }, thickness: size * 0.05, color: preto })
+      }
+
+      const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)
+      for (let n: Node | null; (n = tw.nextNode());) {
+        const pai = n.parentElement
+        const txt = n.textContent ?? ''
+        if (!pai || !txt.trim() || pai.closest('[data-sem-pdf]')) continue
+        const e = estiloDe(pai)
+        for (const m of txt.matchAll(/\S+/g)) {
+          faixa.setStart(n, m.index)
+          faixa.setEnd(n, m.index + m[0].length)
+          const rs = [...faixa.getClientRects()].filter(r => r.width > 0)
+          if (rs.length === 1) { await escrever(m[0], rs[0], e); continue }
+          // palavra partida entre duas linhas: desenha cada pedaço na sua
+          let pedaco = '', caixa: DOMRect | null = null, ini = m.index
+          for (let i = m.index; i <= m.index + m[0].length; i++) {
+            let r: DOMRect | null = null
+            if (i < m.index + m[0].length) { faixa.setStart(n, i); faixa.setEnd(n, i + 1); r = faixa.getBoundingClientRect() }
+            if (!r || (caixa && Math.abs(r.top - caixa.top) > 2)) {
+              if (pedaco && caixa) { faixa.setStart(n, ini); faixa.setEnd(n, i); await escrever(pedaco, faixa.getClientRects()[0] ?? caixa, e) }
+              pedaco = ''; ini = i; caixa = null
+            }
+            if (r) { pedaco += txt[i]; caixa ??= r }
+          }
+        }
+      }
+
+      // separadores de cena, imagens e bordas de tabela
+      for (const hr of raiz.querySelectorAll('hr:not([data-quebra])')) {
+        const r = hr.getBoundingClientRect()
+        const { f } = await fonte(pg.fonte, false, false)
+        const size = pg.tamanho, s = '* * *'
+        const d = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, qual((r.top + r.bottom) / 2 - cy))
+        d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) / 2, y: d.y - size * 0.3, size, font: f, color: preto })
+      }
+      for (const im of raiz.querySelectorAll('img')) {
+        const r = im.getBoundingClientRect()
+        const img = await imagem(im.getAttribute('src') ?? '')
+        if (!img || !r.width) continue
+        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
+        d.p.drawImage(img, { x: d.x, y: d.y, width: r.width * PT, height: r.height * PT })
+      }
+      for (const td of raiz.querySelectorAll('td, th')) {
+        const r = td.getBoundingClientRect()
+        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
+        d.p.drawRectangle({ x: d.x, y: d.y, width: r.width * PT, height: r.height * PT, borderColor: preto, borderWidth: 0.4 })
+      }
+    } finally { desmontar() }
+    if (c % 3 === 2) await new Promise(r => setTimeout(r))
+  }
+  if (!paginas.length) pagina(0)
+
+  const { f: fnum } = await fonte(pg.fonte, false, false)
+  paginas.forEach((p, idx) => {
+    const s = numeroDe(idx + 1, pg)
+    if (s) {
+      const size = 9, larg = fnum.widthOfTextAtSize(s, size)
+      const x0 = off + g.esq * PT, x1 = W - off - g.dir * PT
+      const x = pg.num.alinha === 'esq' ? x0 : pg.num.alinha === 'dir' ? x1 - larg : (x0 + x1 - larg) / 2
+      const y = pg.num.onde === 'rodape' ? off + (g.inf * PT) / 2 - size * 0.35 : H - off - (g.sup * PT) / 2 - size * 0.35
+      p.drawText(s, { x, y, size, font: fnum, color: preto })
+    }
+    if (sangria) {
+      const c = 3.5 * MM
+      const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
+      for (const xx of [off, W - off]) { marca(xx, 0, xx, c); marca(xx, H, xx, H - c) }
+      for (const yy of [off, H - off]) { marca(0, yy, c, yy); marca(W, yy, W - c, yy) }
+    }
+  })
+  return { bytes: await pdf.save(), paginas: pdf.getPageCount() }
+}

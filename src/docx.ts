@@ -1,19 +1,50 @@
 // Leitor de DOCX próprio: lê o XML do Word para preservar a diagramação do autor
-// (capítulos, alinhamento, recuos, linhas em branco, quebras de página, negrito, itálico e sublinhado).
+// (capítulos, fontes, tamanhos, alinhamento, recuos, tabulações, espaçamentos, quebras, imagens e tabelas)
+// e anota, em cada bloco, a sua posição no arquivo original, para a exportação poder devolvê-lo intacto.
 import JSZip from 'jszip'
-import type { Capitulo } from './types'
+import type { Capitulo, Livro, Pagina } from './types'
 import { uid } from './store'
+import { assinar, canonizar } from './formato'
+import { paginaDe } from './pagina'
 
-const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const um = (el: Element | null | undefined, nome: string) => (el ? [...el.children].find(c => c.localName === nome) ?? null : null)
 const attr = (el: Element | null | undefined, a = 'val') => el?.getAttributeNS(W, a) ?? el?.getAttribute('w:' + a) ?? null
 const num = (el: Element | null | undefined, a = 'val') => { const v = Number(attr(el, a)); return Number.isFinite(v) ? v : 0 }
 /** Propriedade liga/desliga do Word: presente sem valor = ligada; "0"/"false"/"none" = desligada. */
 const ligado = (el: Element | null): boolean | undefined => (el ? !['0', 'false', 'none'].includes(attr(el) ?? '1') : undefined)
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;')
+const arred = (v: number, casas = 2) => Math.round(v * 10 ** casas) / 10 ** casas
 
-interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number }
-interface Estilo extends Formato { nivel?: number; titulo?: boolean; jc?: string; esq?: number; dir?: number; primeira?: number }
+/** O DOCX de origem, guardado junto ao livro, e o que é preciso para saber o que mudou desde a importação. */
+export interface Original {
+  nome: string
+  bytes: ArrayBuffer
+  /** assinatura do livro logo após a importação: enquanto for a mesma, exporta-se o arquivo original */
+  assinatura: string
+  /** blocos do arquivo que viraram texto no editor: posição → assinatura do bloco */
+  ativos: Record<number, string>
+  /** parágrafos do arquivo que viraram título de capítulo: posição → título */
+  titulos: Record<number, string>
+  /** estilos de título do arquivo, por nível */
+  estilosTitulo: Record<number, string>
+  /** tamanho e margens lidos do arquivo */
+  pagina: Partial<Pagina>
+}
+
+/** Assinatura do que a exportação DOCX leva em conta. */
+export function assinaturaLivro(l: Pick<Livro, 'capitulos' | 'pagina'>): string {
+  const p = paginaDe(l as Livro)
+  return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
+}
+
+interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number; fonte?: string }
+interface Estilo extends Formato {
+  nivel?: number; titulo?: boolean; jc?: string; esq?: number; dir?: number; primeira?: number
+  antes?: number; depois?: number; linha?: number; regra?: string
+}
 
 function formatoDe(rPr: Element | null): Formato {
   const f: Formato = {}
@@ -22,6 +53,9 @@ function formatoDe(rPr: Element | null): Formato {
   if (i !== undefined) f.i = i
   if (u !== undefined) f.u = u
   if (um(rPr, 'sz')) f.sz = num(um(rPr, 'sz'))
+  const fontes = um(rPr, 'rFonts')
+  const nome = attr(fontes, 'ascii') ?? attr(fontes, 'hAnsi')
+  if (nome) f.fonte = nome
   return f
 }
 
@@ -37,6 +71,12 @@ function paragrafoDe(pPr: Element | null): Estilo {
     if (attr(ind, 'firstLine') !== null) e.primeira = num(ind, 'firstLine')
     else if (attr(ind, 'hanging') !== null) e.primeira = 0
   }
+  const sp = um(pPr, 'spacing')
+  if (sp) {
+    if (attr(sp, 'before') !== null) e.antes = num(sp, 'before') / 20
+    if (attr(sp, 'after') !== null) e.depois = num(sp, 'after') / 20
+    if (attr(sp, 'line') !== null) { e.linha = num(sp, 'line'); e.regra = attr(sp, 'lineRule') ?? 'auto' }
+  }
   const nivel = um(pPr, 'outlineLvl')
   if (nivel && num(nivel) < 9) e.nivel = num(nivel) + 1
   return e
@@ -44,16 +84,19 @@ function paragrafoDe(pPr: Element | null): Estilo {
 
 function lerEstilos(xml: Document | null) {
   const bruto = new Map<string, { base: string | null; e: Estilo }>()
-  let padrao: Formato = {}
+  let padrao: Estilo = {}, normal: string | null = null
+  const titulos: Record<number, string> = {}
   if (xml) {
-    padrao = formatoDe(um(um(um(xml.documentElement, 'docDefaults'), 'rPrDefault'), 'rPr'))
+    const dd = um(xml.documentElement, 'docDefaults')
+    padrao = { ...paragrafoDe(um(um(dd, 'pPrDefault'), 'pPr')), ...formatoDe(um(um(dd, 'rPrDefault'), 'rPr')) }
     for (const s of xml.getElementsByTagNameNS(W, 'style')) {
       const id = attr(s, 'styleId')
       if (!id || attr(s, 'type') !== 'paragraph') continue
+      if (['1', 'true', 'on'].includes(attr(s, 'default') ?? '')) normal = id
       const nome = (attr(um(s, 'name')) ?? '').toLowerCase()
       const e: Estilo = { ...paragrafoDe(um(s, 'pPr')), ...formatoDe(um(s, 'rPr')) }
       const m = nome.match(/^(?:heading|t[ií]tulo|cabe[cç]alho)\s*(\d)$/)
-      if (m) e.nivel = Number(m[1])
+      if (m) { e.nivel = Number(m[1]); titulos[e.nivel] ??= id }
       if (/^(title|t[ií]tulo|subtitle|subt[ií]tulo)$/.test(nome)) e.titulo = true
       bruto.set(id, { base: attr(um(s, 'basedOn')), e })
     }
@@ -68,53 +111,69 @@ function lerEstilos(xml: Document | null) {
     pronto.set(id, r)
     return r
   }
-  return { estilo: (id: string | null) => (id ? resolver(id) : {}), padrao }
+  return { estilo: (id: string | null): Estilo => ({ ...padrao, ...(id ?? normal ? resolver((id ?? normal)!) : {}) }), titulos }
 }
 
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; sz: number; fonte: string; br?: boolean }
 interface Bloco {
-  html: string
+  o: number
+  trechos: Trecho[]
   texto: string
   nivel?: number
   titulo?: boolean
   jc?: string
   esq: number
   dir: number
-  primeira?: number
-  tabInicial: boolean
+  primeira: number
+  antes: number
+  depois: number
+  /** entrelinha como múltiplo do corpo; 0 = não informada */
+  entre: number
   sz: number
+  fonte: string
   quebraAntes: boolean
   quebraDepois: boolean
+  imagens: { src: string; w: number; h: number }[]
+  tabela?: string
 }
 
-function lerParagrafo(p: Element, est: ReturnType<typeof lerEstilos>, cont: { imagens: number }): Bloco {
+interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; imagens: number }
+
+function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
   const pPr = um(p, 'pPr')
-  const base = est.estilo(attr(um(pPr, 'pStyle')))
-  const proprio = paragrafoDe(pPr)
-  const e: Estilo = { ...base, ...proprio }
-  const trechos: { t: string; b: boolean; i: boolean; u: boolean; br?: boolean }[] = []
-  let quebraAntes = !!ligado(um(pPr, 'pageBreakBefore')), quebraDepois = false, tabInicial = false
+  const base = L.est.estilo(attr(um(pPr, 'pStyle')))
+  const e: Estilo = { ...base, ...paragrafoDe(pPr) }
+  const trechos: Trecho[] = []
+  const imagens: Bloco['imagens'] = []
+  let quebraAntes = !!ligado(um(pPr, 'pageBreakBefore')), quebraDepois = false
   let temTexto = false
-  const tamanhos = new Map<number, number>()
 
   const run = (r: Element) => {
-    const f = { ...est.padrao, b: base.b, i: base.i, u: base.u, ...(base.sz ? { sz: base.sz } : {}), ...formatoDe(um(r, 'rPr')) }
-    const marca = { b: !!f.b && !e.nivel, i: !!f.i, u: !!f.u }
+    const f = { ...base, ...formatoDe(um(r, 'rPr')) }
+    const marca = { b: !!f.b && !e.nivel, i: !!f.i, u: !!f.u, sz: f.sz ?? 0, fonte: f.fonte ?? '' }
     for (const c of r.children) {
       switch (c.localName) {
         case 't': {
           const t = c.textContent ?? ''
           if (!t) break
           trechos.push({ t, ...marca })
-          if (t.trim()) { temTexto = true; tamanhos.set(f.sz ?? 0, (tamanhos.get(f.sz ?? 0) ?? 0) + t.length) }
+          if (t.trim()) temTexto = true
           break
         }
-        case 'tab': if (temTexto) trechos.push({ t: ' ', ...marca }); else tabInicial = true; break
+        case 'tab': trechos.push({ t: '\t', ...marca }); break
         case 'noBreakHyphen': trechos.push({ t: '‑', ...marca }); break
         case 'br': case 'cr':
           if (attr(c, 'type') === 'page') { if (temTexto) quebraDepois = true; else quebraAntes = true }
           else if (temTexto) trechos.push({ t: '', br: true, ...marca })
           break
-        case 'drawing': case 'pict': case 'object': cont.imagens++; break
+        case 'drawing': case 'pict': case 'object': {
+          L.imagens++
+          const blip = c.getElementsByTagName('a:blip')[0]
+          const src = blip && L.midia.get(blip.getAttributeNS(R, 'embed') ?? blip.getAttribute('r:embed') ?? '')
+          const ext = c.getElementsByTagName('wp:extent')[0]
+          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0 })
+          break
+        }
       }
     }
   }
@@ -127,126 +186,196 @@ function lerParagrafo(p: Element, est: ReturnType<typeof lerEstilos>, cont: { im
   andar(p)
   if (um(pPr, 'sectPr')) quebraDepois = true
 
-  // tira espaços das pontas e quebras de linha finais; junta trechos vizinhos de mesma formatação
+  // tira espaços e quebras de linha do fim; os do começo ficam (tabulação e espaços iniciais são do autor)
   while (trechos.length && (trechos.at(-1)!.br || !trechos.at(-1)!.t.trim())) trechos.pop()
-  if (trechos.length) { trechos[0].t = trechos[0].t.replace(/^[ \t]+/, ''); const u = trechos.at(-1)!; u.t = u.t.replace(/[ \t]+$/, '') }
-  let html = ''
-  const abre = (t: { b: boolean; i: boolean; u: boolean }) => (t.b ? '<strong>' : '') + (t.i ? '<em>' : '') + (t.u ? '<u>' : '')
-  const fecha = (t: { b: boolean; i: boolean; u: boolean }) => (t.u ? '</u>' : '') + (t.i ? '</em>' : '') + (t.b ? '</strong>' : '')
-  for (let k = 0; k < trechos.length;) {
-    const a = trechos[k]
-    let dentro = ''
-    for (; k < trechos.length && trechos[k].b === a.b && trechos[k].i === a.i && trechos[k].u === a.u; k++) dentro += trechos[k].br ? '<br>' : esc(trechos[k].t)
-    html += abre(a) + dentro + fecha(a)
+  if (trechos.length) { const u = trechos.at(-1)!; u.t = u.t.replace(/[ \t]+$/, '') }
+  const maior = (campo: 'sz' | 'fonte') => {
+    const m = new Map<string | number, number>()
+    for (const t of trechos) if (t.t.trim()) m.set(t[campo], (m.get(t[campo]) ?? 0) + t.t.length)
+    return [...m.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]
   }
-  const sz = [...tamanhos.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? 0
+  const sz = (maior('sz') as number) ?? e.sz ?? 0
+  const corpo = (sz || 22) / 2
+  const entre = !e.linha ? 0 : e.regra === 'auto' ? e.linha / 240 * 1.15 : e.linha / 20 / corpo
   return {
-    html, texto: trechos.map(t => (t.br ? ' ' : t.t)).join('').trim(), nivel: e.nivel, titulo: e.titulo, jc: e.jc,
-    esq: e.esq ?? 0, dir: e.dir ?? 0, primeira: e.primeira, tabInicial, sz, quebraAntes, quebraDepois,
+    o, trechos, texto: trechos.map(t => (t.br ? ' ' : t.t)).join('').trim(), nivel: e.nivel, titulo: e.titulo, jc: e.jc,
+    esq: e.esq ?? 0, dir: e.dir ?? 0, primeira: e.primeira ?? 0, antes: e.antes ?? 0, depois: e.depois ?? 0, entre: arred(entre),
+    sz, fonte: (maior('fonte') as string) ?? e.fonte ?? '', quebraAntes, quebraDepois, imagens,
   }
 }
 
-type Item = { tipo: 'p' | 'h2' | 'h3'; html: string; attrs: string } | { tipo: 'hr'; pagina?: boolean } | { tipo: 'vazio' }
+function lerTabela(tbl: Element, o: number, L: Leitura): Bloco {
+  const linhasT = [...tbl.children].filter(c => c.localName === 'tr').map(tr => {
+    const celulas = [...tr.children].filter(c => c.localName === 'tc').map(tc => {
+      const ps = [...tc.getElementsByTagNameNS(W, 'p')].map(p => lerParagrafo(p, o, L).trechos.map(t => (t.br ? '<br>' : esc(t.t))).join(''))
+      return `<td>${ps.filter(Boolean).join('<br>')}</td>`
+    })
+    return `<tr>${celulas.join('')}</tr>`
+  })
+  const vazio: Bloco = { o, trechos: [], texto: '', esq: 0, dir: 0, primeira: 0, antes: 0, depois: 0, entre: 0, sz: 0, fonte: '', quebraAntes: false, quebraDepois: false, imagens: [] }
+  return { ...vazio, texto: tbl.textContent?.trim() ? 'tabela' : '', tabela: `<table><tbody>${linhasT.join('')}</tbody></table>` }
+}
+
+type Item =
+  | { tipo: 'p' | 'h2' | 'h3'; html: string; attrs: string }
+  | { tipo: 'bruto'; html: string }
+  | { tipo: 'hr'; pagina?: boolean; o?: number }
+  | { tipo: 'vazio'; o: number }
+const ehTexto = (it?: Item) => !!it && it.tipo !== 'hr' && it.tipo !== 'vazio'
 
 /** Tira o que só servia para posicionar texto na página do Word: pilhas de linhas em branco, quebras nas pontas. */
 function limpar(itens: Item[]): Item[] {
   const out: Item[] = []
   for (const it of itens) {
     const ant = out.at(-1)
-    if (it.tipo === 'vazio' && (!ant || ant.tipo !== 'p')) continue
+    if (it.tipo === 'vazio' && !(ant && (ant.tipo === 'p' || ant.tipo === 'bruto'))) continue
     if (it.tipo === 'hr') { while (out.at(-1)?.tipo === 'vazio') out.pop(); if (!out.length || out.at(-1)!.tipo === 'hr') continue }
     if ((it.tipo === 'h2' || it.tipo === 'h3') && ant?.tipo === 'vazio') out.pop()
     out.push(it)
   }
-  while (out.length && out.at(-1)!.tipo !== 'p' && !out.at(-1)!.tipo.startsWith('h')) out.pop()
-  while (out.at(-1)?.tipo === 'hr') out.pop()
+  while (out.length && !ehTexto(out.at(-1))) out.pop()
   return out
 }
 
-const paraHtml = (itens: Item[]) => itens.map(it => (it.tipo === 'hr' ? (it.pagina ? '<hr data-quebra="pagina">' : '<hr>') : it.tipo === 'vazio' ? '<p></p>' : `<${it.tipo}${it.attrs}>${it.html}</${it.tipo}>`)).join('')
+const paraHtml = (itens: Item[]) => itens.map(it =>
+  it.tipo === 'hr' ? (it.pagina ? `<hr data-quebra="pagina"${it.o != null ? ` data-o="${it.o}"` : ''}>` : '<hr>')
+    : it.tipo === 'vazio' ? `<p data-o="${it.o}"></p>`
+      : it.tipo === 'bruto' ? it.html
+        : `<${it.tipo}${it.attrs}>${it.html}</${it.tipo}>`).join('')
 
-export async function importarDocx(arquivo: Blob): Promise<{ capitulos: Capitulo[]; imagens: number }> {
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
+
+export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscrito.docx'): Promise<{ capitulos: Capitulo[]; imagens: number; pagina: Partial<Pagina>; original: Original }> {
+  const bytes = await arquivo.arrayBuffer()
   let zip: JSZip
-  try { zip = await JSZip.loadAsync(await arquivo.arrayBuffer()) } catch { throw new Error('Este arquivo não é um DOCX válido.') }
+  try { zip = await JSZip.loadAsync(bytes) } catch { throw new Error('Este arquivo não é um DOCX válido.') }
   const ler = async (caminho: string) => { const f = zip.file(caminho); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null }
   const doc = await ler('word/document.xml')
   const corpo = doc && um(doc.documentElement, 'body')
   if (!corpo) throw new Error('Este arquivo não é um DOCX válido.')
   const est = lerEstilos(await ler('word/styles.xml'))
 
-  // largura útil da página do Word, para converter recuos em proporção
-  const secao = [...doc.getElementsByTagNameNS(W, 'sectPr')].at(-1)
-  const larg = Math.max(2000, (num(um(secao, 'pgSz'), 'w') || 12240) - (num(um(secao, 'pgMar'), 'left') || 1440) - (num(um(secao, 'pgMar'), 'right') || 1440))
-
-  const cont = { imagens: 0 }
-  const blocos: Bloco[] = []
-  const descer = (el: Element) => {
-    for (const c of el.children) {
-      if (c.localName === 'p') blocos.push(lerParagrafo(c, est, cont))
-      else if (['tbl', 'tr', 'tc', 'sdt', 'sdtContent'].includes(c.localName)) descer(c)
-    }
+  // imagens do arquivo, pelo identificador que o texto usa para apontá-las
+  const midia = new Map<string, string>()
+  const rels = await ler('word/_rels/document.xml.rels')
+  for (const r of rels?.getElementsByTagName('Relationship') ?? []) {
+    const alvo = r.getAttribute('Target') ?? '', tipo = MIME[alvo.split('.').pop()?.toLowerCase() ?? '']
+    const f = tipo && !/^https?:/i.test(alvo) ? zip.file(alvo.startsWith('/') ? alvo.slice(1) : 'word/' + alvo) : null
+    if (f) midia.set(r.getAttribute('Id') ?? '', `data:${tipo};base64,${await f.async('base64')}`)
   }
-  descer(corpo)
 
-  const comTexto = blocos.filter(b => b.texto && !b.nivel && !b.titulo)
-  if (!comTexto.length && !blocos.some(b => b.texto)) throw new Error('O arquivo não contém texto para importar.')
-  // tamanho de letra do corpo do texto: o que cobre mais caracteres
-  const porTam = new Map<number, number>()
-  for (const b of comTexto) porTam.set(b.sz, (porTam.get(b.sz) ?? 0) + b.texto.length)
-  const corpoSz = [...porTam.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0
-  // o autor recua a primeira linha (recuo ou tab)? então quem não tem recuo é de propósito
-  const recuados = comTexto.filter(b => (b.primeira ?? 0) > 0 || b.tabInicial).length
-  const usaRecuo = recuados > comTexto.length / 2
+  // página do Word: tamanho e margens
+  const secao = [...doc.getElementsByTagNameNS(W, 'sectPr')].at(-1)
+  const tw = (el: Element | null, a: string, padrao: number) => num(el, a) || padrao
+  const pgSz = um(secao, 'pgSz'), pgMar = um(secao, 'pgMar')
+  const wTw = tw(pgSz, 'w', 11906), hTw = tw(pgSz, 'h', 16838), mE = tw(pgMar, 'left', 1440), mD = tw(pgMar, 'right', 1440)
+  const mm = (t: number) => arred(t / 1440 * 25.4, 1)
+  const pagina: Partial<Pagina> = { largura: mm(wTw), altura: mm(hTw), sup: mm(tw(pgMar, 'top', 1440)), inf: mm(tw(pgMar, 'bottom', 1440)), esq: mm(mE), dir: mm(mD) }
+  const larg = Math.max(2000, wTw - mE - mD)
+
+  const L: Leitura = { est, midia, imagens: 0 }
+  const blocos: Bloco[] = []
+  ;[...corpo.children].forEach((c, o) => {
+    if (c.localName === 'p') blocos.push(lerParagrafo(c, o, L))
+    else if (c.localName === 'tbl') blocos.push(lerTabela(c, o, L))
+  })
+
+  const comTexto = blocos.filter(b => b.texto && !b.nivel && !b.titulo && !b.tabela)
+  if (!blocos.some(b => b.texto || b.imagens.length)) throw new Error('O arquivo não contém texto para importar.')
+  // o que vale para a maior parte do texto vira o padrão do livro; só o que foge disso é marcado no parágrafo
+  const comum = <T,>(valor: (b: Bloco) => T): T | undefined => {
+    const m = new Map<T, number>()
+    for (const b of comTexto) m.set(valor(b), (m.get(valor(b)) ?? 0) + b.texto.length)
+    return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+  }
+  const fonteCorpo = comum(b => b.fonte) || '', szCorpo = comum(b => b.sz) || 0
+  const antesCorpo = comum(b => b.antes) ?? 0, depoisCorpo = comum(b => b.depois) ?? 0, entreCorpo = comum(b => b.entre) || 0
+  if (fonteCorpo) pagina.fonte = fonteCorpo
+  if (szCorpo) pagina.tamanho = szCorpo / 2
+  pagina.entre = entreCorpo ? Math.min(3, Math.max(1, entreCorpo)) : 1.15
+  pagina.antes = antesCorpo
+  pagina.depois = depoisCorpo
+  pagina.recuo = 0
+
+  const emLinha = (b: Bloco) => {
+    let html = ''
+    const chaveT = (t: Trecho) => [t.b, t.i, t.u, t.sz, t.fonte].join()
+    for (let k = 0; k < b.trechos.length;) {
+      const a = b.trechos[k]
+      let dentro = ''
+      for (; k < b.trechos.length && chaveT(b.trechos[k]) === chaveT(a); k++) dentro += b.trechos[k].br ? '<br>' : esc(b.trechos[k].t)
+      const estilo = (a.fonte && a.fonte !== fonteCorpo ? `font-family: ${a.fonte.replace(/[;"<>]/g, '')}; ` : '') + (a.sz && a.sz !== szCorpo ? `font-size: ${a.sz / 2}pt; ` : '')
+      if (estilo) dentro = `<span style="${escAttr(estilo.trim())}">${dentro}</span>`
+      html += (a.b ? '<strong>' : '') + (a.i ? '<em>' : '') + (a.u ? '<u>' : '') + dentro + (a.u ? '</u>' : '') + (a.i ? '</em>' : '') + (a.b ? '</strong>' : '')
+    }
+    return html
+  }
 
   const item = (b: Bloco): Item => {
-    const grande = corpoSz > 0 && b.sz >= corpoSz * 1.4 && b.texto.length < 140
-    const tipo = b.nivel ? (b.nivel <= 2 ? 'h2' : 'h3') : b.titulo || grande ? 'h2' : 'p'
-    const alinha = b.jc === 'center' ? 'center' : b.jc === 'right' || b.jc === 'end' ? 'right' : ''
+    if (b.tabela) return { tipo: 'bruto', html: `<div data-tabela data-o="${b.o}">${b.tabela}</div>` }
+    if (!b.texto && b.imagens.length) {
+      const im = b.imagens[0]
+      return { tipo: 'bruto', html: `<img src="${escAttr(im.src)}" data-o="${b.o}"${im.w ? ` width="${im.w}"` : ''}${im.h ? ` height="${im.h}"` : ''}>` }
+    }
+    const tipo = b.nivel ? (b.nivel <= 2 ? 'h2' : 'h3') : b.titulo ? 'h2' : 'p'
+    const alinha = b.jc === 'center' ? 'center' : b.jc === 'right' || b.jc === 'end' ? 'right' : b.jc === 'both' || b.jc === 'distribute' ? 'justify' : 'left'
     const pct = (v: number) => Math.min(40, Math.round((v / larg) * 100))
-    const esq = alinha ? 0 : pct(b.esq), dir = alinha ? 0 : pct(b.dir)
-    let attrs = ''
-    if (alinha) attrs += ` data-alinha="${alinha}"`
-    if (esq >= 3) attrs += ` data-esq="${esq}"`
-    if (dir >= 3) attrs += ` data-dir="${dir}"`
-    if (tipo === 'p' && !alinha && usaRecuo && !((b.primeira ?? 0) > 0 || b.tabInicial)) attrs += ' data-recuo="0"'
-    return { tipo, html: tipo === 'p' ? b.html : b.html.replace(/<\/?strong>/g, ''), attrs }
+    let attrs = ` data-o="${b.o}" data-alinha="${alinha}"`
+    if (pct(b.esq) >= 2) attrs += ` data-esq="${pct(b.esq)}"`
+    if (pct(b.dir) >= 2) attrs += ` data-dir="${pct(b.dir)}"`
+    if (tipo === 'p') attrs += ` data-recuo="${arred(Math.max(0, b.primeira) / 567)}"`
+    if (b.antes !== antesCorpo || tipo !== 'p') attrs += ` data-antes="${b.antes}"`
+    if (b.depois !== depoisCorpo || tipo !== 'p') attrs += ` data-depois="${b.depois}"`
+    if (b.entre && b.entre !== entreCorpo) attrs += ` data-entre="${Math.min(3, Math.max(0.8, b.entre))}"`
+    return { tipo, html: emLinha(b), attrs }
   }
 
   // Capítulos: cada Título 1 com texto abre um. Antes do primeiro, cada página do Word (capa, dedicatória…)
   // vira uma página avulsa. Sem Título 1 no arquivo, cada quebra de página abre um capítulo.
   const temH1 = blocos.some(b => b.nivel === 1 && b.texto)
-  interface Parte { titulo: string; itens: Item[]; avulsa: boolean }
+  interface Parte { titulo: string; itens: Item[]; avulsa: boolean; o?: number }
   const partes: Parte[] = []
   let atual = null as Parte | null
   let antesDoH1 = temH1, vazios = 0
-  const temConteudo = (p: Parte) => p.itens.some(i => i.tipo !== 'vazio' && i.tipo !== 'hr')
+  const temConteudo = (p: Parte) => p.itens.some(ehTexto)
   for (const b of blocos) {
-    if (!b.texto && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) atual.itens.push({ tipo: 'vazio' }); continue }
+    const cheio = !!b.texto || b.imagens.length > 0
+    if (!cheio && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) atual.itens.push({ tipo: 'vazio', o: b.o }); continue }
     // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
     const quebraAntes = b.quebraAntes || vazios >= 5
     vazios = 0
-    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false }; partes.push(atual); antesDoH1 = false } continue }
+    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false, o: b.o }; partes.push(atual); antesDoH1 = false } continue }
     const porPagina = antesDoH1 || !temH1
-    if (quebraAntes && atual && temConteudo(atual)) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true }) }
-    if (b.texto) {
+    if (quebraAntes && atual && temConteudo(atual)) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true, o: b.o }) }
+    if (cheio) {
       if (!atual) {
-        const curto = b.texto.length < 80
+        const curto = !!b.texto && b.texto.length < 80
         atual = { titulo: antesDoH1 ? (curto ? b.texto : 'Abertura') : `Capítulo ${partes.length + 1}`, itens: [], avulsa: antesDoH1 }
         partes.push(atual)
         // sem Título 1: uma primeira linha curta e destacada é o título do capítulo
-        if (!temH1 && curto && (b.nivel || b.titulo || b.jc === 'center' || /^<strong>.*<\/strong>$/.test(b.html))) { atual.titulo = b.texto; continue }
+        if (!temH1 && curto && (b.nivel || b.titulo || b.jc === 'center' || b.trechos.every(t => t.b || !t.t.trim()))) { atual.titulo = b.texto; atual.o = b.o; continue }
       }
       atual.itens.push(item(b))
     }
-    if (b.quebraDepois && atual) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true }) }
+    if (b.quebraDepois && atual) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true, o: b.o }) }
   }
   // a primeira página avulsa, quando só traz o título do livro, é a capa
   if (partes[0]?.avulsa && partes[0].itens.filter(i => i.tipo !== 'vazio').length <= 3) partes[0].titulo = 'Capa'
 
-  const capitulos: Capitulo[] = partes
-    .map(p => ({ ...p, itens: limpar(p.itens) }))
-    .filter(p => !p.avulsa || p.itens.length)
-    .map(p => ({ id: uid(), titulo: p.titulo, html: paraHtml(p.itens) || '<p></p>', ...(p.avulsa ? { avulsa: true } : {}) }))
-  if (!capitulos.length) throw new Error('O arquivo não contém texto para importar.')
-  return { capitulos, imagens: cont.imagens }
+  const prontas = partes.map(p => ({ ...p, itens: limpar(p.itens) })).filter(p => !p.avulsa || p.itens.length)
+  if (!prontas.length) throw new Error('O arquivo não contém texto para importar.')
+  const htmls = canonizar(prontas.map(p => paraHtml(p.itens) || '<p></p>'))
+  const capitulos: Capitulo[] = prontas.map((p, k) => ({ id: uid(), titulo: p.titulo, html: htmls[k], ...(p.avulsa ? { avulsa: true } : {}), ...(p.o != null ? { o: p.o } : {}) }))
+
+  const ativos: Record<number, string> = {}, titulos: Record<number, string> = {}
+  for (const c of capitulos) {
+    if (c.o != null) titulos[c.o] = c.titulo
+    for (const el of blocosDe(c.html)) { const o = origemDe(el); if (o != null && el.tagName !== 'HR') ativos[o] = assinar(el.outerHTML) }
+  }
+  const original: Original = { nome: nomeArquivo, bytes, assinatura: assinaturaLivro({ capitulos, pagina: pagina as Pagina }), ativos, titulos, estilosTitulo: est.titulos, pagina }
+  return { capitulos, imagens: L.imagens, pagina, original }
 }
+
+/** Blocos de primeiro nível do HTML de um capítulo. */
+export const blocosDe = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').body.children]
+export const origemDe = (el: Element) => { const v = el.getAttribute('data-o'); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }

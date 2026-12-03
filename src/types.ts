@@ -40,6 +40,42 @@ export interface Capitulo {
   html: string
   /** página avulsa (capa, dedicatória, epígrafe…): sem título de capítulo na folha nem nas exportações */
   avulsa?: boolean
+  /** posição do título deste capítulo no DOCX original, quando o livro foi importado */
+  o?: number
+}
+
+/** Página do livro e tipografia padrão do manuscrito. */
+export interface Pagina {
+  /** tamanho e margens, em milímetros */
+  largura: number
+  altura: number
+  sup: number
+  inf: number
+  esq: number
+  dir: number
+  fonte: string
+  /** corpo do texto, em pontos */
+  tamanho: number
+  /** entrelinha, como múltiplo do corpo */
+  entre: number
+  /** recuo da primeira linha, em centímetros */
+  recuo: number
+  /** espaço antes e depois de cada parágrafo, em pontos */
+  antes: number
+  depois: number
+  /** cada capítulo começa em uma página nova */
+  capNova: boolean
+  num: {
+    ativa: boolean
+    onde: 'cabecalho' | 'rodape'
+    alinha: 'esq' | 'centro' | 'dir'
+    /** número mostrado na primeira página contada */
+    inicio: number
+    /** quantas páginas iniciais (capa, dedicatória…) ficam sem número */
+    ocultas: number
+    /** as páginas sem número entram na contagem */
+    contar: boolean
+  }
 }
 
 export interface Cena {
@@ -73,6 +109,9 @@ export interface Livro {
   cenas: Cena[]
   relacoes: Relacao[]
   imagens: Imagem[]
+  pagina?: Pagina
+  /** nome do DOCX de origem; o arquivo fica guardado à parte, intacto */
+  docx?: string
 }
 
 export type PlanoId = 'essencial' | 'premium'

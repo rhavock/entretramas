@@ -1,29 +1,33 @@
-import { Document, HeadingLevel, Packer, PageBreak, Paragraph, TextRun, AlignmentType } from 'docx'
+import { AlignmentType, Document, Footer, Header, HeadingLevel, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, TextRun } from 'docx'
 import JSZip from 'jszip'
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import type { Livro } from './types'
-import { apagarImagem, carregarImagem, salvarImagem, uid } from './store'
+import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
+import { nomeFonte, paginaDe } from './pagina'
+import { docxSobreOriginal } from './docxSaida'
+import type { Original } from './docx'
 
-interface Trecho { t: string; b: boolean; i: boolean }
-interface Bloco { tipo: 'p' | 'h' | 'hr' | 'pg' | 'vazio'; trechos: Trecho[]; alinha?: 'center' | 'right'; semRecuo?: boolean; esq?: number }
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; br?: boolean }
+interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const out: Bloco[] = []
-  const coletar = (n: Node, b: boolean, i: boolean, acc: Trecho[]) => {
-    if (n.nodeType === 3) { if (n.textContent) acc.push({ t: n.textContent, b, i }); return }
-    const tag = (n as Element).tagName
-    if (tag === 'BR') { if (acc.length) acc.push({ t: ' ', b, i }); return }
-    n.childNodes.forEach(f => coletar(f, b || tag === 'STRONG' || tag === 'B', i || tag === 'EM' || tag === 'I', acc))
+  const coletar = (n: Node, m: Omit<Trecho, 't'>, acc: Trecho[]) => {
+    if (n.nodeType === 3) { if (n.textContent) acc.push({ ...m, t: n.textContent }); return }
+    const el = n as HTMLElement
+    if (el.tagName === 'BR') { acc.push({ ...m, t: '', br: true }); return }
+    const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : undefined
+    const novo = { b: m.b || /^(STRONG|B)$/.test(el.tagName), i: m.i || /^(EM|I)$/.test(el.tagName), u: m.u || el.tagName === 'U', fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam ?? m.tam }
+    n.childNodes.forEach(f => coletar(f, novo, acc))
   }
+  const dado = (el: Element, a: string) => { const v = el.getAttribute('data-' + a); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }
   const visitar = (el: Element) => {
-    if (/^(UL|OL|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
+    if (/^(UL|OL|LI|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
+    if (el.tagName === 'HR') { out.push({ tipo: el.hasAttribute('data-quebra') ? 'pg' : 'hr', trechos: [], alinha: null, recuo: null, antes: null, depois: null, entre: null, esq: 0 }); return }
+    if (!/^(P|H\d)$/.test(el.tagName)) return
     const trechos: Trecho[] = []
-    coletar(el, false, false, trechos)
-    if (el.tagName === 'HR') { out.push({ tipo: el.hasAttribute('data-quebra') ? 'pg' : 'hr', trechos: [] }); return }
-    const a = el.getAttribute('data-alinha')
-    if (trechos.some(t => t.t.trim())) out.push({ tipo: /^H\d$/.test(el.tagName) ? 'h' : 'p', trechos, alinha: a === 'center' || a === 'right' ? a : undefined, semRecuo: el.getAttribute('data-recuo') === '0', esq: Number(el.getAttribute('data-esq')) || 0 })
-    else if (el.tagName === 'P' && out.length) out.push({ tipo: 'vazio', trechos: [] })
+    coletar(el, { b: false, i: false, u: false }, trechos)
+    out.push({ tipo: el.tagName === 'P' ? 'p' : el.tagName === 'H3' ? 'h3' : 'h2', trechos, alinha: el.getAttribute('data-alinha'), recuo: dado(el, 'recuo'), antes: dado(el, 'antes'), depois: dado(el, 'depois'), entre: dado(el, 'entre'), esq: dado(el, 'esq') ?? 0 })
   }
   ;[...doc.body.children].forEach(visitar)
   return out
@@ -31,129 +35,66 @@ function blocos(html: string): Bloco[] {
 
 // ---------- DOCX ----------
 
-export async function gerarDocx(livro: Livro): Promise<Blob> {
+const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+/** DOCX do livro. Livro importado: parte do arquivo original (idêntico se nada mudou). Livro escrito aqui: documento novo. */
+export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: boolean }> {
+  const sobre = await docxSobreOriginal(livro)
+  if (sobre) return sobre
+  const pg = paginaDe(livro)
+  const tw = (mm: number) => Math.round(mm / 25.4 * 1440)
+  const util = tw(pg.largura - pg.esq - pg.dir)
+  const ALINHA: Record<string, (typeof AlignmentType)[keyof typeof AlignmentType]> = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED }
+  const corridas = (b: Bloco) => b.trechos.flatMap(t => {
+    const estilo = { bold: t.b || undefined, italics: t.i || undefined, underline: t.u ? {} : undefined, font: t.fonte, size: t.tam ? Math.round(t.tam * 2) : undefined }
+    if (t.br) return [new TextRun({ ...estilo, break: 1 })]
+    return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
+  })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
   const filhos: Paragraph[] = livro.capitulos[0]?.avulsa ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
   ]
-  for (const cap of livro.capitulos) {
-    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, pageBreakBefore: true }))
-    else if (filhos.length) filhos.push(new Paragraph({ children: [new PageBreak()] }))
-    for (const b of blocos(cap.html))
-      filhos.push(b.tipo === 'pg' ? new Paragraph({ children: [new PageBreak()] }) : b.tipo === 'hr'
-        ? new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })
-        : new Paragraph({
-          heading: b.tipo === 'h' ? HeadingLevel.HEADING_2 : undefined,
-          alignment: b.alinha === 'center' ? AlignmentType.CENTER : b.alinha === 'right' ? AlignmentType.RIGHT : undefined,
-          // recuo de primeira linha de livro (1,25 cm); 9000 = largura útil aproximada, para a margem proporcional
-          indent: b.tipo === 'p' && !b.alinha ? { firstLine: b.semRecuo ? 0 : 709, left: b.esq ? Math.round(b.esq * 90) : undefined } : undefined,
-          children: b.trechos.map(t => new TextRun({ text: t.t, bold: t.b, italics: t.i })),
-        }))
-  }
-  return Packer.toBlob(new Document({ creator: livro.autor || 'EntreTramas', title: livro.titulo, sections: [{ children: filhos }] }))
-}
-
-// ---------- PDF de miolo ----------
-
-export const FORMATOS: Record<string, { nome: string; w: number; h: number }> = {
-  '14x21': { nome: '14 × 21 cm', w: 140, h: 210 },
-  '16x23': { nome: '16 × 23 cm', w: 160, h: 230 },
-  a5: { nome: 'A5 (14,8 × 21 cm)', w: 148, h: 210 },
-  '6x9': { nome: '6 × 9 pol (KDP)', w: 152.4, h: 228.6 },
-}
-const MM = 72 / 25.4
-export const SANGRIA_MM = 5
-
-export async function gerarPdf(livro: Livro, formato: string, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number }> {
-  const f = FORMATOS[formato]
-  const off = sangria ? SANGRIA_MM * MM : 0
-  const w = f.w * MM, h = f.h * MM, W = w + off * 2, H = h + off * 2
-  const interna = 20 * MM, externa = 15 * MM, topo = 20 * MM, base = 22 * MM
-  const larg = w - interna - externa
-  const pdf = await PDFDocument.create()
-  pdf.setTitle(livro.titulo)
-  if (livro.autor) pdf.setAuthor(livro.autor)
-  const fontes: Record<string, PDFFont> = {
-    n: await pdf.embedFont(StandardFonts.TimesRoman), b: await pdf.embedFont(StandardFonts.TimesRomanBold),
-    i: await pdf.embedFont(StandardFonts.TimesRomanItalic), bi: await pdf.embedFont(StandardFonts.TimesRomanBoldItalic),
-  }
-  const conjunto = new Set(fontes.n.getCharacterSet())
-  const limpo = (s: string) => [...s.replace(/\s+/g, ' ')].map(c => (conjunto.has(c.codePointAt(0)!) ? c : '?')).join('')
-  const tam = 11, entre = 15.2, recuo = 5 * MM
-  const preto = rgb(0, 0, 0)
-
-  let pagina = pdf.addPage([W, H])
-  let n = 1
-  let y = 0
-  const xEsq = () => off + (n % 2 ? interna : externa)
-  const yTopo = () => H - off - topo
-  const nova = () => { pagina = pdf.addPage([W, H]); n++; y = yTopo() }
-  const centro = (t: string, fonte: PDFFont, size: number, yy: number) => {
-    const s = limpo(t)
-    pagina.drawText(s, { x: xEsq() + (larg - fonte.widthOfTextAtSize(s, size)) / 2, y: yy, size, font: fonte, color: preto })
-  }
-
-  // folha de rosto
-  const comRosto = !livro.capitulos[0]?.avulsa
-  if (comRosto) centro(livro.titulo, fontes.b, 24, H - off - h * 0.35)
-  if (comRosto && livro.autor) centro(livro.autor, fontes.n, 14, H - off - h * 0.35 - 34)
-
-  const semNumero = new Set<number>([1])
-  for (const cap of livro.capitulos) {
-    if (comRosto || cap !== livro.capitulos[0]) nova()
-    if (!cap.avulsa) centro(cap.titulo, fontes.b, 17, H - off - h * 0.25)
-    y = H - off - h * 0.25 - (cap.avulsa ? 0 : 48)
-    if (cap.avulsa) semNumero.add(n)
+  livro.capitulos.forEach((cap, k) => {
+    const novaPagina = filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
+    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: 360 } }))
+    else if (novaPagina) filhos.push(new Paragraph({ children: [new PageBreak()] }))
     for (const b of blocos(cap.html)) {
-      if (b.tipo === 'vazio') { y -= entre; continue }
-      if (b.tipo === 'pg') { nova(); continue }
-      if (b.tipo === 'hr') { y -= entre; if (y < off + base) nova(); centro('* * *', fontes.n, tam, y); y -= entre * 2; continue }
-      const titulo = b.tipo === 'h'
-      const solto = titulo || !!b.alinha
-      const rec = solto || b.semRecuo ? 0 : recuo
-      const margem = solto ? 0 : larg * (b.esq ?? 0) / 100
-      const pal = b.trechos.flatMap(t => limpo(t.t).split(' ').filter(Boolean).map(p => {
-        const fonte = fontes[titulo ? 'b' : (t.b ? 'b' : '') + (t.i ? 'i' : '') || 'n']
-        return { p, fonte, l: fonte.widthOfTextAtSize(p, tam) }
+      if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
+      if (b.tipo === 'hr') { filhos.push(new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })); continue }
+      const titulo = b.tipo !== 'p'
+      const centro = b.alinha === 'center' || b.alinha === 'right'
+      filhos.push(new Paragraph({
+        heading: b.tipo === 'h2' ? HeadingLevel.HEADING_2 : b.tipo === 'h3' ? HeadingLevel.HEADING_3 : undefined,
+        alignment: ALINHA[b.alinha ?? (titulo ? 'center' : 'justify')],
+        indent: titulo ? undefined : { firstLine: Math.round((b.recuo ?? (centro ? 0 : pg.recuo)) * 567), left: b.esq ? Math.round(util * b.esq / 100) : undefined },
+        spacing: { before: b.antes !== null ? Math.round(b.antes * 20) : undefined, after: b.depois !== null ? Math.round(b.depois * 20) : undefined, ...(b.entre !== null ? { line: Math.round(b.entre / 1.15 * 240), lineRule: LineRuleType.AUTO } : {}) },
+        children: corridas(b),
       }))
-      if (titulo) y -= entre * 0.6
-      const esp = fontes.n.widthOfTextAtSize(' ', tam)
-      let i = 0, primeira = true
-      while (i < pal.length) {
-        const disp = larg - margem - (primeira ? rec : 0)
-        let j = i, soma = 0
-        while (j < pal.length && soma + pal[j].l + (j > i ? esp : 0) <= disp) { soma += pal[j].l + (j > i ? esp : 0); j++ }
-        if (j === i) j = i + 1
-        if (y < off + base) nova()
-        const linha = pal.slice(i, j)
-        const ultima = j >= pal.length
-        const vao = !ultima && !solto && linha.length > 1 ? (disp - linha.reduce((s, p) => s + p.l, 0)) / (linha.length - 1) : esp
-        const sobra = disp - linha.reduce((s, p) => s + p.l, 0) - esp * (linha.length - 1)
-        let x = xEsq() + margem + (primeira ? rec : 0) + (solto ? (b.alinha === 'right' ? sobra : titulo || b.alinha === 'center' ? sobra / 2 : 0) : 0)
-        for (const p of linha) { pagina.drawText(p.p, { x, y, size: tam, font: p.fonte, color: preto }); x += p.l + vao }
-        y -= entre
-        i = j
-        primeira = false
-      }
-      if (titulo) y -= entre * 0.3
-    }
-  }
-
-  pdf.getPages().forEach((p, idx) => {
-    n = idx + 1
-    if (!semNumero.has(n)) {
-      const s = String(n)
-      p.drawText(s, { x: xEsq() + (larg - fontes.n.widthOfTextAtSize(s, 9)) / 2, y: off + 10 * MM, size: 9, font: fontes.n, color: preto })
-    }
-    if (sangria) {
-      const c = 3.5 * MM
-      const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
-      for (const xx of [off, W - off]) { marca(xx, 0, xx, c); marca(xx, H, xx, H - c) }
-      for (const yy of [off, H - off]) { marca(0, yy, c, yy); marca(W, yy, W - c, yy) }
     }
   })
-  return { bytes: await pdf.save(), paginas: pdf.getPageCount() }
+  const numero = () => new Paragraph({ alignment: pg.num.alinha === 'esq' ? AlignmentType.LEFT : pg.num.alinha === 'dir' ? AlignmentType.RIGHT : AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18 })] })
+  const comNumero = pg.num.ativa
+  const vazio = () => new Paragraph({})
+  const documento = new Document({
+    creator: livro.autor || 'EntreTramas', title: livro.titulo,
+    styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / 1.15 * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
+    sections: [{
+      properties: {
+        // o Word só sabe esconder o número da primeira página da seção
+        titlePage: comNumero && pg.num.ocultas > 0,
+        page: {
+          size: { width: tw(pg.largura), height: tw(pg.altura) },
+          margin: { top: tw(pg.sup), bottom: tw(pg.inf), left: tw(pg.esq), right: tw(pg.dir) },
+          pageNumbers: { start: Math.max(0, pg.num.inicio - (pg.num.contar ? 0 : pg.num.ocultas)), formatType: NumberFormat.DECIMAL },
+        },
+      },
+      headers: comNumero && pg.num.onde === 'cabecalho' ? { default: new Header({ children: [numero()] }), first: new Header({ children: [vazio()] }) } : undefined,
+      footers: comNumero && pg.num.onde === 'rodape' ? { default: new Footer({ children: [numero()] }), first: new Footer({ children: [vazio()] }) } : undefined,
+      children: filhos,
+    }],
+  })
+  return { blob: new Blob([await Packer.toBlob(documento)], { type: TIPO_DOCX }), intacto: false }
 }
 
 // ---------- EPUB ----------
@@ -171,7 +112,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     const corpo = [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `<h1>${xml(c.titulo)}</h1>`) + corpo))
   })
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify}p:empty{height:1.5em}p[data-recuo="0"],p[data-alinha]{text-indent:0}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => `<li><a href="cap${i + 1}.xhtml">${xml(c.titulo)}</a></li>`).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
@@ -187,7 +128,9 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
 export async function gerarBackup(livro: Livro): Promise<Blob> {
   const imagens: Record<string, string> = {}
   for (const i of livro.imagens) { const d = await carregarImagem(i.id); if (d) imagens[i.id] = d }
-  return new Blob([JSON.stringify({ formato: 'entretramas.autor', versao: 1, livro, imagens })], { type: 'application/json' })
+  const docx = await carregarDocx<Original>(livro.id)
+  const base64 = (b: ArrayBuffer) => { let s = ''; const v = new Uint8Array(b); for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
+  return new Blob([JSON.stringify({ formato: 'entretramas.autor', versao: 1, livro, imagens, docx: docx ? { ...docx, bytes: base64(docx.bytes) } : undefined })], { type: 'application/json' })
 }
 
 export async function lerBackup(arquivo: File): Promise<Livro> {
@@ -206,6 +149,8 @@ export async function lerBackup(arquivo: File): Promise<Livro> {
   }
   livro.imagens.forEach(i => { if (i.refId) i.refId = troca.get(i.refId) })
   livro.fichas.forEach(f => { if (f.retratoId) f.retratoId = troca.get(f.retratoId) })
+  if (dados.docx?.bytes && typeof dados.docx.bytes === 'string') await salvarDocx(livro.id, { ...dados.docx, bytes: Uint8Array.from(atob(dados.docx.bytes), c => c.charCodeAt(0)).buffer })
+  else delete livro.docx
   return livro
 }
 

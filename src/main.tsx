@@ -6,6 +6,18 @@ import '@fontsource/cormorant-garamond/700.css'
 import '@fontsource/cormorant-garamond/500-italic.css'
 import '@fontsource-variable/literata/wght.css'
 import '@fontsource-variable/literata/wght-italic.css'
+// fontes do manuscrito, em pesos fixos (as mesmas que vão embutidas no PDF)
+import '@fontsource/literata/400.css'
+import '@fontsource/literata/400-italic.css'
+import '@fontsource/literata/700.css'
+import '@fontsource/literata/700-italic.css'
+import '@fontsource/eb-garamond/400.css'
+import '@fontsource/eb-garamond/400-italic.css'
+import '@fontsource/eb-garamond/700.css'
+import '@fontsource/eb-garamond/700-italic.css'
+import '@fontsource/cormorant-garamond/400.css'
+import '@fontsource/cormorant-garamond/400-italic.css'
+import '@fontsource/cormorant-garamond/700-italic.css'
 import './estilo.css'
 
 createRoot(document.getElementById('root')!).render(<App />)

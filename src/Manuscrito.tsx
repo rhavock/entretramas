@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { Extension } from '@tiptap/core'
-import StarterKit from '@tiptap/starter-kit'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Capitulo, Ficha, Livro } from './types'
+import type { Capitulo, Ficha, Livro, Pagina } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
-import { FORMATOS, gerarPdf } from './exportar'
-import { Retrato } from './ui'
+import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
+import { CABECA, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroDe, paginaDe, PX_CM, TAMANHOS } from './pagina'
+import { Paginacao, repaginar, type Contexto } from './paginar'
+import { medirLivro, type MedidaCap } from './medir'
+import { Modal, Retrato } from './ui'
 
 interface Nomes { re: RegExp; mapa: Map<string, { id: string; tipo: Ficha['tipo'] }> }
 
@@ -19,48 +22,6 @@ function indiceNomes(fichas: Ficha[]): Nomes | null {
     for (const f of fichas) if (f.tipo === tipo) for (const n of nomesDe(f)) mapa.set(n.toLowerCase(), { id: f.id, tipo })
   return mapa.size ? { re: regexNomes([...mapa.keys()], 'giu'), mapa } : null
 }
-
-const ALINHA = ['center', 'right']
-/** Diagramação do parágrafo: alinhamento, margens laterais e parágrafo sem recuo de primeira linha. */
-const Diagramacao = Extension.create({
-  name: 'diagramacao',
-  addGlobalAttributes() {
-    const pct = (a: string) => ({
-      default: null as number | null,
-      parseHTML: (el: HTMLElement) => Number(el.getAttribute('data-' + a)) || null,
-      renderHTML: (at: Record<string, number | null>) => (at[a] ? { ['data-' + a]: at[a], style: `margin-${a === 'esq' ? 'left' : 'right'}:${at[a]}%` } : {}),
-    })
-    return [{
-      types: ['paragraph', 'heading'],
-      attributes: {
-        alinha: {
-          default: null as string | null,
-          parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-alinha') || el.style.textAlign; return ALINHA.includes(v) ? v : null },
-          renderHTML: (at: { alinha?: string | null }) => (at.alinha ? { 'data-alinha': at.alinha, style: 'text-align:' + at.alinha } : {}),
-        },
-        esq: pct('esq'),
-        dir: pct('dir'),
-        recuo: {
-          default: null as string | null,
-          parseHTML: (el: HTMLElement) => (el.getAttribute('data-recuo') === '0' ? '0' : null),
-          renderHTML: (at: { recuo?: string | null }) => (at.recuo === '0' ? { 'data-recuo': '0' } : {}),
-        },
-      },
-    }]
-  },
-})
-
-/** Quebra de página dentro do capítulo: um separador marcado, diferente do separador de cena. */
-const QuebraPagina = Extension.create({
-  name: 'quebraPagina',
-  addGlobalAttributes() {
-    return [{ types: ['horizontalRule'], attributes: { quebra: {
-      default: null as string | null,
-      parseHTML: (el: HTMLElement) => el.getAttribute('data-quebra'),
-      renderHTML: (at: { quebra?: string | null }) => (at.quebra ? { 'data-quebra': at.quebra } : {}),
-    } } }]
-  },
-})
 
 /** Transforma em link (só visualmente, sem alterar o texto) cada nome que tem ficha, e avisa quando o autor clica em um. */
 function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: string, r: DOMRect) => void) {
@@ -94,7 +55,15 @@ function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: st
   })
 }
 
-function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo; editavel: boolean; nomes: Nomes | null; aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void }) {
+/** Formatação copiada pelo pincel: a dos caracteres e a do parágrafo. */
+interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | null; fontSize: string | null; par: Record<string, unknown> }
+
+const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
+
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome }: {
+  cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
+  aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void
+}) {
   const refNomes = useRef(nomes)
   refNomes.current = nomes
   const refClique = useRef(aoClicarNome)
@@ -103,11 +72,14 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   refMudar.current = aoMudar
   const pendente = useRef<{ t: ReturnType<typeof setTimeout>; html: string } | null>(null)
   const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
+  const [pincel, setPincel] = useState<Copiado | null>(null)
 
   const editor = useEditor({
-    extensions: [StarterKit, Diagramacao, QuebraPagina, refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [...extensoes(), Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
+    parseOptions: LEITURA,
     editable: editavel,
+    shouldRerenderOnTransaction: true,
     onUpdate({ editor }) {
       if (pendente.current) clearTimeout(pendente.current.t)
       pendente.current = { html: editor.getHTML(), t: setTimeout(descarregar, 350) }
@@ -118,30 +90,194 @@ function Editor({ cap, editavel, nomes, aoMudar, aoClicarNome }: { cap: Capitulo
   useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
   // os links são recalculados a cada transação; quando as fichas ou a opção mudam, força uma
   useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
+  // a página, a numeração ou a posição do capítulo no livro mudaram: refaz as quebras
+  useEffect(() => { if (editor && !editor.isDestroyed) repaginar(editor.view) }, [editor, chaveCtx])
 
-  const alinhar = (alinha: string | null) => editor?.chain().focus().updateAttributes('paragraph', { alinha }).updateAttributes('heading', { alinha }).run()
-  const alinhado = (v: string) => !!editor && (editor.isActive('paragraph', { alinha: v }) || editor.isActive('heading', { alinha: v }))
+  // ----- pincel de formatação -----
+  function copiarFormato() {
+    if (!editor) return
+    if (pincel) { setPincel(null); return }
+    const { state, view } = editor
+    const { $from, from, to, empty } = state.selection
+    const marcas = empty ? (state.storedMarks ?? $from.marks()) : state.doc.resolve(Math.min(from + 1, to)).marks()
+    const ts = marcas.find(m => m.type.name === 'textStyle')?.attrs ?? {}
+    const tem = (n: string) => marcas.some(m => m.type.name === n)
+    const no = $from.parent
+    const par: Record<string, unknown> = {}
+    if (no.isTextblock) for (const a of ATRIBUTOS_PARAGRAFO) par[a] = no.attrs[a] ?? null
+    // tabulação ou espaços no começo do parágrafo contam como recuo: copia-se o efeito, não os caracteres
+    const brancos = /^[ \t]+/.exec(no.textContent)?.[0].length ?? 0
+    if (brancos && no.isTextblock && $from.depth > 0) {
+      try {
+        const dom = view.nodeDOM($from.before()) as HTMLElement
+        const caixa = dom.getBoundingClientRect()
+        const escala = dom.offsetWidth ? caixa.width / dom.offsetWidth : 1
+        const x = view.coordsAtPos($from.start() + brancos).left
+        if (x > caixa.left) par.recuo = Math.round(((x - caixa.left) / escala / PX_CM) * 100) / 100
+      } catch { /* sem medida, fica o recuo declarado */ }
+    }
+    setPincel({ b: tem('bold'), i: tem('italic'), u: tem('underline'), fontFamily: ts.fontFamily ?? null, fontSize: ts.fontSize ?? null, par })
+  }
+  useEffect(() => {
+    if (!editor || !pincel) return
+    const dom = editor.view.dom
+    const aplicar = () => setTimeout(() => {
+      if (editor.isDestroyed) return
+      const ch = editor.chain().focus()
+      if (!editor.state.selection.empty) {
+        ch.unsetBold().unsetItalic().unsetUnderline().unsetMark('textStyle')
+        if (pincel.b) ch.setBold()
+        if (pincel.i) ch.setItalic()
+        if (pincel.u) ch.setUnderline()
+        if (pincel.fontFamily || pincel.fontSize) ch.setMark('textStyle', { fontFamily: pincel.fontFamily, fontSize: pincel.fontSize })
+      }
+      ch.updateAttributes('paragraph', pincel.par).updateAttributes('heading', pincel.par).run()
+      setPincel(null)
+    })
+    const sair = (e: KeyboardEvent) => { if (e.key === 'Escape') setPincel(null) }
+    dom.addEventListener('mouseup', aplicar)
+    window.addEventListener('keydown', sair)
+    dom.classList.add('com-pincel')
+    return () => { dom.removeEventListener('mouseup', aplicar); window.removeEventListener('keydown', sair); dom.classList.remove('com-pincel') }
+  }, [editor, pincel])
 
+  // ----- barra de formatação -----
+  let ferramentas = null
+  if (editavel && editor && barra) {
+    const ts = editor.getAttributes('textStyle')
+    const fonte = nomeFonte(ts.fontFamily), corpo = ts.fontSize ? String(parseFloat(ts.fontSize)) : ''
+    const titulo = editor.isActive('heading')
+    const par = editor.getAttributes(titulo ? 'heading' : 'paragraph')
+    const alinha = par.alinha ?? (titulo ? 'center' : 'justify')
+    /** Layout: vale para os parágrafos tocados pela seleção (ou o parágrafo do cursor). */
+    const layout = (attrs: Record<string, unknown>, focar = true) => { const ch = editor.chain(); if (focar) ch.focus(); ch.updateAttributes('paragraph', attrs).updateAttributes('heading', attrs).run() }
+    const campo = (a: 'recuo' | 'antes' | 'depois', rotulo: string, padrao: number, passo: number, dica: string) => (
+      <label title={dica}>{rotulo}
+        <input type="number" min={0} step={passo} value={par[a] ?? ''} placeholder={String(padrao).replace('.', ',')} onChange={e => layout({ [a]: numOuNulo(e.target.value) }, false)} />
+      </label>
+    )
+    const fontes = fonte && !FONTES.includes(fonte) ? [...FONTES, fonte] : FONTES
+    ferramentas = createPortal(
+      <>
+        <select aria-label="Fonte" title="Fonte do texto selecionado" value={fonte} onChange={e => (e.target.value ? editor.chain().focus().setFontFamily(familia(e.target.value)).run() : editor.chain().focus().unsetFontFamily().run())}>
+          <option value="">Fonte padrão ({pg.fonte})</option>
+          {fontes.map(f => <option key={f} value={f}>{f}</option>)}
+        </select>
+        <select aria-label="Tamanho da fonte" title="Tamanho do texto selecionado, em pontos" value={corpo} onChange={e => (e.target.value ? editor.chain().focus().setFontSize(e.target.value + 'pt').run() : editor.chain().focus().unsetFontSize().run())}>
+          <option value="">{String(pg.tamanho).replace('.', ',')}</option>
+          {(corpo && !CORPOS.includes(Number(corpo)) ? [...CORPOS, Number(corpo)].sort((a, b) => a - b) : CORPOS).map(c => <option key={c} value={c}>{String(c).replace('.', ',')}</option>)}
+        </select>
+        <button className={editor.isActive('bold') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
+        <button className={editor.isActive('italic') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
+        <button className={editor.isActive('underline') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Sublinhado (Ctrl+U)"><u>S</u></button>
+        <span className="sep" />
+        <select aria-label="Estilo do parágrafo" title="Estilo do parágrafo" value={editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'}
+          onChange={e => (e.target.value === 'p' ? editor.chain().focus().setParagraph().run() : editor.chain().focus().setHeading({ level: e.target.value === 'h2' ? 2 : 3 }).run())}>
+          <option value="p">Texto</option><option value="h2">Título</option><option value="h3">Subtítulo</option>
+        </select>
+        <span className="sep" />
+        {([['left', 'Esq.', 'Alinhar à esquerda'], ['center', 'Centro', 'Centralizar'], ['right', 'Dir.', 'Alinhar à direita'], ['justify', 'Just.', 'Justificar']] as const).map(([v, r, t]) => (
+          <button key={v} className={alinha === v ? 'ativo' : ''} onClick={() => layout({ alinha: v })} title={t}>{r}</button>
+        ))}
+        <span className="sep" />
+        {campo('recuo', 'Recuo', pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
+        <label title="Espaçamento entre linhas">Entrelinha
+          <select value={par.entre ?? ''} onChange={e => layout({ entre: numOuNulo(e.target.value) })}>
+            <option value="">{String(pg.entre).replace('.', ',')}</option>
+            {[1, 1.15, 1.3, 1.5, 1.75, 2].map(v => <option key={v} value={v}>{String(v).replace('.', ',')}</option>)}
+            {par.entre != null && ![1, 1.15, 1.3, 1.5, 1.75, 2].includes(par.entre) && <option value={par.entre}>{String(par.entre).replace('.', ',')}</option>}
+          </select>
+        </label>
+        {campo('antes', 'Antes', pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
+        {campo('depois', 'Depois', pg.depois, 1, 'Espaço depois do parágrafo, em pontos')}
+        <span className="sep" />
+        <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
+        <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
+        <button className={pincel ? 'ativo' : ''} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
+        <span className="sep" />
+        <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer (Ctrl+Z)">↶</button>
+        <button onClick={() => editor.chain().focus().redo().run()} title="Refazer (Ctrl+Y)">↷</button>
+        {pincel && <em className="aviso-pincel">Formatação copiada: selecione o trecho de destino.</em>}
+      </>, barra)
+  }
+
+  return <>{ferramentas}<EditorContent editor={editor} className="texto" /></>
+}
+
+function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const pg = paginaDe(livro)
+  const mudar = (p: Partial<Pagina>) => editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...p } })
+  const mudarNum = (n: Partial<Pagina['num']>) => mudar({ num: { ...pg.num, ...n } })
+  const formato = Object.entries(TAMANHOS).find(([, t]) => t.w === pg.largura && t.h === pg.altura)?.[0] ?? 'outro'
+  /** campo numérico em centímetros para uma medida guardada em milímetros */
+  const cm = (rotulo: string, k: 'largura' | 'altura' | 'sup' | 'inf' | 'esq' | 'dir', min: number, max: number) => (
+    <label>{rotulo}
+      <input type="number" step={0.1} min={min} max={max} value={pg[k] / 10} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: Math.round(v * 100) / 10 }) }} />
+    </label>
+  )
+  const num = (rotulo: string, k: 'tamanho' | 'entre' | 'recuo' | 'antes' | 'depois', passo: number, min: number, max: number) => (
+    <label>{rotulo}
+      <input type="number" step={passo} min={min} max={max} value={pg[k]} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: v }) }} />
+    </label>
+  )
+  const fontes = FONTES.includes(pg.fonte) ? FONTES : [...FONTES, pg.fonte]
   return (
-    <>
-      {editavel && editor && (
-        <div className="ferramentas">
-          <button className={editor.isActive('bold') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
-          <button className={editor.isActive('italic') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
-          <button className={editor.isActive('heading', { level: 2 }) ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} title="Intertítulo">Intertítulo</button>
-          <span className="sep" />
-          <button className={!alinhado('center') && !alinhado('right') ? 'ativo' : ''} onClick={() => alinhar(null)} title="Texto corrido (justificado)">Corrido</button>
-          <button className={alinhado('center') ? 'ativo' : ''} onClick={() => alinhar('center')} title="Centralizar">Centro</button>
-          <button className={alinhado('right') ? 'ativo' : ''} onClick={() => alinhar('right')} title="Alinhar à direita">Direita</button>
-          <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Separador de cena">⁂</button>
-          <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página">Quebra</button>
-          <span className="sep" />
-          <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer">↶</button>
-          <button onClick={() => editor.chain().focus().redo().run()} title="Refazer">↷</button>
+    <Modal titulo="Página e numeração" onClose={onClose}>
+      <div className="config-pagina">
+        <h4>Tamanho da página</h4>
+        <div className="grade">
+          <label className="largo">Formato
+            <select value={formato} onChange={e => { const t = TAMANHOS[e.target.value]; if (t) mudar({ largura: t.w, altura: t.h }) }}>
+              {Object.entries(TAMANHOS).map(([k, t]) => <option key={k} value={k}>{t.nome}</option>)}
+              <option value="outro">Personalizado</option>
+            </select>
+          </label>
+          {cm('Largura (cm)', 'largura', 7, 35)}
+          {cm('Altura (cm)', 'altura', 10, 45)}
         </div>
-      )}
-      <EditorContent editor={editor} className="texto" />
-    </>
+        <h4>Margens (cm)</h4>
+        <div className="grade quatro">
+          {cm('Superior', 'sup', 0.5, 8)}{cm('Inferior', 'inf', 0.5, 8)}{cm('Esquerda', 'esq', 0.5, 8)}{cm('Direita', 'dir', 0.5, 8)}
+        </div>
+        <h4>Texto padrão do livro</h4>
+        <div className="grade">
+          <label className="largo">Fonte
+            <select value={pg.fonte} onChange={e => mudar({ fonte: e.target.value })}>{fontes.map(f => <option key={f} value={f}>{f}</option>)}</select>
+          </label>
+          {num('Tamanho (pt)', 'tamanho', 0.5, 6, 30)}
+          {num('Entrelinha', 'entre', 0.05, 0.9, 3)}
+          {num('Recuo da 1ª linha (cm)', 'recuo', 0.25, 0, 5)}
+          {num('Espaço antes (pt)', 'antes', 1, 0, 60)}
+          {num('Espaço depois (pt)', 'depois', 1, 0, 60)}
+        </div>
+        <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
+        <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
+        <h4>Numeração das páginas</h4>
+        <label className="check"><input type="checkbox" checked={pg.num.ativa} onChange={e => mudarNum({ ativa: e.target.checked })} /> Numerar as páginas</label>
+        {pg.num.ativa && (
+          <>
+            <div className="grade">
+              <label>Posição
+                <select value={pg.num.onde} onChange={e => mudarNum({ onde: e.target.value as Pagina['num']['onde'] })}><option value="rodape">Rodapé</option><option value="cabecalho">Cabeçalho</option></select>
+              </label>
+              <label>Alinhamento
+                <select value={pg.num.alinha} onChange={e => mudarNum({ alinha: e.target.value as Pagina['num']['alinha'] })}><option value="esq">Esquerda</option><option value="centro">Centro</option><option value="dir">Direita</option></select>
+              </label>
+              <label>Páginas iniciais sem número
+                <input type="number" min={0} max={50} value={pg.num.ocultas} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ ocultas: Math.round(v) }) }} />
+              </label>
+              <label>Começar a numeração em
+                <input type="number" min={0} max={9999} value={pg.num.inicio} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ inicio: Math.round(v) }) }} />
+              </label>
+            </div>
+            <label className="check"><input type="checkbox" checked={pg.num.contar} onChange={e => mudarNum({ contar: e.target.checked })} /> As páginas sem número entram na contagem</label>
+            <p className="dica">Para esconder o número só na capa, deixe 1 página inicial sem número. Com a contagem desligada, a primeira página numerada recebe o número inicial.</p>
+          </>
+        )}
+        <div className="rodape"><button className="primario" onClick={onClose}>Concluir</button></div>
+      </div>
+    </Modal>
   )
 }
 
@@ -153,18 +289,23 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const [painel, setPainel] = useState<'fichas' | 'revisao' | null>('fichas')
   const [aberta, setAberta] = useState<string | null>(null)
   const [balao, setBalao] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [formato, setFormato] = useState('14x21')
-  const [paginas, setPaginas] = useState<number | null>(null)
+  const [zoom, setZoom] = useState(1.25)
+  const [config, setConfigAberta] = useState(false)
+  const [barra, setBarra] = useState<HTMLElement | null>(null)
+  const [medida, setMedida] = useState<{ caps: MedidaCap[]; total: number } | null>(null)
+  const [naTela, setNaTela] = useState(0) // página do capítulo que está à vista (0 = a primeira)
+  const [campoPagina, setCampoPagina] = useState<string | null>(null)
   const cap = livro.capitulos.find(c => c.id === capId) ?? livro.capitulos[0]
   const nomes = useMemo(() => (links ? indiceNomes(livro.fichas) : null), [livro.fichas, links])
   const total = palavrasLivro(livro)
+  const pg = paginaDe(livro), geo = geoDe(pg), chavePg = chavePagina(pg)
 
-  // contagem de páginas no formato escolhido, usando o mesmo motor do PDF
+  // páginas do livro inteiro: recalculadas sempre que o texto ou o layout mudam
   useEffect(() => {
     let vivo = true
-    const t = setTimeout(() => gerarPdf(livro, formato, false).then(r => vivo && setPaginas(r.paginas)).catch(() => vivo && setPaginas(null)), 900)
+    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 500)
     return () => { vivo = false; clearTimeout(t) }
-  }, [livro.capitulos, formato])
+  }, [livro.capitulos, chavePg, pg.capNova])
 
   useEffect(() => {
     const fechar = (e: KeyboardEvent) => { if (e.key === 'Escape') { setBalao(null); setFoco(false) } }
@@ -172,24 +313,66 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
     return () => window.removeEventListener('keydown', fechar)
   }, [setFoco])
 
-  // Leitura contínua: rolar além do fim da página leva à seguinte; além do topo, à anterior.
   const mesa = useRef<HTMLDivElement>(null)
-  const rolagem = useRef({ soma: 0, quando: 0, trava: 0, chegar: null as 'topo' | 'fim' | null })
+  const folha = useRef<HTMLDivElement>(null)
+  const topo = useRef<HTMLDivElement>(null)
   const indice = livro.capitulos.findIndex(c => c.id === cap?.id)
   const anterior = livro.capitulos[indice - 1], seguinte = livro.capitulos[indice + 1]
+  const med = medida?.caps[indice]
+  const primeira = med?.pagina ?? 1
+  const inicio = med?.inicio ?? (cap?.avulsa ? 0 : CABECA)
+
+  // ----- páginas: qual está à vista, ir para outra -----
+  const cabecas = () => [...(folha.current?.querySelectorAll<HTMLElement>('.pg-quebra:not(.final) .pg-cabeca') ?? [])]
+  const olhar = () => {
+    const m = mesa.current
+    if (!m) return
+    const meio = m.getBoundingClientRect().top + m.clientHeight * 0.4
+    setNaTela(cabecas().filter(c => c.getBoundingClientRect().top <= meio).length)
+  }
+  const rolarPara = (k: number) => {
+    const m = mesa.current, alvo = k <= 0 ? folha.current : cabecas()[k - 1]
+    if (!m || !alvo) return
+    m.scrollTop += alvo.getBoundingClientRect().top - m.getBoundingClientRect().top - (topo.current?.offsetHeight ?? 0) - 10
+    olhar()
+  }
+  const destino = useRef<number | null>(null)
+  const irPara = (p: number) => {
+    if (!medida) return
+    const alvo = Math.min(Math.max(1, Math.round(p)), medida.total)
+    let i = 0
+    medida.caps.forEach((c, k) => { if (c.pagina <= alvo) i = k })
+    const k = alvo - medida.caps[i].pagina
+    if (livro.capitulos[i] && livro.capitulos[i].id !== cap?.id) { destino.current = k; setCapId(livro.capitulos[i].id) } else rolarPara(k)
+  }
+
+  const ctx = useRef<Contexto | null>(null)
+  ctx.current = {
+    geo, inicio, onde: pg.num.onde, alinha: pg.num.alinha,
+    numero: k => numeroDe(primeira + k, pg),
+    aoPaginar: () => requestAnimationFrame(() => {
+      if (destino.current !== null) { const k = destino.current; destino.current = null; rolarPara(k) } else olhar()
+    }),
+  }
+  const chaveCtx = [chavePg, inicio, primeira, JSON.stringify(pg.num), zoom].join('|')
+
+  // Leitura contínua: rolar além do fim do capítulo leva ao seguinte; além do topo, ao anterior.
+  const rolagem = useRef({ soma: 0, quando: 0, trava: 0, chegar: null as 'topo' | 'fim' | null })
   const virar = (d: 1 | -1) => {
     const alvo = d > 0 ? seguinte : anterior
     if (!alvo) return
     rolagem.current.chegar = d > 0 ? 'topo' : 'fim'
-    rolagem.current.trava = Date.now() + 700 // segura a inércia da rolagem para não pular duas páginas
+    rolagem.current.trava = Date.now() + 700 // segura a inércia da rolagem para não pular dois capítulos
     setCapId(alvo.id)
   }
   useEffect(() => {
     const m = mesa.current, r = rolagem.current
+    setNaTela(0)
     if (!m || !r.chegar) return
     const onde = r.chegar
     r.chegar = null
-    requestAnimationFrame(() => { m.scrollTop = onde === 'topo' ? 0 : m.scrollHeight })
+    // espera as páginas do capítulo serem desenhadas antes de posicionar
+    setTimeout(() => { m.scrollTop = onde === 'topo' ? 0 : m.scrollHeight; olhar() }, 60)
   }, [cap?.id])
   function aoRolar(e: React.WheelEvent) {
     const m = mesa.current, r = rolagem.current
@@ -206,6 +389,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const mover = (i: number, d: number) => editarLivro(livro.id, l => { const [c] = l.capitulos.splice(i, 1); l.capitulos.splice(i + d, 0, c) })
   const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
   const fichaBalao = livro.fichas.find(f => f.id === balao?.id)
+  const paginaAtual = primeira + naTela
+  const numTopo = pg.num.onde === 'cabecalho' ? numeroDe(primeira, pg) : ''
 
   return (
     <div className="manuscrito" onClick={() => balao && setBalao(null)}>
@@ -215,7 +400,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           <ol>
             {livro.capitulos.map((c, i) => (
               <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
-                <button className="nome" onClick={() => setCapId(c.id)}>{c.titulo || 'Sem título'}<small>{c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras</small></button>
+                <button className="nome" onClick={() => setCapId(c.id)}>{c.titulo || 'Sem título'}<small>{c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
                 {editavel && (
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
@@ -231,25 +416,48 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
         </aside>
       )}
 
-      <div className="mesa" ref={mesa} onWheel={aoRolar}>
-        <div className="status">
-          <span>{palavras(cap?.html ?? '').toLocaleString('pt-BR')} palavras no capítulo · {total.toLocaleString('pt-BR')} no livro</span>
-          <span>
-            {paginas ? `≈ ${paginas} páginas em ` : 'Páginas em '}
-            <select value={formato} onChange={e => setFormato(e.target.value)} aria-label="Formato do livro">{Object.entries(FORMATOS).map(([k, f]) => <option key={k} value={k}>{f.nome}</option>)}</select>
-          </span>
-          <span className="direita">
-            <button className={links ? 'ativo' : ''} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
-            {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
-            {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
-            <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
-          </span>
+      <div className="mesa" ref={mesa} onWheel={aoRolar} onScroll={olhar}>
+        <div className="barra-topo" ref={topo}>
+          <div className="status">
+            <span>{palavras(cap?.html ?? '').toLocaleString('pt-BR')} palavras no capítulo · {total.toLocaleString('pt-BR')} no livro</span>
+            <span className="paginas">
+              <button disabled={!medida || paginaAtual <= 1} onClick={() => irPara(paginaAtual - 1)} title="Página anterior" aria-label="Página anterior">‹</button>
+              Página
+              <input aria-label="Ir para a página" title="Digite o número e tecle Enter" inputMode="numeric" value={campoPagina ?? String(paginaAtual)} disabled={!medida}
+                onFocus={e => e.target.select()} onChange={e => setCampoPagina(e.target.value.replace(/\D/g, ''))}
+                onBlur={() => setCampoPagina(null)} onKeyDown={e => { if (e.key === 'Enter') { if (campoPagina) irPara(Number(campoPagina)); setCampoPagina(null); (e.target as HTMLInputElement).blur() } }} />
+              de {medida ? medida.total : '…'}
+              <button disabled={!medida || paginaAtual >= medida.total} onClick={() => irPara(paginaAtual + 1)} title="Próxima página" aria-label="Próxima página">›</button>
+            </span>
+            <span>
+              <select value={zoom} onChange={e => setZoom(Number(e.target.value))} aria-label="Zoom da página" title="Zoom da página">
+                {[0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}
+              </select>
+            </span>
+            <span className="direita">
+              {editavel && <button onClick={() => setConfigAberta(true)} title="Tamanho da página, margens, texto padrão e numeração">Página</button>}
+              <button className={links ? 'ativo' : ''} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
+              {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
+              {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
+              <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
+            </span>
+          </div>
+          <div className="barra-formato" ref={setBarra} />
         </div>
+        {cap?.avulsa && (
+          <input className="rotulo-avulsa" title="Página avulsa: este nome aparece só na lista ao lado, não no livro" value={cap.titulo} disabled={!editavel} aria-label="Nome da página avulsa"
+            onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+        )}
         {cap && (
-          <div className="folha">
-            <input className={'titulo-cap' + (cap.avulsa ? ' avulsa' : '')} title={cap.avulsa ? 'Página avulsa: este nome aparece só na lista ao lado, não no livro' : undefined} value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
-            {!cap.avulsa && <div className="ornamento" aria-hidden="true">❦</div>}
-            <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes}
+          <div className="folha paginada" ref={folha} style={{ ...estiloFolha(pg), zoom }}>
+            <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + pg.num.alinha} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
+            {!cap.avulsa && (
+              <div className="cabeca-cap">
+                <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+                <div className="ornamento" aria-hidden="true">❦</div>
+              </div>
+            )}
+            <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
               aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
               aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />
           </div>
@@ -294,6 +502,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           </div>
         </div>
       )}
+      {config && <ConfigPagina livro={livro} onClose={() => setConfigAberta(false)} />}
     </div>
   )
 }
