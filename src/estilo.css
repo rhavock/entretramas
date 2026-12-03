@@ -208,3 +208,6 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .preco { font: 600 46px/1 var(--titulo); color: var(--vinho); margin: 6px 0 10px; } .preco small { font: 14px var(--ui); color: var(--suave); } .plano ul { padding-left: 18px; margin: 14px 0 20px; } .plano li { margin: 4px 0; }
 .comparativo { width: 100%; border-collapse: collapse; background: var(--papel); border: 1px solid var(--borda); }
 .comparativo th { background: #231b17; color: #f3e9d6; text-align: left; padding: 10px 14px; font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; } .comparativo td { padding: 10px 14px; border-bottom: 1px solid var(--borda); } .comparativo tr:nth-child(even) td { background: #faf4e6; }
+.pista { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-top: 8px; padding: 8px 12px; background: var(--cartao); border-left: 3px solid var(--ouro); font-size: 14px; } .pista button { white-space: nowrap; font-size: 13px; }
+.pista-vazia { display: block; margin-top: 5px; color: var(--suave); font-size: 12.5px; }
+.faltam { margin-top: 14px; max-width: 720px; } .faltam .dica { margin-bottom: 8px; }

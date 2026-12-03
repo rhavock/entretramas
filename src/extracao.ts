@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Livro } from './types'
+import type { Ficha, Livro } from './types'
 import { textoDe } from './analise'
 import { uid } from './store'
 import { Esquema, SISTEMA, type Extracao } from './esquema'
@@ -159,7 +159,26 @@ export interface Selecao { personagens: boolean[]; lugares: boolean[]; objetos: 
 const igual = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 /** Grava no livro o que o autor aprovou. Nunca sobrescreve o que ele já tinha escrito nas fichas. */
-export function aplicar(l: Livro, ex: Extracao, sel: Selecao) {
+type Campo = { rotulo: string; valor: string }
+// campos que são contagem do texto: atualizam a cada varredura. Os demais só entram onde o autor ainda não escreveu.
+const CONTAGENS = ['Aparece em', 'Menções no texto', 'Contracena com', 'Quem aparece aqui', 'Aparece com']
+const AUTOMATICA = /^(?:\d+ menç(?:ão|ões) em |Primeira aparição em “)/
+function completar(f: Ficha, lista: Campo[] = []) {
+  for (const c of lista) {
+    const atual = f.campos.find(x => igual(x.rotulo, c.rotulo))
+    if (!atual) f.campos.push({ ...c })
+    else if (CONTAGENS.some(r => igual(r, c.rotulo)) || !atual.valor.trim()) atual.valor = c.valor
+  }
+}
+
+export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<string, Campo[]> = {}) {
+  // ficha criada pela varredura e que o autor não tocou: pode mudar de gaveta se a leitura melhorar ("Capão Redondo" é lugar)
+  const intocada = (f: Ficha) => (!f.descricao || AUTOMATICA.test(f.descricao)) && !f.retratoId && !Object.keys(f.tracos).length && !l.imagens.some(i => i.fichaId === f.id)
+  const mudarTipo = (f: Ficha, tipo: Ficha['tipo']) => {
+    if (f.tipo === 'personagem') { l.relacoes = l.relacoes.filter(r => r.a !== f.id && r.b !== f.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== f.id) }) }
+    f.tipo = tipo
+    f.campos = f.campos.filter(c => !['Papel na história', 'Ocupação ou título', 'Vínculos', 'Tipo', ...CONTAGENS].some(r => igual(r, c.rotulo)))
+  }
   const resumo = { fichas: 0, completadas: 0, relacoes: 0, cenas: 0 }
   const textos = l.capitulos.map(c => ({ id: c.id, t: textoDe(c.html) }))
   const achar = (nome: string) => l.fichas.find(f => f.tipo === 'personagem' && [f.nome, ...f.apelidos.split(',')].some(n => igual(n, nome)))
@@ -168,6 +187,8 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao) {
   ex.personagens.forEach((p, i) => {
     if (!sel.personagens[i]) return
     let f = achar(p.nome) ?? p.apelidos.map(achar).find(Boolean)
+    const deOutroTipo = f ? undefined : l.fichas.find(x => x.tipo !== 'personagem' && igual(x.nome, p.nome) && intocada(x))
+    if (deOutroTipo) { mudarTipo(deOutroTipo, 'personagem'); f = deOutroTipo }
     if (f) resumo.completadas++
     else {
       f = { id: uid(), tipo: 'personagem', nome: p.nome, apelidos: '', descricao: '', campos: [], tracos: {} }
@@ -177,7 +198,8 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao) {
     const ficha = f
     const nomes = new Set([...ficha.apelidos.split(','), ...p.apelidos].map(s => s.trim()).filter(s => s && !igual(s, ficha.nome)))
     ficha.apelidos = [...nomes].join(', ')
-    if (!ficha.descricao) ficha.descricao = p.descricao
+    if (!ficha.descricao || (AUTOMATICA.test(ficha.descricao) && p.descricao)) ficha.descricao = p.descricao
+    completar(ficha, campos['personagem|' + p.nome])
     if (p.papel && !ficha.campos.some(c => igual(c.rotulo, 'Papel na história'))) ficha.campos.push({ rotulo: 'Papel na história', valor: p.papel })
     for (const t of p.tracos) {
       if (ficha.tracos[t.chave] || !t.valor.trim()) continue
@@ -197,9 +219,13 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao) {
 
   for (const [tipo, lista, marcados] of [['lugar', ex.lugares, sel.lugares], ['objeto', ex.objetos, sel.objetos]] as const) {
     lista.forEach((x, i) => {
-      if (!marcados[i] || l.fichas.some(f => f.tipo === tipo && igual(f.nome, x.nome))) return
-      l.fichas.push({ id: uid(), tipo, nome: x.nome, apelidos: '', descricao: x.descricao, campos: [], tracos: {} })
-      resumo.fichas++
+      if (!marcados[i]) return
+      let f = l.fichas.find(y => y.tipo === tipo && igual(y.nome, x.nome))
+      const deOutroTipo = f ? undefined : l.fichas.find(y => igual(y.nome, x.nome) && intocada(y))
+      if (deOutroTipo) { mudarTipo(deOutroTipo, tipo); f = deOutroTipo }
+      if (f) { if (!f.descricao || AUTOMATICA.test(f.descricao)) f.descricao = x.descricao; resumo.completadas++ }
+      else { f = { id: uid(), tipo, nome: x.nome, apelidos: '', descricao: x.descricao, campos: [], tracos: {} }; l.fichas.push(f); resumo.fichas++ }
+      completar(f, campos[tipo + '|' + x.nome])
     })
   }
 

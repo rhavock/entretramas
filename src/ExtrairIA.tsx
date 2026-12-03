@@ -29,11 +29,11 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     return () => { aberto.current = false }
   }, [])
 
-  function gravar(ex: Extracao, motor: Motor, aviso = '') {
+  function gravar(ex: Extracao & { campos?: Record<string, { rotulo: string; valor: string }[]> }, motor: Motor, aviso = '') {
     if (!aberto.current) return // janela fechada no meio da leitura: não grava pelas costas
     const sel = { personagens: ex.personagens.map(() => true), lugares: ex.lugares.map(() => true), objetos: ex.objetos.map(() => true), relacoes: true, cenas: true }
     let resumo: ReturnType<typeof aplicar> | null = null
-    editarLivro(livro.id, l => { resumo = aplicar(l, ex, sel) })
+    editarLivro(livro.id, l => { resumo = aplicar(l, ex, sel, ex.campos) })
     if (resumo) setFeito({ resumo, ex, motor, aviso })
   }
 
@@ -84,7 +84,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
           {!feito.ex.personagens.length && !feito.ex.lugares.length && <div className="aviso">A varredura não encontrou nomes de personagens ou lugares neste texto.</div>}
           <p className="dica">
             {feito.motor === 'varredura'
-              ? 'A varredura lê o texto neste aparelho, sem enviar nada para fora: reconhece nomes próprios, onde cada um aparece e as características físicas ditas logo depois do nome. Pode trazer um nome a mais ou deixar passar algum — confira nas abas Universo e Enredo e apague o que não servir. '
+              ? 'A varredura lê o texto neste aparelho, sem enviar nada para fora: reconhece nomes próprios, monta a ficha técnica de cada um (onde aparece, com quem, ocupação, tipo) e só grava características físicas que o texto afirma, com a citação. O que o manuscrito não diz fica marcado como “falta preencher” na ficha, com sugestão do que completar. Pode trazer um nome a mais ou deixar passar algum — confira nas abas Universo e Enredo. '
               : 'Confira o resultado nas abas Universo e Enredo. '}
             Nada do que você já tinha escrito nas fichas foi substituído.
           </p>

@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Ficha, Imagem, Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
-import { analisar, TRACOS, type Sugestao } from './analise'
+import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
 import { converter, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, type Opcoes } from './imagens'
 import { acesso, consumirCredito, creditos, data } from './planos'
 import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
@@ -61,13 +61,19 @@ function Miniatura({ id }: { id: string }) {
 
 function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha: Ficha; editavel: boolean; aoExcluir(): void }) {
   const editarLivro = useApp(s => s.editarLivro)
-  const [sugestoes, setSugestoes] = useState<Sugestao[] | null>(null)
   const [gerando, setGerando] = useState<{ refId?: string; base?: Imagem } | null>(null)
   const [erro, setErro] = useState('')
   const arquivo = useRef<HTMLInputElement>(null)
   const mudar = (fn: (f: Ficha) => void) => editarLivro(livro.id, l => { const f = l.fichas.find(x => x.id === ficha.id); if (f) fn(f) })
   const personagem = ficha.tipo === 'personagem'
   const imagens = livro.imagens.filter(i => i.fichaId === ficha.id)
+  // o que o manuscrito diz sobre a aparência: lido sozinho, sem o autor pedir
+  const outros = livro.fichas.filter(f => f.tipo === 'personagem' && f.id !== ficha.id).map(f => f.nome + f.apelidos).join('|')
+  const pistas = useMemo(() => (personagem ? analisar(livro, ficha) : []), [ficha.id, ficha.nome, ficha.apelidos, outros, chaveTexto(livro)])
+  const preenchidos = TRACOS.filter(t => ficha.tracos[t.chave]?.valor).length
+  const certas = TRACOS.flatMap(t => (ficha.tracos[t.chave] ? [] : pistas.filter(p => p.chave === t.chave && p.forca === 'forte').slice(0, 1)))
+  const tecnica = FICHA_TECNICA[ficha.tipo]
+  const faltam = tecnica.filter(t => !ficha.campos.some(c => c.rotulo.trim().toLowerCase() === t.rotulo.toLowerCase()))
 
   async function aoEnviar(f?: File) {
     if (!f) return
@@ -107,22 +113,31 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
         <section>
           <div className="secao-topo">
             <h3>Características físicas</h3>
-            {editavel && <button onClick={() => setSugestoes(analisar(livro, ficha))}>Analisar manuscrito</button>}
+            {editavel && certas.length > 0 && <button className="primario" onClick={() => mudar(f => { for (const s of certas) if (!f.tracos[s.chave]) f.tracos[s.chave] = { valor: s.valor, origem: 'manuscrito', trecho: s.trecho, capituloId: s.capituloId } })}>Preencher com o manuscrito ({certas.length})</button>}
           </div>
+          <p className="dica">{preenchidos} de {TRACOS.length} preenchidas.{preenchidos < TRACOS.length && ' Onde o manuscrito descreve o personagem, a citação aparece abaixo do campo; onde ele não diz nada, a escolha é sua.'}</p>
           <table className="tracos">
             <tbody>
               {TRACOS.map(t => {
                 const tr = ficha.tracos[t.chave]
+                const achadas = tr ? [] : pistas.filter(p => p.chave === t.chave).slice(0, 2)
                 return (
                   <tr key={t.chave}>
                     <th>{t.rotulo}</th>
                     <td>
-                      <input value={tr?.valor ?? ''} disabled={!editavel} placeholder="Não informado" aria-label={t.rotulo}
+                      <input value={tr?.valor ?? ''} disabled={!editavel} placeholder={`Falta preencher — ex.: ${t.exemplo}`} aria-label={t.rotulo}
                         onChange={e => mudar(f => { const v = e.target.value; if (!v) delete f.tracos[t.chave]; else f.tracos[t.chave] = { valor: v, origem: f.tracos[t.chave]?.origem === 'criativa' ? 'criativa' : 'autor' } })} />
                       {tr?.trecho && <q className="trecho">{tr.trecho}</q>}
+                      {achadas.map((s, i) => (
+                        <div key={i} className="pista">
+                          <div><strong>{s.forca === 'forte' ? 'O manuscrito diz:' : 'Pode ser (confira):'}</strong> {s.valor} <small>({s.capitulo})</small><q className="trecho">{s.trecho}</q></div>
+                          {editavel && <button onClick={() => mudar(f => { f.tracos[s.chave] = { valor: s.valor, origem: 'manuscrito', trecho: s.trecho, capituloId: s.capituloId } })}>Usar na ficha</button>}
+                        </div>
+                      ))}
+                      {!tr && !achadas.length && <small className="pista-vazia">O manuscrito não descreve — defina aqui para manter a coerência.</small>}
                     </td>
                     <td className="origem">
-                      {tr ? <span className={'etiqueta ' + tr.origem}>{ORIGEM[tr.origem]}</span> : <span className="etiqueta ausente">Ausente</span>}
+                      {tr ? <span className={'etiqueta ' + tr.origem}>{ORIGEM[tr.origem]}</span> : <span className="etiqueta ausente">{achadas.length ? 'Sugestão disponível' : 'Falta preencher'}</span>}
                       {tr && tr.origem !== 'manuscrito' && editavel && (
                         <label className="check"><input type="checkbox" checked={tr.origem === 'criativa'} onChange={e => mudar(f => { f.tracos[t.chave].origem = e.target.checked ? 'criativa' : 'autor' })} /> escolha criativa</label>
                       )}
@@ -132,34 +147,27 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
               })}
             </tbody>
           </table>
-          {sugestoes && (
-            <div className="sugestoes">
-              <h4>Encontrado no manuscrito <button className="link" onClick={() => setSugestoes(null)}>fechar</button></h4>
-              {!sugestoes.length && <p className="dica">Nenhuma descrição física encontrada nas frases que citam {ficha.nome}. Complete os campos acima; o que não vier do texto pode ser marcado como escolha criativa.</p>}
-              {sugestoes.map((s, i) => (
-                <div key={i} className="sugestao">
-                  <div><strong>{TRACOS.find(t => t.chave === s.chave)?.rotulo}:</strong> {s.valor} <small>({s.capitulo})</small><q className="trecho">{s.trecho}</q></div>
-                  <button onClick={() => mudar(f => { f.tracos[s.chave] = { valor: s.valor, origem: 'manuscrito', trecho: s.trecho, capituloId: s.capituloId } })}>Usar na ficha</button>
-                </div>
-              ))}
-              <p className="dica">São sugestões: confira e ajuste antes de usar. A análise roda neste computador.</p>
-            </div>
-          )}
         </section>
       )}
 
       <section>
         <div className="secao-topo">
-          <h3>Campos personalizados</h3>
+          <h3>Ficha técnica</h3>
           {editavel && <button onClick={() => mudar(f => { f.campos.push({ rotulo: 'Novo campo', valor: '' }) })}>+ Campo</button>}
         </div>
         {ficha.campos.map((c, i) => (
           <div key={i} className="campo-livre">
             <input value={c.rotulo} disabled={!editavel} aria-label="Nome do campo" onChange={e => mudar(f => { f.campos[i].rotulo = e.target.value })} />
-            <input value={c.valor} disabled={!editavel} aria-label="Valor" onChange={e => mudar(f => { f.campos[i].valor = e.target.value })} />
+            <input value={c.valor} disabled={!editavel} aria-label="Valor" placeholder={`Falta preencher${tecnica.find(t => t.rotulo.toLowerCase() === c.rotulo.trim().toLowerCase()) ? ' — ex.: ' + tecnica.find(t => t.rotulo.toLowerCase() === c.rotulo.trim().toLowerCase())!.exemplo : ''}`} onChange={e => mudar(f => { f.campos[i].valor = e.target.value })} />
             {editavel && <button className="icone" title="Remover campo" onClick={() => mudar(f => { f.campos.splice(i, 1) })}>×</button>}
           </div>
         ))}
+        {editavel && faltam.length > 0 && (
+          <div className="faltam">
+            <p className="dica">O manuscrito não trouxe estes dados. Sugestão de preenchimento:</p>
+            <div className="chips">{faltam.map(t => <button key={t.rotulo} title={`Ex.: ${t.exemplo}`} onClick={() => mudar(f => { f.campos.push({ rotulo: t.rotulo, valor: '' }) })}>+ {t.rotulo}</button>)}</div>
+          </div>
+        )}
       </section>
 
       <section>
