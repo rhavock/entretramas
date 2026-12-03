@@ -4,8 +4,9 @@ import { acesso, creditos, PLANOS } from './planos'
 import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
+import Portal from './Portal'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
 
 export default function App() {
   const { pronto, iniciar, sub, erro } = useApp()
@@ -22,7 +23,8 @@ export default function App() {
       <header className="topo">
         <button className="marca" onClick={() => setTela({ nome: 'biblioteca' })}><span className="florao">❦</span> EntreTramas</button>
         <nav>
-          <button className={tela.nome !== 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
+          <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
+          <button className={tela.nome === 'portal' ? 'ativo' : ''} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
           <button className={tela.nome === 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
         </nav>
         <button className={'selo ' + ac.tipo} onClick={() => setTela({ nome: 'conta' })} title="Ver assinatura">
@@ -40,6 +42,7 @@ export default function App() {
         {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
         {tela.nome === 'conta' && <Conta />}
+        {tela.nome === 'portal' && <Portal />}
       </main>
       <footer className="versao" title="Versão do EntreTramas que está aberta agora">
         EntreTramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}

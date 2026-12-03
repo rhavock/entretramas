@@ -183,6 +183,20 @@ export interface Assinatura {
   editaveis: string[] | null
 }
 
+/** Portal do Escritor (prévia local): trechos publicados pelo autor, com comentários e brilhos. */
+export interface Trecho {
+  id: string
+  titulo: string
+  texto: string
+  livro: string
+  capitulo: string
+  autor: string
+  criadoEm: number
+  brilho: boolean
+  comentarios: { id: string; autor: string; texto: string; criadoEm: number }[]
+}
+export interface Portal { pseudonimo: string; bio: string; trechos: Trecho[] }
+
 export interface Config {
   provedor: 'demo' | 'externo'
   endpoint: string

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { del, get, set } from 'idb-keyval'
-import type { Assinatura, Config, Livro } from './types'
+import type { Assinatura, Config, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 
 const CHAVE = 'entretramas:estado'
@@ -11,6 +11,7 @@ interface Estado {
   livros: Livro[]
   sub: Assinatura
   config: Config
+  portal: Portal
   salvoEm: number | null
   erro: string | null
   iniciar(): Promise<void>
@@ -20,6 +21,7 @@ interface Estado {
   editarLivro(id: string, fn: (l: Livro) => void): void
   setSub(fn: (s: Assinatura) => Assinatura): void
   setConfig(c: Partial<Config>): void
+  setPortal(fn: (p: Portal) => void): void
 }
 
 const CORES = ['#16294a', '#1c6f73', '#7a2e3b', '#5b4a8a', '#8a5a1f', '#2f5d3a']
@@ -28,11 +30,11 @@ let timer: ReturnType<typeof setTimeout> | undefined
 function agendar() {
   clearTimeout(timer)
   timer = setTimeout(async () => {
-    const { livros, sub, config, pronto } = useApp.getState()
+    const { livros, sub, config, portal, pronto } = useApp.getState()
     // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
     if (!pronto) return
     try {
-      await set(CHAVE, { livros, sub, config })
+      await set(CHAVE, { livros, sub, config, portal })
       useApp.setState({ salvoEm: Date.now(), erro: null })
     } catch (e) {
       useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
@@ -45,11 +47,12 @@ export const useApp = create<Estado>((setState, getState) => ({
   livros: [],
   sub: novaAssinatura(),
   config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false },
+  portal: { pseudonimo: '', bio: '', trechos: [] },
   salvoEm: null,
   erro: null,
   async iniciar() {
     const salvo = await get(CHAVE)
-    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, pronto: true })
+    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, pronto: true })
     else {
       setState({ pronto: true })
       agendar()
@@ -98,6 +101,10 @@ export const useApp = create<Estado>((setState, getState) => ({
   },
   setConfig(c) {
     setState(s => ({ config: { ...s.config, ...c } }))
+    agendar()
+  },
+  setPortal(fn) {
+    setState(s => { const p = structuredClone(s.portal); fn(p); return { portal: p } })
     agendar()
   },
 }))

@@ -247,3 +247,11 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .mapa-tela { display: block; width: 100%; max-height: calc(100vh - 250px); aspect-ratio: 1600 / 1100; box-shadow: 0 12px 30px -14px rgba(42,33,28,.6); touch-action: none; user-select: none; cursor: default; }
 .mapa-tela.terra, .mapa-tela.rio, .mapa-tela.estrada, .mapa-tela.simbolo, .mapa-tela.texto { cursor: crosshair; } .mapa-tela.mover [data-id] { cursor: move; } .mapa-tela text { pointer-events: none; } .mapa-tela text[data-id] { pointer-events: auto; }
 .mapa-painel { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--borda); } .mapa-painel label:not(.check) { display: block; margin: 8px 0; font-size: 13px; } .mapa-painel input:not([type=checkbox]), .mapa-painel select { width: 100%; } .mapa-painel h4 { margin: 10px 0 4px; } .mapa-painel .link { display: block; margin-top: 10px; text-align: left; }
+
+/* Portal do Escritor */
+.portal { max-width: 860px; } .portal .perfil { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; } .portal .perfil label, .portal form label { display: block; font-size: 13px; } .portal .perfil input, .portal form input, .portal form select, .portal form textarea { width: 100%; }
+.selos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .selo-portal { border: 1px solid var(--ouro); border-radius: 999px; padding: 3px 12px; font-size: 12px; background: #fbf1d8; } .selo-portal.falta { border-color: var(--borda); background: none; color: var(--suave); }
+.trecho-pub { background: var(--papel); border: 1px solid var(--borda); padding: 22px 28px; margin: 18px 0; } .trecho-pub h3 { margin: 0; } .trecho-pub .origem { color: var(--suave); font-size: 12px; margin: 2px 0 12px; }
+.trecho-pub .leitura { font: 16px/1.65 var(--leitura); white-space: pre-wrap; max-height: 340px; overflow: auto; } .trecho-pub .leitura.inteiro { max-height: none; }
+.trecho-pub .acoes-pub { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; } .brilho.ativo, .brilho.ativo:hover { background: #fbf1d8; border-color: var(--ouro); color: var(--tinta); }
+.comentario { border-top: 1px solid var(--borda); padding: 8px 0; font-size: 13px; } .comentario small { color: var(--suave); margin-left: 6px; } .comentar { display: flex; gap: 8px; margin-top: 8px; } .comentar input { flex: 1; }
