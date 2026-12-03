@@ -137,6 +137,8 @@ export interface Livro {
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa
+  /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
+  distintas?: string[]
   /** nome do DOCX de origem; o arquivo fica guardado à parte, intacto */
   docx?: string
 }

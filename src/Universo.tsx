@@ -5,6 +5,7 @@ import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
 import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, montarPromptItem, motorDe, type Motor, type Opcoes } from './imagens'
 import { acesso, consumirCredito, creditos, data } from './planos'
 import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
+import { chavePar, juntar, suspeitas } from './juntar'
 
 const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
 const ORIGEM = { manuscrito: 'Do manuscrito', autor: 'Definido pelo autor', criativa: 'Escolha criativa' }
@@ -14,6 +15,7 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
   const [sel, setSel] = useState<string | null>((livro.fichas.find(f => f.id === inicial) ?? livro.fichas[0])?.id ?? null)
   const [galeria, setGaleria] = useState(false)
   const ficha = livro.fichas.find(f => f.id === sel)
+  const parecidas = useMemo(() => (editavel ? suspeitas(livro) : []), [livro.fichas, livro.distintas, editavel])
 
   function nova(tipo: Ficha['tipo']) {
     const id = uid()
@@ -40,6 +42,23 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
         <button className={galeria ? 'ativo' : ''} onClick={() => setGaleria(true)}>Galeria do livro ({livro.imagens.length})</button>
       </aside>
       <div className="conteudo">
+        {parecidas.length > 0 && !galeria && (
+          <details className="bloco repetidas">
+            <summary>Fichas que parecem repetidas ({parecidas.length})</summary>
+            <p className="dica">Ao juntar, a primeira ficha fica e recebe tudo da segunda: nomes (como apelidos), campos, características, imagens, relações e cenas. Nada é apagado.</p>
+            <ul>
+              {parecidas.map(s => (
+                <li key={chavePar(s.a.id, s.b.id)}>
+                  <span><button className="link" onClick={() => setSel(s.a.id)}>{s.a.nome}</button> e <button className="link" onClick={() => setSel(s.b.id)}>{s.b.nome}</button> <small>{TIPOS[s.a.tipo]}{s.a.tipo !== s.b.tipo && ` / ${TIPOS[s.b.tipo]}`} · {s.motivo}</small></span>
+                  <span>
+                    <button onClick={() => { editarLivro(livro.id, l => juntar(l, s.a.id, s.b.id)); if (sel === s.b.id) setSel(s.a.id) }}>Juntar</button>
+                    <button onClick={() => editarLivro(livro.id, l => { l.distintas = [...(l.distintas ?? []), chavePar(s.a.id, s.b.id)] })}>São diferentes</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {galeria ? (
           <>
             <h2>Galeria do livro</h2>
@@ -214,6 +233,14 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
         </div>
       </section>
 
+      {editavel && livro.fichas.length > 1 && (
+        <p className="juntar-com">
+          <select value="" aria-label="Juntar outra ficha a esta" onChange={e => { const o = livro.fichas.find(f => f.id === e.target.value); if (o && confirm(`Juntar “${o.nome}” a “${ficha.nome}”? A ficha “${o.nome}” deixa de existir e tudo o que ela tem passa para esta.`)) editarLivro(livro.id, l => juntar(l, ficha.id, o.id)) }}>
+            <option value="">Juntar outra ficha a esta…</option>
+            {livro.fichas.filter(f => f.id !== ficha.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(f => <option key={f.id} value={f.id}>{f.nome} ({TIPOS[f.tipo]})</option>)}
+          </select>
+        </p>
+      )}
       {editavel && (
         <p><button className="link perigo" onClick={() => { if (confirm(`Excluir a ficha “${ficha.nome}” e as imagens dela?`)) { imagens.forEach(i => apagarImagem(i.id)); editarLivro(livro.id, l => { l.fichas = l.fichas.filter(f => f.id !== ficha.id); l.imagens = l.imagens.filter(i => i.fichaId !== ficha.id); l.relacoes = l.relacoes.filter(r => r.a !== ficha.id && r.b !== ficha.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== ficha.id) }) }); aoExcluir() } }}>Excluir ficha</button></p>
       )}

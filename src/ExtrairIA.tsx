@@ -93,7 +93,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     <Modal titulo="Montar o universo" onClose={onClose}>
       {feito && !ocupado ? (
         <>
-          <p><strong>Universo montado e salvo{feito.motor !== 'varredura' && ' pela Strella'}.</strong> {feito.resumo.fichas} {feito.resumo.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.resumo.completadas} {feito.resumo.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.resumo.relacoes} {feito.resumo.relacoes === 1 ? 'relação' : 'relações'} e {feito.resumo.cenas} {feito.resumo.cenas === 1 ? 'cena' : 'cenas'} no enredo.</p>
+          <p><strong>Universo montado e salvo{feito.motor !== 'varredura' && ' pela Strella'}.</strong> {feito.resumo.fichas} {feito.resumo.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.resumo.completadas} {feito.resumo.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.resumo.relacoes} {feito.resumo.relacoes === 1 ? 'relação' : 'relações'} e {feito.resumo.cenas} {feito.resumo.cenas === 1 ? 'cena' : 'cenas'} no enredo.{feito.resumo.juntadas > 0 && ` ${feito.resumo.juntadas} ${feito.resumo.juntadas === 1 ? 'ficha repetida foi juntada' : 'fichas repetidas foram juntadas'} a outra.`}</p>
           {feito.aviso && <div className="aviso">{feito.aviso}</div>}
           {feito.ex.personagens.length > 0 && <p className="dica"><strong>Personagens ({feito.ex.personagens.length}):</strong> {nomes(feito.ex.personagens)}</p>}
           {feito.ex.lugares.length > 0 && <p className="dica"><strong>Lugares ({feito.ex.lugares.length}):</strong> {nomes(feito.ex.lugares)}</p>}
@@ -106,6 +106,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
             O que o manuscrito não diz fica marcado como “falta preencher” na ficha. Nada do que você já tinha escrito foi substituído.
           </p>
           <div className="rodape">
+            {feito.motor !== 'varredura' && <button onClick={() => rodar('varredura')} title="Procura no texto nomes que a leitura por IA tenha deixado de fora. Roda neste aparelho, sem enviar nada.">Varrer o texto também</button>}
             {feito.motor === 'varredura' && nuvem && <button onClick={() => rodar('nuvem')}>Ler de novo com a Strella</button>}
             {feito.motor === 'varredura' && !nuvem && modelos.length > 0 && <button onClick={() => rodar('local')} title="Leitura capítulo por capítulo com a IA instalada neste computador. Pode levar vários minutos.">Aprofundar com a IA deste computador</button>}
             <button className="primario" onClick={onClose}>Concluir</button>

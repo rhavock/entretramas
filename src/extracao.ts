@@ -3,6 +3,7 @@ import type { Ficha, Livro } from './types'
 import { textoDe } from './analise'
 import { uid } from './store'
 import { Esquema, SISTEMA, type Extracao } from './esquema'
+import { juntarCertas } from './juntar'
 
 export type { Extracao }
 
@@ -184,14 +185,14 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
     f.tipo = tipo
     f.campos = f.campos.filter(c => !['Papel na história', 'Ocupação ou título', 'Vínculos', 'Tipo', ...CONTAGENS].some(r => igual(r, c.rotulo)))
   }
-  const resumo = { fichas: 0, completadas: 0, relacoes: 0, cenas: 0 }
+  const resumo = { fichas: 0, completadas: 0, relacoes: 0, cenas: 0, juntadas: 0 }
   const textos = l.capitulos.map(c => ({ id: c.id, t: textoDe(c.html) }))
   const achar = (nome: string) => l.fichas.find(f => f.tipo === 'personagem' && [f.nome, ...f.apelidos.split(',')].some(n => igual(n, nome)))
     ?? l.fichas.find(f => f.tipo === 'personagem' && mesmoNome(f.nome, nome))
 
   ex.personagens.forEach((p, i) => {
     if (!sel.personagens[i]) return
-    let f = achar(p.nome) ?? p.apelidos.map(achar).find(Boolean)
+    let f = achar(p.nome) ?? p.apelidos.filter(n => !ex.personagens.some(q => q !== p && igual(q.nome, n))).map(achar).find(Boolean)
     const deOutroTipo = f ? undefined : l.fichas.find(x => x.tipo !== 'personagem' && igual(x.nome, p.nome) && intocada(x))
     if (deOutroTipo) { mudarTipo(deOutroTipo, 'personagem'); f = deOutroTipo }
     if (f) resumo.completadas++
@@ -201,7 +202,9 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
       resumo.fichas++
     }
     const ficha = f
-    const nomes = new Set([...ficha.apelidos.split(','), ...p.apelidos].map(s => s.trim()).filter(s => s && !igual(s, ficha.nome)))
+    // a leitura às vezes lista como "apelido" o nome de outra pessoa: nome que já é de outra ficha, ou de outro personagem lido agora, não entra
+    const alheio = (n: string) => l.fichas.some(x => x !== ficha && x.tipo === 'personagem' && igual(x.nome, n)) || ex.personagens.some(q => q !== p && igual(q.nome, n))
+    const nomes = new Set([...ficha.apelidos.split(','), ...[p.nome, ...p.apelidos].filter(n => !alheio(n))].map(s => s.trim()).filter(s => s && !igual(s, ficha.nome)))
     ficha.apelidos = [...nomes].join(', ')
     if (!ficha.descricao || (AUTOMATICA.test(ficha.descricao) && p.descricao)) ficha.descricao = p.descricao
     completar(ficha, campos['personagem|' + p.nome])
@@ -225,12 +228,13 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
   for (const [tipo, lista, marcados] of [['lugar', ex.lugares, sel.lugares], ['objeto', ex.objetos, sel.objetos]] as const) {
     lista.forEach((x, i) => {
       if (!marcados[i]) return
-      let f = l.fichas.find(y => y.tipo === tipo && igual(y.nome, x.nome))
+      let f = l.fichas.find(y => y.tipo === tipo && igual(y.nome, x.nome)) ?? l.fichas.find(y => y.tipo === tipo && mesmoNome(y.nome, x.nome))
       const deOutroTipo = f ? undefined : l.fichas.find(y => igual(y.nome, x.nome) && intocada(y))
       if (deOutroTipo) { mudarTipo(deOutroTipo, tipo); f = deOutroTipo }
       if (f) { if (!f.descricao || AUTOMATICA.test(f.descricao)) f.descricao = x.descricao; resumo.completadas++ }
       else { f = { id: uid(), tipo, nome: x.nome, apelidos: '', descricao: x.descricao, campos: [], tracos: {} }; l.fichas.push(f); resumo.fichas++ }
       completar(f, campos[tipo + '|' + x.nome])
+      if (!igual(f.nome, x.nome) && !f.apelidos.split(',').some(a => igual(a, x.nome))) f.apelidos = [f.apelidos, x.nome].filter(s => s.trim()).join(', ')
     })
   }
 
@@ -251,5 +255,6 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
     resumo.cenas++
   }
   if (!l.genero && ex.genero) l.genero = ex.genero
+  resumo.juntadas += juntarCertas(l)
   return resumo
 }

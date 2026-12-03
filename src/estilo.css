@@ -230,3 +230,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 
 .versao { flex-shrink: 0; padding: 3px 28px; font-size: 11px; letter-spacing: .04em; color: var(--suave); background: var(--papel); border-top: 1px solid var(--borda); text-align: right; }
 .app:has(.oficina.foco) .versao { display: none; }
+
+.repetidas { margin: 0 0 22px; max-width: 900px; } .repetidas ul { list-style: none; padding: 0; margin: 10px 0 0; }
+.repetidas li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--borda); } .repetidas li span:last-child { display: flex; gap: 6px; flex-shrink: 0; } .repetidas small { color: var(--suave); margin-left: 6px; }
+.juntar-com select { max-width: 320px; }
