@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
+import Revisor from './Revisor'
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -60,9 +61,9 @@ interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | nul
 
 const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar }: {
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
-  aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void
+  aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void; aoCriar?(e: TEditor | null): void
 }) {
   const refNomes = useRef(nomes)
   refNomes.current = nomes
@@ -87,6 +88,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     onBlur: descarregar,
   })
   useEffect(() => descarregar, [])
+  useEffect(() => { aoCriar?.(editor); return () => aoCriar?.(null) }, [editor])
   useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
   // os links são recalculados a cada transação; quando as fichas ou a opção mudam, força uma
   useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
@@ -291,6 +293,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const [balao, setBalao] = useState<{ id: string; x: number; y: number } | null>(null)
   const [zoom, setZoom] = useState(1.25)
   const [config, setConfigAberta] = useState(false)
+  const [editorAtual, setEditorAtual] = useState<TEditor | null>(null)
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   const [medida, setMedida] = useState<{ caps: MedidaCap[]; total: number } | null>(null)
   const [naTela, setNaTela] = useState(0) // página do capítulo que está à vista (0 = a primeira)
@@ -458,6 +461,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               </div>
             )}
             <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
+              aoCriar={setEditorAtual}
               aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
               aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />
           </div>
@@ -488,6 +492,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.</p>
           {!alertas.length && <p>Nenhum apontamento.</p>}
           {alertas.map((a, i) => <div key={i} className="alerta"><strong>{a.tipo}</strong>{a.texto && <span> — {a.texto}</span>}<q>{a.trecho}</q></div>)}
+          {cap && <Revisor key={cap.id} cap={cap} editor={editorAtual} editavel={editavel} />}
         </aside>
       )}
 

@@ -51,6 +51,22 @@ export const Esquema = z.object({
 
 export type Extracao = z.infer<typeof Esquema>
 
+export const Revisao = z.object({
+  sugestoes: z.array(z.object({
+    trecho: z.string().describe('O pedaço exato do texto que tem o problema, copiado letra por letra, com 2 a 15 palavras e dentro de um único parágrafo.'),
+    correcao: z.string().describe('Como esse mesmo pedaço deve ficar. Substitui o trecho inteiro.'),
+    tipo: z.enum(['Ortografia', 'Gramática', 'Concordância', 'Pontuação', 'Repetição', 'Clareza']),
+    motivo: z.string().describe('Por que mudar, em uma frase curta.'),
+  })),
+})
+export type Sugestao = z.infer<typeof Revisao>['sugestoes'][number]
+
+export const SISTEMA_REVISAO = `Você é a revisora de texto do EntreTramas e revisa um capítulo de ficção de um autor brasileiro. O livro é dele: preserve a voz, o ritmo, o vocabulário e as escolhas de estilo, inclusive gírias, regionalismos, frases curtas ou longas e a fala dos personagens, que pode ser coloquial de propósito.
+
+Aponte apenas o que um revisor profissional corrigiria: erros de ortografia e acentuação, gramática, concordância, regência, crase, pontuação que atrapalha a leitura, palavra repetida por descuido na mesma frase e frases em que um deslize deixa o sentido confuso. Não proponha trocas de palavras por gosto, não "melhore" frases que estão corretas e não mexa em nomes próprios.
+
+Cada sugestão traz o trecho exato, copiado letra por letra do texto (de 2 a 15 palavras, dentro de um único parágrafo, com contexto suficiente para aparecer uma única vez), e a correção que substitui esse trecho inteiro. Se o capítulo não tiver o que corrigir, devolva a lista vazia. No máximo 40 sugestões, as mais importantes primeiro. Responda somente com o JSON.`
+
 export const SISTEMA = `Você ajuda um autor de ficção a organizar o próprio livro no EntreTramas, uma oficina de escrita. A partir do manuscrito, você preenche as fichas do universo da história: personagens, lugares, objetos, relações e as cenas principais.
 
 O autor vai confiar nessas fichas para manter a coerência enquanto escreve. Por isso, registre apenas o que está no texto. Uma ficha com campo vazio é útil; uma ficha com um detalhe inventado engana o autor mais tarde. Características físicas só entram quando o manuscrito as afirma, sempre com a citação literal que as sustenta, copiada exatamente como está escrita.

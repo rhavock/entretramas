@@ -2,7 +2,7 @@
 // Este arquivo roda em dois lugares: no servidor de desenvolvimento (vite.config.ts) e no Worker publicado (index.ts).
 // Só usa fetch; a chave nunca vai para o navegador.
 import { z } from 'zod'
-import { Esquema, SISTEMA } from '../src/esquema'
+import { Esquema, Revisao, SISTEMA, SISTEMA_REVISAO } from '../src/esquema'
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
 // Tenta do melhor para o mais disponível: se um modelo estiver sobrecarregado ou fora do plano, passa para o próximo.
@@ -67,6 +67,21 @@ export async function extrair(chave: string, titulo: string, texto: string) {
   }
 }
 
+/** Revisão de um capítulo: devolve trechos e correções; quem aplica (ou não) é o autor, no editor. */
+export async function revisar(chave: string, texto: string) {
+  const r = await gerar(chave, TEXTO, {
+    systemInstruction: { parts: [{ text: SISTEMA_REVISAO }] },
+    contents: [{ role: 'user', parts: [{ text: `<capitulo>\n${texto}\n</capitulo>\n\nRevise este capítulo.` }] }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(Revisao) },
+  })
+  const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
+  try {
+    return { ...Revisao.parse(JSON.parse(bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1))), modelo: r.modelo }
+  } catch {
+    throw new Falha(502, 'A revisão veio incompleta. Tente de novo.')
+  }
+}
+
 let semCotaAte = 0
 /** Devolve uma imagem (data URL). Sem cota de imagem na chave, a Strella desenha uma ilustração vetorial com o modelo de texto. */
 export async function imagem(chave: string, prompt: string, alto: boolean): Promise<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; modelo: string }> {
@@ -99,7 +114,7 @@ export async function imagem(chave: string, prompt: string, alto: boolean): Prom
 export async function tratar(req: Request, caminho: string, chave: string | undefined, cabecalhos: Record<string, string> = {}): Promise<Response> {
   const json = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status, headers: { ...cabecalhos, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
   if (req.method === 'GET' && caminho === '/estado') return json(200, { pronta: !!chave })
-  if (req.method !== 'POST' || (caminho !== '/extrair' && caminho !== '/imagem')) return json(404, { erro: 'Rota desconhecida.' })
+  if (req.method !== 'POST' || (caminho !== '/extrair' && caminho !== '/imagem' && caminho !== '/revisar')) return json(404, { erro: 'Rota desconhecida.' })
   if (!chave) return json(503, { erro: 'A Strella ainda não foi configurada neste servidor.' })
   let corpo: Record<string, unknown>
   try { corpo = (await req.json()) as Record<string, unknown> } catch { return json(400, { erro: 'Pedido inválido.' }) }
@@ -109,6 +124,12 @@ export async function tratar(req: Request, caminho: string, chave: string | unde
       if (!texto.trim()) return json(400, { erro: 'Este livro ainda não tem texto.' })
       if (texto.length > MAX_TEXTO) return json(413, { erro: 'Este manuscrito é grande demais para uma análise só.' })
       return json(200, await extrair(chave, String(corpo.titulo ?? '').slice(0, 200), texto))
+    }
+    if (caminho === '/revisar') {
+      const texto = String(corpo.texto ?? '')
+      if (!texto.trim()) return json(400, { erro: 'Este capítulo ainda não tem texto.' })
+      if (texto.length > 80_000) return json(413, { erro: 'Este trecho é grande demais para uma revisão só.' })
+      return json(200, await revisar(chave, texto))
     }
     const prompt = String(corpo.prompt ?? '').slice(0, 3000)
     if (!prompt.trim()) return json(400, { erro: 'Descreva o que deve aparecer na imagem.' })

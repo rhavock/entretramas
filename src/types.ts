@@ -166,4 +166,6 @@ export interface Config {
   links: boolean
   /** o autor já autorizou o envio do manuscrito à Strella */
   iaAutorizada: boolean
+  /** o autor já autorizou o envio de capítulos à Strella para revisão */
+  revisaoAutorizada: boolean
 }

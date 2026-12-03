@@ -44,7 +44,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   pronto: false,
   livros: [],
   sub: novaAssinatura(),
-  config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false },
+  config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false },
   salvoEm: null,
   erro: null,
   async iniciar() {
