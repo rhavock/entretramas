@@ -11,7 +11,7 @@ export const TRACOS = [
 ]
 
 const SEG = '((?:\\s+[\\p{L}-]+){0,5})'
-const PADROES: Record<string, RegExp> = {
+export const PADROES: Record<string, RegExp> = {
   idade: /(\d{1,3}\s+anos|\b(?:jovem|idos[oa]|velh[oa]|adolescente|crian[çc]a|menin[oa]|anci[ãa]o?)\b)/iu,
   cabelo: new RegExp('\\b(?:cabelos?|cabeleira|tran[çc]as?|cachos|madeixas|careca)\\b' + SEG, 'iu'),
   olhos: new RegExp('\\bolhos?\\b' + SEG, 'iu'),
@@ -20,7 +20,7 @@ const PADROES: Record<string, RegExp> = {
   marcas: new RegExp('\\b(?:cicatriz(?:es)?|sardas|tatuagem|tatuagens|barba|bigode|marca\\s+de\\s+nascen[çc]a)\\b' + SEG, 'iu'),
   vestimenta: new RegExp('\\b(?:vestia|usava|trajava|envergava)\\b' + SEG, 'iu'),
 }
-const FINAIS = new Set(['e', 'que', 'com', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no', 'a', 'o', 'as', 'os', 'um', 'uma', 'quando', 'enquanto', 'mas', 'para', 'por', 'se', 'como', 'ao', 'à', 'ele', 'ela', 'sua', 'seu', 'lhe', 'era', 'eram'])
+export const FINAIS = new Set(['e', 'que', 'com', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no', 'a', 'o', 'as', 'os', 'um', 'uma', 'quando', 'enquanto', 'mas', 'para', 'por', 'se', 'como', 'ao', 'à', 'ele', 'ela', 'sua', 'seu', 'lhe', 'era', 'eram'])
 
 export function textoDe(html: string) {
   const d = new DOMParser().parseFromString(html, 'text/html')
