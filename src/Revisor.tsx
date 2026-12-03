@@ -99,7 +99,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
             {feitas > 0 && ` ${feitas} ${feitas === 1 ? 'aceita' : 'aceitas'}; Ctrl+Z no texto desfaz.`}
           </p>
           {lista.map((s, i) => (
-            <div key={i} className="alerta sugestao">
+            <div key={i} className="alerta correcao">
               <strong>{s.tipo}</strong>
               <button className="trecho-de" onClick={() => mostrar(s)} title="Mostrar no texto"><del>{s.trecho}</del></button>
               <ins>{s.correcao || '(retirar)'}</ins>
