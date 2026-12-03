@@ -41,6 +41,9 @@ export default function App() {
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
         {tela.nome === 'conta' && <Conta />}
       </main>
+      <footer className="versao" title="Versão do EntreTramas que está aberta agora">
+        EntreTramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}
+      </footer>
     </div>
   )
 }

@@ -227,3 +227,6 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .guia { display: inline-block; width: 18px; border-top: 2px dashed; vertical-align: middle; margin: 0 2px 0 8px; } .guia.corte { border-color: #e0457b; } .guia.dobra { border-color: #2f9bd6; }
 .livro .capa.com-arte { padding: 0; overflow: hidden; } .livro .capa.com-arte::before { display: none; } .livro .capa.com-arte img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (max-width: 980px) { .capa-tela { grid-template-columns: 1fr; } .capa-previa { position: static; padding-top: 0; } }
+
+.versao { flex-shrink: 0; padding: 3px 28px; font-size: 11px; letter-spacing: .04em; color: var(--suave); background: var(--papel); border-top: 1px solid var(--borda); text-align: right; }
+.app:has(.oficina.foco) .versao { display: none; }
