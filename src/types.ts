@@ -106,6 +106,20 @@ export interface Relacao {
   rotulo: string
 }
 
+export interface Mapa {
+  id: string
+  nome: string
+  estilo: 'pena' | 'colorido'
+  /** rosa dos ventos e título no mapa */
+  rosa: boolean
+  /** contornos à mão livre, em coordenadas do mapa (1600 × 1100) */
+  terras: { id: string; pontos: [number, number][] }[]
+  rios: { id: string; pontos: [number, number][] }[]
+  estradas: { id: string; pontos: [number, number][] }[]
+  simbolos: { id: string; tipo: string; x: number; y: number; rotulo: string; tam: number; fichaId?: string }[]
+  textos: { id: string; x: number; y: number; texto: string; tam: number; agua: boolean }[]
+}
+
 export interface Capa {
   modelo: 'classica' | 'faixa' | 'moderna'
   fundo: string
@@ -148,6 +162,7 @@ export interface Livro {
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa
+  mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]
   /** nome do DOCX de origem; o arquivo fica guardado à parte, intacto */
