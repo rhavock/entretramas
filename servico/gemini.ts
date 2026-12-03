@@ -1,0 +1,121 @@
+// Strella · chamadas ao Google Gemini (o mesmo caminho do KanbAI: generateContent com a chave guardada no servidor).
+// Este arquivo roda em dois lugares: no servidor de desenvolvimento (vite.config.ts) e no Worker publicado (index.ts).
+// Só usa fetch; a chave nunca vai para o navegador.
+import { z } from 'zod'
+import { Esquema, SISTEMA } from '../src/esquema'
+
+const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
+// Tenta do melhor para o mais disponível: se um modelo estiver sobrecarregado ou fora do plano, passa para o próximo.
+// Os melhores aparecem duas vezes: a sobrecarga costuma passar em segundos, e vale insistir antes de cair para o modelo leve.
+const TEXTO = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest']
+const IMAGEM = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
+const MAX_TEXTO = 900_000 // caracteres; um romance de 120 mil palavras tem perto de 750 mil
+
+class Falha extends Error { constructor(public status: number, msg: string) { super(msg) } }
+interface Parte { text?: string; inlineData?: { mimeType: string; data: string } }
+
+async function gerar(chave: string, modelos: string[], corpo: unknown): Promise<{ partes: Parte[]; modelo: string; fim: string }> {
+  let ultima = new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
+  for (const [i, modelo] of modelos.entries()) {
+    if (modelos.indexOf(modelo) < i) await new Promise(ok => setTimeout(ok, 4000))
+    let r: Response
+    try {
+      r = await fetch(API + modelo + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+    } catch { continue }
+    if (r.ok) {
+      const j = (await r.json()) as { candidates?: { content?: { parts?: Parte[] }; finishReason?: string }[] }
+      const c = j.candidates?.[0]
+      if (c?.content?.parts?.length) return { partes: c.content.parts, modelo, fim: c.finishReason ?? '' }
+      ultima = new Falha(422, 'A Strella não pôde responder a este pedido.')
+      continue
+    }
+    const msg = ((await r.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? ''
+    if (r.status === 400 && /API key/i.test(msg)) throw new Falha(401, 'A chave do serviço de IA não foi aceita.')
+    if (r.status === 400) throw new Falha(400, msg) // pedido malformado: outro modelo não resolveria
+    ultima = r.status === 429 ? new Falha(429, /limit: 0/.test(msg) ? 'sem-cota' : 'A Strella está muito ocupada agora. Tente de novo em um minuto.') : new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
+  }
+  throw ultima
+}
+
+const INSTRUCOES = `
+
+Além do básico, preencha a ficha técnica de cada item com o que o texto sustenta, e deixe o campo vazio ("") quando o manuscrito não disser:
+- personagens: ocupacao (profissão, patente ou título), personalidade (traços de temperamento que as cenas mostram), objetivo (o que a pessoa quer na história), origem (de onde vem ou onde mora);
+- lugares: tipo (cidade, bairro, casa, bar…), localizacao, atmosfera (como o lugar é descrito), importancia (o que acontece ali);
+- objetos: tipo (veículo, arma, carta…), dono (quem o possui ou carrega), aparencia, importancia (para que serve na trama).
+
+Liste todos os personagens que têm nome e alguma participação, não só os principais, e registre pelo menos uma cena para cada capítulo que tenha acontecimentos. Um apelido ou codinome de alguém é personagem (ou apelido de um personagem), nunca objeto. Bairros, cidades e países são lugares. Responda somente com o JSON.`
+
+export async function extrair(chave: string, titulo: string, texto: string) {
+  const corpo = (comEsquema: boolean) => ({
+    systemInstruction: { parts: [{ text: SISTEMA + INSTRUCOES + (comEsquema ? '' : '\n\nFormato do JSON (JSON Schema):\n' + JSON.stringify(z.toJSONSchema(Esquema))) }] },
+    contents: [{ role: 'user', parts: [{ text: `<manuscrito titulo="${titulo.replace(/"/g, "'")}">\n${texto}\n</manuscrito>\n\nExtraia o universo deste manuscrito.` }] }],
+    generationConfig: { temperature: 0.2, maxOutputTokens: 65536, responseMimeType: 'application/json', ...(comEsquema ? { responseJsonSchema: z.toJSONSchema(Esquema) } : {}) },
+  })
+  let r: Awaited<ReturnType<typeof gerar>>
+  try { r = await gerar(chave, TEXTO, corpo(true)) } catch (e) {
+    if (!(e instanceof Falha) || e.status !== 400) throw e
+    r = await gerar(chave, TEXTO, corpo(false)) // o modelo não aceitou o esquema: pede o mesmo formato por escrito
+  }
+  if (r.fim === 'MAX_TOKENS') throw new Falha(413, 'O livro rendeu fichas demais para uma análise só.')
+  const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
+  const a = bruto.indexOf('{'), b = bruto.lastIndexOf('}')
+  try {
+    return { ...Esquema.parse(JSON.parse(bruto.slice(a, b + 1))), modelo: r.modelo }
+  } catch {
+    throw new Falha(502, 'A análise veio incompleta. Tente de novo.')
+  }
+}
+
+let semCotaAte = 0
+/** Devolve uma imagem (data URL). Sem cota de imagem na chave, a Strella desenha uma ilustração vetorial com o modelo de texto. */
+export async function imagem(chave: string, prompt: string, alto: boolean): Promise<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; modelo: string }> {
+  const formato = alto ? 'vertical, proporção 2:3' : 'quadrada, proporção 1:1'
+  if (Date.now() > semCotaAte) try {
+    const r = await gerar(chave, IMAGEM, { contents: [{ parts: [{ text: `${prompt}\n\nImagem ${formato}, sem texto, sem legendas e sem marcas d'água.` }] }], generationConfig: { responseModalities: ['IMAGE'] } })
+    const img = r.partes.find(p => p.inlineData)?.inlineData
+    if (img) return { dataUrl: `data:${img.mimeType};base64,${img.data}`, tipo: 'imagem', modelo: r.modelo }
+    throw new Falha(422, 'A Strella não pôde criar esta imagem. Ajuste a descrição e tente de novo.')
+  } catch (e) {
+    if (!(e instanceof Falha) || e.message !== 'sem-cota') throw e
+    semCotaAte = Date.now() + 10 * 60_000 // a chave não tem cota de imagem: não insiste a cada pedido
+  }
+  const [w, h] = alto ? [512, 768] : [512, 512]
+  const r = await gerar(chave, TEXTO, {
+    systemInstruction: { parts: [{ text: `Você é uma ilustradora. Desenhe em SVG a cena pedida, como uma ilustração editorial caprichada: formas bem construídas, luz e sombra com gradientes, fundo coerente com o assunto. Responda só com o código, começando em <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"> e terminando em </svg>. Não use texto, <script>, <foreignObject>, <image>, eventos nem endereços externos.` }] },
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.7, maxOutputTokens: 16000 },
+  })
+  const bruto = r.partes.map(p => p.text ?? '').join('')
+  const svg = bruto.slice(bruto.indexOf('<svg'), bruto.lastIndexOf('</svg>') + 6)
+  if (!svg.startsWith('<svg') || /<script|<foreignObject|<image|<iframe|\son\w+\s*=|javascript:|https?:\/\/(?!www\.w3\.org)/i.test(svg)) throw new Falha(502, 'A ilustração veio fora do formato. Tente de novo.')
+  const bytes = new TextEncoder().encode(svg)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return { dataUrl: 'data:image/svg+xml;base64,' + btoa(bin), tipo: 'ilustracao', modelo: r.modelo }
+}
+
+/** Atende as rotas do serviço. `caminho` é o que vem depois da base: /estado, /extrair ou /imagem. */
+export async function tratar(req: Request, caminho: string, chave: string | undefined, cabecalhos: Record<string, string> = {}): Promise<Response> {
+  const json = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status, headers: { ...cabecalhos, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
+  if (req.method === 'GET' && caminho === '/estado') return json(200, { pronta: !!chave })
+  if (req.method !== 'POST' || (caminho !== '/extrair' && caminho !== '/imagem')) return json(404, { erro: 'Rota desconhecida.' })
+  if (!chave) return json(503, { erro: 'A Strella ainda não foi configurada neste servidor.' })
+  let corpo: Record<string, unknown>
+  try { corpo = (await req.json()) as Record<string, unknown> } catch { return json(400, { erro: 'Pedido inválido.' }) }
+  try {
+    if (caminho === '/extrair') {
+      const texto = String(corpo.texto ?? '')
+      if (!texto.trim()) return json(400, { erro: 'Este livro ainda não tem texto.' })
+      if (texto.length > MAX_TEXTO) return json(413, { erro: 'Este manuscrito é grande demais para uma análise só.' })
+      return json(200, await extrair(chave, String(corpo.titulo ?? '').slice(0, 200), texto))
+    }
+    const prompt = String(corpo.prompt ?? '').slice(0, 3000)
+    if (!prompt.trim()) return json(400, { erro: 'Descreva o que deve aparecer na imagem.' })
+    return json(200, await imagem(chave, prompt, !!corpo.alto))
+  } catch (e) {
+    if (e instanceof Falha) return json(e.status, { erro: e.message === 'sem-cota' ? 'O serviço de IA está sem cota no momento.' : e.message })
+    console.error('falha na Strella', e)
+    return json(500, { erro: 'A Strella não conseguiu concluir o pedido. Tente de novo em instantes.' })
+  }
+}

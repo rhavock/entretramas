@@ -1,5 +1,6 @@
 import type { Config } from './types'
 import { TRACOS } from './analise'
+import { pedir, strellaPronta } from './extracao'
 
 export const ESTILOS = ['Realista', 'Cinematográfico', 'Quadrinhos', 'Fantasia', 'Anime', 'Esboço artístico']
 export const EXPRESSOES = ['Neutra', 'Sorriso', 'Raiva', 'Tristeza', 'Surpresa']
@@ -29,10 +30,37 @@ const CHAVE_SESSAO = 'entretramas:chave-api'
 export const lerChave = () => sessionStorage.getItem(CHAVE_SESSAO) ?? ''
 export const gravarChave = (k: string) => (k ? sessionStorage.setItem(CHAVE_SESSAO, k) : sessionStorage.removeItem(CHAVE_SESSAO))
 
-export async function gerar(cfg: Config, tracos: Record<string, string>, o: Opcoes, seed: number): Promise<string> {
-  if (cfg.provedor === 'demo') {
+export type Motor = 'strella' | 'externo' | 'demo'
+/** Quem vai desenhar: o serviço da Strella (IA), um serviço externo com chave do autor, ou a demonstração local. */
+export const motorDe = async (cfg: Config): Promise<Motor> => (cfg.provedor === 'externo' ? 'externo' : (await strellaPronta()) ? 'strella' : 'demo')
+
+/** Descrição de um lugar ou objeto para o gerador. Aqui o nome vai junto: "Opala preto" é a própria descrição. */
+export function montarPromptItem(tipo: 'lugar' | 'objeto', visual: string, estilo: string, contexto: string) {
+  return [
+    `${tipo === 'lugar' ? 'Cenário (lugar)' : 'Objeto'} de uma história de ficção, estilo ${estilo.toLowerCase()}: ${visual.trim().replace(/[.\s]+$/, '')}.`,
+    tipo === 'lugar' ? 'Vista ampla do ambiente, sem pessoas em primeiro plano.' : 'O objeto inteiro em destaque, bem iluminado.',
+    contexto.trim() ? `Contexto: ${contexto.trim()}.` : '',
+  ].filter(Boolean).join(' ')
+}
+
+/** Gera a imagem a partir do texto já montado. `demo` desenha a ilustração local quando não há serviço de IA. */
+export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string): Promise<{ dataUrl: string; ilustracao: boolean }> {
+  const motor = await motorDe(cfg)
+  if (motor === 'demo') {
+    if (!demo) throw new Error('A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.')
     await new Promise(r => setTimeout(r, 500))
-    return desenhar(tracos, o, seed)
+    return { dataUrl: demo(), ilustracao: true }
+  }
+  if (motor === 'strella') {
+    const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao' }>('/imagem', { prompt, alto })
+    if (r.tipo === 'imagem') return { dataUrl: r.dataUrl, ilustracao: false }
+    // ilustração vetorial: vira PNG aqui, para ser guardada e exportada como as outras imagens
+    const img = await carregar(r.dataUrl)
+    const c = document.createElement('canvas')
+    c.width = 1024
+    c.height = alto ? 1536 : 1024
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    return { dataUrl: c.toDataURL('image/png'), ilustracao: true }
   }
   const chave = lerChave()
   if (!chave) throw new Error('Informe a chave de API do serviço externo em Conta › Strella.')
@@ -41,15 +69,15 @@ export async function gerar(cfg: Config, tracos: Record<string, string>, o: Opco
     resp = await fetch(cfg.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + chave },
-      body: JSON.stringify({ model: cfg.modelo, prompt: montarPrompt(tracos, o), size: o.enquadramento === 'Retrato' ? '1024x1024' : '1024x1536', n: 1 }),
+      body: JSON.stringify({ model: cfg.modelo, prompt, size: alto ? '1024x1536' : '1024x1024', n: 1 }),
     })
   } catch {
     throw new Error('Não foi possível conectar ao serviço de imagens. Verifique a internet e o endereço configurado.')
   }
   if (!resp.ok) throw new Error(`O serviço de imagens recusou o pedido (HTTP ${resp.status}).`)
   const item = (await resp.json())?.data?.[0]
-  if (item?.b64_json) return 'data:image/png;base64,' + item.b64_json
-  if (item?.url) return paraDataUrl(await (await fetch(item.url)).blob())
+  if (item?.b64_json) return { dataUrl: 'data:image/png;base64,' + item.b64_json, ilustracao: false }
+  if (item?.url) return { dataUrl: await paraDataUrl(await (await fetch(item.url)).blob()), ilustracao: false }
   throw new Error('O serviço respondeu sem imagem.')
 }
 
@@ -115,7 +143,7 @@ function tomPele(t = '') {
   return '#d9a47c'
 }
 
-function desenhar(tr: Record<string, string>, o: Opcoes, seed: number): string {
+export function desenhar(tr: Record<string, string>, o: Opcoes, seed: number): string {
   const corpo = o.enquadramento === 'Corpo inteiro'
   const W = 512, H = corpo ? 768 : 640
   const c = document.createElement('canvas')

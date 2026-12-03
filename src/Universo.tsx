@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Ficha, Imagem, Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
 import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
-import { converter, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, type Opcoes } from './imagens'
+import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, montarPromptItem, motorDe, type Motor, type Opcoes } from './imagens'
 import { acesso, consumirCredito, creditos, data } from './planos'
 import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
 
@@ -175,7 +175,7 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
           <h3>Galeria {imagens.length > 0 && `(${imagens.length})`}</h3>
           {editavel && (
             <span className="acoes">
-              {personagem && <button className="primario" onClick={() => setGerando({})}>Gerar imagem</button>}
+              <button className="primario" onClick={() => setGerando({})}>Gerar imagem</button>
               <button onClick={() => arquivo.current?.click()}>Importar imagem</button>
               <input ref={arquivo} type="file" accept="image/*" hidden onChange={e => { aoEnviar(e.target.files?.[0]); e.target.value = '' }} />
             </span>
@@ -188,7 +188,7 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
             <figure key={img.id} className={'cartao-img' + (ficha.retratoId === img.id ? ' oficial' : '')}>
               <Miniatura id={img.id} />
               <figcaption>
-                {ficha.retratoId === img.id && <span className="etiqueta manuscrito">Retrato oficial</span>}
+                {ficha.retratoId === img.id && <span className="etiqueta manuscrito">{personagem ? 'Retrato oficial' : 'Imagem de perfil'}</span>}
                 <small>{img.origem === 'gerada' ? `${img.estilo} · ${img.enquadramento}` : 'Importada'} · {data(img.criadaEm)}</small>
                 {editavel ? (
                   <>
@@ -205,7 +205,7 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
                   {editavel && ficha.retratoId !== img.id && <button onClick={() => mudar(f => { f.retratoId = img.id })}>Tornar oficial</button>}
                   <button onClick={() => download(img, 'png')}>PNG</button>
                   <button onClick={() => download(img, 'jpeg')}>JPEG</button>
-                  {editavel && personagem && <button onClick={() => setGerando({ refId: img.id, base: img })} title="Gerar nova versão usando esta como referência">Nova versão</button>}
+                  {editavel && <button onClick={() => setGerando({ refId: img.id, base: img })} title="Gerar nova versão usando esta como referência">Nova versão</button>}
                   {editavel && <button className="perigo" onClick={() => excluirImagem(img.id)}>Excluir</button>}
                 </span>
               </figcaption>
@@ -234,13 +234,20 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
   const [autorizo, setAutorizo] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
-  const [previa, setPrevia] = useState<{ dataUrl: string; seed: number; prompt: string } | null>(null)
+  const [previa, setPrevia] = useState<{ dataUrl: string; seed: number; prompt: string; ilustracao: boolean } | null>(null)
+  const [motor, setMotor] = useState<Motor | null>(null)
+  useEffect(() => { void motorDe(config).then(setMotor) }, [config.provedor])
+  const personagem = ficha.tipo === 'personagem'
+  // lugar e objeto: a descrição visual parte do que a ficha já sabe
+  const campo = (r: string) => ficha.campos.find(c => c.rotulo.trim().toLowerCase() === r.toLowerCase())?.valor.trim() ?? ''
+  const [visual, setVisual] = useState(() => [ficha.nome, campo('Tipo') && `(${campo('Tipo').toLowerCase()})`, campo('Aparência') || campo('Aparência e atmosfera'), /^Primeira aparição em “/.test(ficha.descricao) ? '' : ficha.descricao].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim())
   const emVoo = useRef(false)
 
   const cr = creditos(sub)
   const ac = acesso(sub)
-  const externo = config.provedor === 'externo'
-  const prompt = montarPrompt(tracos, op)
+  const externo = motor === 'externo' || motor === 'strella'
+  const prompt = personagem ? montarPrompt(tracos, op) : montarPromptItem(ficha.tipo as 'lugar' | 'objeto', visual, op.estilo, op.contexto)
+  const alto = personagem && op.enquadramento === 'Corpo inteiro'
   const ref = livro.imagens.find(i => i.id === refId)
   const refs = livro.imagens.filter(i => i.fichaId === ficha.id)
   let servico = ''
@@ -255,9 +262,9 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
     try {
       // usar a mesma semente da referência mantém a identidade visual no gerador de demonstração
       const seed = ref?.seed !== undefined ? ref.seed : Math.floor(Math.random() * 1e9)
-      const dataUrl = await gerar(config, tracos, op, seed)
+      const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined)
       setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou
-      setPrevia({ dataUrl, seed, prompt })
+      setPrevia({ ...r, seed, prompt })
     } catch (e) {
       setErro((e as Error).message + ' Nenhum crédito foi descontado.')
     } finally {
@@ -291,10 +298,11 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
           <img src={previa.dataUrl} alt={`Prévia de ${ficha.nome}`} />
           <div>
             <p><strong>Prévia gerada.</strong> 1 crédito foi usado. Saldo: {cr.saldo}.</p>
+            {previa.ilustracao && motor === 'strella' && <p className="dica">Esta é uma ilustração desenhada pela Strella. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
             <p className="dica">A imagem é uma referência de apoio: não altera a ficha nem o manuscrito. Semelhança entre versões é um objetivo, não uma garantia.</p>
             <div className="coluna">
               <button className="primario" onClick={() => salvar(false)}>Salvar na galeria</button>
-              <button onClick={() => salvar(true)}>Salvar como retrato oficial</button>
+              <button onClick={() => salvar(true)}>{personagem ? 'Salvar como retrato oficial' : 'Salvar como imagem de perfil'}</button>
               <button onClick={() => setPrevia(null)}>Descartar e ajustar</button>
             </div>
           </div>
@@ -303,7 +311,8 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
         <div className="gerador">
           <div>
             <h4>1. Confirme a aparência</h4>
-            {TRACOS.map(t => {
+            {!personagem && <label>O que deve aparecer<textarea rows={6} value={visual} onChange={e => setVisual(e.target.value)} placeholder={ficha.tipo === 'lugar' ? 'Ex.: bairro de periferia à noite, ruas estreitas, postes de luz amarela' : 'Ex.: Opala preto dos anos 70, lataria gasta, faróis redondos'} /></label>}
+            {personagem && TRACOS.map(t => {
               const tr = ficha.tracos[t.chave]
               return (
                 <label key={t.chave} className="traco-linha">
@@ -313,16 +322,16 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
                 </label>
               )
             })}
-            <label className="check"><input type="checkbox" checked={atualizarFicha} onChange={e => setAtualizarFicha(e.target.checked)} /> Gravar estes ajustes também na ficha</label>
+            {personagem && <label className="check"><input type="checkbox" checked={atualizarFicha} onChange={e => setAtualizarFicha(e.target.checked)} /> Gravar estes ajustes também na ficha</label>}
           </div>
           <div>
             <h4>2. Escolha o estilo</h4>
             <div className="chips">{ESTILOS.map(e => <button key={e} className={op.estilo === e ? 'ativo' : ''} onClick={() => setOp({ ...op, estilo: e })}>{e}</button>)}</div>
-            <div className="duas">
+            {personagem && <div className="duas">
               <label>Enquadramento<select value={op.enquadramento} onChange={e => setOp({ ...op, enquadramento: e.target.value as Opcoes['enquadramento'] })}><option>Retrato</option><option>Corpo inteiro</option></select></label>
               <label>Expressão<select value={op.expressao} onChange={e => setOp({ ...op, expressao: e.target.value })}>{EXPRESSOES.map(x => <option key={x}>{x}</option>)}</select></label>
-            </div>
-            <label>Vestimenta<input value={op.vestimenta} onChange={e => setOp({ ...op, vestimenta: e.target.value })} placeholder="Ex.: capa de viagem verde" /></label>
+            </div>}
+            {personagem && <label>Vestimenta<input value={op.vestimenta} onChange={e => setOp({ ...op, vestimenta: e.target.value })} placeholder="Ex.: capa de viagem verde" /></label>}
             <label>Contexto<input value={op.contexto} onChange={e => setOp({ ...op, contexto: e.target.value })} placeholder="Ex.: taverna à noite" /></label>
             {refs.length > 0 && <label>Imagem de referência<select value={refId} onChange={e => setRefId(e.target.value)}><option value="">Nenhuma</option>{refs.map((i, n) => <option key={i.id} value={i.id}>{i.fase || `Imagem ${n + 1}`} ({i.origem})</option>)}</select></label>}
             <h4>3. Vincule à história (opcional)</h4>
@@ -339,14 +348,14 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             {externo ? (
               <label className="check autorizacao">
                 <input type="checkbox" checked={autorizo} onChange={e => setAutorizo(e.target.checked)} />
-                <span>Autorizo o envio <strong>somente da descrição acima</strong> ao serviço externo <strong>{servico}</strong> para gerar esta imagem. O manuscrito e o nome do personagem não são enviados{ref ? '; a imagem de referência também não é enviada' : ''}. O uso da imagem segue os termos desse serviço.</span>
+                <span>Autorizo o envio <strong>somente da descrição acima</strong> {motor === 'strella' ? <>ao serviço de IA da <strong>Strella (Google Gemini)</strong></> : <>ao serviço externo <strong>{servico}</strong></>} para gerar esta imagem. O manuscrito {personagem && 'e o nome do personagem '}não {personagem ? 'são enviados' : 'é enviado'}{ref ? '; a imagem de referência também não é enviada' : ''}. O uso da imagem segue os termos desse serviço.</span>
               </label>
-            ) : <p className="dica">Gerador de demonstração: ilustração simples feita neste computador, sem envio de dados. Para imagens de qualidade, configure um serviço externo em Conta e planos › Strella.</p>}
+            ) : personagem ? <p className="dica">Gerador de demonstração: ilustração simples feita neste computador, sem envio de dados. A Strella não está disponível agora.</p> : <div className="aviso">A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.</div>}
             {cr.saldo < 1 && <div className="aviso">Sem créditos de imagem neste período{cr.renova ? ` (renovam em ${data(cr.renova)})` : ''}. A solicitação não será enviada.</div>}
             {erro && <div className="aviso erro">{erro}</div>}
             <div className="rodape">
               <button onClick={onClose}>Cancelar</button>
-              <button className="primario" disabled={ocupado || cr.saldo < 1 || (externo && !autorizo)} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>
+              <button className="primario" disabled={ocupado || motor === null || cr.saldo < 1 || (externo && !autorizo) || (!personagem && !visual.trim())} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>
             </div>
           </div>
         </div>

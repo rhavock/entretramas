@@ -5,13 +5,12 @@ compatibility_date = "2026-11-01"
 [vars]
 # Sites autorizados a chamar o serviço
 ORIGENS = "https://rhavock.github.io,http://localhost:5173"
-MODELO = "claude-opus-5-5"
 
-# No máximo 3 análises por minuto para cada endereço IP
+# No máximo 6 pedidos por minuto para cada endereço IP
 [[ratelimits]]
 name = "LIMITE"
 namespace_id = "1001"
-simple = { limit = 3, period = 60 }
+simple = { limit = 6, period = 60 }
 
 # A chave do modelo é um segredo, definido uma única vez com:
-#   npx wrangler secret put ANTHROPIC_API_KEY --config servico/wrangler.toml
+#   npx wrangler secret put GEMINI_API_KEY --config servico/wrangler.toml

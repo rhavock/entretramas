@@ -15,9 +15,25 @@ export const Esquema = z.object({
       valor: z.string().describe('A característica, curta. Ex.: "ruivos e longos".'),
       trecho: z.string().describe('Citação literal e curta do manuscrito que sustenta a característica.'),
     })).describe('Somente características físicas ditas no texto. Não invente nem deduza.'),
+    ocupacao: z.string().default('').describe('Profissão, patente ou título. Vazio se o texto não disser.'),
+    personalidade: z.string().default('').describe('Temperamento que as cenas mostram, em poucas palavras. Vazio se não der para dizer.'),
+    objetivo: z.string().default('').describe('O que o personagem quer na história. Vazio se não der para dizer.'),
+    origem: z.string().default('').describe('De onde vem ou onde mora. Vazio se o texto não disser.'),
   })),
-  lugares: z.array(z.object({ nome: z.string(), descricao: z.string() })),
-  objetos: z.array(z.object({ nome: z.string(), descricao: z.string() })).describe('Objetos com importância narrativa, não adereços de passagem.'),
+  lugares: z.array(z.object({
+    nome: z.string(), descricao: z.string(),
+    tipo: z.string().default('').describe('Cidade, bairro, casa, bar, país…'),
+    localizacao: z.string().default('').describe('Onde fica. Vazio se o texto não disser.'),
+    atmosfera: z.string().default('').describe('Como o texto descreve o lugar. Vazio se não descrever.'),
+    importancia: z.string().default('').describe('O que acontece ali na história.'),
+  })),
+  objetos: z.array(z.object({
+    nome: z.string(), descricao: z.string(),
+    tipo: z.string().default('').describe('Veículo, arma, carta, joia…'),
+    dono: z.string().default('').describe('Quem possui ou carrega. Vazio se o texto não disser.'),
+    aparencia: z.string().default('').describe('Cor, tamanho, estado. Vazio se o texto não descrever.'),
+    importancia: z.string().default('').describe('Para que serve na trama.'),
+  })).describe('Objetos com importância narrativa, não adereços de passagem.'),
   relacoes: z.array(z.object({
     a: z.string().describe('Nome principal de um personagem da lista.'),
     b: z.string().describe('Nome principal de outro personagem da lista.'),
@@ -37,7 +53,7 @@ export type Extracao = z.infer<typeof Esquema>
 
 export const SISTEMA = `Você ajuda um autor de ficção a organizar o próprio livro no EntreTramas, uma oficina de escrita. A partir do manuscrito, você preenche as fichas do universo da história: personagens, lugares, objetos, relações e as cenas principais.
 
-O autor vai revisar tudo antes de gravar, e depois vai confiar nessas fichas para manter a coerência enquanto escreve. Por isso, registre apenas o que está no texto. Uma ficha com campo vazio é útil; uma ficha com um detalhe inventado engana o autor mais tarde. Características físicas só entram quando o manuscrito as afirma, sempre com a citação literal que as sustenta, copiada exatamente como está escrita.
+O autor vai confiar nessas fichas para manter a coerência enquanto escreve. Por isso, registre apenas o que está no texto. Uma ficha com campo vazio é útil; uma ficha com um detalhe inventado engana o autor mais tarde. Características físicas só entram quando o manuscrito as afirma, sempre com a citação literal que as sustenta, copiada exatamente como está escrita.
 
 Quando o mesmo personagem aparece com nomes diferentes, reúna-os em uma ficha só, com os demais nomes como apelidos. Deixe de fora figurantes sem nome e sem papel na história. Escreva em português do Brasil, no registro do próprio autor.`
 

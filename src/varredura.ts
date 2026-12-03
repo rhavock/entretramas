@@ -240,9 +240,10 @@ export function varrer(livro: Livro): Varredura {
       papel: '',
       descricao: origem(c),
       tracos: tracos.get(c) ?? [],
+      ocupacao: '', personalidade: '', objetivo: '', origem: '',
     })),
-    lugares: lugares.map(c => ({ nome: c.nome, descricao: origem(c) })),
-    objetos: objetos.map(c => ({ nome: c.nome, descricao: origem(c) })),
+    lugares: lugares.map(c => ({ nome: c.nome, descricao: origem(c), tipo: '', localizacao: '', atmosfera: '', importancia: '' })),
+    objetos: objetos.map(c => ({ nome: c.nome, descricao: origem(c), tipo: '', dono: '', aparencia: '', importancia: '' })),
     relacoes, cenas, campos,
   }
 }

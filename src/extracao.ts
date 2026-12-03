@@ -10,36 +10,41 @@ export const textoDoLivro = (l: Livro) => l.capitulos.map((c, i) => `=== Capítu
 
 // ---------- Serviço da Strella: a chave do modelo fica no servidor, nunca no navegador ----------
 
-/** Endereço do serviço (pasta servico/), definido na publicação. Vazio = usa a IA deste computador, se houver. */
-export const STRELLA = ((import.meta.env.VITE_STRELLA_URL as string | undefined) ?? '').replace(/\/+$/, '')
-const MARCA_ERRO = '\u0000ERRO:'
+/** Endereço do serviço (pasta servico/). No site publicado vem da configuração; neste computador, o servidor de desenvolvimento atende em /strella. */
+export const STRELLA = ((import.meta.env.VITE_STRELLA_URL as string | undefined) ?? '').replace(/\/+$/, '') || (import.meta.env.DEV ? '/strella' : '')
 
-export async function extrairNuvem(livro: Livro, aoAvancar?: (caracteres: number) => void): Promise<Extracao> {
+let pronta: Promise<boolean> | undefined
+/** O serviço existe e tem a chave do modelo configurada? */
+export const strellaPronta = () => (pronta ??= STRELLA ? fetch(STRELLA + '/estado').then(r => (r.ok ? r.json() : { pronta: false })).then(j => !!j.pronta).catch(() => false) : Promise.resolve(false))
+
+export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
   let resp: Response
   try {
-    resp = await fetch(STRELLA + '/extrair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titulo: livro.titulo, texto: textoDoLivro(livro) }) })
+    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
   } catch {
     throw new Error('Não foi possível falar com a Strella. Verifique a internet e tente de novo.')
   }
-  if (resp.status === 429) throw new Error('Muitas análises em pouco tempo. Aguarde um minuto e tente de novo.')
-  if (resp.status === 413) throw new Error('Este manuscrito é grande demais para uma análise só.')
-  if (!resp.ok || !resp.body) throw new Error('A Strella está indisponível no momento. Tente de novo em instantes.')
-  // a resposta chega aos poucos; um erro no meio do caminho vem marcado no fim
-  const leitor = resp.body.getReader(), dec = new TextDecoder()
-  let tudo = ''
-  for (;;) {
-    const { done, value } = await leitor.read()
-    if (done) break
-    tudo += dec.decode(value, { stream: true })
-    aoAvancar?.(tudo.length)
-  }
-  const e = tudo.indexOf(MARCA_ERRO)
-  if (e >= 0) throw new Error(tudo.slice(e + MARCA_ERRO.length) || 'A Strella não conseguiu concluir a análise.')
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok) throw new Error(j?.erro || 'A Strella está indisponível no momento. Tente de novo em instantes.')
+  return j as T
+}
+
+export async function extrairNuvem(livro: Livro): Promise<Extracao> {
   try {
-    return Esquema.parse(JSON.parse(tudo))
-  } catch {
-    throw new Error('A análise veio incompleta. Tente de novo.')
+    return Esquema.parse(await pedir('/extrair', { titulo: livro.titulo, texto: textoDoLivro(livro) }))
+  } catch (e) {
+    throw e instanceof z.ZodError ? new Error('A análise veio incompleta. Tente de novo.') : e
   }
+}
+
+/** A ficha técnica que a IA devolveu, no formato dos campos da ficha (chave: "tipo|nome"). */
+export function camposDaIA(ex: Extracao) {
+  const out: Record<string, { rotulo: string; valor: string }[]> = {}
+  const monta = (chave: string, pares: [string, string][]) => { out[chave] = pares.filter(([, v]) => v?.trim()).map(([rotulo, valor]) => ({ rotulo, valor: valor.trim() })) }
+  for (const p of ex.personagens) monta('personagem|' + p.nome, [['Ocupação ou título', p.ocupacao], ['Personalidade', p.personalidade], ['Objetivo na história', p.objetivo], ['Origem', p.origem]])
+  for (const x of ex.lugares) monta('lugar|' + x.nome, [['Tipo', x.tipo], ['Localização', x.localizacao], ['Aparência e atmosfera', x.atmosfera], ['Importância na história', x.importancia]])
+  for (const x of ex.objetos) monta('objeto|' + x.nome, [['Tipo', x.tipo], ['Dono ou portador', x.dono], ['Aparência', x.aparencia], ['Importância na história', x.importancia]])
+  return out
 }
 
 // ---------- IA local (Ollama): o texto não sai do computador ----------
@@ -106,7 +111,7 @@ function mesclar(partes: Extracao[]): Extracao {
     }
     for (const grupo of ['lugares', 'objetos'] as const) for (const x of p[grupo]) {
       const ja = r[grupo].find(y => mesmoNome(y.nome, x.nome))
-      if (!ja) r[grupo].push({ ...x })
+      if (!ja) r[grupo].push({ ...x } as never)
       else { if (x.nome.length > ja.nome.length) ja.nome = x.nome; if (!ja.descricao) ja.descricao = x.descricao }
     }
     for (const x of p.relacoes) if (!r.relacoes.some(y => (igual(y.a, x.a) && igual(y.b, x.b)) || (igual(y.a, x.b) && igual(y.b, x.a)))) r.relacoes.push(x)
