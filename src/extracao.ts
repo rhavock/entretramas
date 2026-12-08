@@ -18,11 +18,22 @@ let pronta: Promise<boolean> | undefined
 /** O serviço existe e tem a chave do modelo configurada? */
 export const strellaPronta = () => useApp.getState().config.strellaDesligada ? Promise.resolve(false) : (pronta ??= STRELLA ? fetch(STRELLA + '/estado').then(r => (r.ok ? r.json() : { pronta: false })).then(j => !!j.pronta).catch(() => false) : Promise.resolve(false))
 
+/** Teste fechado: no site publicado, o app só abre para quem tem convite. No computador de desenvolvimento não há porteiro. */
+export const EXIGE_CONVITE = !!STRELLA && !import.meta.env.DEV
+/** Confere um código de convite no serviço. Devolve o nome de quem recebeu o convite. */
+export async function conferirConvite(codigo: string): Promise<string> {
+  let resp: Response
+  try { resp = await fetch(STRELLA + '/convite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) }) } catch { throw new Error('Não foi possível conferir o convite. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j?.ok) throw new Error(j?.erro || 'Não foi possível conferir o convite agora. Tente de novo em instantes.')
+  return String(j.nome ?? '')
+}
+
 export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
   if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Conta e planos).')
   let resp: Response
   try {
-    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(useApp.getState().sub.convite ? { 'X-Convite': useApp.getState().sub.convite!.codigo } : {}) }, body: JSON.stringify(corpo) })
   } catch {
     throw new Error('Não foi possível falar com a Strella. Verifique a internet e tente de novo.')
   }

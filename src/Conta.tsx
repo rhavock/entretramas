@@ -34,6 +34,7 @@ export default function Conta() {
 
       <div className="bloco assinatura">
         <h3>Sua assinatura</h3>
+        {ac.tipo === 'convidado' && <><p><strong>Convidado do teste fechado{ac.nome && ` (${ac.nome})`}.</strong> Acesso completo, com os recursos do Premium, sem cobrança e sem prazo enquanto o teste durar. Os planos abaixo ainda não podem ser contratados: o pagamento entra depois do teste.</p><button className="link" onClick={() => setSub(s => { const { convite: _, ...resto } = s; return resto })}>Sair deste convite neste navegador</button></>}
         {ac.tipo === 'teste' && <p><strong>Teste gratuito</strong> com recursos Premium até {data(ac.fim)} ({ac.dias} {ac.dias === 1 ? 'dia restante' : 'dias restantes'}). Sem cartão e sem cobrança automática.</p>}
         {ac.tipo === 'plano' && <p><strong>Plano {PLANOS[ac.plano].nome}</strong> ({ac.ciclo}), {brl(PLANOS[ac.plano][ac.ciclo])}. Vigente desde {data(sub.inicio)}. {ac.cancelado ? `Cancelado: acesso até ${data(ac.renovacao)}.` : `Próxima renovação em ${data(ac.renovacao)}.`}</p>}
         {ac.tipo === 'expirado' && <p><strong>Sem plano ativo.</strong> Seus livros e imagens estão preservados em modo leitura, com exportação em DOCX.</p>}
@@ -63,7 +64,7 @@ export default function Conta() {
                 <li>{p.imagens} imagens por mês</li>
                 <li>{id === 'essencial' ? 'Revisão básica' : 'Revisão avançada, nuvem e sincronização'}</li>
               </ul>
-              <button className="primario" disabled={vigente} onClick={() => abrir(id)}>{vigente ? 'Plano atual' : atual ? (id === 'premium' && atual === 'essencial' ? 'Fazer upgrade' : atual === id ? 'Trocar ciclo' : 'Mudar para este') : 'Assinar'}</button>
+              <button className="primario" disabled={vigente || ac.tipo === 'convidado'} onClick={() => abrir(id)}>{vigente ? 'Plano atual' : atual ? (id === 'premium' && atual === 'essencial' ? 'Fazer upgrade' : atual === id ? 'Trocar ciclo' : 'Mudar para este') : 'Assinar'}</button>
             </article>
           )
         })}
@@ -99,7 +100,7 @@ export default function Conta() {
         )}
       </div>
 
-      <details className="bloco">
+      {ac.tipo !== 'convidado' && <details className="bloco">
         <summary>Ferramentas de demonstração</summary>
         <p className="dica">Para testar as regras de negócio sem esperar os prazos reais. Nenhuma delas apaga livros.</p>
         <div className="acoes">
@@ -107,7 +108,7 @@ export default function Conta() {
           <button onClick={() => setSub(() => novaAssinatura())}>Reiniciar teste gratuito</button>
           {ac.tipo === 'plano' && <button onClick={() => setSub(s => ({ ...s, inicio: s.inicio - 30 * DIA }))}>Avançar 30 dias</button>}
         </div>
-      </details>
+      </details>}
 
       {escolha && (
         <Modal titulo={`Confirmar plano ${PLANOS[escolha].nome}`} onClose={() => setEscolha(null)}>

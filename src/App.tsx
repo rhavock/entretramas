@@ -7,6 +7,8 @@ import Conta from './Conta'
 import Portal from './Portal'
 import Ambiente from './Ambiente'
 import { Dialogos } from './ui'
+import Convite from './Convite'
+import { EXIGE_CONVITE } from './extracao'
 
 export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
 
@@ -32,9 +34,11 @@ export default function App() {
   useEffect(() => { iniciar() }, [iniciar])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
+  if (EXIGE_CONVITE && !sub.convite) return <Convite />
+
   const ac = acesso(sub)
   const cr = creditos(sub)
-  const rotulo = ac.tipo === 'teste' ? `Teste gratuito · ${ac.dias} ${ac.dias === 1 ? 'dia' : 'dias'}` : ac.tipo === 'plano' ? `Plano ${PLANOS[ac.plano].nome}` : 'Modo leitura'
+  const rotulo = ac.tipo === 'convidado' ? `Convidado${ac.nome ? ' · ' + ac.nome : ''}` : ac.tipo === 'teste' ? `Teste gratuito · ${ac.dias} ${ac.dias === 1 ? 'dia' : 'dias'}` : ac.tipo === 'plano' ? `Plano ${PLANOS[ac.plano].nome}` : 'Modo leitura'
 
   return (
     <div className="app">

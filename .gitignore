@@ -6,3 +6,6 @@ dist
 .env
 .env.*
 *.local
+
+# códigos de convite do teste fechado: nunca vão para o Git
+convites.txt

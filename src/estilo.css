@@ -344,3 +344,4 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (max-width: 1000px) { .status .direita { margin-left: 0; flex-wrap: wrap; } .status { gap: 8px 14px; } .capitulos { max-height: 140px; } }
 @media (max-width: 720px) { .topo .selo, .autor-livro { display: none; } .salvo { margin-left: 0; } .barra-livro .ia { margin-left: auto; } .titulo-livro { flex: 1 1 60%; } }
 .mapa-barra .capa-modelos { flex-wrap: wrap; }
+.convite { max-width: 520px; } .convite input { font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }

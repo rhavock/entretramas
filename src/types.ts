@@ -195,6 +195,8 @@ export interface Assinatura {
   canceladoFim: number | null
   usoMes: { chave: number; usados: number }
   editaveis: string[] | null
+  /** teste fechado: convite conferido pelo serviço; dá acesso completo enquanto não há pagamento */
+  convite?: { codigo: string; nome: string }
 }
 
 /** Portal do Escritor (prévia local): trechos publicados pelo autor, com comentários e brilhos. */

@@ -31,6 +31,7 @@ export function novaAssinatura(agora = Date.now()): Assinatura {
 }
 
 export type Acesso =
+  | { tipo: 'convidado'; nome: string }
   | { tipo: 'teste'; dias: number; fim: number }
   | { tipo: 'plano'; plano: PlanoId; ciclo: Ciclo; renovacao: number; cancelado: boolean }
   | { tipo: 'expirado' }
@@ -38,6 +39,7 @@ export type Acesso =
 const duracao = (c: Ciclo) => (c === 'anual' ? 365 : 30) * DIA
 
 export function acesso(a: Assinatura, agora = Date.now()): Acesso {
+  if (a.convite) return { tipo: 'convidado', nome: a.convite.nome }
   if (a.plano && (a.canceladoFim === null || agora < a.canceladoFim)) {
     const d = duracao(a.ciclo)
     const renovacao = a.canceladoFim ?? a.inicio + (Math.floor((agora - a.inicio) / d) + 1) * d
@@ -51,11 +53,16 @@ export function acesso(a: Assinatura, agora = Date.now()): Acesso {
 
 /** Créditos de imagem: 3 no teste; cota do plano renovada a cada 30 dias, inclusive no anual. */
 /** Teste gratuito e Premium têm todos os recursos complementares; o Essencial, a seleção básica. */
-export const completo = (a: Assinatura, agora = Date.now()) => { const ac = acesso(a, agora); return ac.tipo === 'teste' || (ac.tipo === 'plano' && ac.plano === 'premium') }
+export const completo = (a: Assinatura, agora = Date.now()) => { const ac = acesso(a, agora); return ac.tipo === 'teste' || ac.tipo === 'convidado' || (ac.tipo === 'plano' && ac.plano === 'premium') }
 
 export function creditos(a: Assinatura, agora = Date.now()) {
   const ac = acesso(a, agora)
   if (ac.tipo === 'teste') return { limite: TESTE_IMAGENS, usados: a.testeImagens, saldo: Math.max(0, TESTE_IMAGENS - a.testeImagens), renova: null as number | null }
+  if (ac.tipo === 'convidado') {
+    // convidado do teste fechado: a cota do Premium, renovada a cada 30 dias desde a primeira abertura
+    const chave = Math.floor((agora - a.testeInicio) / (30 * DIA)), usados = a.usoMes.chave === chave ? a.usoMes.usados : 0, limite = PLANOS.premium.imagens
+    return { limite, usados, saldo: Math.max(0, limite - usados), renova: a.testeInicio + (chave + 1) * 30 * DIA as number | null }
+  }
   if (ac.tipo === 'plano') {
     const chave = Math.floor((agora - a.inicio) / (30 * DIA))
     const usados = a.usoMes.chave === chave ? a.usoMes.usados : 0
@@ -68,6 +75,7 @@ export function creditos(a: Assinatura, agora = Date.now()) {
 export function consumirCredito(a: Assinatura, agora = Date.now()): Assinatura {
   const ac = acesso(a, agora)
   if (ac.tipo === 'teste') return { ...a, testeImagens: a.testeImagens + 1 }
+  if (ac.tipo === 'convidado') { const chave = Math.floor((agora - a.testeInicio) / (30 * DIA)); return { ...a, usoMes: { chave, usados: (a.usoMes.chave === chave ? a.usoMes.usados : 0) + 1 } } }
   if (ac.tipo === 'plano') {
     const chave = Math.floor((agora - a.inicio) / (30 * DIA))
     const usados = a.usoMes.chave === chave ? a.usoMes.usados : 0
