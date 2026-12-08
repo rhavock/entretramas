@@ -11,6 +11,9 @@ const TEXTO = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'g
 const IMAGEM = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
 // Revisão de um capítulo: resposta curta, o autor está olhando para a tela. Prazo curto no modelo principal e o modelo leve (rápido e estável) logo em seguida.
 const REVISAO = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']
+// Montar universo: o modelo leve vai primeiro. No teste com um livro de gabarito conhecido (dez. 2026) ele respondeu em ~25 s e achou
+// mais personagens e lugares do que a fila principal no nível gratuito, que levou mais de 3 min. A fila principal fica de reserva.
+const UNIVERSO = ['gemini-flash-lite-latest', ...TEXTO]
 const MAX_TEXTO = 900_000 // caracteres; um romance de 120 mil palavras tem perto de 750 mil
 
 class Falha extends Error { constructor(public status: number, msg: string) { super(msg) } }
@@ -51,16 +54,16 @@ Além do básico, preencha a ficha técnica de cada item com o que o texto suste
 
 Liste todos os personagens que têm nome e alguma participação, não só os principais, e registre pelo menos uma cena para cada capítulo que tenha acontecimentos. Um apelido ou codinome de alguém é personagem (ou apelido de um personagem), nunca objeto. Bairros, cidades e países são lugares. Responda somente com o JSON.`
 
-export async function extrair(chave: string, titulo: string, texto: string) {
+export async function extrair(chave: string, titulo: string, texto: string, modelos = UNIVERSO) {
   const corpo = (comEsquema: boolean) => ({
     systemInstruction: { parts: [{ text: SISTEMA + INSTRUCOES + (comEsquema ? '' : '\n\nFormato do JSON (JSON Schema):\n' + JSON.stringify(z.toJSONSchema(Esquema))) }] },
     contents: [{ role: 'user', parts: [{ text: `<manuscrito titulo="${titulo.replace(/"/g, "'")}">\n${texto}\n</manuscrito>\n\nExtraia o universo deste manuscrito.` }] }],
     generationConfig: { temperature: 0.2, maxOutputTokens: 65536, responseMimeType: 'application/json', ...(comEsquema ? { responseJsonSchema: z.toJSONSchema(Esquema) } : {}) },
   })
   let r: Awaited<ReturnType<typeof gerar>>
-  try { r = await gerar(chave, TEXTO, corpo(true)) } catch (e) {
+  try { r = await gerar(chave, modelos, corpo(true)) } catch (e) {
     if (!(e instanceof Falha) || e.status !== 400) throw e
-    r = await gerar(chave, TEXTO, corpo(false)) // o modelo não aceitou o esquema: pede o mesmo formato por escrito
+    r = await gerar(chave, modelos, corpo(false)) // o modelo não aceitou o esquema: pede o mesmo formato por escrito
   }
   if (r.fim === 'MAX_TOKENS') throw new Falha(413, 'O livro rendeu fichas demais para uma análise só.')
   const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
