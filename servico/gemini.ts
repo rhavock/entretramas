@@ -9,8 +9,8 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
 // Os melhores aparecem duas vezes: a sobrecarga costuma passar em segundos, e vale insistir antes de cair para o modelo leve.
 const TEXTO = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest']
 const IMAGEM = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
-// Revisão de um capítulo: resposta curta, o autor está olhando para a tela. Menos tentativas, prazo curto e o modelo leve (rápido e estável) como rede.
-const REVISAO = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']
+// Revisão de um capítulo: resposta curta, o autor está olhando para a tela. Prazo curto no modelo principal e o modelo leve (rápido e estável) logo em seguida.
+const REVISAO = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']
 const MAX_TEXTO = 900_000 // caracteres; um romance de 120 mil palavras tem perto de 750 mil
 
 class Falha extends Error { constructor(public status: number, msg: string) { super(msg) } }
@@ -78,7 +78,7 @@ export async function revisar(chave: string, texto: string) {
     systemInstruction: { parts: [{ text: SISTEMA_REVISAO }] },
     contents: [{ role: 'user', parts: [{ text: `<capitulo>\n${texto}\n</capitulo>\n\nRevise este capítulo.` }] }],
     generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(Revisao) },
-  }, 40_000)
+  }, 25_000)
   const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
   try {
     return { ...Revisao.parse(JSON.parse(bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1))), modelo: r.modelo }
