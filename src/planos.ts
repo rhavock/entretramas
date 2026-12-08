@@ -13,7 +13,7 @@ export const COMPARATIVO: [string, string, string][] = [
   ['Livros', 'Até 4', 'Ilimitados'],
   ['Capítulos, fichas, cartões e cenas', 'Ilimitados', 'Ilimitados'],
   ['Editor, salvamento, importação e exportação Word', 'Sim', 'Sim'],
-  ['Mapa de relações e linha do tempo', 'Sim', 'Sim'],
+  ['Painel narrativo e linha do tempo', 'Sim', 'Sim'],
   ['Diagramação física, Kindle, capa, PDF e EPUB', 'Sim', 'Sim'],
   ['Backup local', 'Sim', 'Sim'],
   ['Backup em nuvem e sincronização', 'Não', 'Sim'],

@@ -97,7 +97,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     <Modal titulo="Montar o universo" onClose={onClose}>
       {feito && !ocupado ? (
         <>
-          <p><strong>{feito.resumo.fichas + feito.resumo.completadas + feito.resumo.relacoes + feito.resumo.cenas === 0 ? 'Nada novo para acrescentar ao universo.' : <>Universo montado e salvo{feito.motor !== 'varredura' && ' pela Strella'}.</>}</strong> {feito.resumo.fichas} {feito.resumo.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.resumo.completadas} {feito.resumo.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.resumo.relacoes} {feito.resumo.relacoes === 1 ? 'relação' : 'relações'} e {feito.resumo.cenas} {feito.resumo.cenas === 1 ? 'cena' : 'cenas'} no enredo.{feito.resumo.juntadas > 0 && ` ${feito.resumo.juntadas} ${feito.resumo.juntadas === 1 ? 'ficha repetida foi juntada' : 'fichas repetidas foram juntadas'} a outra.`}</p>
+          <p><strong>{feito.resumo.fichas + feito.resumo.completadas + feito.resumo.relacoes + feito.resumo.cenas === 0 ? 'Nada novo para acrescentar ao universo.' : <>Universo montado e salvo{feito.motor !== 'varredura' && ' pela Strella'}.</>}</strong> {feito.resumo.fichas} {feito.resumo.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.resumo.completadas} {feito.resumo.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.resumo.relacoes} {feito.resumo.relacoes === 1 ? 'vínculo sugerido no Painel' : 'vínculos sugeridos no Painel'} e {feito.resumo.cenas} {feito.resumo.cenas === 1 ? 'cena' : 'cenas'} no enredo.{feito.resumo.juntadas > 0 && ` ${feito.resumo.juntadas} ${feito.resumo.juntadas === 1 ? 'ficha repetida foi juntada' : 'fichas repetidas foram juntadas'} a outra.`}</p>
           {feito.aviso && <div className="aviso">{feito.aviso}</div>}
           {feito.ex.personagens.length > 0 && <p className="dica"><strong>Personagens ({feito.ex.personagens.length}):</strong> {nomes(feito.ex.personagens)}</p>}
           {feito.ex.lugares.length > 0 && <p className="dica"><strong>Lugares ({feito.ex.lugares.length}):</strong> {nomes(feito.ex.lugares)}</p>}
@@ -107,7 +107,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
             {feito.motor === 'varredura'
               ? 'A varredura lê o texto neste aparelho, sem enviar nada para fora: reconhece nomes próprios, monta a ficha técnica de cada um (onde aparece, com quem, ocupação, tipo) e só grava características físicas que o texto afirma, com a citação. '
               : 'A Strella escreveu descrições, papéis, personalidade e a ficha técnica de cada item a partir do texto; características físicas vêm com a citação do manuscrito. '}
-            O que o manuscrito não diz fica marcado como “falta preencher” na ficha. Nada do que você já tinha escrito foi substituído.
+            O que o manuscrito não diz fica marcado como “falta preencher” na ficha. Nada do que você já tinha escrito foi substituído. Os vínculos entram no Painel como sugestões: você aceita, corrige ou rejeita cada um, e o que já estava no quadro não muda.
           </p>
           <div className="rodape">
             {feito.motor !== 'varredura' && <button onClick={() => rodar('varredura')} title="Procura no texto nomes que a leitura por IA tenha deixado de fora. Roda neste aparelho, sem enviar nada.">Varrer o texto também</button>}

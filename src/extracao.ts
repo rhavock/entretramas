@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Ficha, Livro } from './types'
 import { textoDe } from './analise'
+import { categoriaDoRotulo } from './vinculos'
 import { uid, useApp } from './store'
 import { Esquema, SISTEMA, type Extracao } from './esquema'
 import { juntarCertas } from './juntar'
@@ -87,7 +88,7 @@ function pedacos(l: Livro) {
 }
 
 /** Mesmo nome, ou um deles é só a primeira palavra do outro ("Helena" e "Helena Duarte"). */
-function mesmoNome(a: string, b: string) {
+export function mesmoNome(a: string, b: string) {
   const x = a.trim().toLowerCase(), y = b.trim().toLowerCase()
   if (x === y) return true
   const [curto, longo] = x.length < y.length ? [x, y] : [y, x]
@@ -127,7 +128,8 @@ function mesclar(partes: Extracao[]): Extracao {
       if (!ja) r[grupo].push({ ...x } as never)
       else { if (x.nome.length > ja.nome.length) ja.nome = x.nome; if (!ja.descricao) ja.descricao = x.descricao }
     }
-    for (const x of p.relacoes) if (!r.relacoes.some(y => (igual(y.a, x.a) && igual(y.b, x.b)) || (igual(y.a, x.b) && igual(y.b, x.a)))) r.relacoes.push(x)
+    // o mesmo par pode ter vínculos de naturezas diferentes; o que se repete é o mesmo par com a mesma natureza
+    for (const x of p.relacoes) if (!r.relacoes.some(y => y.tipo === x.tipo && ((igual(y.a, x.a) && igual(y.b, x.b)) || (igual(y.a, x.b) && igual(y.b, x.a))))) r.relacoes.push(x)
     r.cenas.push(...p.cenas)
   }
   return r
@@ -252,8 +254,19 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
 
   if (sel.relacoes) for (const r of ex.relacoes) {
     const a = achar(r.a), b = achar(r.b)
-    if (!a || !b || a.id === b.id || l.relacoes.some(x => (x.a === a.id && x.b === b.id) || (x.a === b.id && x.b === a.id))) continue
-    l.relacoes.push({ id: uid(), a: a.id, b: b.id, rotulo: r.rotulo })
+    if (!a || !b || a.id === b.id) continue
+    const categoria = r.tipo && r.tipo !== 'indefinida' ? r.tipo : categoriaDoRotulo(r.rotulo)
+    // o que já está no painel não volta: nem o que o autor confirmou ou corrigiu, nem o que ele rejeitou
+    const doPar = l.relacoes.filter(x => (x.a === a.id && x.b === b.id) || (x.a === b.id && x.b === a.id))
+    if (doPar.some(x => igual(x.rotulo, r.rotulo) || (x.categoria ?? categoriaDoRotulo(x.rotulo)) === categoria || categoria === 'indefinida')) continue
+    const trecho = (r.trecho ?? '').trim()
+    const literal = trecho.length > 3 ? textos.find(c => c.t.includes(trecho)) : undefined
+    const capituloId = literal?.id ?? l.capitulos[Math.round(r.capitulo ?? 0) - 1]?.id
+    l.relacoes.push({
+      id: uid(), a: a.id, b: b.id, rotulo: r.rotulo, categoria, estado: 'sugerida',
+      ...(/^contracena/i.test(r.rotulo) ? { direcao: 'sem' as const } : {}),
+      ...(trecho || capituloId ? { evidencia: { capituloId, trecho, literal: !!literal } } : {}),
+    })
     resumo.relacoes++
   }
 

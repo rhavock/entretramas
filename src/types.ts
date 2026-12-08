@@ -130,11 +130,34 @@ export interface Cena {
   personagens: string[]
 }
 
+export type CategoriaVinculo = 'familiar' | 'romantica' | 'profissional' | 'conflito' | 'amizade' | 'misteriosa' | 'indefinida'
+
 export interface Relacao {
   id: string
+  /** origem e destino: ids de fichas de personagem */
   a: string
   b: string
   rotulo: string
+  categoria?: CategoriaVinculo
+  /** 'ida' (de A para B, o padrão), 'dupla' ou 'sem' direção */
+  direcao?: 'ida' | 'dupla' | 'sem'
+  curva?: boolean
+  /** estilo da linha escolhido pelo autor; sem isso, vale o da categoria */
+  traco?: 'solida' | 'tracejada' | 'pontilhada'
+  cor?: string
+  /** sem estado = confirmada (o que o autor criou). A análise só cria 'sugerida'; 'rejeitada' fica guardada para não voltar. */
+  estado?: 'confirmada' | 'sugerida' | 'rejeitada'
+  /** de onde a análise tirou o vínculo; `literal` diz se o trecho foi achado letra por letra no capítulo */
+  evidencia?: { capituloId?: string; trecho: string; literal?: boolean }
+}
+
+export interface NotaPainel { id: string; titulo: string; texto: string; cor: string; x: number; y: number; w: number; h: number }
+
+/** Painel narrativo: onde cada card está, as anotações e os fios que as ligam a personagens ou a outras anotações. */
+export interface Painel {
+  pos: Record<string, { x: number; y: number }>
+  notas: NotaPainel[]
+  fios: { id: string; nota: string; alvo: string }[]
 }
 
 export interface Mapa {
@@ -251,6 +274,7 @@ export interface Livro {
   fichas: Ficha[]
   cenas: Cena[]
   relacoes: Relacao[]
+  painel?: Painel
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa

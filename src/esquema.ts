@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 // Este arquivo é compartilhado entre o app e o serviço da Strella (pasta servico/): não use APIs do navegador aqui.
+export const TIPOS_VINCULO = ['familiar', 'romantica', 'profissional', 'conflito', 'amizade', 'misteriosa', 'indefinida'] as const
 const CHAVES = ['idade', 'cabelo', 'olhos', 'pele', 'porte', 'marcas', 'vestimenta'] as const
 
 export const Esquema = z.object({
@@ -38,7 +39,10 @@ export const Esquema = z.object({
     a: z.string().describe('Nome principal de um personagem da lista.'),
     b: z.string().describe('Nome principal de outro personagem da lista.'),
     rotulo: z.string().describe('Relação de A para B, curta. Ex.: "irmã de", "mentor de".'),
-  })),
+    tipo: z.enum(TIPOS_VINCULO).default('indefinida').describe('Natureza do vínculo. Use "indefinida" quando o texto não deixar claro.'),
+    capitulo: z.number().default(0).describe('Número do capítulo (como nos marcadores do manuscrito) em que o vínculo aparece. 0 se não souber.'),
+    trecho: z.string().default('').describe('Frase literal e curta do manuscrito que mostra o vínculo, copiada letra por letra. Vazio se não houver uma frase clara.'),
+  })).describe('Vínculos entre personagens que o texto mostra. O mesmo par pode ter mais de um vínculo, quando forem de naturezas diferentes (irmãos e rivais, por exemplo).'),
   cenas: z.array(z.object({
     titulo: z.string(),
     resumo: z.string().describe('O que acontece, em uma ou duas frases.'),
@@ -71,5 +75,5 @@ export const SISTEMA = `Você ajuda um autor de ficção a organizar o próprio 
 
 O autor vai confiar nessas fichas para manter a coerência enquanto escreve. Por isso, registre apenas o que está no texto. Uma ficha com campo vazio é útil; uma ficha com um detalhe inventado engana o autor mais tarde. Características físicas só entram quando o manuscrito as afirma, sempre com a citação literal que as sustenta, copiada exatamente como está escrita.
 
-Quando o mesmo personagem aparece com nomes diferentes, reúna-os em uma ficha só, com os demais nomes como apelidos. Deixe de fora figurantes sem nome e sem papel na história. Escreva em português do Brasil, no registro do próprio autor.`
+Quando o mesmo personagem aparece com nomes diferentes, reúna-os em uma ficha só, com os demais nomes como apelidos. Deixe de fora figurantes sem nome e sem papel na história. Cada relação entre personagens vem classificada (familiar, romântica, profissional, conflito, amizade, misteriosa ou indefinida) e, sempre que possível, com a frase do manuscrito que a mostra e o número do capítulo; não deduza vínculos que o texto não sustenta. Escreva em português do Brasil, no registro do próprio autor.`
 

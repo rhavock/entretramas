@@ -162,7 +162,7 @@ export function varrer(livro: Livro): Varredura {
           const x = achados[0]
           const y = achados.find(a => a.c !== x.c)!
           const m = new RegExp(`^,?\\s*(?:(?:a|o|sua|seu)\\s+)?(${PARENTESCO})\\s+d[eoa]\\s*$`, 'iu').exec(frase.slice(x.fim, y.i))
-          if (m && !relacoes.some(r => (r.a === x.c.nome && r.b === y.c.nome) || (r.a === y.c.nome && r.b === x.c.nome))) relacoes.push({ a: x.c.nome, b: y.c.nome, rotulo: min(m[1]) + ' de' })
+          if (m && !relacoes.some(r => (r.a === x.c.nome && r.b === y.c.nome) || (r.a === y.c.nome && r.b === x.c.nome))) relacoes.push({ a: x.c.nome, b: y.c.nome, rotulo: min(m[1]) + ' de', tipo: 'familiar', capitulo: i + 1, trecho: frase.trim() })
         }
       }
       const l = [...noPar].filter(c => ehPessoa.has(c))
@@ -177,7 +177,7 @@ export function varrer(livro: Livro): Varredura {
     if (n < 5) break
     const [a, b] = k.split('\u0001')
     parceiros.set(a, [...(parceiros.get(a) ?? []), b]); parceiros.set(b, [...(parceiros.get(b) ?? []), a])
-    if (relacoes.length < parentescos.length + 12 && !relacoes.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a))) relacoes.push({ a, b, rotulo: 'contracena com' })
+    if (relacoes.length < parentescos.length + 12 && !relacoes.some(r => (r.a === a && r.b === b) || (r.a === b && r.b === a))) relacoes.push({ a, b, rotulo: 'contracena com', tipo: 'indefinida', capitulo: 0, trecho: '' })
   }
 
   // características físicas: só entra na ficha o que a frase diz deste personagem, com a citação

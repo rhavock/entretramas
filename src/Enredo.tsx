@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { Cena, Livro } from './types'
 import { uid, useApp } from './store'
-import { arquivoSeguro, baixar, confirmar, Retrato, useImagem } from './ui'
+import { arquivoSeguro, baixar, confirmar, Retrato } from './ui'
 
-const VISOES = ['Mural', 'Roteiro', 'Linha do tempo', 'Mapa de relações'] as const
+const VISOES = ['Mural', 'Roteiro', 'Linha do tempo'] as const
 
 export default function Enredo({ livro, editavel }: { livro: Livro; editavel: boolean }) {
   const editarLivro = useApp(s => s.editarLivro)
@@ -16,7 +16,7 @@ export default function Enredo({ livro, editavel }: { livro: Livro; editavel: bo
     <div className="conteudo solto">
       <div className="secao-topo">
         <div className="chips">{VISOES.map(v => <button key={v} className={v === visao ? 'ativo' : ''} aria-pressed={v === visao} onClick={() => setVisao(v)}>{v}</button>)}</div>
-        {editavel && visao !== 'Mapa de relações' && <button className="primario" onClick={() => { editarLivro(livro.id, l => { l.cenas.push({ id: uid(), titulo: 'Nova cena', resumo: '', tipo: 'cena', quando: '', personagens: [] }) }); setVisao('Mural') }}>+ Cartão de cena</button>}
+        {editavel && <button className="primario" onClick={() => { editarLivro(livro.id, l => { l.cenas.push({ id: uid(), titulo: 'Nova cena', resumo: '', tipo: 'cena', quando: '', personagens: [] }) }); setVisao('Mural') }}>+ Cartão de cena</button>}
       </div>
 
       {visao === 'Mural' && !livro.cenas.length && <p className="dica">Crie cartões para as cenas e viradas da história. A ordem dos cartões é a ordem da linha do tempo.</p>}
@@ -102,55 +102,6 @@ export default function Enredo({ livro, editavel }: { livro: Livro; editavel: bo
         </ol>
       )}
 
-      {visao === 'Mapa de relações' && <Relacoes livro={livro} editavel={editavel} />}
     </div>
-  )
-}
-
-function Relacoes({ livro, editavel }: { livro: Livro; editavel: boolean }) {
-  const editarLivro = useApp(s => s.editarLivro)
-  const ps = livro.fichas.filter(f => f.tipo === 'personagem')
-  const [nova, setNova] = useState({ a: '', b: '', rotulo: '' })
-  const T = 560, R = 200
-  const pos = new Map(ps.map((p, i) => { const ang = (i / Math.max(1, ps.length)) * Math.PI * 2 - Math.PI / 2; return [p.id, { x: T / 2 + Math.cos(ang) * R, y: T / 2 + Math.sin(ang) * R }] }))
-  if (ps.length < 2) return <p className="dica">Crie pelo menos dois personagens na aba Universo para montar o mapa de relações.</p>
-  return (
-    <div className="relacoes">
-      <svg viewBox={`0 0 ${T} ${T}`} role="img" aria-label="Mapa de relações entre personagens">
-        {livro.relacoes.map(r => {
-          const a = pos.get(r.a), b = pos.get(r.b)
-          if (!a || !b) return null
-          return <g key={r.id}><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} /><text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 4} textAnchor="middle">{r.rotulo}</text></g>
-        })}
-        {ps.map(p => { const q = pos.get(p.id)!; return <No key={p.id} x={q.x} y={q.y} nome={p.nome} img={p.retratoId} /> })}
-      </svg>
-      <div className="lista-rel">
-        <h4>Relações</h4>
-        {livro.relacoes.map(r => (
-          <p key={r.id}>{ps.find(p => p.id === r.a)?.nome} — <em>{r.rotulo}</em> — {ps.find(p => p.id === r.b)?.nome} {editavel && <button className="icone" title="Remover relação" onClick={() => editarLivro(livro.id, l => { l.relacoes = l.relacoes.filter(x => x.id !== r.id) })}>×</button>}</p>
-        ))}
-        {editavel && (
-          <form onSubmit={e => { e.preventDefault(); if (nova.a && nova.b && nova.a !== nova.b && nova.rotulo.trim()) { editarLivro(livro.id, l => { l.relacoes.push({ id: uid(), ...nova }) }); setNova({ a: '', b: '', rotulo: '' }) } }}>
-            <select value={nova.a} aria-label="Personagem" onChange={e => setNova({ ...nova, a: e.target.value })}><option value="">Personagem…</option>{ps.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>
-            <input value={nova.rotulo} placeholder="relação (ex.: irmã de)" aria-label="Relação" onChange={e => setNova({ ...nova, rotulo: e.target.value })} />
-            <select value={nova.b} aria-label="Outro personagem" onChange={e => setNova({ ...nova, b: e.target.value })}><option value="">Personagem…</option>{ps.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>
-            <button className="primario">Adicionar</button>
-          </form>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function No({ x, y, nome, img }: { x: number; y: number; nome: string; img?: string }) {
-  const src = useImagem(img)
-  const id = 'clip' + Math.round(x) + '_' + Math.round(y)
-  return (
-    <g>
-      <clipPath id={id}><circle cx={x} cy={y} r={34} /></clipPath>
-      <circle cx={x} cy={y} r={36} className="no" />
-      {src ? <image href={src} x={x - 34} y={y - 34} width={68} height={68} preserveAspectRatio="xMidYMin slice" clipPath={`url(#${id})`} /> : <text x={x} y={y + 8} textAnchor="middle" className="inicial">{nome[0]?.toUpperCase()}</text>}
-      <text x={x} y={y + 54} textAnchor="middle" className="rotulo-no">{nome}</text>
-    </g>
   )
 }

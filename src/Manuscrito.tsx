@@ -305,7 +305,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   )
 }
 
-export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void }) {
+export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha, capInicial }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void; capInicial?: string }) {
   const editarLivro = useApp(s => s.editarLivro)
   const links = useApp(s => s.config.links)
   const setConfig = useApp(s => s.setConfig)
@@ -451,6 +451,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   }
   /** Um capítulo acabou de ser criado ou restaurado: espera ele entrar na tela e vai até ele. */
   const irDepois = (id: string) => { setCapId(id); setTimeout(() => ir(id), 30) }
+  // chegou de outra aba apontando um capítulo (a evidência de um vínculo do Painel, por exemplo)
+  useEffect(() => { if (capInicial && livro.capitulos.some(c => c.id === capInicial)) irDepois(capInicial) }, [capInicial])
 
   const aoPaginar = (id: string) => {
     const f = bloco(id)?.querySelector<HTMLElement>('.folha.paginada')
@@ -619,7 +621,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   )
 }
 
-function Resumo({ f }: { f: Ficha }) {
+export function Resumo({ f }: { f: Ficha }) {
   const tr = TRACOS.filter(t => f.tracos[t.chave]?.valor)
   return (
     <div className="resumo">
