@@ -29,7 +29,7 @@ export function textoPeca(l: Livro, peca: Peca): string {
   const vazios = (n: number) => '<p></p>'.repeat(n)
   switch (peca) {
     case 'rosto': return vazios(4) + centro(l.autor || 'Nome do autor', 'font-size: 13pt') + vazios(2) + centro(l.titulo, 'font-size: 28pt') + vazios(1)
-    case 'creditos': return vazios(10) + [`© ${new Date().getFullYear()} ${l.autor || 'Nome do autor'}`, 'Todos os direitos reservados. Nenhuma parte desta obra pode ser reproduzida sem autorização do autor.', l.capa?.creditoArte ? `Capa: ${l.capa.creditoArte}` : 'Capa: ', 'Revisão: ', 'Diagramação: feita pelo autor no EntreTramas', l.capa?.isbn ? `ISBN ${l.capa.isbn}` : 'ISBN: ', '1ª edição'].map(t => `<p data-alinha="left" data-recuo="0" style="text-align:left;text-indent:0cm"><span style="font-size: 9pt">${xml(t)}</span></p>`).join('')
+    case 'creditos': return vazios(10) + [`© ${new Date().getFullYear()} ${l.autor || 'Nome do autor'}`, 'Todos os direitos reservados. Nenhuma parte desta obra pode ser reproduzida sem autorização do autor.', l.capa?.creditoArte ? `Capa: ${l.capa.creditoArte}` : 'Capa: ', 'Revisão: ', 'Diagramação: feita pelo autor no Entretramas', l.capa?.isbn ? `ISBN ${l.capa.isbn}` : 'ISBN: ', '1ª edição'].map(t => `<p data-alinha="left" data-recuo="0" style="text-align:left;text-indent:0cm"><span style="font-size: 9pt">${xml(t)}</span></p>`).join('')
     case 'dedicatoria': return vazios(6) + dir('Para …')
     case 'epigrafe': return vazios(6) + dir('“Escreva aqui a citação que abre o livro.”') + `<p data-alinha="right" style="text-align:right">${xml('— Autor da citação')}</p>`
     case 'sumario': return '<h2>Sumário</h2>'

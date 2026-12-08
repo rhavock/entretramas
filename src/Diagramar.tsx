@@ -175,7 +175,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
           )}
           <div className="diag-linha">
             <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a }); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
-            <button disabled={igual(pg, PAGINA_PADRAO)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do EntreTramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(completar()); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
+            <button disabled={igual(pg, PAGINA_PADRAO)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(completar()); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 
           <h4>4. Versões diagramadas</h4>

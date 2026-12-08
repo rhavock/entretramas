@@ -194,7 +194,7 @@ function Publicar({ noAr, pedir, onClose }: { noAr: boolean; pedir: Pedido; onCl
         <label>Título da publicação<input value={titulo} onChange={e => setTitulo(e.target.value)} placeholder="Ex.: A noite do clarão" /></label>
         <label>Trecho<textarea rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escolha um capítulo para trazer o começo dele, ou cole aqui o trecho que quer compartilhar." /></label>
         <p className={'dica' + (n > MAX_PALAVRAS ? ' perigo' : '')}>{n.toLocaleString('pt-BR')} de até {MAX_PALAVRAS.toLocaleString('pt-BR')} palavras. O campo é uma cópia: editar aqui não altera o manuscrito.</p>
-        <div className="aviso">{noAr ? 'Ao publicar, este trecho (título, texto, nome do livro e do capítulo) é enviado ao serviço do EntreTramas e fica visível para os convidados do teste fechado. Você pode retirá-lo quando quiser.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
+        <div className="aviso">{noAr ? 'Ao publicar, este trecho (título, texto, nome do livro e do capítulo) é enviado ao serviço do Entretramas e fica visível para os convidados do teste fechado. Você pode retirá-lo quando quiser.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
         {falhou && <div className="aviso erro" role="alert">Não foi possível publicar agora. O trecho continua aqui: tente de novo em instantes.</div>}
         <div className="rodape"><button type="button" onClick={onClose}>Cancelar</button><button className="primario" disabled={!texto.trim() || n > MAX_PALAVRAS || enviando}>{enviando ? 'Publicando…' : 'Publicar'}</button></div>
       </form>

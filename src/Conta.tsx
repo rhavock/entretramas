@@ -84,7 +84,7 @@ export default function Conta() {
         <h3>Strella · geração de imagens</h3>
         <label>Serviço
           <select value={config.provedor} onChange={e => setConfig({ provedor: e.target.value as 'demo' | 'externo' })}>
-            <option value="demo">Strella (IA do EntreTramas; sem ela, demonstração local)</option>
+            <option value="demo">Strella (IA do Entretramas; sem ela, demonstração local)</option>
             <option value="externo">Serviço externo com chave própria</option>
           </select>
         </label>

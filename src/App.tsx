@@ -44,7 +44,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topo">
-        <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="EntreTramas" /></button>
+        <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
         <nav>
           <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} aria-current={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
@@ -69,8 +69,8 @@ export default function App() {
         {tela.nome === 'portal' && <Portal />}
       </main>
       <Dialogos />
-      <footer className="versao" title="Versão do EntreTramas que está aberta agora">
-        EntreTramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}
+      <footer className="versao" title="Versão do Entretramas que está aberta agora">
+        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}
       </footer>
     </div>
   )

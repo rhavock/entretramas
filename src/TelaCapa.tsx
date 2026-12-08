@@ -177,7 +177,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
               <label className="check"><input type="radio" name="pronta" checked={c.artePronta === 'frente'} onChange={() => mudar({ artePronta: 'frente' })} /> Só a frente, já com título e autor</label>
               <label className="check"><input type="radio" name="pronta" checked={c.artePronta === 'tudo'} onChange={() => mudar({ artePronta: 'tudo' })} /> A capa aberta inteira (contracapa, lombada e capa{orelhas ? ', com as orelhas' : ''})</label>
               <p className="dica">
-                {c.artePronta === 'frente' ? 'O EntreTramas monta a lombada e a contracapa em volta da arte, com as cores e os textos abaixo.' : `A arte ocupa a capa aberta toda, que neste formato mede ${u(larguraAberta(m))} × ${u(m.alt + m.sangria * 2)} com a sangria. Nenhum texto do modelo é escrito por cima.`}
+                {c.artePronta === 'frente' ? 'O Entretramas monta a lombada e a contracapa em volta da arte, com as cores e os textos abaixo.' : `A arte ocupa a capa aberta toda, que neste formato mede ${u(larguraAberta(m))} × ${u(m.alt + m.sangria * 2)} com a sangria. Nenhum texto do modelo é escrito por cima.`}
                 {' '}Se o capista entregou só uma ilustração, sem título, escolha “A partir de um modelo” e envie a ilustração em Arte.
               </p>
             </section>

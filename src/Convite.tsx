@@ -24,11 +24,11 @@ export default function Convite() {
 
   return (
     <div className="app">
-      <header className="topo"><span className="marca"><img src={logo} alt="EntreTramas" /></span></header>
+      <header className="topo"><span className="marca"><img src={logo} alt="Entretramas" /></span></header>
       <main>
         <section className="pagina convite">
           <h1>Teste fechado</h1>
-          <p className="sub">O EntreTramas está aberto, por enquanto, só para convidados.</p>
+          <p className="sub">O Entretramas está aberto, por enquanto, só para convidados.</p>
           <form className="bloco" onSubmit={entrar}>
             <label>Código de convite<input autoFocus value={codigo} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="TRAMA-XXXX-XXXX" onChange={e => setCodigo(e.target.value)} /></label>
             {erro && <div className="aviso erro" role="alert">{erro}</div>}

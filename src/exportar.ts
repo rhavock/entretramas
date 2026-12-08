@@ -80,7 +80,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const comNumero = pg.num.ativa
   const vazio = () => new Paragraph({})
   const documento = new Document({
-    creator: livro.autor || 'EntreTramas', title: livro.titulo,
+    creator: livro.autor || 'Entretramas', title: livro.titulo,
     styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / 1.15 * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: [{
       properties: {
@@ -162,7 +162,7 @@ export async function gerarBackup(livro: Livro): Promise<Blob> {
 export async function lerBackup(arquivo: File): Promise<Livro> {
   let dados: any
   try { dados = JSON.parse(await arquivo.text()) } catch { throw new Error('O arquivo não é um backup válido.') }
-  if (dados?.formato !== 'entretramas.autor' || !dados.livro?.capitulos) throw new Error('O arquivo não é um backup do EntreTramas.')
+  if (dados?.formato !== 'entretramas.autor' || !dados.livro?.capitulos) throw new Error('O arquivo não é um backup do Entretramas.')
   const livro: Livro = { ...dados.livro, id: uid(), criadoEm: Date.now(), atualizadoEm: Date.now() }
   // novas chaves para as imagens, para não sobrescrever as do livro original
   const troca = new Map<string, string>()
@@ -204,7 +204,7 @@ export async function abrirBackupTotal(arquivo: File): Promise<File[]> {
   let zip: JSZip
   try { zip = await JSZip.loadAsync(arquivo) } catch { throw new Error('O arquivo não é um backup válido.') }
   const itens = Object.values(zip.files).filter(f => !f.dir && f.name.endsWith('.json'))
-  if (!itens.length) throw new Error('Este ZIP não tem backups do EntreTramas.')
+  if (!itens.length) throw new Error('Este ZIP não tem backups do Entretramas.')
   return Promise.all(itens.map(async f => new File([await f.async('blob')], f.name)))
 }
 
