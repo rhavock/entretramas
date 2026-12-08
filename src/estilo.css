@@ -350,3 +350,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .andamento .dica { margin: 0; font-size: 12px; }
 @keyframes brilho-barra { from { background-position: 200% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .andamento .progresso i { animation: none; } }
+
+/* Manuscrito em sequência: um capítulo depois do outro. Capítulos longe da tela ficam como folhas em branco do tamanho certo. */
+.bloco-cap { display: block; }
+.folha.em-branco { display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; overflow: hidden; }
+.folha.em-branco span { margin-top: 90px; font: 500 22px var(--titulo); color: var(--suave); opacity: .55; text-align: center; }
+/* Ficha aberta a partir de um nome no manuscrito: janela central com rolagem interna */
+.ficha-janela { display: flex; gap: 18px; align-items: flex-start; } .ficha-janela > div { flex: 1; min-width: 0; }
+.ficha-janela .tipo { display: block; text-transform: uppercase; letter-spacing: .08em; font-size: 11px; color: var(--suave); margin-bottom: 4px; }
+.ficha-janela .resumo p { font-size: 14px; margin: 5px 0; }
+@media (max-width: 520px) { .ficha-janela { flex-direction: column; } }
