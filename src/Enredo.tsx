@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Cena, Livro } from './types'
 import { uid, useApp } from './store'
-import { arquivoSeguro, baixar, Retrato, useImagem } from './ui'
+import { arquivoSeguro, baixar, confirmar, Retrato, useImagem } from './ui'
 
 const VISOES = ['Mural', 'Roteiro', 'Linha do tempo', 'Mapa de relações'] as const
 
@@ -15,17 +15,17 @@ export default function Enredo({ livro, editavel }: { livro: Livro; editavel: bo
   return (
     <div className="conteudo solto">
       <div className="secao-topo">
-        <div className="chips">{VISOES.map(v => <button key={v} className={v === visao ? 'ativo' : ''} onClick={() => setVisao(v)}>{v}</button>)}</div>
-        {editavel && visao !== 'Mapa de relações' && <button className="primario" onClick={() => editarLivro(livro.id, l => { l.cenas.push({ id: uid(), titulo: 'Nova cena', resumo: '', tipo: 'cena', quando: '', personagens: [] }) })}>+ Cartão de cena</button>}
+        <div className="chips">{VISOES.map(v => <button key={v} className={v === visao ? 'ativo' : ''} aria-pressed={v === visao} onClick={() => setVisao(v)}>{v}</button>)}</div>
+        {editavel && visao !== 'Mapa de relações' && <button className="primario" onClick={() => { editarLivro(livro.id, l => { l.cenas.push({ id: uid(), titulo: 'Nova cena', resumo: '', tipo: 'cena', quando: '', personagens: [] }) }); setVisao('Mural') }}>+ Cartão de cena</button>}
       </div>
 
+      {visao === 'Mural' && !livro.cenas.length && <p className="dica">Crie cartões para as cenas e viradas da história. A ordem dos cartões é a ordem da linha do tempo.</p>}
       {visao === 'Mural' && (
         <div className="mural">
-          {!livro.cenas.length && <p className="dica">Crie cartões para as cenas e viradas da história. A ordem dos cartões é a ordem da linha do tempo.</p>}
           {livro.cenas.map((c, i) => (
             <article key={c.id} className={'cartao ' + c.tipo}>
               <input className="titulo-cartao" value={c.titulo} disabled={!editavel} aria-label="Título da cena" onChange={e => mudar(c.id, x => { x.titulo = e.target.value })} />
-              <textarea rows={3} value={c.resumo} disabled={!editavel} placeholder="O que acontece?" onChange={e => mudar(c.id, x => { x.resumo = e.target.value })} />
+              <textarea rows={3} value={c.resumo} disabled={!editavel} placeholder="O que acontece?" aria-label="O que acontece na cena" onChange={e => mudar(c.id, x => { x.resumo = e.target.value })} />
               <div className="duas">
                 <select value={c.tipo} disabled={!editavel} aria-label="Tipo" onChange={e => mudar(c.id, x => { x.tipo = e.target.value as Cena['tipo'] })}><option value="cena">Cena</option><option value="virada">Virada</option></select>
                 <input value={c.quando} disabled={!editavel} placeholder="Quando (ex.: Ano 3)" aria-label="Quando" onChange={e => mudar(c.id, x => { x.quando = e.target.value })} />
@@ -35,14 +35,14 @@ export default function Enredo({ livro, editavel }: { livro: Livro; editavel: bo
               </select>
               <div className="chips pequenos">
                 {personagens.map(p => (
-                  <button key={p.id} disabled={!editavel} className={c.personagens.includes(p.id) ? 'ativo' : ''} onClick={() => mudar(c.id, x => { x.personagens = x.personagens.includes(p.id) ? x.personagens.filter(y => y !== p.id) : [...x.personagens, p.id] })}>{p.nome}</button>
+                  <button key={p.id} disabled={!editavel} className={c.personagens.includes(p.id) ? 'ativo' : ''} aria-pressed={c.personagens.includes(p.id)} onClick={() => mudar(c.id, x => { x.personagens = x.personagens.includes(p.id) ? x.personagens.filter(y => y !== p.id) : [...x.personagens, p.id] })}>{p.nome}</button>
                 ))}
               </div>
               {editavel && (
                 <span className="mini">
                   <button disabled={i === 0} onClick={() => mover(i, -1)} title="Antes">←</button>
                   <button disabled={i === livro.cenas.length - 1} onClick={() => mover(i, 1)} title="Depois">→</button>
-                  <button title="Excluir cartão" onClick={() => { if (confirm(`Excluir o cartão “${c.titulo}”?`)) editarLivro(livro.id, l => { l.cenas = l.cenas.filter(x => x.id !== c.id); l.imagens.forEach(im => { if (im.cenaId === c.id) delete im.cenaId }) }) }}>×</button>
+                  <button title="Excluir cartão" onClick={async () => { if (await confirmar(`Excluir o cartão “${c.titulo}”?`)) editarLivro(livro.id, l => { l.cenas = l.cenas.filter(x => x.id !== c.id); l.imagens.forEach(im => { if (im.cenaId === c.id) delete im.cenaId }) }) }}>×</button>
                 </span>
               )}
             </article>

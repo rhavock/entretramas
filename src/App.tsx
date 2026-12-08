@@ -6,12 +6,29 @@ import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
 import Ambiente from './Ambiente'
+import { Dialogos } from './ui'
 
 export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
 
+/** A tela aberta fica no endereço (#/livro/<id>/<aba>, #/portal, #/conta): voltar do navegador e recarregar funcionam. */
+function telaDoEndereco(): Tela {
+  const [, a, b] = location.hash.split('/')
+  return a === 'portal' ? { nome: 'portal' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
+}
+
 export default function App() {
   const { pronto, iniciar, sub, erro } = useApp()
-  const [tela, setTela] = useState<Tela>({ nome: 'biblioteca' })
+  const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
+  const setTela = (t: Tela) => {
+    setTelaEstado(t)
+    const alvo = t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
+    if (!(t.nome === 'livro' && location.hash.startsWith(alvo + '/')) && location.hash !== alvo) location.hash = alvo
+  }
+  useEffect(() => {
+    const mudou = () => setTelaEstado(antes => { const t = telaDoEndereco(); return t.nome === 'livro' && antes.nome === 'livro' && antes.id === t.id ? antes : t })
+    window.addEventListener('hashchange', mudou)
+    return () => window.removeEventListener('hashchange', mudou)
+  }, [])
   useEffect(() => { iniciar() }, [iniciar])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
@@ -24,9 +41,9 @@ export default function App() {
       <header className="topo">
         <button className="marca" onClick={() => setTela({ nome: 'biblioteca' })}><span className="florao">❦</span> EntreTramas</button>
         <nav>
-          <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
-          <button className={tela.nome === 'portal' ? 'ativo' : ''} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
-          <button className={tela.nome === 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
+          <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} aria-current={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
+          <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
+          <button className={tela.nome === 'conta' ? 'ativo' : ''} aria-current={tela.nome === 'conta' ? 'page' : undefined} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
         </nav>
         <Ambiente />
         <button className={'selo ' + ac.tipo} onClick={() => setTela({ nome: 'conta' })} title="Ver assinatura">
@@ -46,6 +63,7 @@ export default function App() {
         {tela.nome === 'conta' && <Conta />}
         {tela.nome === 'portal' && <Portal />}
       </main>
+      <Dialogos />
       <footer className="versao" title="Versão do EntreTramas que está aberta agora">
         EntreTramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}
       </footer>

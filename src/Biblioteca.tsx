@@ -97,7 +97,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           return (
             <article key={l.id} className="livro">
               <CapaEstante livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />
-              <div className="progresso" title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
+              <div className="progresso" role="progressbar" aria-label="Progresso em relação à meta de palavras" aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(n, l.meta)} title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
               <p className="meta">
                 {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap.
                 {!editavel && <span className="etiqueta">Leitura</span>}

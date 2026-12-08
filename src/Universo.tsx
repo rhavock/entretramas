@@ -5,7 +5,7 @@ import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store
 import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
 import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, montarPromptItem, motorDe, type Motor, type Opcoes } from './imagens'
 import { acesso, consumirCredito, creditos, data } from './planos'
-import { arquivoSeguro, baixar, Modal, Retrato, useImagem } from './ui'
+import { arquivoSeguro, baixar, confirmar, Modal, Retrato, useImagem } from './ui'
 import { chavePar, juntar, suspeitas } from './juntar'
 
 const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
@@ -31,7 +31,7 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
       <aside className="capitulos">
         {(Object.keys(TIPOS) as Ficha['tipo'][]).map(tipo => (
           <div key={tipo}>
-            <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={() => nova(tipo)} title={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
+            <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={() => nova(tipo)} title={`Nova ficha em ${TIPOS[tipo]}`} aria-label={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
             <ol>
               {livro.fichas.filter(f => f.tipo === tipo).map(f => (
                 <li key={f.id} className={!galeria && !linguas && f.id === sel ? 'ativo' : ''}>
@@ -41,8 +41,8 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
             </ol>
           </div>
         ))}
-        <button className={linguas ? 'ativo' : ''} onClick={() => { setLinguas(true); setGaleria(false) }}>Línguas e alfabetos ({livro.linguas?.length ?? 0})</button>
-        <button className={galeria && !linguas ? 'ativo' : ''} onClick={() => { setGaleria(true); setLinguas(false) }}>Galeria do livro ({livro.imagens.length})</button>
+        <button className={'navegar' + (linguas ? ' ativo' : '')} aria-pressed={linguas} onClick={() => { setLinguas(true); setGaleria(false) }}>Línguas e alfabetos ({livro.linguas?.length ?? 0})</button>
+        <button className={'navegar' + (galeria && !linguas ? ' ativo' : '')} aria-pressed={galeria && !linguas} onClick={() => { setGaleria(true); setLinguas(false) }}>Galeria do livro ({livro.imagens.length})</button>
       </aside>
       <div className="conteudo">
         {parecidas.length > 0 && !galeria && !linguas && (
@@ -70,7 +70,12 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
               {livro.imagens.map(i => { const f = livro.fichas.find(x => x.id === i.fichaId); return <figure key={i.id} className="cartao-img"><Miniatura id={i.id} /><figcaption>{f?.nome ?? '—'}{i.fase && <small>{i.fase}</small>}</figcaption></figure> })}
             </div>
           </>
-        ) : ficha ? <FichaView key={ficha.id} livro={livro} ficha={ficha} editavel={editavel} aoExcluir={() => setSel(null)} /> : <p className="dica">Crie uma ficha de personagem, lugar ou objeto para organizar o seu universo.</p>}
+        ) : ficha ? <FichaView key={ficha.id} livro={livro} ficha={ficha} editavel={editavel} aoExcluir={() => setSel(null)} /> : (
+          <div>
+            <p className="dica">Crie uma ficha de personagem, lugar ou objeto para organizar o seu universo, ou use “✦ Montar universo” para tirá-las do manuscrito.</p>
+            {editavel && <div className="vazio-acoes"><button className="primario" onClick={() => nova('personagem')}>Novo personagem</button><button onClick={() => nova('lugar')}>Novo lugar</button><button onClick={() => nova('objeto')}>Novo objeto</button></div>}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -106,8 +111,8 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
       setErro('')
     } catch (e) { setErro((e as Error).message) }
   }
-  function excluirImagem(id: string) {
-    if (!confirm('Excluir esta imagem da galeria?')) return
+  async function excluirImagem(id: string) {
+    if (!(await confirmar('Excluir esta imagem da galeria?'))) return
     editarLivro(livro.id, l => {
       l.imagens = l.imagens.filter(i => i.id !== id)
       l.imagens.forEach(i => { if (i.refId === id) delete i.refId })
@@ -147,7 +152,7 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
                   <tr key={t.chave}>
                     <th>{t.rotulo}</th>
                     <td>
-                      <input value={tr?.valor ?? ''} disabled={!editavel} placeholder={`Falta preencher — ex.: ${t.exemplo}`} aria-label={t.rotulo}
+                      <input value={tr?.valor ?? ''} disabled={!editavel} placeholder={`ex.: ${t.exemplo}`} aria-label={t.rotulo}
                         onChange={e => mudar(f => { const v = e.target.value; if (!v) delete f.tracos[t.chave]; else f.tracos[t.chave] = { valor: v, origem: f.tracos[t.chave]?.origem === 'criativa' ? 'criativa' : 'autor' } })} />
                       {tr?.trecho && <q className="trecho">{tr.trecho}</q>}
                       {achadas.map((s, i) => (
@@ -156,7 +161,6 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
                           {editavel && <button onClick={() => mudar(f => { f.tracos[s.chave] = { valor: s.valor, origem: 'manuscrito', trecho: s.trecho, capituloId: s.capituloId } })}>Usar na ficha</button>}
                         </div>
                       ))}
-                      {!tr && !achadas.length && <small className="pista-vazia">O manuscrito não descreve — defina aqui para manter a coerência.</small>}
                     </td>
                     <td className="origem">
                       {tr ? <span className={'etiqueta ' + tr.origem}>{ORIGEM[tr.origem]}</span> : <span className="etiqueta ausente">{achadas.length ? 'Sugestão disponível' : 'Falta preencher'}</span>}
@@ -238,14 +242,14 @@ function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha:
 
       {editavel && livro.fichas.length > 1 && (
         <p className="juntar-com">
-          <select value="" aria-label="Juntar outra ficha a esta" onChange={e => { const o = livro.fichas.find(f => f.id === e.target.value); if (o && confirm(`Juntar “${o.nome}” a “${ficha.nome}”? A ficha “${o.nome}” deixa de existir e tudo o que ela tem passa para esta.`)) editarLivro(livro.id, l => juntar(l, ficha.id, o.id)) }}>
+          <select value="" aria-label="Juntar outra ficha a esta" onChange={async e => { const o = livro.fichas.find(f => f.id === e.target.value); if (o && await confirmar(`Juntar “${o.nome}” a “${ficha.nome}”? A ficha “${o.nome}” deixa de existir e tudo o que ela tem passa para esta.`, 'Juntar', false)) editarLivro(livro.id, l => juntar(l, ficha.id, o.id)) }}>
             <option value="">Juntar outra ficha a esta…</option>
             {livro.fichas.filter(f => f.id !== ficha.id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map(f => <option key={f.id} value={f.id}>{f.nome} ({TIPOS[f.tipo]})</option>)}
           </select>
         </p>
       )}
       {editavel && (
-        <p><button className="link perigo" onClick={() => { if (confirm(`Excluir a ficha “${ficha.nome}” e as imagens dela?`)) { imagens.forEach(i => apagarImagem(i.id)); editarLivro(livro.id, l => { l.fichas = l.fichas.filter(f => f.id !== ficha.id); l.imagens = l.imagens.filter(i => i.fichaId !== ficha.id); l.relacoes = l.relacoes.filter(r => r.a !== ficha.id && r.b !== ficha.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== ficha.id) }) }); aoExcluir() } }}>Excluir ficha</button></p>
+        <p><button className="link perigo" onClick={async () => { if (await confirmar(`Excluir a ficha “${ficha.nome}” e as imagens dela?`)) { imagens.forEach(i => apagarImagem(i.id)); editarLivro(livro.id, l => { l.fichas = l.fichas.filter(f => f.id !== ficha.id); l.imagens = l.imagens.filter(i => i.fichaId !== ficha.id); l.relacoes = l.relacoes.filter(r => r.a !== ficha.id && r.b !== ficha.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== ficha.id) }) }); aoExcluir() } }}>Excluir ficha</button></p>
       )}
       {gerando && <Gerador livro={livro} ficha={ficha} inicial={gerando} onClose={() => setGerando(null)} />}
     </>

@@ -7,6 +7,7 @@ import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
 import Livro3D from './Livro3D'
 
+const NOMES_PALETAS = ['Azul-marinho e ouro', 'Preto e vermelho', 'Vinho e dourado', 'Creme e vinho', 'Verde-petróleo e âmbar', 'Verde-musgo e ouro']
 const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: casas })
 
 /** Arte da capa: guarda em boa resolução (até 3.000 px), porque vai para a gráfica a 300 dpi. */
@@ -82,7 +83,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           <section className="bloco">
             <h3>Modelo e cores</h3>
             <div className="capa-modelos">{MODELOS.map(mo => <button key={mo.id} className={c.modelo === mo.id ? 'ativo' : ''} onClick={() => mudar({ modelo: mo.id })}>{mo.nome}</button>)}</div>
-            <div className="capa-paletas">{PALETAS.map(([f, t, d]) => <button key={f + d} title="Usar esta combinação" aria-label={`Combinação ${f}, ${t}, ${d}`} style={{ background: `linear-gradient(135deg, ${f} 0 60%, ${d} 60% 80%, ${t} 80%)` }} onClick={() => mudar({ fundo: f, tinta: t, destaque: d })} />)}</div>
+            <div className="capa-paletas">{PALETAS.map(([f, t, d], i) => <button key={f + d} title={NOMES_PALETAS[i]} aria-label={`Usar a combinação ${NOMES_PALETAS[i]}`} style={{ background: `linear-gradient(135deg, ${f} 0 60%, ${d} 60% 80%, ${t} 80%)` }} onClick={() => mudar({ fundo: f, tinta: t, destaque: d })} />)}</div>
             <div className="capa-linha">
               <label>Fundo<input type="color" value={c.fundo} onChange={e => mudar({ fundo: e.target.value })} /></label>
               <label>Texto<input type="color" value={c.tinta} onChange={e => mudar({ tinta: e.target.value })} /></label>
@@ -141,9 +142,9 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
               <label>mm por página<input type="number" step={0.0005} min={0.03} max={0.2} value={c.mmPorPagina} disabled={c.papel !== 'outro'} onChange={e => mudar({ mmPorPagina: Math.min(0.2, Math.max(0.03, Number(e.target.value) || papel.mm)) })} /></label>
               <label>Páginas<input type="number" min={0} step={2} value={c.paginas || ''} placeholder={miolo ? String(miolo) : '…'} onChange={e => mudar({ paginas: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
             </div>
-            <p className="capa-conta"><strong>Lombada: {num(m.lombada)} mm</strong> · {paginas + (paginas % 2)} páginas × {num(c.mmPorPagina, 4)} mm</p>
+            <p className="capa-conta"><strong>Lombada: {num(m.lombada)} mm</strong> · {paginas + (paginas % 2)} páginas × {num(c.mmPorPagina, 4)} mm{paginas % 2 === 1 && ' (o total é arredondado para número par: cada folha tem duas páginas)'}</p>
             <p className="dica">
-              {c.paginas ? `Você informou ${c.paginas} páginas${miolo ? ` (o miolo diagramado aqui tem ${miolo})` : ''}; deixe o campo vazio para acompanhar o miolo.` : miolo ? `O miolo diagramado tem ${miolo} páginas; a lombada acompanha o texto conforme ele cresce.` : 'Contando as páginas do miolo…'}
+              {c.paginas ? `Você informou ${c.paginas} páginas${miolo ? ` (o miolo diagramado aqui tem ${miolo})` : ''}; deixe o campo vazio para acompanhar o miolo.` : miolo ? `O miolo diagramado tem ${miolo} ${miolo === 1 ? 'página' : 'páginas'}; a lombada acompanha o texto conforme ele cresce.` : 'Contando as páginas do miolo…'}
               {' '}Capa aberta: {num(m.larg * 2 + m.lombada)} × {num(m.alt)} mm, sem contar a sangria.
             </p>
             {m.lombada < LOMBADA_MINIMA && <div className="aviso">Com menos de {LOMBADA_MINIMA} mm a lombada fica sem texto: não há espaço seguro para o título.</div>}

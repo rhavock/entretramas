@@ -1,10 +1,36 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { carregarImagem } from './store'
 
+const FOCAVEIS = 'button:not(:disabled), [href], input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
+/** Janela do app: recebe o foco ao abrir, prende o Tab dentro dela, fecha com Esc e devolve o foco a quem a abriu. */
 export function Modal({ titulo, onClose, children, largo }: { titulo: string; onClose(): void; children: ReactNode; largo?: boolean }) {
+  const caixa = useRef<HTMLDivElement>(null)
+  const fechar = useRef(onClose)
+  fechar.current = onClose
+  useEffect(() => {
+    const antes = document.activeElement as HTMLElement | null
+    const el = caixa.current!
+    if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>('.modal-corpo ' + FOCAVEIS.split(', ').join(', .modal-corpo ')) ?? el).focus()
+    const tecla = (e: KeyboardEvent) => {
+      // só a janela de cima responde
+      const todas = document.querySelectorAll('.modal')
+      if (todas[todas.length - 1] !== el) return
+      if (e.key === 'Escape') { e.stopPropagation(); fechar.current(); return }
+      if (e.key !== 'Tab') return
+      const itens = [...el.querySelectorAll<HTMLElement>(FOCAVEIS)].filter(x => x.offsetParent !== null)
+      if (!itens.length) return e.preventDefault()
+      const primeiro = itens[0], ultimo = itens[itens.length - 1]
+      if (!el.contains(document.activeElement)) { e.preventDefault(); primeiro.focus() }
+      else if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus() }
+      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus() }
+    }
+    document.addEventListener('keydown', tecla, true)
+    return () => { document.removeEventListener('keydown', tecla, true); antes?.focus?.() }
+  }, [])
   return (
     <div className="veu" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (largo ? ' largo' : '')} role="dialog" aria-label={titulo}>
+      <div className={'modal' + (largo ? ' largo' : '')} role="dialog" aria-modal="true" aria-label={titulo} tabIndex={-1} ref={caixa}>
         <header>
           <h3>{titulo}</h3>
           <button className="icone" onClick={onClose} aria-label="Fechar">×</button>
@@ -12,6 +38,27 @@ export function Modal({ titulo, onClose, children, largo }: { titulo: string; on
         <div className="modal-corpo">{children}</div>
       </div>
     </div>
+  )
+}
+
+// ---------- Confirmações e avisos: sempre na janela do app, nunca na caixa do navegador ----------
+interface Pergunta { texto: string; acao: string; perigo: boolean; aviso: boolean; responder(ok: boolean): void }
+let ouvinte: ((p: Pergunta | null) => void) | undefined
+/** Pede uma confirmação ao autor. Resolve com true se ele confirmar. */
+export const confirmar = (texto: string, acao = 'Excluir', perigo = true) => new Promise<boolean>(ok => { if (!ouvinte) return ok(window.confirm(texto)); ouvinte({ texto, acao, perigo, aviso: false, responder: ok }) })
+/** Mostra um aviso com um único botão. */
+export const avisar = (texto: string) => new Promise<void>(ok => { if (!ouvinte) { window.alert(texto); return ok() } ouvinte({ texto, acao: 'Entendi', perigo: false, aviso: true, responder: () => ok() }) })
+/** Fica uma vez no App e mostra as perguntas feitas com `confirmar` e `avisar`. */
+export function Dialogos() {
+  const [p, setP] = useState<Pergunta | null>(null)
+  useEffect(() => { ouvinte = setP; return () => { ouvinte = undefined } }, [])
+  if (!p) return null
+  const fim = (ok: boolean) => { setP(null); p.responder(ok) }
+  return (
+    <Modal titulo={p.aviso ? 'Aviso' : 'Confirmar'} onClose={() => fim(false)}>
+      <p>{p.texto}</p>
+      <div className="rodape">{!p.aviso && <button onClick={() => fim(false)}>Cancelar</button>}<button className={p.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)}>{p.acao}</button></div>
+    </Modal>
   )
 }
 

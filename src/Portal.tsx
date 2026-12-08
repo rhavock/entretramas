@@ -46,10 +46,10 @@ export default function Portal() {
           <label>Nome de autor(a)<input value={portal.pseudonimo} placeholder="Como você assina" onChange={e => setPortal(p => { p.pseudonimo = e.target.value })} /></label>
           <label>Sobre você<input value={portal.bio} placeholder="Uma linha: o que você escreve" onChange={e => setPortal(p => { p.bio = e.target.value })} /></label>
         </div>
-        <div className="selos">
-          {SELOS.map(s => { const tem = s.tem(portal); return <span key={s.nome} className={'selo-portal' + (tem ? '' : ' falta')} title={tem ? 'Selo conquistado' : s.como}>{tem ? '✦ ' : ''}{s.nome}</span> })}
-        </div>
-        <p className="dica">{SELOS.filter(s => s.tem(portal)).length} de {SELOS.length} selos. Passe o mouse sobre um selo apagado para ver como conquistá-lo.</p>
+        <ul className="selos-lista">
+          {SELOS.map(s => { const tem = s.tem(portal); return <li key={s.nome}><span className={'selo-portal' + (tem ? '' : ' falta')}>{tem ? '✦ ' : ''}{s.nome}</span><small>{tem ? 'Conquistado' : s.como}</small></li> })}
+        </ul>
+        <p className="dica">{SELOS.filter(s => s.tem(portal)).length} de {SELOS.length} selos conquistados.</p>
       </section>
 
       {!portal.trechos.length && <blockquote className="epigrafe">“Um trecho de cada vez.”<cite>{livros.length ? 'Escolha uma cena de que você gosta e publique o primeiro trecho.' : 'Crie ou importe um livro na Biblioteca para ter de onde tirar o primeiro trecho.'}</cite></blockquote>}

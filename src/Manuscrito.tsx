@@ -13,7 +13,7 @@ import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
 import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, TAMANHOS } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { medirLivro, type MedidaCap } from './medir'
-import { Modal, Retrato } from './ui'
+import { avisar, confirmar, Modal, Retrato } from './ui'
 
 interface Nomes { re: RegExp; mapa: Map<string, { id: string; tipo: Ficha['tipo'] }> }
 
@@ -89,6 +89,16 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const pendente = useRef<{ t: ReturnType<typeof setTimeout>; html: string } | null>(null)
   const descarregar = () => { if (pendente.current) { clearTimeout(pendente.current.t); refMudar.current(pendente.current.html); pendente.current = null } }
   const [pincel, setPincel] = useState<Copiado | null>(null)
+  const [parAberto, setParAberto] = useState(false)
+  const refPar = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!parAberto) return
+    const fora = (e: MouseEvent) => { if (!refPar.current?.contains(e.target as Node)) setParAberto(false) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setParAberto(false) }
+    document.addEventListener('mousedown', fora)
+    document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
+  }, [parAberto])
   const refImagem = useRef<HTMLInputElement>(null)
 
   const editor = useEditor({
@@ -177,6 +187,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     const fontes = fonte && !FONTES.includes(fonte) ? [...FONTES, fonte] : FONTES
     ferramentas = createPortal(
       <>
+        <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
+        <button onClick={() => editor.chain().focus().redo().run()} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+        <span className="sep" />
         <select aria-label="Fonte" title="Fonte do texto selecionado" value={fonte} onChange={e => (e.target.value ? editor.chain().focus().setFontFamily(familia(e.target.value)).run() : editor.chain().focus().unsetFontFamily().run())}>
           <option value="">Fonte padrão ({pg.fonte})</option>
           {fontes.map(f => <option key={f} value={f}>{f}</option>)}
@@ -185,9 +198,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           <option value="">{String(pg.tamanho).replace('.', ',')}</option>
           {(corpo && !CORPOS.includes(Number(corpo)) ? [...CORPOS, Number(corpo)].sort((a, b) => a - b) : CORPOS).map(c => <option key={c} value={c}>{String(c).replace('.', ',')}</option>)}
         </select>
-        <button className={editor.isActive('bold') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
-        <button className={editor.isActive('italic') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
-        <button className={editor.isActive('underline') ? 'ativo' : ''} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Sublinhado (Ctrl+U)"><u>S</u></button>
+        <button className={editor.isActive('bold') ? 'ativo' : ''} aria-pressed={editor.isActive('bold')} aria-label="Negrito" onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
+        <button className={editor.isActive('italic') ? 'ativo' : ''} aria-pressed={editor.isActive('italic')} aria-label="Itálico" onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
+        <button className={editor.isActive('underline') ? 'ativo' : ''} aria-pressed={editor.isActive('underline')} aria-label="Sublinhado" onClick={() => editor.chain().focus().toggleUnderline().run()} title="Sublinhado (Ctrl+U)"><u>S</u></button>
         <span className="sep" />
         <select aria-label="Estilo do parágrafo" title="Estilo do parágrafo" value={editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'}
           onChange={e => (e.target.value === 'p' ? editor.chain().focus().setParagraph().run() : editor.chain().focus().setHeading({ level: e.target.value === 'h2' ? 2 : 3 }).run())}>
@@ -195,28 +208,32 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         </select>
         <span className="sep" />
         {([['left', 'Esq.', 'Alinhar à esquerda'], ['center', 'Centro', 'Centralizar'], ['right', 'Dir.', 'Alinhar à direita'], ['justify', 'Just.', 'Justificar']] as const).map(([v, r, t]) => (
-          <button key={v} className={alinha === v ? 'ativo' : ''} onClick={() => layout({ alinha: v })} title={t}>{r}</button>
+          <button key={v} className={alinha === v ? 'ativo' : ''} aria-pressed={alinha === v} aria-label={t} onClick={() => layout({ alinha: v })} title={t}>{r}</button>
         ))}
         <span className="sep" />
-        {campo('recuo', 'Recuo', pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
-        <label title="Espaçamento entre linhas">Entrelinha
+        <span className="popover" ref={refPar}>
+          <button className={parAberto ? 'ativo' : ''} aria-expanded={parAberto} onClick={() => setParAberto(!parAberto)} title="Recuo, entrelinha e espaço antes e depois do parágrafo">Parágrafo ▾</button>
+          {parAberto && (
+            <div>
+              {campo('recuo', 'Recuo', pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
+              <label title="Espaçamento entre linhas">Entrelinha
           <select value={par.entre ?? ''} onChange={e => layout({ entre: numOuNulo(e.target.value) })}>
             <option value="">{String(pg.entre).replace('.', ',')}</option>
             {[1, 1.15, 1.3, 1.5, 1.75, 2].map(v => <option key={v} value={v}>{String(v).replace('.', ',')}</option>)}
             {par.entre != null && ![1, 1.15, 1.3, 1.5, 1.75, 2].includes(par.entre) && <option value={par.entre}>{String(par.entre).replace('.', ',')}</option>}
           </select>
-        </label>
-        {campo('antes', 'Antes', pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
-        {campo('depois', 'Depois', pg.depois, 1, 'Espaço depois do parágrafo, em pontos')}
+              </label>
+              {campo('antes', 'Antes', pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
+              {campo('depois', 'Depois', pg.depois, 1, 'Espaço depois do parágrafo, em pontos')}
+            </div>
+          )}
+        </span>
         <span className="sep" />
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
-        <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { alert('Não foi possível abrir esta imagem.') } }} />
-        <button className={pincel ? 'ativo' : ''} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
-        <span className="sep" />
-        <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer (Ctrl+Z)">↶</button>
-        <button onClick={() => editor.chain().focus().redo().run()} title="Refazer (Ctrl+Y)">↷</button>
+        <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
+        <button className={pincel ? 'ativo' : ''} aria-pressed={!!pincel} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
         {pincel && <em className="aviso-pincel">Formatação copiada: selecione o trecho de destino.</em>}
       </>, barra)
   }
@@ -320,10 +337,11 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const links = useApp(s => s.config.links)
   const setConfig = useApp(s => s.setConfig)
   const [capId, setCapId] = useState<string | undefined>(livro.capitulos[0]?.id)
-  const [painel, setPainel] = useState<'fichas' | 'revisao' | null>('fichas')
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
   const [aberta, setAberta] = useState<string | null>(null)
   const [balao, setBalao] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [zoom, setZoom] = useState(1.25)
+  // a folha tem tamanho real: em tela estreita começa menor, para caber
+  const [zoom, setZoom] = useState(() => { const w = window.innerWidth; return w < 480 ? 0.5 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
   const [config, setConfigAberta] = useState(false)
   const [editorAtual, setEditorAtual] = useState<TEditor | null>(null)
   const [historico, setHistorico] = useState(false)
@@ -442,7 +460,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
                     <button disabled={i === livro.capitulos.length - 1} onClick={() => mover(i, 1)} title="Descer">↓</button>
-                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={() => { if (confirm(`Excluir “${c.titulo}” e todo o seu texto? Ele fica guardado no Histórico deste navegador, de onde pode ser recuperado.`)) { editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }); if (capId === c.id) setCapId(livro.capitulos.find(x => x.id !== c.id)?.id) } }}>×</button>
+                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={async () => { if (await confirmar(`Excluir “${c.titulo}” e todo o seu texto? Ele fica guardado no Histórico deste navegador, de onde pode ser recuperado.`)) { editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }); if (capId === c.id) setCapId(livro.capitulos.find(x => x.id !== c.id)?.id) } }}>×</button>
                   </span>
                 )}
               </li>
@@ -468,16 +486,16 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
             </span>
             <span>
               <select value={zoom} onChange={e => setZoom(Number(e.target.value))} aria-label="Zoom da página" title="Zoom da página">
-                {[0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}
+                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}
               </select>
             </span>
             <span className="direita">
               {editavel && <button onClick={() => setConfigAberta(true)} title="Tamanho da página, margens, texto padrão e numeração">Página</button>}
-              <button className={links ? 'ativo' : ''} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
-              {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
-              {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
+              <button className={links ? 'ativo' : ''} aria-pressed={links} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
+              {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} aria-pressed={painel === 'fichas'} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
+              {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} aria-pressed={painel === 'revisao'} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
               {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
-              <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
+              <button className={foco ? 'ativo' : ''} aria-pressed={foco} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
             </span>
           </div>
           <div className="barra-formato" ref={setBarra} />
@@ -513,6 +531,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
       {historico && <Historico livro={livro} cap={cap} editavel={editavel} aoMudar={id => { setCapId(id); setRev(r => r + 1) }} onClose={() => setHistorico(false)} />}
       {!foco && painel === 'fichas' && (
         <aside className="lateral">
+          <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
           <h4>Fichas para consulta</h4>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
           {livro.fichas.map(f => (
@@ -525,6 +544,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
       )}
       {!foco && painel === 'revisao' && (
         <aside className="lateral">
+          <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
           <h4>Revisão deste capítulo</h4>
           <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.</p>
           {!alertas.length && <p>Nenhum apontamento.</p>}

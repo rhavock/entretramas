@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import type { Livro, Mapa } from './types'
 import { uid, useApp } from './store'
-import { arquivoSeguro, baixar } from './ui'
+import { arquivoSeguro, baixar, confirmar } from './ui'
 
 type Ponto = [number, number]
 type Ferramenta = 'mover' | 'terra' | 'rio' | 'estrada' | 'simbolo' | 'texto'
@@ -221,7 +221,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
                 <label>Nome<input value={mapa.nome} disabled={!editavel} onChange={e => mudar(m => { m.nome = e.target.value }, false)} /></label>
                 <label>Estilo<select value={mapa.estilo} disabled={!editavel} onChange={e => mudar(m => { m.estilo = e.target.value as Mapa['estilo'] })}>{Object.entries(ESTILOS).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select></label>
                 <label className="check"><input type="checkbox" checked={mapa.rosa} disabled={!editavel} onChange={e => mudar(m => { m.rosa = e.target.checked })} /> Rosa dos ventos e título</label>
-                {editavel && <button className="link perigo" onClick={() => { if (confirm(`Excluir o mapa “${mapa.nome}”? Isso não pode ser desfeito.`)) { editarLivro(livro.id, l => { l.mapas = l.mapas?.filter(m => m.id !== mapa.id) }); setAtual(null); setSel(null) } }}>Excluir este mapa</button>}
+                {editavel && <button className="link perigo" onClick={async () => { if (await confirmar(`Excluir o mapa “${mapa.nome}”? Isso não pode ser desfeito.`)) { editarLivro(livro.id, l => { l.mapas = l.mapas?.filter(m => m.id !== mapa.id) }); setAtual(null); setSel(null) } }}>Excluir este mapa</button>}
               </>
             )}
           </div>
@@ -240,7 +240,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
               {editavel && (
                 <>
                   <div className="capa-modelos">
-                    {([['mover', 'Selecionar', 'Clique em um item para selecionar; arraste para mover'], ['terra', 'Terra', 'Contorne um continente ou ilha à mão livre; o contorno se fecha sozinho'], ['rio', 'Rio', 'Trace o curso do rio'], ['estrada', 'Estrada', 'Trace uma estrada ou rota'], ['simbolo', 'Símbolo', 'Clique no mapa para colocar o símbolo escolhido'], ['texto', 'Texto', 'Clique no mapa para escrever o nome de uma região ou mar']] as const).map(([k, n, t]) => <button key={k} className={ferr === k ? 'ativo' : ''} title={t} onClick={() => { setFerr(k); setTraco(null) }}>{n}</button>)}
+                    {([['mover', 'Selecionar', 'Clique em um item para selecionar; arraste para mover'], ['terra', 'Terra', 'Contorne um continente ou ilha à mão livre; o contorno se fecha sozinho'], ['rio', 'Rio', 'Trace o curso do rio'], ['estrada', 'Estrada', 'Trace uma estrada ou rota'], ['simbolo', 'Símbolo', 'Clique no mapa para colocar o símbolo escolhido'], ['texto', 'Texto', 'Clique no mapa para escrever o nome de uma região ou mar']] as const).map(([k, n, t]) => <button key={k} className={ferr === k ? 'ativo' : ''} aria-pressed={ferr === k} title={t} onClick={() => { setFerr(k); setTraco(null) }}>{n}</button>)}
                   </div>
                   {ferr === 'simbolo' && <select value={simbolo} aria-label="Símbolo a colocar" onChange={e => setSimbolo(e.target.value)}>{Object.entries(SIMBOLOS).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select>}
                   <button onClick={desfazer} disabled={!historia.length} title="Desfazer (Ctrl+Z)">↶ Desfazer</button>

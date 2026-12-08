@@ -72,7 +72,7 @@ export default function Conta() {
         <thead><tr><th>Funcionalidade</th><th>Essencial</th><th>Premium</th></tr></thead>
         <tbody>{COMPARATIVO.map(l => <tr key={l[0]}><td>{l[0]}</td><td>{l[1]}</td><td>{l[2]}</td></tr>)}</tbody>
       </table>
-      <p className="dica">Teste gratuito: {TESTE_DIAS} dias com até {TESTE_IMAGENS} imagens. O Portal do Escritor permanece gratuito. Acesso total não significa consumo ilimitado de serviços de IA. Itens da tabela ainda não construídos nesta versão: nuvem e sincronização, mapas, skins e revisão avançada.</p>
+      <p className="dica">Teste gratuito: {TESTE_DIAS} dias com até {TESTE_IMAGENS} imagens. O Portal do Escritor permanece gratuito. Acesso total não significa consumo ilimitado de serviços de IA. Itens da tabela ainda não construídos nesta versão: backup em nuvem, sincronização e suporte prioritário.</p>
 
       <div className="bloco">
         <h3>Strella · inteligência artificial</h3>

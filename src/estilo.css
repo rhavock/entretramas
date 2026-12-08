@@ -296,3 +296,51 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .roteiro section { margin: 18px 0; } .roteiro h3 { border-bottom: 1px solid var(--borda); padding-bottom: 4px; } .roteiro ol { margin: 8px 0; padding-left: 26px; } .roteiro li { margin: 10px 0; } .roteiro li p { margin: 3px 0; }
 .epigrafe.pequena { margin: 6px auto 26px; font-size: 24px; max-width: 640px; }
 .inspiracao { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--borda); padding: 6px 0; margin: 0; font: italic 18px var(--titulo); } .inspiracao small { font: 13px var(--ui); color: var(--suave); }
+
+/* ---------- Revisão de UX: foco, contraste, toque e telas estreitas ---------- */
+:root { --suave: #675a4c; } [data-skin=nevoa] { --suave: #56616b; } [data-skin=bosque] { --suave: #586150; } [data-skin=rosa] { --suave: #6b5956; }
+input, select, textarea { border-color: var(--borda-forte); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--vinho); outline-offset: 2px; }
+.topo button:focus-visible, .foco button:focus-visible, .foco select:focus-visible, .foco input:focus-visible, button.ativo:focus-visible, button.primario:focus-visible { outline-color: var(--ouro-claro); }
+.modal:focus { outline: none; }
+.dica.perigo { color: var(--perigo); }
+.capitulos > button.ativo, .capitulos > button.ativo:hover:not(:disabled) { color: #fbf4e4; border-style: solid; }
+.capitulos > button.navegar { border-style: solid; border-color: var(--borda); text-align: left; margin-top: 6px; }
+.foco .barra-formato, .foco .barra-formato label { color: #b3a48f; } .foco .barra-formato button { color: #d9ccb6; } .foco .barra-formato button:hover:not(:disabled) { border-color: #6b5a4c; background: rgba(255,255,255,.06); }
+.foco .barra-formato button.ativo { background: #d9ccb6; border-color: #d9ccb6; color: #1d1714; } .foco .barra-formato .sep { background: #4a3d33; }
+.barra-livro { flex-wrap: wrap; row-gap: 4px; } .titulo-livro { width: auto; flex: 0 1 auto; min-width: 140px; max-width: 34vw; text-overflow: ellipsis; }
+.abas { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; } .abas button { white-space: nowrap; padding: 8px 10px; flex-shrink: 0; } .salvo { margin-left: auto; white-space: nowrap; }
+.mapa-barra select { width: auto; } .mapa-tela { min-height: 240px; }
+.popover { position: relative; } .popover > div { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; background: var(--papel); border: 1px solid var(--borda-forte); box-shadow: 0 12px 28px rgba(30,22,18,.28); padding: 10px 14px; display: grid; gap: 8px; min-width: 210px; }
+.popover > div label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0; color: var(--texto); } .foco .popover > div label { color: var(--texto); }
+.vazio-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.selos-lista { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; } .selos-lista li { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; } .selos-lista small { color: var(--suave); padding-left: 4px; }
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]):not([type=range]) { min-height: 40px; }
+  .mini button, .mini-mais, button.icone, .status .paginas button, .barra-formato button, .dias-semana button { min-width: 40px; min-height: 40px; }
+  button.link { min-height: 0; padding: 8px 0; }
+}
+@media (max-width: 1000px) {
+  .manuscrito, .universo { flex-direction: column; overflow: auto; }
+  .capitulos { width: auto; max-height: 190px; border-right: 0; border-bottom: 1px solid var(--borda); padding: 10px 14px; flex-shrink: 0; }
+  .mesa { padding: 0 10px 60px; overflow: visible; flex: none; } .barra-topo { margin: 0 -10px; padding: 0 10px 6px; position: static; }
+  .folha { max-width: none; } .mesa { overflow-x: auto; }
+  .lateral { position: fixed; right: 0; top: 0; bottom: 0; z-index: 30; width: min(330px, 92vw); box-shadow: -14px 0 40px rgba(30,22,18,.35); padding-top: 16px; }
+  .universo > .conteudo { overflow: visible; flex: none; padding: 20px 14px 60px; } .conteudo { padding: 22px 16px 60px; }
+  .historico { grid-template-columns: 1fr; } .tres { grid-template-columns: 1fr; } .mapa-area { padding: 14px 12px 30px; }
+}
+@media (max-width: 720px) {
+  .topo { flex-wrap: wrap; gap: 6px 12px; padding: 8px 14px; } .topo .marca { font-size: 22px; flex: 1; }
+  .topo nav { order: 5; flex: 1 0 100%; overflow-x: auto; gap: 2px; } .topo nav button { white-space: nowrap; flex-shrink: 0; padding: 6px 8px; letter-spacing: .1em; }
+  .topo .selo { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ambiente-caixa { position: fixed; left: 10px; right: 10px; top: 54px; width: auto; }
+  .pagina { padding: 26px 16px 60px; } h1 { font-size: 32px; }
+  .barra-livro { padding: 6px 12px; gap: 6px; } .titulo-livro { max-width: none; flex: 1 1 100%; font-size: 21px; } .autor-livro { flex: 1; width: auto; } .abas { flex: 1 0 100%; order: 6; }
+  .portal .perfil, .duas { grid-template-columns: 1fr; } .veu { padding: 8px; } .modal-corpo { padding: 4px 14px 16px; } .modal header { padding: 14px 14px 8px; }
+  .versao { text-align: left; padding: 3px 14px; }
+}
+.fechar-lateral { display: none; float: right; } @media (max-width: 1000px) { .fechar-lateral { display: block; font-size: 24px; } }
+.abas button { letter-spacing: .08em; padding: 8px 8px; } .autor-livro { width: 130px; } .barra-livro { gap: 10px; }
+@media (max-width: 1000px) { .status .direita { margin-left: 0; flex-wrap: wrap; } .status { gap: 8px 14px; } .capitulos { max-height: 140px; } }
+@media (max-width: 720px) { .topo .selo, .autor-livro { display: none; } .salvo { margin-left: 0; } .barra-livro .ia { margin-left: auto; } .titulo-livro { flex: 1 1 60%; } }
+.mapa-barra .capa-modelos { flex-wrap: wrap; }

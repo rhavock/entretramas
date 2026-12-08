@@ -8,7 +8,8 @@ export default function Livro3D({ livro, paginas, onClose }: { livro: Livro; pag
   const m = medidasDe(livro, paginas, 0)
   const [arte, setArte] = useState('')
   const [giro, setGiro] = useState({ x: -8, y: -32 })
-  const [sozinho, setSozinho] = useState(true)
+  // quem pediu menos movimento ao sistema vê o livro parado
+  const [sozinho, setSozinho] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const arrasto = useRef<{ x: number; y: number; gx: number; gy: number } | null>(null)
   useEffect(() => { void renderizar(livro, m, 'aberta', 1800 / (m.larg * 2 + m.lombada)).then(c => setArte(c.toDataURL('image/jpeg', 0.9))) }, [])
   useEffect(() => {
@@ -23,7 +24,8 @@ export default function Livro3D({ livro, paginas, onClose }: { livro: Livro; pag
   const fundo = (x: number) => ({ backgroundImage: `url(${arte})`, backgroundSize: `${W * 2 + D}px ${H}px`, backgroundPosition: `${-x}px 0` })
   return (
     <Modal titulo="Seu livro em 3D" onClose={onClose} largo>
-      <div className="cena3d" style={{ height: H + 120 }}
+      <div className="cena3d" style={{ height: H + 120 }} tabIndex={0} role="img" aria-label="Livro em 3D. Use as setas do teclado para girar."
+        onKeyDown={e => { const d = ({ ArrowLeft: [0, -15], ArrowRight: [0, 15], ArrowUp: [10, 0], ArrowDown: [-10, 0] } as Record<string, number[]>)[e.key]; if (!d) return; e.preventDefault(); setSozinho(false); setGiro(g => ({ x: Math.max(-60, Math.min(60, g.x + d[0])), y: g.y + d[1] })) }}
         onPointerDown={e => { setSozinho(false); arrasto.current = { x: e.clientX, y: e.clientY, gx: giro.x, gy: giro.y }; try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* sem captura */ } }}
         onPointerMove={e => { const a = arrasto.current; if (a) setGiro({ x: Math.max(-60, Math.min(60, a.gx - (e.clientY - a.y) * 0.4)), y: a.gy + (e.clientX - a.x) * 0.5 }) }}
         onPointerUp={() => { arrasto.current = null }} onPointerCancel={() => { arrasto.current = null }}>
@@ -38,7 +40,7 @@ export default function Livro3D({ livro, paginas, onClose }: { livro: Livro; pag
           </div>
         )}
       </div>
-      <p className="dica" style={{ textAlign: 'center' }}>Arraste para girar. {paginas ? `${paginas} páginas, lombada de ${String(m.lombada).replace('.', ',')} mm.` : ''} <button className="link" onClick={() => setSozinho(!sozinho)}>{sozinho ? 'Parar de girar' : 'Girar sozinho'}</button></p>
+      <p className="dica" style={{ textAlign: 'center' }}>Arraste ou use as setas para girar. {paginas ? `${paginas} ${paginas === 1 ? 'página' : 'páginas'}, lombada de ${String(m.lombada).replace('.', ',')} mm.` : ''} <button className="link" onClick={() => setSozinho(!sozinho)}>{sozinho ? 'Parar de girar' : 'Girar sozinho'}</button></p>
     </Modal>
   )
 }

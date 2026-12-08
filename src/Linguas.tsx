@@ -74,7 +74,7 @@ export default function Linguas({ livro, editavel }: { livro: Livro; editavel: b
               {lingua.alfabeto.map((a, i) => (
                 <div key={i} className="letra">
                   <input value={a.letra} disabled={!editavel} placeholder="a" aria-label="Letra ou som" onChange={e => mudar(l => { l.alfabeto[i].letra = e.target.value })} />
-                  <input className="simbolo" value={a.simbolo} disabled={!editavel} placeholder="ᚨ" aria-label={`Símbolo de ${a.letra || 'letra'}`} onChange={e => mudar(l => { l.alfabeto[i].simbolo = e.target.value })} />
+                  <input className="simbolo" value={a.simbolo} disabled={!editavel} aria-label={`Símbolo de ${a.letra || 'letra'}`} onChange={e => mudar(l => { l.alfabeto[i].simbolo = e.target.value })} />
                   {editavel && <button className="icone" title="Remover" onClick={() => mudar(l => { l.alfabeto.splice(i, 1) })}>×</button>}
                 </div>
               ))}
