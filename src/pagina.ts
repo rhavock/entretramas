@@ -46,11 +46,15 @@ export const CORPOS = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36, 4
 export const PAGINA_PADRAO: Pagina = {
   largura: 140, altura: 210, sup: 20, inf: 22, esq: 18, dir: 18,
   fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true,
+  espelhadas: false, impar: false, viuvas: false,
+  cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
   abertura: { altura: 'alto', numero: false, ornamento: 'folha', separador: 'asteriscos' },
-  num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, ocultas: 1, contar: true },
+  num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, ocultas: 1, contar: true, romanos: false },
 }
 
-export const paginaDe = (l: Livro): Pagina => ({ ...PAGINA_PADRAO, ...l.pagina, abertura: { ...PAGINA_PADRAO.abertura, ...l.pagina?.abertura }, num: { ...PAGINA_PADRAO.num, ...l.pagina?.num } })
+/** Completa uma página guardada (talvez de uma versão antiga do app) com os valores padrão do que lhe falta. */
+export const completar = (p?: Partial<Pagina>): Pagina => ({ ...PAGINA_PADRAO, ...p, abertura: { ...PAGINA_PADRAO.abertura, ...p?.abertura }, num: { ...PAGINA_PADRAO.num, ...p?.num }, cabecalho: { ...PAGINA_PADRAO.cabecalho, ...p?.cabecalho } })
+export const paginaDe = (l: Livro): Pagina => completar(l.pagina)
 
 /** Pilha CSS de uma fonte pelo nome, com a família genérica certa de reserva. */
 export const familia = (nome: string) => {
@@ -68,9 +72,20 @@ export const geoDe = (pg: Pagina): Geo => {
 
 /** Número impresso na página física p (a primeira é 1); vazio quando ela não leva número. */
 export function numeroDe(p: number, pg: Pagina): string {
-  if (!pg.num.ativa || p <= pg.num.ocultas) return ''
+  if (!pg.num.ativa) return ''
+  if (p <= pg.num.ocultas) return pg.num.romanos ? romano(p) : ''
   return String(pg.num.inicio + p - 1 - (pg.num.contar ? 0 : pg.num.ocultas))
 }
+/** Algarismos romanos minúsculos, como nas páginas iniciais dos livros. */
+export function romano(n: number): string {
+  let s = ''
+  for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const) while (n >= v) { s += r; n -= v }
+  return s
+}
+/** Lado em que o número (ou outro texto de margem) fica na página física p. */
+export const ladoDe = (p: number, alinha: Pagina['num']['alinha']): 'esq' | 'centro' | 'dir' => (alinha === 'fora' ? (p % 2 ? 'dir' : 'esq') : alinha)
+/** Margens esquerda e direita da página física p, em milímetros: nas espelhadas, as pares trocam de lado. */
+export const margensDe = (p: number, pg: Pagina) => (pg.espelhadas && p % 2 === 0 ? { esq: pg.dir, dir: pg.esq } : { esq: pg.esq, dir: pg.dir })
 
 /** Variáveis CSS que a folha (na tela e na medição) usa para se desenhar. */
 export function estiloFolha(pg: Pagina): CSSProperties {
@@ -84,4 +99,4 @@ export function estiloFolha(pg: Pagina): CSSProperties {
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar].join('|')

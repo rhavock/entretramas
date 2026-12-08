@@ -1,0 +1,247 @@
+// Diagramar livro: destino, modelo editorial, modo automático ou avançado, prévia página a página,
+// versões guardadas, conferência e exportação. Só o layout muda aqui: o texto do manuscrito fica como está.
+import { useEffect, useRef, useState } from 'react'
+import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
+import { uid, useApp } from './store'
+import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
+import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
+import { conferir, DESTINOS, MODELOS, paginaDoModelo, validarEpub, type Achado } from './diagramacao'
+import { CamposPagina } from './CamposPagina'
+import { gerarPdf, SANGRIA_MM } from './pdf'
+import { gerarEpub } from './exportar'
+import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
+
+const igual = (a: Pagina, b: Pagina) => JSON.stringify(completar(a)) === JSON.stringify(completar(b))
+const data = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+export default function Diagramar({ livro, onClose }: { livro: Livro; onClose(): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const pg = paginaDe(livro), geo = geoDe(pg)
+  const destino: DestinoMiolo = livro.diagrama?.destino ?? 'impresso'
+  const modelo: ModeloMiolo = livro.diagrama?.modelo ?? 'romance'
+  const modo = livro.diagrama?.modo ?? 'auto'
+  const escolher = (d: Partial<NonNullable<Livro['diagrama']>>) => editarLivro(livro.id, l => { l.diagrama = { destino, modelo, modo, ...d } })
+
+  const [medida, setMedida] = useState<Medida | null>(null)
+  const [p, setP] = useState(1)
+  const [dupla, setDupla] = useState(() => window.innerWidth > 1100)
+  const [guias, setGuias] = useState(false)
+  const [zoom, setZoom] = useState(0) // 0 = ajustar à janela
+  const [pecas, setPecas] = useState<Peca[]>(MODELOS[modelo].pecas)
+  const [msg, setMsg] = useState('')
+  const [achados, setAchados] = useState<Achado[] | null>(null)
+  const [sangria, setSangria] = useState(true)
+  const [nomeVersao, setNomeVersao] = useState('')
+  const [ocupado, setOcupado] = useState('')
+  const desfazer = useRef<Pagina[]>([])
+  const [, redesenhar] = useState(0)
+  const palco = useRef<HTMLDivElement>(null)
+  const [escala, setEscala] = useState(1)
+  const chave = chavePagina(pg)
+  const tudo = JSON.stringify(pg)
+
+  // páginas do livro com o layout de agora
+  useEffect(() => {
+    let vivo = true
+    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 250)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [livro.capitulos, chave, pg.capNova, tudo])
+  useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino])
+  useEffect(() => { setPecas(MODELOS[modelo].pecas) }, [modelo])
+
+  const total = medida?.total ?? 1
+  const atual = Math.min(p, total)
+  /** as páginas à vista: na dupla, a par fica à esquerda e a ímpar à direita, como no livro aberto */
+  const vista: (number | null)[] = !dupla ? [atual] : atual === 1 ? [null, 1] : [atual - (atual % 2), atual - (atual % 2) + 1 <= total ? atual - (atual % 2) + 1 : null]
+  const par = atual - (atual % 2) // a página par da dupla à vista
+  const anterior = !dupla ? atual - 1 : Math.max(1, par - 1)
+  const seguinte = !dupla ? atual + 1 : atual === 1 ? 2 : par + 2
+  const ir = (n: number) => setP(Math.min(Math.max(1, n), total))
+
+  // a prévia: as páginas desenhadas como saem no PDF
+  useEffect(() => {
+    const el = palco.current
+    if (!el || !medida) return
+    const caixa = el.parentElement!.getBoundingClientRect()
+    const k = zoom || Math.min(1.4, (caixa.width - 40) / (geo.W * vista.length + (vista.length - 1) * 2), (caixa.height - 30) / geo.H)
+    setEscala(k)
+    el.replaceChildren(...vista.map(n => {
+      if (n === null) { const v = document.createElement('div'); v.className = 'pagina-previa vazia'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
+      try { return desenharPagina(livro, medida, n, guias) } catch { const v = document.createElement('div'); v.className = 'pagina-previa'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
+    }))
+  }, [medida, atual, dupla, guias, zoom, tudo])
+
+  const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
+    desfazer.current.push(pg)
+    if (desfazer.current.length > 60) desfazer.current.shift()
+    editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
+    redesenhar(n => n + 1)
+  }
+
+  /** Modo automático: aplica o modelo, acrescenta as páginas prontas que faltam e acerta a numeração para começar junto com o texto. */
+  async function diagramarAuto() {
+    setOcupado('Diagramando…'); setMsg('')
+    try {
+      mudarPagina(paginaDoModelo(livro, modelo), l => {
+        l.diagrama = { destino, modelo, modo: 'auto' }
+        for (const peca of pecas) if (!l.capitulos.some(c => c.peca === peca) && !(peca === 'rosto' && l.capitulos[0]?.avulsa && !l.capitulos[0].peca))
+          l.capitulos.splice(lugarDaPeca(l, peca), 0, { id: uid(), titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
+      })
+      const novo = useApp.getState().livros.find(l => l.id === livro.id)!
+      const m = await medirLivro(novo)
+      const primeiro = novo.capitulos.findIndex(c => !c.avulsa)
+      if (m && primeiro >= 0) {
+        const antes = m.caps[primeiro].pagina - 1
+        editarLivro(livro.id, l => { const q = paginaDe(l); l.pagina = { ...q, num: { ...q.num, ocultas: antes } } })
+        setP(m.caps[primeiro].pagina)
+      }
+      setMsg(`Livro diagramado no modelo “${MODELOS[modelo].nome}”. Folheie a prévia ao lado; para ajustar qualquer detalhe, use o modo avançado.`)
+    } catch (e) { setMsg('Não foi possível diagramar: ' + (e as Error).message) } finally { setOcupado('') }
+  }
+
+  const versoes = livro.diagramas ?? []
+  const emUso = versoes.find(v => igual(v.pagina, pg))
+  const guardar = () => {
+    const nome = nomeVersao.trim() || `${MODELOS[modelo].nome} · ${pg.largura / 10} × ${pg.altura / 10} cm`
+    editarLivro(livro.id, l => { (l.diagramas ??= []).unshift({ id: uid(), nome, criadaEm: Date.now(), pagina: pg, modelo, destino, paginas: medida?.total ?? 0 }) })
+    setNomeVersao(''); setMsg(`Versão “${nome}” guardada.`)
+  }
+  const abrir = async (v: VersaoDiagrama) => {
+    if (!emUso && !(await confirmar(`A diagramação que está na tela não foi guardada como versão. Abrir “${v.nome}” no lugar dela? (Dá para voltar com Desfazer enquanto esta janela estiver aberta.)`, 'Abrir', false))) return
+    mudarPagina(completar(v.pagina), l => { l.diagrama = { destino: v.destino, modelo: v.modelo ?? modelo, modo } })
+    setMsg(`Versão “${v.nome}” aberta. O texto do manuscrito é o mesmo; só o layout mudou.`)
+  }
+  const duplicar = (v: VersaoDiagrama) => editarLivro(livro.id, l => { l.diagramas!.splice(l.diagramas!.findIndex(x => x.id === v.id) + 1, 0, { ...v, id: uid(), nome: v.nome + ' (cópia)', criadaEm: Date.now() }) })
+  const excluir = async (v: VersaoDiagrama) => { if (await confirmar(`Excluir a versão “${v.nome}”? O manuscrito não é afetado.`)) editarLivro(livro.id, l => { l.diagramas = l.diagramas!.filter(x => x.id !== v.id) }) }
+
+  async function rodarConferencia() {
+    setOcupado('Conferindo…')
+    try { setAchados(await conferir(livro, medida, destino)) } finally { setOcupado('') }
+  }
+  async function exportar(tipo: 'pdf' | 'epub') {
+    setOcupado(tipo === 'pdf' ? 'Gerando o PDF…' : 'Gerando o EPUB…'); setMsg('')
+    try {
+      const nome = arquivoSeguro(livro.titulo)
+      if (tipo === 'pdf') {
+        const r = await gerarPdf(livro, sangria)
+        baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`)
+        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}.`)
+      } else {
+        const blob = await gerarEpub(livro)
+        const erros = await validarEpub(blob)
+        if (erros.length) { setMsg('O EPUB foi gerado, mas a checagem encontrou problemas e ele não foi baixado: ' + erros.slice(0, 4).join('; ') + '.'); return }
+        baixar(blob, `${nome}.epub`)
+        setMsg('EPUB gerado e conferido: estrutura, sumário navegável, ordem de leitura, imagens e links internos estão em ordem.')
+      }
+    } catch (e) { setMsg('Falha ao exportar: ' + (e as Error).message) } finally { setOcupado('') }
+  }
+
+  const erros = achados?.filter(a => a.nivel === 'erro').length ?? 0
+  const capAtual = medida ? medida.caps.reduce((r, c, i) => (c.pagina <= atual ? i : r), 0) : 0
+  return (
+    <Modal titulo="Diagramar livro" onClose={onClose} largo>
+      <div className="diagramar-tela">
+        <div className="diag-controles">
+          <p className="dica">Aqui você decide como o livro fica na página. O texto do manuscrito não é alterado: guarde quantas versões quiser e troque entre elas.</p>
+          <h4>1. Para onde vai o livro</h4>
+          <div className="diag-opcoes" role="radiogroup" aria-label="Destino do livro">
+            {(Object.keys(DESTINOS) as DestinoMiolo[]).map(d => (
+              <button key={d} role="radio" aria-checked={destino === d} className={destino === d ? 'ativo' : ''} onClick={() => escolher({ destino: d })}><strong>{DESTINOS[d].nome}</strong><small>{DESTINOS[d].dica}</small></button>
+            ))}
+          </div>
+          <h4>2. Modelo editorial</h4>
+          <div className="diag-opcoes coluna" role="radiogroup" aria-label="Modelo editorial">
+            {(Object.keys(MODELOS) as ModeloMiolo[]).map(m => (
+              <button key={m} role="radio" aria-checked={modelo === m} className={modelo === m ? 'ativo' : ''} onClick={() => escolher({ modelo: m })}><strong>{MODELOS[m].nome}</strong><small>{MODELOS[m].para}</small></button>
+            ))}
+          </div>
+          <h4>3. Como diagramar</h4>
+          <div className="diag-abas" role="tablist">
+            <button role="tab" aria-selected={modo === 'auto'} className={modo === 'auto' ? 'ativo' : ''} onClick={() => escolher({ modo: 'auto' })}>Automático</button>
+            <button role="tab" aria-selected={modo === 'avancado'} className={modo === 'avancado' ? 'ativo' : ''} onClick={() => escolher({ modo: 'avancado' })}>Avançado</button>
+          </div>
+          {modo === 'auto' ? (
+            <div className="diag-auto">
+              <p>{MODELOS[modelo].resumo}</p>
+              <div className="rotulo-grupo">Páginas prontas a incluir, se o livro ainda não as tem</div>
+              {(['rosto', 'sumario'] as Peca[]).map(peca => (
+                <label key={peca} className="check"><input type="checkbox" checked={pecas.includes(peca)} onChange={e => setPecas(e.target.checked ? [...pecas, peca] : pecas.filter(x => x !== peca))} /> {PECAS[peca].nome}{peca === 'sumario' ? ' automático, com os números das páginas' : ', com título e autor'}</label>
+              ))}
+              <button className="primario" disabled={!!ocupado} onClick={diagramarAuto}>Diagramar automaticamente</button>
+              <p className="dica">Seu emblema de capítulo e o separador de cena são mantidos. A numeração é acertada para começar junto com o primeiro capítulo.</p>
+            </div>
+          ) : (
+            <CamposPagina livro={livro} aoMudar={antes => { const u = desfazer.current.at(-1); if (!u || !igual(u, antes)) { desfazer.current.push(antes); if (desfazer.current.length > 60) desfazer.current.shift(); redesenhar(n => n + 1) } }} />
+          )}
+          <div className="diag-linha">
+            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a }); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
+            <button disabled={igual(pg, PAGINA_PADRAO)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do EntreTramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(completar()); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
+          </div>
+
+          <h4>4. Versões diagramadas</h4>
+          <div className="diag-linha">
+            <input value={nomeVersao} onChange={e => setNomeVersao(e.target.value)} placeholder="Nome da versão (ex.: Impressa 14 × 21)" aria-label="Nome da versão" />
+            <button onClick={guardar} disabled={!!emUso} title={emUso ? `Este layout já está guardado como “${emUso.nome}”` : 'Guarda o layout de agora como uma versão'}>Guardar versão</button>
+          </div>
+          {!versoes.length && <p className="dica">Nenhuma versão guardada. Guarde uma para a gráfica e outra para o KDP, por exemplo: as duas usam o mesmo manuscrito.</p>}
+          <ul className="diag-versoes">
+            {versoes.map(v => (
+              <li key={v.id} className={emUso?.id === v.id ? 'ativo' : ''}>
+                <span><strong>{v.nome}</strong><small>{String(v.pagina.largura / 10).replace('.', ',')} × {String(v.pagina.altura / 10).replace('.', ',')} cm · {v.pagina.fonte} {String(v.pagina.tamanho).replace('.', ',')} · {v.paginas ? v.paginas + ' páginas · ' : ''}{data(v.criadaEm)}{emUso?.id === v.id ? ' · em uso' : ''}</small></span>
+                <span className="mini">
+                  <button disabled={emUso?.id === v.id} onClick={() => abrir(v)}>Abrir</button>
+                  <button onClick={() => duplicar(v)}>Duplicar</button>
+                  <button onClick={() => excluir(v)} aria-label={`Excluir a versão ${v.nome}`}>×</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          <h4>5. Conferir e exportar</h4>
+          <div className="diag-linha">
+            <button onClick={rodarConferencia} disabled={!!ocupado || !medida}>Conferir o miolo</button>
+            {achados && <span className={erros ? 'diag-selo erro' : 'diag-selo ok'}>{erros ? `${erros} ${erros === 1 ? 'problema' : 'problemas'} a resolver` : achados.some(a => a.nivel === 'aviso') ? 'Sem erros; há avisos' : 'Tudo em ordem'}</span>}
+          </div>
+          {achados && (
+            <ul className="diag-achados">
+              {achados.map((a, i) => <li key={i} className={a.nivel}><b>{a.nivel === 'erro' ? 'Erro' : a.nivel === 'aviso' ? 'Aviso' : 'Nota'}</b> {a.texto}</li>)}
+            </ul>
+          )}
+          {destino !== 'digital' && (
+            <div className="diag-linha">
+              <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar PDF do miolo</button>
+              <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
+            </div>
+          )}
+          {destino !== 'impresso' && <div className="diag-linha"><button className="primario" disabled={!!ocupado} onClick={() => exportar('epub')}>Exportar EPUB</button><span className="dica">O arquivo é conferido antes de baixar.</span></div>}
+          <p className="dica">A capa é exportada à parte, na aba Capa, que já usa o número de páginas do miolo para calcular a lombada. O DOCX editável está na aba Exportar.</p>
+        </div>
+
+        <div className="diag-previa">
+          <div className="diag-barra">
+            <button disabled={atual <= 1} onClick={() => ir(anterior)} aria-label="Página anterior" title="Página anterior">‹</button>
+            <span>Página <input aria-label="Ir para a página" inputMode="numeric" value={atual} onChange={e => { const n = Number(e.target.value.replace(/\D/g, '')); if (n) ir(n) }} onFocus={e => e.target.select()} /> de {medida ? total : '…'}</span>
+            <button disabled={seguinte > total} onClick={() => ir(seguinte)} aria-label="Próxima página" title="Próxima página">›</button>
+            <select aria-label="Ir para o capítulo" value={capAtual} onChange={e => medida && ir(medida.caps[Number(e.target.value)].pagina)}>
+              {livro.capitulos.map((c, i) => <option key={c.id} value={i}>{c.titulo || 'Sem título'}</option>)}
+            </select>
+            <span className="diag-grupo">
+              <button className={!dupla ? 'ativo' : ''} aria-pressed={!dupla} onClick={() => setDupla(false)}>Uma página</button>
+              <button className={dupla ? 'ativo' : ''} aria-pressed={dupla} onClick={() => setDupla(true)}>Página dupla</button>
+            </span>
+            <select aria-label="Zoom da prévia" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
+              <option value={0}>Ajustar</option>{[0.5, 0.75, 1, 1.25, 1.5].map(z => <option key={z} value={z}>{z * 100}%</option>)}
+            </select>
+            <label className="check"><input type="checkbox" checked={guias} onChange={e => setGuias(e.target.checked)} /> Margens</label>
+          </div>
+          {(msg || ocupado) && <div className="aviso" role="status">{ocupado || msg}</div>}
+          <div className="diag-mesa">
+            {!medida && <p className="dica">Medindo o livro…</p>}
+            <div className={'diag-palco' + (guias ? ' com-guias' : '')} ref={palco} style={{ zoom: escala }} />
+          </div>
+          <p className="dica diag-nota">{destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'} Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.</p>
+        </div>
+      </div>
+    </Modal>
+  )
+}

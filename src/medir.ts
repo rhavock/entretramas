@@ -1,8 +1,74 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
-import type { Capitulo, Livro, Pagina } from './types'
-import { cabecaDe, chavePagina, estiloFolha, geoDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, rotuloCap } from './pagina'
-import { paginar } from './paginar'
+import type { Capitulo, Livro, Pagina, Peca } from './types'
+import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
+import { paginar, type Margem } from './paginar'
+
+// ---------- peças prontas do livro ----------
+export const PECAS: Record<Peca, { nome: string; antes: boolean }> = {
+  rosto: { nome: 'Folha de rosto', antes: true },
+  creditos: { nome: 'Créditos', antes: true },
+  dedicatoria: { nome: 'Dedicatória', antes: true },
+  epigrafe: { nome: 'Epígrafe', antes: true },
+  sumario: { nome: 'Sumário', antes: true },
+  prefacio: { nome: 'Prefácio', antes: true },
+  agradecimentos: { nome: 'Agradecimentos', antes: false },
+  glossario: { nome: 'Glossário', antes: false },
+  bibliografia: { nome: 'Bibliografia', antes: false },
+  autor: { nome: 'Sobre o autor', antes: false },
+}
+const ORDEM = Object.keys(PECAS) as Peca[]
+/** peças de abertura que não levam número nem cabeçalho */
+const MUDAS: Peca[] = ['rosto', 'creditos', 'dedicatoria', 'epigrafe']
+const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** Texto inicial de uma peça, já com o título e o autor do livro. O autor edita à vontade (menos o sumário, que é automático). */
+export function textoPeca(l: Livro, peca: Peca): string {
+  const centro = (t: string, extra = '') => `<p data-alinha="center" style="text-align:center">${extra ? `<span style="${extra}">${xml(t)}</span>` : xml(t)}</p>`
+  const dir = (t: string) => `<p data-alinha="right" style="text-align:right"><em>${xml(t)}</em></p>`
+  const vazios = (n: number) => '<p></p>'.repeat(n)
+  switch (peca) {
+    case 'rosto': return vazios(4) + centro(l.autor || 'Nome do autor', 'font-size: 13pt') + vazios(2) + centro(l.titulo, 'font-size: 28pt') + vazios(1)
+    case 'creditos': return vazios(10) + [`© ${new Date().getFullYear()} ${l.autor || 'Nome do autor'}`, 'Todos os direitos reservados. Nenhuma parte desta obra pode ser reproduzida sem autorização do autor.', l.capa?.creditoArte ? `Capa: ${l.capa.creditoArte}` : 'Capa: ', 'Revisão: ', 'Diagramação: feita pelo autor no EntreTramas', l.capa?.isbn ? `ISBN ${l.capa.isbn}` : 'ISBN: ', '1ª edição'].map(t => `<p data-alinha="left" data-recuo="0" style="text-align:left;text-indent:0cm"><span style="font-size: 9pt">${xml(t)}</span></p>`).join('')
+    case 'dedicatoria': return vazios(6) + dir('Para …')
+    case 'epigrafe': return vazios(6) + dir('“Escreva aqui a citação que abre o livro.”') + `<p data-alinha="right" style="text-align:right">${xml('— Autor da citação')}</p>`
+    case 'sumario': return '<h2>Sumário</h2>'
+    default: return `<h2>${xml(PECAS[peca].nome)}</h2><p></p>`
+  }
+}
+/** Onde uma peça nova entra na lista de capítulos: as de abertura antes do primeiro capítulo, na ordem usual; as demais no fim. */
+export function lugarDaPeca(l: Livro, peca: Peca): number {
+  const ordem = ORDEM.indexOf(peca)
+  if (!PECAS[peca].antes) {
+    let i = l.capitulos.length
+    while (i > 0 && l.capitulos[i - 1].peca && !PECAS[l.capitulos[i - 1].peca!].antes && ORDEM.indexOf(l.capitulos[i - 1].peca!) > ordem) i--
+    return i
+  }
+  let i = 0
+  const primeiro = l.capitulos.findIndex(c => !c.avulsa)
+  const limite = primeiro < 0 ? l.capitulos.length : primeiro
+  while (i < limite && !(l.capitulos[i].peca && ORDEM.indexOf(l.capitulos[i].peca!) > ordem)) i++
+  return i
+}
+/** Entra no sumário: os capítulos e as peças que têm título próprio. */
+export const noSumario = (c: Capitulo) => !c.avulsa || (!!c.peca && !MUDAS.includes(c.peca) && c.peca !== 'sumario')
+export const tituloNoSumario = (c: Capitulo) => (c.peca ? PECAS[c.peca].nome : c.titulo || 'Sem título')
+/** Sumário do livro, com a página impressa de cada entrada (vazia enquanto o livro não foi medido). */
+export function htmlSumario(l: Livro, pg: Pagina, caps?: MedidaCap[]): string {
+  return '<h2>Sumário</h2>' + l.capitulos.map((c, i) => (noSumario(c) ? `<p data-pag="${caps?.[i] ? numeroDe(caps[i].pagina, pg) : ''}">${xml(tituloNoSumario(c))}</p>` : '')).join('')
+}
+
+/** Número e cabeçalho corrente da k-ésima página de um capítulo que começa na página física `primeira`. */
+export function margemDe(l: Livro, pg: Pagina, cap: Capitulo, primeira: number, k: number): Margem {
+  const p = primeira + k
+  if (cap.peca && MUDAS.includes(cap.peca)) return { numero: '', lado: 'centro', cabeca: '' }
+  let cabeca = ''
+  if (pg.cabecalho.ativo && !cap.avulsa && k > 0 && p > pg.num.ocultas) {
+    const t = p % 2 ? pg.cabecalho.impar : pg.cabecalho.par
+    cabeca = t === 'titulo' ? l.titulo : t === 'autor' ? l.autor : t === 'capitulo' ? cap.titulo : ''
+  }
+  return { numero: numeroDe(p, pg), lado: ladoDe(p, pg.num.alinha), cabeca }
+}
 
 /** Parágrafos vazios precisam de uma linha para ocupar altura, como no editor. */
 const comLinha = (html: string) => html.replace(/<(p|h[1-6])((?:\s[^>]*)?)><\/\1>/g, '<$1$2><br></$1>')
@@ -86,12 +152,19 @@ export interface MedidaCap {
   paginas: number
   /** altura já ocupada no alto da sua primeira página */
   inicio: number
+  /** há uma página em branco antes dele, para que abra em página ímpar */
+  branca: boolean
+  /** texto usado na medição quando não é o que está guardado (o sumário automático) */
+  html?: string
 }
+export interface Medida { caps: MedidaCap[]; total: number }
+/** Abre em página ímpar quando a opção está ligada: os capítulos e as peças, menos os créditos (que ficam no verso do rosto). */
+const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos')
 
 const memo = new Map<string, { paginas: number; restoFinal: number }>()
 
 /** Percorre o livro e diz onde cada capítulo começa e quantas páginas o livro tem. */
-export async function medirLivro(livro: Livro, vivo: () => boolean = () => true): Promise<{ caps: MedidaCap[]; total: number } | null> {
+export async function medirLivro(livro: Livro, vivo: () => boolean = () => true): Promise<Medida | null> {
   const pg = paginaDe(livro), util = geoDe(pg).util, base = chavePagina(pg)
   await fontesProntas(livro)
   const caps: MedidaCap[] = []
@@ -100,20 +173,76 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
     if (!vivo()) return null
     const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg) + 90
     const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg))
-    const chave = [base, inicio, cap.html].join('\u0001')
+    // o sumário é medido com as suas linhas de agora; os números não mudam a altura
+    const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.html
+    const chave = [base, inicio, html].join('\u0001')
     let m = memo.get(chave)
     if (!m) {
-      const { raiz, desmontar } = montar(cap, pg)
-      try { const r = paginar(raiz, util, inicio); m = { paginas: r.paginas, restoFinal: r.restoFinal } } finally { desmontar() }
+      const { raiz, desmontar } = montar({ ...cap, html }, pg)
+      try { const r = paginar(raiz, util, inicio, pg.viuvas); m = { paginas: r.paginas, restoFinal: r.restoFinal } } finally { desmontar() }
       if (memo.size > 400) memo.clear()
       memo.set(chave, m)
       await new Promise(r => setTimeout(r))
     }
-    const pagina = fluir ? prox - 1 : prox
-    caps.push({ pagina, paginas: m.paginas, inicio })
+    let pagina = fluir ? prox - 1 : prox
+    const branca = pg.impar && !fluir && pagina > 1 && pagina % 2 === 0 && abreImpar(cap)
+    if (branca) pagina++
+    caps.push({ pagina, paginas: m.paginas, inicio, branca })
     prox = pagina + m.paginas
     usado = util - m.restoFinal
     antAvulsa = !!cap.avulsa
   }
+  livro.capitulos.forEach((c, i) => { if (c.peca === 'sumario') caps[i].html = htmlSumario(livro, pg, caps) })
   return { caps, total: prox - 1 }
+}
+
+/** Capítulo e página dentro dele (0 = a primeira) de cada trecho do livro que cai na página física p; vazio em uma página em branco. */
+export function naPagina(medida: Medida, p: number): { i: number; k: number }[] {
+  const r: { i: number; k: number }[] = []
+  medida.caps.forEach((c, i) => { if (p >= c.pagina && p < c.pagina + c.paginas) r.push({ i, k: p - c.pagina }) })
+  return r
+}
+
+/** Desenha a página física p como ela sai impressa: o trecho de cada capítulo que cai nela, as margens daquele lado, número e cabeçalho. */
+export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: boolean): HTMLElement {
+  const pg = paginaDe(livro), g = geoDe(pg), mg = margensDe(p, pg)
+  const folhaP = document.createElement('div')
+  folhaP.className = 'pagina-previa' + (p % 2 ? ' impar' : ' par')
+  folhaP.style.cssText = `width:${g.W}px;height:${g.H}px`
+  const desloc = (mg.esq - pg.esq) * PX_MM
+  let margem: Margem | null = null
+  for (const { i, k } of naPagina(medida, p)) {
+    const cap = livro.capitulos[i], med = medida.caps[i]
+    const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
+    try {
+      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+      const r0 = raiz.getBoundingClientRect().top - folha.getBoundingClientRect().top
+      const cabeca = cap.avulsa ? 0 : cabecaDe(pg)
+      const de = k === 0 ? -cabeca : tops[k], ate = k + 1 < tops.length ? tops[k + 1] : tops[k] + g.util
+      const janela = document.createElement('div')
+      janela.className = 'previa-janela'
+      janela.style.cssText = `top:${g.sup + de - tops[k]}px;height:${ate - de}px;width:${g.W}px`
+      folha.style.top = -(r0 + de) + 'px'
+      folha.style.left = desloc + 'px'
+      janela.append(folha)
+      folhaP.append(janela)
+    } finally { desmontar() }
+    margem = margemDe(livro, pg, cap, med.pagina, k)
+  }
+  const texto = (t: string, cls: string, alto: boolean) => {
+    const d = document.createElement('div')
+    d.className = 'previa-margem ' + cls
+    d.style.cssText = `left:${mg.esq * PX_MM}px;right:${mg.dir * PX_MM}px;${alto ? `top:0;height:${g.sup}px` : `bottom:0;height:${g.inf}px`}`
+    const s = document.createElement('span'); s.textContent = t; d.append(s)
+    folhaP.append(d)
+  }
+  if (margem?.cabeca) texto(margem.cabeca, 'centro corrente', true)
+  if (margem?.numero) texto(margem.numero, margem.lado, pg.num.onde === 'cabecalho')
+  if (guias) {
+    const a = document.createElement('div')
+    a.className = 'previa-guia'
+    a.style.cssText = `left:${mg.esq * PX_MM}px;top:${g.sup}px;width:${(pg.largura - pg.esq - pg.dir) * PX_MM}px;height:${g.util}px`
+    folhaP.append(a)
+  }
+  return folhaP
 }

@@ -30,7 +30,7 @@ const FORA = '.pg-quebra, .ProseMirror-gapcursor, .ProseMirror-separator, .Prose
  * `inicio` é o quanto da primeira página já está ocupado (título do capítulo, fim do capítulo anterior).
  * Funciona tanto no editor (descontando as faixas de quebra já desenhadas) quanto em uma cópia estática.
  */
-export function paginar(raiz: HTMLElement, util: number, inicio = 0): Resultado {
+export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = false): Resultado {
   const caixa = raiz.getBoundingClientRect()
   const escala = raiz.offsetWidth ? caixa.width / raiz.offsetWidth : 1
   const faixas = [...raiz.querySelectorAll<HTMLElement>('.pg-quebra')].map(w => { const r = w.getBoundingClientRect(); return { top: r.top, h: r.height } }).sort((a, b) => a.top - b.top)
@@ -81,11 +81,20 @@ export function paginar(raiz: HTMLElement, util: number, inicio = 0): Resultado 
     }
     const ls = linhas(b)
     if (ls.length < 2) { if (top > T + 0.5) quebrar(b, 'antes', top); return }
-    ls.forEach((l, k) => {
-      if (l.bottom <= fim()) return
-      if (k === 0) { if (top > T + 0.5) quebrar(b, 'antes', top) }
-      else if (l.top > T + 0.5) quebrar(b, 'linha', l.top, l.vivo)
-    })
+    for (let k = 0; k < ls.length; k++) {
+      const l = ls[k]
+      if (l.bottom <= fim()) continue
+      if (k === 0) { if (top > T + 0.5) quebrar(b, 'antes', top); continue }
+      // sem linha sozinha: a última não vai só para a página seguinte (viúva) e a primeira não fica só no pé desta (órfã)
+      let q = k
+      if (viuvas) {
+        if (q === ls.length - 1) q--
+        if (q <= 1) q = 0
+      }
+      if (q === 0 && top > T + 0.5) { quebrar(b, 'antes', top); k--; continue }
+      if (q === 0 || ls[q].top <= T + 0.5) q = k
+      if (ls[q].top > T + 0.5) quebrar(b, 'linha', ls[q].top, ls[q].vivo)
+    }
   })
   return { quebras, tops, paginas: tops.length, restoFinal: Math.max(0, T + util - ultimo) }
 }
@@ -96,14 +105,18 @@ export interface Contexto {
   geo: Geo
   /** altura já ocupada no alto da primeira página */
   inicio: number
-  /** número impresso na k-ésima página deste capítulo (0 = a primeira) */
-  numero(k: number): string
+  viuvas: boolean
+  /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */
+  margem(k: number): Margem
   onde: 'cabecalho' | 'rodape'
-  alinha: 'esq' | 'centro' | 'dir'
   aoPaginar(paginas: number): void
 }
 
-interface Faixa { pos: number; linha: boolean; final: boolean; resto: number; esq: number; pe: string; cabeca: string }
+/** Número e cabeçalho corrente de uma página. */
+export interface Margem { numero: string; lado: 'esq' | 'centro' | 'dir'; cabeca: string }
+const SEM: Margem = { numero: '', lado: 'centro', cabeca: '' }
+
+interface Faixa { pos: number; linha: boolean; final: boolean; resto: number; esq: number; pe: Margem; topo: Margem }
 
 const chave = new PluginKey<DecorationSet>('paginacao')
 
@@ -114,26 +127,28 @@ function desenhar(f: Faixa, c: Contexto): HTMLElement {
   el.contentEditable = 'false'
   el.style.width = g.W + 'px'
   el.style.marginLeft = -f.esq + 'px'
-  const parte = (classe: string, altura: number, num = '') => {
+  const parte = (classe: string, altura: number, m: Margem = SEM, num = false, corrente = false) => {
     const d = document.createElement('span')
     d.className = classe
     d.style.height = altura + 'px'
-    if (num) { const n = document.createElement('span'); n.className = 'pg-num ' + c.alinha; n.style.padding = `0 ${g.dir}px 0 ${g.esq}px`; n.textContent = num; d.append(n) }
+    const texto = (cls: string, t: string) => { const n = document.createElement('span'); n.className = cls; n.style.padding = `0 ${g.dir}px 0 ${g.esq}px`; n.textContent = t; d.append(n) }
+    if (corrente && m.cabeca) texto('pg-num pg-corrente', m.cabeca)
+    if (num && m.numero) texto('pg-num ' + m.lado, m.numero)
     el.append(d)
     return d
   }
   parte('pg-resto', f.resto)
-  parte('pg-pe', g.inf, c.onde === 'rodape' ? f.pe : '')
+  parte('pg-pe', g.inf, f.pe, c.onde === 'rodape')
   if (!f.final) {
     parte('pg-vao', VAO)
-    parte('pg-cabeca', g.sup, c.onde === 'cabecalho' ? f.cabeca : '')
+    parte('pg-cabeca', g.sup, f.topo, c.onde === 'cabecalho', true)
   }
   return el
 }
 
 function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: number } {
   const raiz = view.dom as HTMLElement
-  const res = paginar(raiz, c.geo.util, c.inicio)
+  const res = paginar(raiz, c.geo.util, c.inicio, c.viuvas)
   const nos = new Map<Element, { pos: number; tam: number }>()
   view.state.doc.forEach((no, pos) => { const d = view.nodeDOM(pos); if (d) nos.set(d as Element, { pos, tam: no.nodeSize }) })
   const esqRaiz = raiz.getBoundingClientRect().left
@@ -156,9 +171,9 @@ function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: nu
       pos = a
       esq += (q.el.getBoundingClientRect().left - esqRaiz) / escala
     }
-    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.numero(i), cabeca: c.numero(i + 1) })
+    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.margem(i), topo: c.margem(i + 1) })
   })
-  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.numero(res.paginas - 1), cabeca: '' })
+  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.margem(res.paginas - 1), topo: SEM })
   return { faixas, paginas: res.paginas }
 }
 
@@ -174,12 +189,12 @@ export function Paginacao(ctx: { current: Contexto | null }) {
           const c = ctx.current
           if (!c || view.isDestroyed) return
           const { faixas, paginas } = calcular(view, c)
-          const nova = JSON.stringify(faixas) + '|' + [c.geo.W, c.geo.sup, c.geo.inf, c.onde, c.alinha].join()
+          const nova = JSON.stringify(faixas) + '|' + [c.geo.W, c.geo.sup, c.geo.inf, c.onde].join()
           c.aoPaginar(paginas)
           if (nova === ultima) { voltas = 0; return }
           if (++voltas > 6) return // a medição não estabilizou; fica com o último desenho em vez de girar em falso
           ultima = nova
-          const decos = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.alinha + c.geo.W }))
+          const decos = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.geo.W }))
           view.dispatch(view.state.tr.setMeta(chave, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false))
         })
       }

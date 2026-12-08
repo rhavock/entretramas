@@ -1,0 +1,150 @@
+// Os controles da página do livro: tamanho, margens, texto padrão, abertura dos capítulos, cabeçalhos e numeração.
+// Usados na janela "Página" do Manuscrito e no modo avançado da tela Diagramar.
+import type { Livro, Pagina, TextoCabecalho } from './types'
+import { useApp } from './store'
+import { FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
+import { Modal } from './ui'
+
+export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
+
+export const desenhoEmblema = (id: string) => <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H} aria-hidden="true"><path d={ORNAMENTOS[id].d} fill="currentColor" /></svg>
+
+/** Emblemas disponíveis para a abertura dos capítulos, mostrados como são, mais a opção de não usar nenhum. */
+export function EscolhaEmblema({ valor, aoEscolher }: { valor: string; aoEscolher(v: string): void }) {
+  const atual = ORNAMENTOS[valor] ? valor : 'nenhum'
+  return (
+    <div className="emblemas" role="radiogroup" aria-label="Emblema sob o título do capítulo">
+      {[...Object.keys(ORNAMENTOS), 'nenhum'].map(k => (
+        <button key={k} type="button" role="radio" aria-checked={atual === k} className={atual === k ? 'ativo' : ''} onClick={() => aoEscolher(k)}>
+          <span className="desenho">{k === 'nenhum' ? '' : desenhoEmblema(k)}</span>
+          <small>{k === 'nenhum' ? 'Sem emblema' : ORNAMENTOS[k].nome}</small>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const CABECALHOS: [TextoCabecalho, string][] = [['titulo', 'Título do livro'], ['autor', 'Nome do autor'], ['capitulo', 'Título do capítulo'], ['', 'Nada']]
+
+/** Todos os campos da página. `aoMudar` recebe a página como estava antes de cada alteração (para o desfazer de quem chama). */
+export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: Pagina): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const pg = paginaDe(livro)
+  const mudar = (p: Partial<Pagina>) => { aoMudar?.(pg); editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...p } }) }
+  const mudarNum = (n: Partial<Pagina['num']>) => mudar({ num: { ...pg.num, ...n } })
+  const mudarCab = (c: Partial<Pagina['cabecalho']>) => {
+    const cabecalho = { ...pg.cabecalho, ...c }
+    // o cabeçalho ocupa o centro do alto da página: o número, se estava ali, desce para o rodapé
+    mudar(cabecalho.ativo && pg.num.onde === 'cabecalho' && pg.num.alinha === 'centro' ? { cabecalho, num: { ...pg.num, onde: 'rodape' } } : { cabecalho })
+  }
+  const formato = Object.entries(TAMANHOS).find(([, t]) => t.w === pg.largura && t.h === pg.altura)?.[0] ?? 'outro'
+  /** campo numérico em centímetros para uma medida guardada em milímetros */
+  const cm = (rotulo: string, k: 'largura' | 'altura' | 'sup' | 'inf' | 'esq' | 'dir', min: number, max: number) => (
+    <label>{rotulo}
+      <input type="number" step={0.1} min={min} max={max} value={pg[k] / 10} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: Math.round(v * 100) / 10 }) }} />
+    </label>
+  )
+  const num = (rotulo: string, k: 'tamanho' | 'entre' | 'recuo' | 'antes' | 'depois', passo: number, min: number, max: number) => (
+    <label>{rotulo}
+      <input type="number" step={passo} min={min} max={max} value={pg[k]} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: v }) }} />
+    </label>
+  )
+  const fontes = FONTES.includes(pg.fonte) ? FONTES : [...FONTES, pg.fonte]
+  return (
+    <div className="config-pagina">
+      <h4>Tamanho da página</h4>
+      <div className="grade">
+        <label className="largo">Formato
+          <select value={formato} onChange={e => { const t = TAMANHOS[e.target.value]; if (t) mudar({ largura: t.w, altura: t.h }) }}>
+            {Object.entries(TAMANHOS).map(([k, t]) => <option key={k} value={k}>{t.nome}</option>)}
+            <option value="outro">Personalizado</option>
+          </select>
+        </label>
+        {cm('Largura (cm)', 'largura', 7, 35)}
+        {cm('Altura (cm)', 'altura', 10, 45)}
+      </div>
+      <h4>Margens (cm)</h4>
+      <label className="check"><input type="checkbox" checked={pg.espelhadas} onChange={e => mudar({ espelhadas: e.target.checked })} /> Margens espelhadas, para livro impresso: a margem interna (do lado da lombada) e a externa trocam de lado nas páginas pares</label>
+      <div className="grade quatro">
+        {cm('Superior', 'sup', 0.5, 8)}{cm('Inferior', 'inf', 0.5, 8)}{cm(pg.espelhadas ? 'Interna (lombada)' : 'Esquerda', 'esq', 0.5, 8)}{cm(pg.espelhadas ? 'Externa' : 'Direita', 'dir', 0.5, 8)}
+      </div>
+      {pg.espelhadas && <p className="dica">A margem interna inclui a medianiz, a parte que a encadernação esconde: em livros com mais de 200 páginas, use pelo menos 2 cm. No Manuscrito, todas as páginas aparecem com a margem das ímpares; a Prévia e o PDF mostram cada lado como sai impresso.</p>}
+      <h4>Texto padrão do livro</h4>
+      <div className="grade">
+        <label className="largo">Fonte
+          <select value={pg.fonte} onChange={e => mudar({ fonte: e.target.value })}>{fontes.map(f => <option key={f} value={f}>{f}</option>)}</select>
+        </label>
+        {num('Tamanho (pt)', 'tamanho', 0.5, 6, 30)}
+        {num('Entrelinha', 'entre', 0.05, 0.9, 3)}
+        {num('Recuo da 1ª linha (cm)', 'recuo', 0.25, 0, 5)}
+        {num('Espaço antes (pt)', 'antes', 1, 0, 60)}
+        {num('Espaço depois (pt)', 'depois', 1, 0, 60)}
+      </div>
+      <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
+      <h4>Quebras de página</h4>
+      <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
+      <label className="check"><input type="checkbox" checked={pg.impar} disabled={!pg.capNova} onChange={e => mudar({ impar: e.target.checked })} /> Capítulos abrem sempre em página ímpar (à direita); quando preciso, a página anterior fica em branco</label>
+      <label className="check"><input type="checkbox" checked={pg.viuvas} onChange={e => mudar({ viuvas: e.target.checked })} /> Evitar linhas sozinhas no pé ou no alto da página (órfãs e viúvas)</label>
+      <h4>Abertura dos capítulos</h4>
+      <div className="grade">
+        <label>Posição do título
+          <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
+        </label>
+        <label>Separador de cena
+          <select value={ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
+        </label>
+      </div>
+      <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
+      <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
+      <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => mudar({ abertura: { ...pg.abertura, ornamento: v } })} />
+      <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
+      <h4>Cabeçalho das páginas</h4>
+      <label className="check"><input type="checkbox" checked={pg.cabecalho.ativo} onChange={e => mudarCab({ ativo: e.target.checked })} /> Mostrar um cabeçalho no alto das páginas</label>
+      {pg.cabecalho.ativo && (
+        <>
+          <div className="grade">
+            <label>Nas páginas pares (à esquerda)
+              <select value={pg.cabecalho.par} onChange={e => mudarCab({ par: e.target.value as TextoCabecalho })}>{CABECALHOS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select>
+            </label>
+            <label>Nas páginas ímpares (à direita)
+              <select value={pg.cabecalho.impar} onChange={e => mudarCab({ impar: e.target.value as TextoCabecalho })}>{CABECALHOS.map(([v, r]) => <option key={v} value={v}>{r}</option>)}</select>
+            </label>
+          </div>
+          <p className="dica">O cabeçalho não aparece na página que abre um capítulo, nas páginas avulsas, nas páginas em branco nem nas páginas iniciais sem número.</p>
+        </>
+      )}
+      <h4>Numeração das páginas</h4>
+      <label className="check"><input type="checkbox" checked={pg.num.ativa} onChange={e => mudarNum({ ativa: e.target.checked })} /> Numerar as páginas</label>
+      {pg.num.ativa && (
+        <>
+          <div className="grade">
+            <label>Posição
+              <select value={pg.num.onde} onChange={e => mudarNum({ onde: e.target.value as Pagina['num']['onde'], ...(e.target.value === 'cabecalho' && pg.cabecalho.ativo && pg.num.alinha === 'centro' ? { alinha: 'fora' as const } : {}) })}><option value="rodape">Rodapé</option><option value="cabecalho">Cabeçalho</option></select>
+            </label>
+            <label>Alinhamento
+              <select value={pg.num.alinha} onChange={e => mudarNum({ alinha: e.target.value as Pagina['num']['alinha'] })}><option value="esq">Esquerda</option>{!(pg.num.onde === 'cabecalho' && pg.cabecalho.ativo) && <option value="centro">Centro</option>}<option value="dir">Direita</option><option value="fora">Lado de fora (ímpares à direita, pares à esquerda)</option></select>
+            </label>
+            <label>Páginas iniciais {pg.num.romanos ? 'em romanos' : 'sem número'}
+              <input type="number" min={0} max={50} value={pg.num.ocultas} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ ocultas: Math.round(v) }) }} />
+            </label>
+            <label>Começar a numeração em
+              <input type="number" min={0} max={9999} value={pg.num.inicio} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ inicio: Math.round(v) }) }} />
+            </label>
+          </div>
+          <label className="check"><input type="checkbox" checked={pg.num.romanos} onChange={e => mudarNum({ romanos: e.target.checked })} /> Páginas iniciais com algarismos romanos (i, ii, iii…)</label>
+          <label className="check"><input type="checkbox" checked={pg.num.contar} onChange={e => mudarNum({ contar: e.target.checked })} /> As páginas iniciais entram na contagem</label>
+          <p className="dica">As páginas iniciais são as que vêm antes do texto: rosto, créditos, dedicatória, sumário. A folha de rosto, os créditos, a dedicatória, a epígrafe e as páginas em branco nunca levam número. Com a contagem desligada, a primeira página numerada recebe o número inicial.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
+  return (
+    <Modal titulo="Página e numeração" onClose={onClose}>
+      <CamposPagina livro={livro} />
+      <div className="rodape"><button className="primario" onClick={onClose}>Concluir</button></div>
+    </Modal>
+  )
+}

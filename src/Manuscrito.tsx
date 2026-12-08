@@ -6,14 +6,17 @@ import Historico from './TelaHistorico'
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Capitulo, Ficha, Livro, Pagina } from './types'
+import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
 import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
-import { medirLivro, type MedidaCap } from './medir'
+import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
+import { assinar } from './formato'
 import { avisar, confirmar, Modal, Retrato } from './ui'
+import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
+import Diagramar from './Diagramar'
 
 interface Nomes { re: RegExp; mapa: Map<string, { id: string; tipo: Ficha['tipo'] }> }
 
@@ -60,7 +63,6 @@ function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: st
 /** Formatação copiada pelo pincel: a dos caracteres e a do parágrafo. */
 interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | null; fontSize: string | null; par: Record<string, unknown> }
 
-const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
 
 /** Imagem para o miolo: reduzida a no máximo 1.800 px (cerca de 300 dpi na largura de uma página), em JPEG ou PNG. */
 async function imagemDoTexto(f: File): Promise<string> {
@@ -255,113 +257,6 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   return <>{ferramentas}<EditorContent editor={editor} className="texto" /></>
 }
 
-const desenhoEmblema = (id: string) => <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H} aria-hidden="true"><path d={ORNAMENTOS[id].d} fill="currentColor" /></svg>
-
-/** Emblemas disponíveis para a abertura dos capítulos, mostrados como são, mais a opção de não usar nenhum. */
-function EscolhaEmblema({ valor, aoEscolher }: { valor: string; aoEscolher(v: string): void }) {
-  const atual = ORNAMENTOS[valor] ? valor : 'nenhum'
-  return (
-    <div className="emblemas" role="radiogroup" aria-label="Emblema sob o título do capítulo">
-      {[...Object.keys(ORNAMENTOS), 'nenhum'].map(k => (
-        <button key={k} type="button" role="radio" aria-checked={atual === k} className={atual === k ? 'ativo' : ''} onClick={() => aoEscolher(k)}>
-          <span className="desenho">{k === 'nenhum' ? '' : desenhoEmblema(k)}</span>
-          <small>{k === 'nenhum' ? 'Sem emblema' : ORNAMENTOS[k].nome}</small>
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
-  const editarLivro = useApp(s => s.editarLivro)
-  const pg = paginaDe(livro)
-  const mudar = (p: Partial<Pagina>) => editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...p } })
-  const mudarNum = (n: Partial<Pagina['num']>) => mudar({ num: { ...pg.num, ...n } })
-  const formato = Object.entries(TAMANHOS).find(([, t]) => t.w === pg.largura && t.h === pg.altura)?.[0] ?? 'outro'
-  /** campo numérico em centímetros para uma medida guardada em milímetros */
-  const cm = (rotulo: string, k: 'largura' | 'altura' | 'sup' | 'inf' | 'esq' | 'dir', min: number, max: number) => (
-    <label>{rotulo}
-      <input type="number" step={0.1} min={min} max={max} value={pg[k] / 10} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: Math.round(v * 100) / 10 }) }} />
-    </label>
-  )
-  const num = (rotulo: string, k: 'tamanho' | 'entre' | 'recuo' | 'antes' | 'depois', passo: number, min: number, max: number) => (
-    <label>{rotulo}
-      <input type="number" step={passo} min={min} max={max} value={pg[k]} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: v }) }} />
-    </label>
-  )
-  const fontes = FONTES.includes(pg.fonte) ? FONTES : [...FONTES, pg.fonte]
-  return (
-    <Modal titulo="Página e numeração" onClose={onClose}>
-      <div className="config-pagina">
-        <h4>Tamanho da página</h4>
-        <div className="grade">
-          <label className="largo">Formato
-            <select value={formato} onChange={e => { const t = TAMANHOS[e.target.value]; if (t) mudar({ largura: t.w, altura: t.h }) }}>
-              {Object.entries(TAMANHOS).map(([k, t]) => <option key={k} value={k}>{t.nome}</option>)}
-              <option value="outro">Personalizado</option>
-            </select>
-          </label>
-          {cm('Largura (cm)', 'largura', 7, 35)}
-          {cm('Altura (cm)', 'altura', 10, 45)}
-        </div>
-        <h4>Margens (cm)</h4>
-        <div className="grade quatro">
-          {cm('Superior', 'sup', 0.5, 8)}{cm('Inferior', 'inf', 0.5, 8)}{cm('Esquerda', 'esq', 0.5, 8)}{cm('Direita', 'dir', 0.5, 8)}
-        </div>
-        <h4>Texto padrão do livro</h4>
-        <div className="grade">
-          <label className="largo">Fonte
-            <select value={pg.fonte} onChange={e => mudar({ fonte: e.target.value })}>{fontes.map(f => <option key={f} value={f}>{f}</option>)}</select>
-          </label>
-          {num('Tamanho (pt)', 'tamanho', 0.5, 6, 30)}
-          {num('Entrelinha', 'entre', 0.05, 0.9, 3)}
-          {num('Recuo da 1ª linha (cm)', 'recuo', 0.25, 0, 5)}
-          {num('Espaço antes (pt)', 'antes', 1, 0, 60)}
-          {num('Espaço depois (pt)', 'depois', 1, 0, 60)}
-        </div>
-        <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
-        <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
-        <h4>Abertura dos capítulos</h4>
-        <div className="grade">
-          <label>Posição do título
-            <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
-          </label>
-          <label>Separador de cena
-            <select value={ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
-          </label>
-        </div>
-        <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
-        <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
-        <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => mudar({ abertura: { ...pg.abertura, ornamento: v } })} />
-        <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
-        <h4>Numeração das páginas</h4>
-        <label className="check"><input type="checkbox" checked={pg.num.ativa} onChange={e => mudarNum({ ativa: e.target.checked })} /> Numerar as páginas</label>
-        {pg.num.ativa && (
-          <>
-            <div className="grade">
-              <label>Posição
-                <select value={pg.num.onde} onChange={e => mudarNum({ onde: e.target.value as Pagina['num']['onde'] })}><option value="rodape">Rodapé</option><option value="cabecalho">Cabeçalho</option></select>
-              </label>
-              <label>Alinhamento
-                <select value={pg.num.alinha} onChange={e => mudarNum({ alinha: e.target.value as Pagina['num']['alinha'] })}><option value="esq">Esquerda</option><option value="centro">Centro</option><option value="dir">Direita</option></select>
-              </label>
-              <label>Páginas iniciais sem número
-                <input type="number" min={0} max={50} value={pg.num.ocultas} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ ocultas: Math.round(v) }) }} />
-              </label>
-              <label>Começar a numeração em
-                <input type="number" min={0} max={9999} value={pg.num.inicio} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ inicio: Math.round(v) }) }} />
-              </label>
-            </div>
-            <label className="check"><input type="checkbox" checked={pg.num.contar} onChange={e => mudarNum({ contar: e.target.checked })} /> As páginas sem número entram na contagem</label>
-            <p className="dica">Para esconder o número só na capa, deixe 1 página inicial sem número. Com a contagem desligada, a primeira página numerada recebe o número inicial.</p>
-          </>
-        )}
-        <div className="rodape"><button className="primario" onClick={onClose}>Concluir</button></div>
-      </div>
-    </Modal>
-  )
-}
-
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
 function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
@@ -378,15 +273,19 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg))
   const ctx = useRef<Contexto | null>(null)
   ctx.current = {
-    geo, inicio, onde: pg.num.onde, alinha: pg.num.alinha,
-    numero: k => numeroDe(primeira + k, pg),
+    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas,
+    margem: k => margemDe(livro, pg, cap, primeira, k),
     aoPaginar: () => requestAnimationFrame(() => aoPaginar(cap.id)),
   }
-  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), zoom].join('|')
-  const numTopo = pg.num.onde === 'cabecalho' ? numeroDe(primeira, pg) : ''
+  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom].join('|')
+  const m0 = margemDe(livro, pg, cap, primeira, 0)
+  const numTopo = pg.num.onde === 'cabecalho' ? m0.numero : ''
+  // o sumário é automático: o texto vem da medição do livro e não se edita à mão
+  const sumario = cap.peca === 'sumario'
+  const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
     <div className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
-      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + pg.num.alinha} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
+      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
         <div className="cabeca-cap" style={{ height: cabecaDe(pg), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
@@ -398,9 +297,9 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
           </div>
         </div>
       )}
-      <Editor key={cap.id + ':' + rev} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
+      <Editor key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
         aoCriar={e => aoEditor(cap.id, e)}
-        aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
+        aoMudar={html => { if (!sumario) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
         aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)} />
     </div>
   )
@@ -422,7 +321,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const [emblema, setEmblema] = useState(false)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
-  const [medida, setMedida] = useState<{ caps: MedidaCap[]; total: number } | null>(null)
+  const [medida, setMedida] = useState<Medida | null>(null)
+  const [diagramar, setDiagramar] = useState(false)
   /** página que está à vista: capítulo (índice) e página dentro dele (0 = a primeira) */
   const [naTela, setNaTela] = useState({ i: 0, k: 0 })
   const [campoPagina, setCampoPagina] = useState<string | null>(null)
@@ -440,7 +340,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
     let vivo = true
     const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 500)
     return () => { vivo = false; clearTimeout(t) }
-  }, [livro.capitulos, chavePg, pg.capNova])
+  }, [livro.capitulos, chavePg, pg.capNova, pg.num.ocultas, pg.num.inicio, pg.num.contar, pg.num.romanos, pg.num.ativa])
+
+  // o sumário automático fica guardado no livro como foi medido, para as exportações que leem o texto direto
+  useEffect(() => {
+    if (!medida || !editavel || medida.caps.length !== livro.capitulos.length) return
+    if (livro.capitulos.some((c, i) => c.peca === 'sumario' && medida.caps[i].html && medida.caps[i].html !== c.html))
+      editarLivro(livro.id, l => l.capitulos.forEach((c, i) => { if (c.peca === 'sumario' && medida.caps[i]?.html) c.html = medida.caps[i].html! }))
+  }, [medida])
 
   useEffect(() => {
     const fechar = (e: KeyboardEvent) => { if (e.key === 'Escape') setFoco(false) }
@@ -571,6 +478,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
     return alturas.current.get(c.id) ?? n * geo.H + (n - 1) * VAO - encaixe
   }
 
+  const novaPeca = (peca: Peca | 'avulsa') => {
+    const id = uid()
+    editarLivro(livro.id, l => {
+      if (peca === 'avulsa') l.capitulos.push({ id, titulo: 'Página avulsa', html: '<p></p>', avulsa: true })
+      else l.capitulos.splice(lugarDaPeca(l, peca), 0, { id, titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
+    })
+    irDepois(id)
+  }
   const mover = (i: number, d: number) => editarLivro(livro.id, l => { const [c] = l.capitulos.splice(i, 1); l.capitulos.splice(i + d, 0, c) })
   const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
   const ficha = livro.fichas.find(f => f.id === fichaAberta)
@@ -584,7 +499,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
           <ol>
             {livro.capitulos.map((c, i) => (
               <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
-                <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} title="Ir para este capítulo">{c.titulo || 'Sem título'}<small>{c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
+                <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} title="Ir para este capítulo">{c.titulo || 'Sem título'}<small>{c.peca === 'sumario' ? 'automático · ' : c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
                 {editavel && (
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
@@ -596,7 +511,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
             ))}
           </ol>
           {editavel && <button onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: `Capítulo ${l.capitulos.filter(c => !c.avulsa).length + 1}`, html: '<p></p>' }) }); irDepois(id) }}>+ Novo capítulo</button>}
-          {editavel && <button title="Capa, dedicatória, epígrafe: uma página sem título de capítulo" onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: 'Página avulsa', html: '<p></p>', avulsa: true }) }); irDepois(id) }}>+ Página avulsa</button>}
+          {editavel && (
+            <select className="nova-peca" value="" aria-label="Acrescentar uma página pronta" title="Folha de rosto, sumário automático, dedicatória e outras páginas que não são capítulos" onChange={e => { if (e.target.value) novaPeca(e.target.value as Peca | 'avulsa') }}>
+              <option value="">+ Página pronta…</option>
+              <option value="avulsa">Página avulsa em branco</option>
+              <optgroup label="Antes do texto">{(Object.keys(PECAS) as Peca[]).filter(p => PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'sumario' && livro.capitulos.some(c => c.peca === 'sumario')}>{PECAS[p].nome}{p === 'sumario' ? ' (automático)' : ''}</option>)}</optgroup>
+              <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes).map(p => <option key={p} value={p}>{PECAS[p].nome}</option>)}</optgroup>
+            </select>
+          )}
         </aside>
       )}
 
@@ -619,6 +541,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               </select>
             </span>
             <span className="direita">
+              {editavel && <button className="primario diagramar" onClick={() => setDiagramar(true)} title="Escolher o destino e o modelo do livro, ver a prévia página a página, guardar versões, conferir e exportar">Diagramar livro</button>}
               {editavel && <button onClick={() => setConfigAberta(true)} title="Tamanho da página, margens, texto padrão e numeração">Página</button>}
               <button className={links ? 'ativo' : ''} aria-pressed={links} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
               {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} aria-pressed={painel === 'fichas'} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
@@ -636,6 +559,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               <input className="rotulo-avulsa" title="Página avulsa: este nome aparece só na lista ao lado, não no livro" value={c.titulo} disabled={!editavel} aria-label="Nome da página avulsa"
                 onChange={e => editarLivro(livro.id, l => { l.capitulos.find(x => x.id === c.id)!.titulo = e.target.value })} />
             )}
+            {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} />
@@ -690,6 +614,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
         </Modal>
       )}
       {config && <ConfigPagina livro={livro} onClose={() => setConfigAberta(false)} />}
+      {diagramar && <Diagramar livro={livro} onClose={() => setDiagramar(false)} />}
     </div>
   )
 }

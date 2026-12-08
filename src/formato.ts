@@ -36,6 +36,12 @@ const Diagramacao = Extension.create({
           entre: numero('entre', v => `line-height:${v}`),
         },
       },
+      // linha do sumário automático: o número da página fica no atributo e é desenhado à direita
+      { types: ['paragraph'], attributes: { pag: {
+        default: null as string | null,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-pag'),
+        renderHTML: (at: At) => (at.pag == null ? {} : { 'data-pag': at.pag }),
+      } } },
       // posição do bloco no DOCX de origem, para exportar sobre a estrutura original
       { types: ['paragraph', 'heading', 'horizontalRule', 'image', 'tabela'], attributes: { o: numero('o') } },
       {

@@ -1,0 +1,188 @@
+// Diagramação do miolo: modelos editoriais prontos, conferência antes de exportar e checagem do EPUB gerado.
+import JSZip from 'jszip'
+import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
+import { completar, nomeFonte, paginaDe, PX_MM } from './pagina'
+import { montar, PECAS, type Medida } from './medir'
+import { EMBUTIDAS } from './pdf'
+
+export const DESTINOS: Record<DestinoMiolo, { nome: string; dica: string }> = {
+  impresso: { nome: 'Livro impresso', dica: 'PDF do miolo para gráfica ou KDP' },
+  digital: { nome: 'E-book', dica: 'EPUB fluido para leitores digitais' },
+  ambos: { nome: 'Os dois', dica: 'PDF para imprimir e EPUB para ler na tela' },
+}
+
+type Parcial = Omit<Partial<Pagina>, 'abertura' | 'num' | 'cabecalho'> & { abertura: Partial<Pagina['abertura']>; num: Partial<Pagina['num']>; cabecalho: Pagina['cabecalho'] }
+export const MODELOS: Record<ModeloMiolo, { nome: string; para: string; resumo: string; pagina: Parcial; pecas: Peca[] }> = {
+  romance: {
+    nome: 'Romance e ficção', para: 'Romance, terror, suspense, fantasia, ficção científica',
+    resumo: '14 × 21 cm, Literata 11, texto corrido com recuo, “Capítulo N” e título com respiro, autor e título no cabeçalho.',
+    pagina: {
+      largura: 140, altura: 210, sup: 20, inf: 22, esq: 20, dir: 15, espelhadas: true,
+      fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true, impar: false, viuvas: true,
+      cabecalho: { ativo: true, par: 'autor', impar: 'titulo' },
+      abertura: { altura: 'terco', numero: true },
+      num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, contar: true, romanos: false },
+    },
+    pecas: ['rosto'],
+  },
+  contos: {
+    nome: 'Contos e crônicas', para: 'Contos, crônicas e antologias',
+    resumo: '14 × 21 cm, Literata 11, cada texto abre em página nova com o título no alto; título do livro e do conto no cabeçalho; sumário.',
+    pagina: {
+      largura: 140, altura: 210, sup: 20, inf: 22, esq: 20, dir: 15, espelhadas: true,
+      fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true, impar: false, viuvas: true,
+      cabecalho: { ativo: true, par: 'titulo', impar: 'capitulo' },
+      abertura: { altura: 'alto', numero: false },
+      num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, contar: true, romanos: false },
+    },
+    pecas: ['rosto', 'sumario'],
+  },
+  naoficcao: {
+    nome: 'Não ficção', para: 'Ensaio, biografia, guia e outros livros de texto',
+    resumo: '16 × 23 cm, EB Garamond 11,5, parágrafos separados por espaço, capítulos em página ímpar, título do livro e do capítulo no cabeçalho; sumário e páginas iniciais em romanos.',
+    pagina: {
+      largura: 160, altura: 230, sup: 22, inf: 24, esq: 22, dir: 18, espelhadas: true,
+      fonte: 'EB Garamond', tamanho: 11.5, entre: 1.4, recuo: 0, antes: 0, depois: 6, capNova: true, impar: true, viuvas: true,
+      cabecalho: { ativo: true, par: 'titulo', impar: 'capitulo' },
+      abertura: { altura: 'alto', numero: true },
+      num: { ativa: true, onde: 'rodape', alinha: 'fora', inicio: 1, contar: true, romanos: true },
+    },
+    pecas: ['rosto', 'sumario'],
+  },
+}
+
+/** A página do modelo, guardando do livro o que é gosto do autor: o emblema e o separador de cena. */
+export function paginaDoModelo(l: Livro, m: ModeloMiolo): Pagina {
+  const atual = paginaDe(l), p = MODELOS[m].pagina
+  return completar({ ...p, abertura: { ...atual.abertura, ...p.abertura }, num: { ...atual.num, ...p.num } } as Partial<Pagina>)
+}
+
+// ---------- conferência ----------
+export interface Achado { nivel: 'erro' | 'aviso' | 'info'; texto: string }
+const cm = (mm: number) => String(Math.round(mm) / 10).replace('.', ',') + ' cm'
+
+function tamanhoImagem(src: string): Promise<{ w: number; h: number } | null> {
+  return new Promise(ok => { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src })
+}
+
+/** O que precisa de atenção antes de exportar. Erros impedem um bom resultado; avisos pedem só uma olhada. */
+export async function conferir(livro: Livro, medida: Medida | null, destino: DestinoMiolo): Promise<Achado[]> {
+  const pg = paginaDe(livro), a: Achado[] = []
+  const erro = (texto: string) => a.push({ nivel: 'erro', texto }), aviso = (texto: string) => a.push({ nivel: 'aviso', texto }), info = (texto: string) => a.push({ nivel: 'info', texto })
+  const impresso = destino !== 'digital', digital = destino !== 'impresso'
+  const docs = livro.capitulos.map(c => new DOMParser().parseFromString(c.html, 'text/html'))
+  const nome = (i: number) => `“${livro.capitulos[i].titulo || 'Sem título'}”`
+
+  // ----- o que vale para os dois destinos -----
+  if (!livro.capitulos.some(c => !c.avulsa)) erro('O livro ainda não tem capítulos.')
+  livro.capitulos.forEach((c, i) => {
+    if (!c.avulsa && !c.titulo.trim()) erro(`O ${i + 1}º item da lista de capítulos está sem título: ele aparece vazio no sumário.`)
+    if (!c.avulsa && !docs[i].body.textContent?.trim() && !docs[i].querySelector('img')) aviso(`O capítulo ${nome(i)} está vazio.`)
+  })
+  if (!livro.autor.trim()) aviso('O livro está sem nome de autor (ele vai na folha de rosto, no cabeçalho e nos dados do e-book). Preencha na Biblioteca, em Editar.')
+  // links
+  docs.forEach((d, i) => {
+    for (const l of d.querySelectorAll('a')) {
+      const h = (l.getAttribute('href') ?? '').trim()
+      if (!h || h === '#') erro(`Em ${nome(i)}, o link “${(l.textContent ?? '').slice(0, 40)}” não leva a lugar nenhum.`)
+      else if (h.startsWith('#') && !docs.some(x => x.getElementById(h.slice(1)))) erro(`Em ${nome(i)}, o link “${(l.textContent ?? '').slice(0, 40)}” aponta para um ponto do livro que não existe.`)
+      else if (!/^(#|https?:|mailto:)/i.test(h)) aviso(`Em ${nome(i)}, o link “${(l.textContent ?? '').slice(0, 40)}” tem um endereço incomum (${h.slice(0, 40)}).`)
+    }
+  })
+
+  // ----- livro impresso -----
+  if (impresso) {
+    const menor = Math.min(pg.sup, pg.inf, pg.esq, pg.dir)
+    if (menor < 10) erro(`Há margem de ${cm(menor)}: o texto fica fora da área segura. Gráficas pedem pelo menos 1 cm (o KDP, 0,64 cm nas externas).`)
+    else if (menor < 12.7) aviso(`A menor margem tem ${cm(menor)}. Funciona, mas 1,3 cm ou mais dá folga para o corte.`)
+    if (medida) {
+      const interna = pg.espelhadas ? pg.esq : Math.min(pg.esq, pg.dir)
+      const minima = medida.total > 600 ? 22 : medida.total > 400 ? 19 : medida.total > 150 ? 16 : 12.7
+      if (interna < minima) aviso(`Com ${medida.total} páginas, a margem do lado da lombada deveria ter pelo menos ${cm(minima)} (está com ${cm(interna)}): a encadernação esconde parte dela.`)
+      if (!pg.espelhadas && pg.esq !== pg.dir) aviso('As margens esquerda e direita são diferentes, mas não estão espelhadas: nas páginas pares, a margem maior fica do lado de fora. Ligue “Margens espelhadas”.')
+      if (medida.total < 24) aviso(`O miolo tem ${medida.total} páginas; o KDP só imprime livros com 24 ou mais.`)
+      const primeiro = livro.capitulos.findIndex(c => !c.avulsa)
+      const antes = primeiro > 0 ? medida.caps[primeiro].pagina - 1 : 0
+      if (pg.num.ativa && primeiro > 0 && pg.num.ocultas !== antes) aviso(`O texto começa na página ${antes + 1} do arquivo, mas ${pg.num.ocultas} ${pg.num.ocultas === 1 ? 'página inicial está' : 'páginas iniciais estão'} marcada${pg.num.ocultas === 1 ? '' : 's'} ${pg.num.romanos ? 'para romanos' : 'como sem número'}. Para a numeração começar junto com o texto, use ${antes}.`)
+      if (pg.impar && medida.caps.some(c => c.branca)) info(`${medida.caps.filter(c => c.branca).length} páginas ficam em branco de propósito, para os capítulos abrirem em página ímpar.`)
+    }
+    if (pg.cabecalho.ativo && [pg.cabecalho.par, pg.cabecalho.impar].includes('autor') && !livro.autor.trim()) erro('O cabeçalho pede o nome do autor, mas o livro está sem autor.')
+    // fontes que não vão embutidas
+    const usadas = new Set([pg.fonte])
+    for (const c of livro.capitulos) for (const m of c.html.matchAll(/font-family:\s*([^;"]+)/g)) usadas.add(nomeFonte(m[1].replace(/&quot;/g, '"')))
+    const fora = [...usadas].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
+    if (fora.length) aviso(`${fora.length === 1 ? 'A fonte' : 'As fontes'} ${fora.join(', ')} não ${fora.length === 1 ? 'vai embutida' : 'vão embutidas'} no PDF: o texto sai em Times, Helvetica ou Courier e as quebras podem mudar um pouco. Literata, EB Garamond e Cormorant Garamond vão embutidas e saem idênticas à prévia.`)
+    // imagens
+    const larguraUtil = (pg.largura - pg.esq - pg.dir) * PX_MM
+    for (let i = 0; i < docs.length; i++) for (const im of docs[i].querySelectorAll('img')) {
+      const src = im.getAttribute('src') ?? ''
+      if (!/^data:image\/(png|jpe?g);/i.test(src)) { erro(`Em ${nome(i)}, há uma imagem que não é JPEG nem PNG: ela não sai no PDF.`); continue }
+      const t = await tamanhoImagem(src)
+      if (!t) { erro(`Em ${nome(i)}, há uma imagem que não abre.`); continue }
+      const dpi = Math.round(t.w / (Math.min(t.w, larguraUtil) / 96))
+      if (dpi < 200) aviso(`Em ${nome(i)}, uma imagem de ${t.w} × ${t.h} px sai com ${dpi} dpi: pode ficar sem nitidez no papel (o ideal é 300).`)
+    }
+    // títulos de capítulo que não cabem na linha
+    const { folha, desmontar } = montar({ id: '-', titulo: '', html: '<p></p>' }, pg, 1)
+    try {
+      const t = folha.querySelector<HTMLElement>('.titulo-cap')
+      if (t) livro.capitulos.forEach((c, i) => { if (c.avulsa) return; t.textContent = c.titulo; if (t.scrollWidth > t.clientWidth + 1) erro(`O título do capítulo ${nome(i)} não cabe na largura da página e sai cortado. Encurte-o ou reduza as margens.`) })
+    } finally { desmontar() }
+    // tabelas mais largas que a coluna
+    docs.forEach((d, i) => { if (d.querySelector('div[data-tabela]')) info(`${nome(i)} tem tabela vinda do Word: confira na prévia se ela cabe na largura do texto.`) })
+    info('O PDF sai em RGB e não é PDF/X: se a gráfica exigir esse padrão, peça a conversão a ela.')
+  }
+
+  // ----- e-book -----
+  if (digital) {
+    if (!livro.capa) aviso('O livro ainda não tem capa: o e-book sai sem imagem de capa. Crie uma na aba Capa.')
+    const semAlt = docs.reduce((n, d) => n + [...d.querySelectorAll('img')].filter(im => !im.getAttribute('alt')?.trim()).length, 0)
+    if (semAlt) aviso(`${semAlt} ${semAlt === 1 ? 'imagem está' : 'imagens estão'} sem texto alternativo: leitores de tela não conseguem descrevê-la${semAlt === 1 ? '' : 's'}.`)
+    for (const d of docs) if ([...d.querySelectorAll('img')].some(im => /^data:image\/(gif|webp)/i.test(im.getAttribute('src') ?? ''))) { aviso('Há imagem em GIF ou WebP: alguns leitores antigos não a mostram. Prefira JPEG ou PNG.'); break }
+    info('No e-book o texto é fluido: tamanho da página, margens, cabeçalhos e números de página não se aplicam; quem lê escolhe a fonte e o tamanho.')
+    info('Kindle: envie o EPUB pelo KDP ou pelo Send to Kindle, que o convertem. Na conversão, a fonte do livro costuma ser trocada pela do aparelho e os emblemas dos capítulos não aparecem.')
+  }
+  return a
+}
+
+/** Confere a estrutura de um EPUB: arquivos obrigatórios, tudo o que o índice cita existe, páginas bem formadas, imagens e links internos resolvem. */
+export async function validarEpub(blob: Blob): Promise<string[]> {
+  const erros: string[] = []
+  const zip = await JSZip.loadAsync(blob)
+  const nomes = Object.keys(zip.files)
+  if (nomes[0] !== 'mimetype' || (await zip.file('mimetype')!.async('string')) !== 'application/epub+zip') erros.push('o arquivo “mimetype” não é o primeiro ou tem conteúdo errado')
+  const xmlDe = async (caminho: string) => {
+    const f = zip.file(caminho)
+    if (!f) { erros.push(`falta o arquivo ${caminho}`); return null }
+    const d = new DOMParser().parseFromString(await f.async('string'), 'application/xml')
+    if (d.querySelector('parsererror')) { erros.push(`${caminho} não é XML bem formado`); return null }
+    return d
+  }
+  const cont = await xmlDe('META-INF/container.xml')
+  const opfCaminho = cont?.querySelector('rootfile')?.getAttribute('full-path')
+  if (!opfCaminho) { erros.push('o container não aponta para o índice do livro'); return erros }
+  const opf = await xmlDe(opfCaminho)
+  if (!opf) return erros
+  const base = opfCaminho.includes('/') ? opfCaminho.slice(0, opfCaminho.lastIndexOf('/') + 1) : ''
+  for (const t of ['title', 'language', 'identifier']) if (!opf.getElementsByTagNameNS('http://purl.org/dc/elements/1.1/', t)[0]?.textContent?.trim()) erros.push(`falta o dado obrigatório “${t}”`)
+  const itens = new Map<string, { href: string; tipo: string; props: string }>()
+  for (const it of opf.querySelectorAll('manifest > item')) itens.set(it.getAttribute('id') ?? '', { href: it.getAttribute('href') ?? '', tipo: it.getAttribute('media-type') ?? '', props: it.getAttribute('properties') ?? '' })
+  if (![...itens.values()].some(i => i.props.split(' ').includes('nav'))) erros.push('falta o sumário navegável (nav)')
+  const espinha = [...opf.querySelectorAll('spine > itemref')].map(r => r.getAttribute('idref') ?? '')
+  if (!espinha.length) erros.push('a ordem de leitura está vazia')
+  for (const id of espinha) if (!itens.has(id)) erros.push(`a ordem de leitura cita “${id}”, que não está no índice`)
+  for (const [, it] of itens) {
+    if (!zip.file(base + it.href)) { erros.push(`o índice cita ${it.href}, que não está no arquivo`); continue }
+    if (it.tipo !== 'application/xhtml+xml') continue
+    const d = await xmlDe(base + it.href)
+    if (!d) continue
+    for (const el of d.querySelectorAll('img[src], a[href], link[href]')) {
+      const alvo = (el.getAttribute('src') ?? el.getAttribute('href') ?? '').split('#')[0]
+      if (!alvo || /^(https?:|mailto:|data:)/i.test(alvo)) continue
+      if (!zip.file(base + decodeURIComponent(alvo))) erros.push(`${it.href} cita ${alvo}, que não está no arquivo`)
+    }
+  }
+  return erros
+}
+
+export const NOME_PECA = (p: Peca) => PECAS[p].nome

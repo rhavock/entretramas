@@ -26,7 +26,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
           <p>Página de {String(pg.largura).replace('.', ',')} × {String(pg.altura).replace('.', ',')} mm, fonte {pg.fonte} {String(pg.tamanho).replace('.', ',')} pt.</p>
           <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
         </div>
-        <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar, use o botão Página de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
+        <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar o layout, ver a prévia página a página e conferir o miolo antes de exportar, use o botão Diagramar livro de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
         <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`); return `PDF gerado com ${r.paginas} páginas.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">

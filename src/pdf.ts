@@ -2,9 +2,9 @@
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe } from './pagina'
+import { geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe } from './pagina'
 import { paginar } from './paginar'
-import { medirLivro, montar } from './medir'
+import { margemDe, medirLivro, montar, naPagina } from './medir'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
 import litB from '@fontsource/literata/files/literata-latin-700-normal.woff?url'
@@ -20,7 +20,7 @@ import coI from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-4
 import coBI from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-700-italic.woff?url'
 
 type Variante = 'n' | 'b' | 'i' | 'bi'
-const EMBUTIDAS: Record<string, Record<Variante, string>> = {
+export const EMBUTIDAS: Record<string, Record<Variante, string>> = {
   literata: { n: litN, b: litB, i: litI, bi: litBI },
   'eb garamond': { n: ebN, b: ebB, i: ebI, bi: ebBI },
   'cormorant garamond': { n: coN, b: coB, i: coI, bi: coBI },
@@ -64,7 +64,7 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 
 interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string }
 
-export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number }> {
+export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
   const pg = paginaDe(livro), g = geoDe(pg)
   const medida = await medirLivro(livro)
   if (!medida) throw new Error('medição interrompida')
@@ -78,10 +78,15 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
   // fontes, carregadas só quando alguma palavra as usa
   const fontes = new Map<string, Promise<{ f: PDFFont; tem: Set<number> }>>()
   let comFontkit = false
+  /** fontes pedidas no texto que não vão embutidas: saem na fonte padrão equivalente */
+  const substituidas = new Set<string>()
+  /** deslocamento horizontal da coluna de texto na página física n (0 = a primeira): nas margens espelhadas, as pares trocam de lado */
+  const desloc = (n: number) => (margensDe(n + 1, pg).esq - pg.esq) * MM
   const fonte = (fam: string, b: boolean, i: boolean) => {
     const v: Variante = b && i ? 'bi' : b ? 'b' : i ? 'i' : 'n'
     const nome = fam.toLowerCase()
     const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
+    if (!EMBUTIDAS[nome]) substituidas.add(fam)
     const chave = (EMBUTIDAS[nome] ? nome : generica) + '|' + v
     let p = fontes.get(chave)
     if (!p) {
@@ -118,14 +123,14 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
 
   for (let c = 0; c < livro.capitulos.length; c++) {
     const cap = livro.capitulos[c], med = medida.caps[c]
-    const { folha, raiz, desmontar } = montar(cap, pg, numeroCap(livro, cap.id))
+    const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
-      const { tops } = paginar(raiz, g.util, med.inicio)
+      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
       const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
       /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
       const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
       /** converte um ponto da medição para a página e as coordenadas do PDF */
-      const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k), x: off + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
+      const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k), x: off + desloc(med.pagina - 1 + k) + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
       pagina(med.pagina - 1 + tops.length - 1)
 
       const estilos = new WeakMap<Element, Estilo>()
@@ -194,6 +199,18 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
         }
       }
 
+      // sumário: o número da página de cada entrada, à direita, na última linha dela
+      for (const el of raiz.querySelectorAll<HTMLElement>('p[data-pag]')) {
+        const num = el.dataset.pag
+        faixa.selectNodeContents(el)
+        const rs = [...faixa.getClientRects()].filter(r => r.height > 0)
+        if (!num || !rs.length) continue
+        const ult = rs.reduce((a, b) => (b.top > a.top + 2 ? b : a))
+        const e = estiloDe(el), { f } = await fonte(e.fam, e.b, e.i)
+        const size = e.px * PT
+        const d = ponto(el.getBoundingClientRect().right, ult.top + baseDe(e), qual((ult.top + ult.bottom) / 2 - cy))
+        d.p.drawText(num, { x: d.x - f.widthOfTextAtSize(num, size), y: d.y, size, font: f, color: preto })
+      }
       // separadores de cena, imagens e bordas de tabela
       // ornamento da abertura: o mesmo desenho da tela, em vetor
       const ornamento = (id: string, r: { left: number; top: number; width: number }, yMeio: number) => {
@@ -227,14 +244,22 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
   if (!paginas.length) pagina(0)
 
   const { f: fnum } = await fonte(pg.fonte, false, false)
+  const fcab = pg.cabecalho.ativo ? (await fonte(pg.fonte, false, true)).f : fnum
   paginas.forEach((p, idx) => {
-    const s = numeroDe(idx + 1, pg)
-    if (s) {
-      const size = 9, larg = fnum.widthOfTextAtSize(s, size)
-      const x0 = off + g.esq * PT, x1 = W - off - g.dir * PT
-      const x = pg.num.alinha === 'esq' ? x0 : pg.num.alinha === 'dir' ? x1 - larg : (x0 + x1 - larg) / 2
-      const y = pg.num.onde === 'rodape' ? off + (g.inf * PT) / 2 - size * 0.35 : H - off - (g.sup * PT) / 2 - size * 0.35
-      p.drawText(s, { x, y, size, font: fnum, color: preto })
+    const trecho = naPagina(medida, idx + 1).at(-1)
+    const m = trecho ? margemDe(livro, pg, livro.capitulos[trecho.i], medida.caps[trecho.i].pagina, trecho.k) : null
+    const mg = margensDe(idx + 1, pg)
+    const x0 = off + mg.esq * MM, x1 = W - off - mg.dir * MM
+    const alto = H - off - (g.sup * PT) / 2, baixo = off + (g.inf * PT) / 2
+    if (m?.numero) {
+      const size = 9, larg = fnum.widthOfTextAtSize(m.numero, size)
+      const x = m.lado === 'esq' ? x0 : m.lado === 'dir' ? x1 - larg : (x0 + x1 - larg) / 2
+      p.drawText(m.numero, { x, y: (pg.num.onde === 'rodape' ? baixo : alto) - size * 0.35, size, font: fnum, color: preto })
+    }
+    if (m?.cabeca) {
+      const size = 8.5, tem = new Set(fcab.getCharacterSet())
+      const t = [...m.cabeca].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : '?')).join('')
+      p.drawText(t, { x: (x0 + x1 - fcab.widthOfTextAtSize(t, size)) / 2, y: alto - size * 0.35, size, font: fcab, color: preto })
     }
     if (sangria) {
       const c = 3.5 * MM
@@ -243,5 +268,5 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
       for (const yy of [off, H - off]) { marca(0, yy, c, yy); marca(W, yy, W - c, yy) }
     }
   })
-  return { bytes: await pdf.save(), paginas: pdf.getPageCount() }
+  return { bytes: await pdf.save(), paginas: pdf.getPageCount(), substituidas: [...substituidas] }
 }

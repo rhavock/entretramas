@@ -42,6 +42,26 @@ export interface Capitulo {
   avulsa?: boolean
   /** posição do título deste capítulo no DOCX original, quando o livro foi importado */
   o?: number
+  /** peça pronta do livro (folha de rosto, sumário, agradecimentos…): uma página avulsa com papel conhecido */
+  peca?: Peca
+}
+
+export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor'
+/** o que vai escrito no cabeçalho corrente de uma página */
+export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
+export type ModeloMiolo = 'romance' | 'contos' | 'naoficcao'
+export type DestinoMiolo = 'impresso' | 'digital' | 'ambos'
+
+/** Uma diagramação guardada: só o layout. O texto do manuscrito não é copiado nem alterado. */
+export interface VersaoDiagrama {
+  id: string
+  nome: string
+  criadaEm: number
+  pagina: Pagina
+  modelo?: ModeloMiolo
+  destino: DestinoMiolo
+  /** páginas do miolo quando a versão foi guardada */
+  paginas: number
 }
 
 /** Página do livro e tipografia padrão do manuscrito. */
@@ -65,6 +85,14 @@ export interface Pagina {
   depois: number
   /** cada capítulo começa em uma página nova */
   capNova: boolean
+  /** margens espelhadas: "esq" passa a ser a margem interna (medianiz) e "dir" a externa */
+  espelhadas: boolean
+  /** capítulos abrem sempre em página ímpar (à direita); a página par anterior fica em branco */
+  impar: boolean
+  /** evita linha sozinha no pé (órfã) ou no alto (viúva) de uma página */
+  viuvas: boolean
+  /** cabeçalho corrente: um texto nas páginas pares e outro nas ímpares */
+  cabecalho: { ativo: boolean; par: TextoCabecalho; impar: TextoCabecalho }
   /** como cada capítulo abre */
   abertura: {
     /** o título fica no alto da página ou desce para perto de um terço dela */
@@ -79,13 +107,16 @@ export interface Pagina {
   num: {
     ativa: boolean
     onde: 'cabecalho' | 'rodape'
-    alinha: 'esq' | 'centro' | 'dir'
+    /** 'fora' = na margem externa: à direita nas páginas ímpares, à esquerda nas pares */
+    alinha: 'esq' | 'centro' | 'dir' | 'fora'
     /** número mostrado na primeira página contada */
     inicio: number
     /** quantas páginas iniciais (capa, dedicatória…) ficam sem número */
     ocultas: number
     /** as páginas sem número entram na contagem */
     contar: boolean
+    /** as páginas iniciais levam algarismos romanos (i, ii, iii…) em vez de ficarem sem número */
+    romanos: boolean
   }
 }
 
@@ -226,6 +257,9 @@ export interface Livro {
   capaVersoes?: VersaoCapa[]
   /** versão oficial por formato de publicação */
   capaOficial?: { impressa?: string; digital?: string }
+  /** diagramações guardadas e as escolhas da tela Diagramar */
+  diagramas?: VersaoDiagrama[]
+  diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado' }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]
