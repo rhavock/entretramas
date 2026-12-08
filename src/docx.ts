@@ -333,7 +333,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   // Capítulos: cada Título 1 com texto abre um. Antes do primeiro, cada página do Word (capa, dedicatória…)
   // vira uma página avulsa. Sem Título 1 no arquivo, cada quebra de página abre um capítulo.
   const temH1 = blocos.some(b => b.nivel === 1 && b.texto)
-  interface Parte { titulo: string; itens: Item[]; avulsa: boolean; o?: number }
+  interface Parte { titulo: string; itens: Item[]; avulsa: boolean; o?: number; /** letras de texto já postas nesta parte */ chars: number; /** o título foi dado pelo app ("Capítulo N") */ auto?: boolean; /** a linha que virou título, caso a parte se revele a capa */ cabeca?: Item }
   const partes: Parte[] = []
   let atual = null as Parte | null
   let antesDoH1 = temH1, vazios = 0
@@ -342,25 +342,36 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     const cheio = !!b.texto || b.imagens.length > 0
     if (!cheio && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) atual.itens.push({ tipo: 'vazio', o: b.o }); continue }
     // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
-    const quebraAntes = b.quebraAntes || vazios >= 5
+    // ...menos na página de abertura: ali as linhas em branco só afastam o título do nome e dos contatos do autor, que ficam na mesma página
+    const naCapa = !!atual && atual === partes[0] && atual.chars < 300
+    const quebraAntes = b.quebraAntes || (vazios >= 5 && !naCapa)
     vazios = 0
-    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false, o: b.o }; partes.push(atual); antesDoH1 = false } continue }
+    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false, o: b.o, chars: 0 }; partes.push(atual); antesDoH1 = false } continue }
     const porPagina = antesDoH1 || !temH1
     if (quebraAntes && atual && temConteudo(atual)) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true, o: b.o }) }
     if (cheio) {
       if (!atual) {
         const curto = !!b.texto && b.texto.length < 80
-        atual = { titulo: antesDoH1 ? (curto ? b.texto : 'Abertura') : `Capítulo ${partes.length + 1}`, itens: [], avulsa: antesDoH1 }
+        atual = { titulo: antesDoH1 ? (curto ? b.texto : 'Abertura') : `Capítulo ${partes.length + 1}`, itens: [], avulsa: antesDoH1, chars: 0, auto: !antesDoH1 }
         partes.push(atual)
         // sem Título 1: uma primeira linha curta e destacada é o título do capítulo
-        if (!temH1 && curto && (b.nivel || b.titulo || b.jc === 'center' || b.trechos.every(t => t.b || !t.t.trim()))) { atual.titulo = b.texto; atual.o = b.o; continue }
+        if (!temH1 && curto && (b.nivel || b.titulo || b.jc === 'center' || b.trechos.every(t => t.b || !t.t.trim()))) { atual.titulo = b.texto; atual.o = b.o; atual.auto = false; atual.cabeca = item(b); atual.chars += b.texto.length; continue }
       }
       atual.itens.push(item(b))
+      atual.chars += b.texto.length
     }
     if (b.quebraDepois && atual) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true, o: b.o }) }
   }
+  // Sem Título 1: uma primeira página só com meia dúzia de linhas (título do livro, autor, contatos) é a capa, não um capítulo
+  if (!temH1 && partes.length > 1 && partes[0].chars < 400) {
+    const capa = partes[0]
+    if (capa.cabeca) capa.itens.unshift(capa.cabeca)
+    capa.avulsa = true; capa.titulo = 'Capa'; capa.auto = false; delete capa.o
+    let n = 0
+    for (const p of partes.slice(1)) { n++; if (p.auto) p.titulo = `Capítulo ${n}` }
+  }
   // a primeira página avulsa, quando só traz o título do livro, é a capa
-  if (partes[0]?.avulsa && partes[0].itens.filter(i => i.tipo !== 'vazio').length <= 3) partes[0].titulo = 'Capa'
+  if (partes[0]?.avulsa && (partes[0].itens.filter(i => i.tipo !== 'vazio').length <= 3 || partes[0].chars < 400)) partes[0].titulo = 'Capa'
 
   const prontas = partes.map(p => ({ ...p, itens: limpar(p.itens) })).filter(p => !p.avulsa || p.itens.length)
   if (!prontas.length) throw new Error('O arquivo não contém texto para importar.')
