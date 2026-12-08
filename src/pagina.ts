@@ -16,6 +16,10 @@ export const ORNAMENTOS: Record<string, { nome: string; d: string }> = {
   losango: { nome: 'Losango com fios', d: 'M18 7.5H50V8.5H18Z M70 7.5H102V8.5H70Z M60 2L66 8L60 14L54 8Z' },
   tres: { nome: 'Três losangos', d: 'M60 3L65 8L60 13L55 8Z M40 5L43 8L40 11L37 8Z M80 5L83 8L80 11L77 8Z' },
   fio: { nome: 'Fio', d: 'M30 7.5H90V8.5H30Z' },
+  duplo: { nome: 'Fio duplo', d: 'M30 5.5H90V6.5H30Z M30 9.5H90V10.5H30Z' },
+  estrela: { nome: 'Estrela com fios', d: 'M18 7.5H48V8.5H18Z M72 7.5H102V8.5H72Z M60 1L61.82 6.09L67.23 6.25L62.95 9.56L64.47 14.75L60 11.7L55.53 14.75L57.05 9.56L52.77 6.25L58.18 6.09Z' },
+  estrelas: { nome: 'Três estrelas', d: 'M40 3.9L41.11 6.97L44.37 7.08L41.79 9.08L42.7 12.22L40 10.39L37.3 12.22L38.21 9.08L35.63 7.08L38.89 6.97Z M60 1.9L61.59 6.31L66.28 6.46L62.57 9.34L63.88 13.84L60 11.21L56.12 13.84L57.43 9.34L53.72 6.46L58.41 6.31Z M80 3.9L81.11 6.97L84.37 7.08L81.79 9.08L82.7 12.22L80 10.39L77.3 12.22L78.21 9.08L75.63 7.08L78.89 6.97Z' },
+  brilho: { nome: 'Brilho', d: 'M24 7.5H50V8.5H24Z M70 7.5H96V8.5H70Z M60 1L62 6L67 8L62 10L60 15L58 10L53 8L58 6Z' },
 }
 export const ORN_W = 120, ORN_H = 16
 const ornUrl = (id: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}"><path d="${ORNAMENTOS[id].d}"/></svg>`)}")`

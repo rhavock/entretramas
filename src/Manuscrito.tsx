@@ -255,6 +255,23 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   return <>{ferramentas}<EditorContent editor={editor} className="texto" /></>
 }
 
+const desenhoEmblema = (id: string) => <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H} aria-hidden="true"><path d={ORNAMENTOS[id].d} fill="currentColor" /></svg>
+
+/** Emblemas disponíveis para a abertura dos capítulos, mostrados como são, mais a opção de não usar nenhum. */
+function EscolhaEmblema({ valor, aoEscolher }: { valor: string; aoEscolher(v: string): void }) {
+  const atual = ORNAMENTOS[valor] ? valor : 'nenhum'
+  return (
+    <div className="emblemas" role="radiogroup" aria-label="Emblema sob o título do capítulo">
+      {[...Object.keys(ORNAMENTOS), 'nenhum'].map(k => (
+        <button key={k} type="button" role="radio" aria-checked={atual === k} className={atual === k ? 'ativo' : ''} onClick={() => aoEscolher(k)}>
+          <span className="desenho">{k === 'nenhum' ? '' : desenhoEmblema(k)}</span>
+          <small>{k === 'nenhum' ? 'Sem emblema' : ORNAMENTOS[k].nome}</small>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const pg = paginaDe(livro)
@@ -309,14 +326,13 @@ function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
           <label>Posição do título
             <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
           </label>
-          <label>Ornamento sob o título
-            <select value={ORNAMENTOS[pg.abertura.ornamento] ? pg.abertura.ornamento : 'nenhum'} onChange={e => mudar({ abertura: { ...pg.abertura, ornamento: e.target.value } })}>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}<option value="nenhum">Nenhum</option></select>
-          </label>
           <label>Separador de cena
             <select value={ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
           </label>
         </div>
         <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
+        <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
+        <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => mudar({ abertura: { ...pg.abertura, ornamento: v } })} />
         <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
         <h4>Numeração das páginas</h4>
         <label className="check"><input type="checkbox" checked={pg.num.ativa} onChange={e => mudarNum({ ativa: e.target.checked })} /> Numerar as páginas</label>
@@ -347,13 +363,13 @@ function ConfigPagina({ livro, onClose }: { livro: Livro; onClose(): void }) {
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
   /** altura que a folha em branco deste capítulo ocupava: a folha a mantém enquanto as páginas são desenhadas, para o resto do livro não sair do lugar */
   reserva: number
-  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean
+  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -375,7 +391,11 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         <div className="cabeca-cap" style={{ height: cabecaDe(pg), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
           <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
-          <div className="ornamento" aria-hidden="true">{ORNAMENTOS[pg.abertura.ornamento] && <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H}><path d={ORNAMENTOS[pg.abertura.ornamento].d} fill="currentColor" /></svg>}</div>
+          <div className="ornamento">
+            {editavel
+              ? <button className={'trocar-emblema' + (ORNAMENTOS[pg.abertura.ornamento] ? '' : ' vazio')} onClick={aoEmblema} title="Trocar ou tirar o emblema dos capítulos" aria-label="Trocar ou tirar o emblema dos capítulos">{ORNAMENTOS[pg.abertura.ornamento] ? desenhoEmblema(pg.abertura.ornamento) : '+ emblema'}</button>
+              : ORNAMENTOS[pg.abertura.ornamento] && desenhoEmblema(pg.abertura.ornamento)}
+          </div>
         </div>
       )}
       <Editor key={cap.id + ':' + rev} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
@@ -399,6 +419,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const [zoom, setZoom] = useState(() => { const w = window.innerWidth; return w < 480 ? 0.5 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
+  const [emblema, setEmblema] = useState(false)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   const [medida, setMedida] = useState<{ caps: MedidaCap[]; total: number } | null>(null)
@@ -617,7 +638,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
             )}
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev}
-                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} />
+                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
@@ -659,6 +680,13 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
             </div>
           </div>
           <div className="rodape"><button className="link" onClick={() => abrirFicha(ficha.id)} title="Sai do manuscrito e abre a ficha na aba Universo, para editar">Editar no Universo →</button><button className="primario" onClick={() => setFichaAberta(null)}>Fechar</button></div>
+        </Modal>
+      )}
+      {emblema && (
+        <Modal titulo="Emblema dos capítulos" onClose={() => setEmblema(false)}>
+          <p className="dica">O emblema aparece sob o título de todos os capítulos, na tela e no PDF. Escolha um desenho ou fique sem nenhum.</p>
+          <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => editarLivro(livro.id, l => { const p = paginaDe(l); l.pagina = { ...p, abertura: { ...p.abertura, ornamento: v } } })} />
+          <div className="rodape"><button className="primario" onClick={() => setEmblema(false)}>Pronto</button></div>
         </Modal>
       )}
       {config && <ConfigPagina livro={livro} onClose={() => setConfigAberta(false)} />}
