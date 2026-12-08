@@ -9,21 +9,26 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
 // Os melhores aparecem duas vezes: a sobrecarga costuma passar em segundos, e vale insistir antes de cair para o modelo leve.
 const TEXTO = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest']
 const IMAGEM = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
+// Revisão de um capítulo: resposta curta, o autor está olhando para a tela. Menos tentativas, prazo curto e o modelo leve (rápido e estável) como rede.
+const REVISAO = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']
 const MAX_TEXTO = 900_000 // caracteres; um romance de 120 mil palavras tem perto de 750 mil
 
 class Falha extends Error { constructor(public status: number, msg: string) { super(msg) } }
 interface Parte { text?: string; inlineData?: { mimeType: string; data: string } }
 
-async function gerar(chave: string, modelos: string[], corpo: unknown): Promise<{ partes: Parte[]; modelo: string; fim: string }> {
+// No nível gratuito, um modelo às vezes fica minutos sem responder. Cada tentativa tem um prazo (`limite`): se estourar,
+// a vez passa para o próximo modelo da lista, em vez de deixar o autor esperando.
+async function gerar(chave: string, modelos: string[], corpo: unknown, limite = 180_000): Promise<{ partes: Parte[]; modelo: string; fim: string }> {
   let ultima = new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
   for (const [i, modelo] of modelos.entries()) {
     if (modelos.indexOf(modelo) < i) await new Promise(ok => setTimeout(ok, 4000))
     let r: Response
     try {
-      r = await fetch(API + modelo + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      r = await fetch(API + modelo + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(limite) })
     } catch { continue }
     if (r.ok) {
-      const j = (await r.json()) as { candidates?: { content?: { parts?: Parte[] }; finishReason?: string }[] }
+      const j = (await r.json().catch(() => null)) as { candidates?: { content?: { parts?: Parte[] }; finishReason?: string }[] } | null
+      if (!j) continue // o prazo estourou no meio da resposta
       const c = j.candidates?.[0]
       if (c?.content?.parts?.length) return { partes: c.content.parts, modelo, fim: c.finishReason ?? '' }
       ultima = new Falha(422, 'A Strella não pôde responder a este pedido.')
@@ -69,11 +74,11 @@ export async function extrair(chave: string, titulo: string, texto: string) {
 
 /** Revisão de um capítulo: devolve trechos e correções; quem aplica (ou não) é o autor, no editor. */
 export async function revisar(chave: string, texto: string) {
-  const r = await gerar(chave, TEXTO, {
+  const r = await gerar(chave, REVISAO, {
     systemInstruction: { parts: [{ text: SISTEMA_REVISAO }] },
     contents: [{ role: 'user', parts: [{ text: `<capitulo>\n${texto}\n</capitulo>\n\nRevise este capítulo.` }] }],
     generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(Revisao) },
-  })
+  }, 40_000)
   const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
   try {
     return { ...Revisao.parse(JSON.parse(bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1))), modelo: r.modelo }
@@ -100,7 +105,7 @@ export async function imagem(chave: string, prompt: string, alto: boolean): Prom
     systemInstruction: { parts: [{ text: `Você é uma ilustradora. Desenhe em SVG a cena pedida, como uma ilustração editorial caprichada: formas bem construídas, luz e sombra com gradientes, fundo coerente com o assunto. Responda só com o código, começando em <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"> e terminando em </svg>. Não use texto, <script>, <foreignObject>, <image>, eventos nem endereços externos.` }] },
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: { temperature: 0.7, maxOutputTokens: 16000 },
-  })
+  }, 75_000)
   const bruto = r.partes.map(p => p.text ?? '').join('')
   const svg = bruto.slice(bruto.indexOf('<svg'), bruto.lastIndexOf('</svg>') + 6)
   if (!svg.startsWith('<svg') || /<script|<foreignObject|<image|<iframe|\son\w+\s*=|javascript:|https?:\/\/(?!www\.w3\.org)/i.test(svg)) throw new Falha(502, 'A ilustração veio fora do formato. Tente de novo.')
