@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import logo from './logo.png'
 import { useApp } from './store'
 import { conferirConvite } from './extracao'
 
@@ -23,7 +24,7 @@ export default function Convite() {
 
   return (
     <div className="app">
-      <header className="topo"><span className="marca"><span className="florao">❦</span> EntreTramas</span></header>
+      <header className="topo"><span className="marca"><img src={logo} alt="EntreTramas" /></span></header>
       <main>
         <section className="pagina convite">
           <h1>Teste fechado</h1>

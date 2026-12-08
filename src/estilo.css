@@ -431,3 +431,102 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .diag-opcoes button, .diag-opcoes button.ativo, .diag-opcoes button:hover { color: var(--texto); }
 .config-pagina .grade.quatro { align-items: end; }
+
+/* ================= Vidro: painéis translúcidos sobre um fundo de luz suave, nas cores da marca (verde-pena e ouro) ================= */
+:root {
+  --vinho: #1d4a35; --vinho-escuro: #133424; --ouro: #a8873f; --ouro-claro: #dcc48e; --tinta: #1c2a22; --texto: #1f2a24;
+  --fundo: #f6f1e6; --mesa: #e9e4d6;
+  --vidro: rgba(255, 253, 247, .56); --vidro-forte: rgba(255, 253, 247, .8); --vidro-borda: rgba(255, 255, 255, .75);
+  --vidro-sombra: 0 1px 0 rgba(255,255,255,.6) inset, 0 10px 30px -14px rgba(28, 42, 34, .35);
+  --desfoque: blur(18px) saturate(1.25); --raio: 14px; --raio-p: 9px;
+}
+[data-skin=nevoa] { --tinta: #1f2a35; --texto: #1f2a35; --vidro: rgba(250, 252, 254, .56); --vidro-forte: rgba(250, 252, 254, .82); }
+[data-skin=bosque] { --tinta: #243020; --texto: #243020; }
+[data-skin=rosa] { --tinta: #33232a; --texto: #33232a; --vidro: rgba(255, 250, 249, .56); --vidro-forte: rgba(255, 250, 249, .82); }
+html {
+  background:
+    radial-gradient(1100px 720px at 6% -12%, color-mix(in srgb, var(--vinho) 34%, transparent), transparent 62%),
+    radial-gradient(900px 640px at 102% -4%, color-mix(in srgb, var(--ouro) 42%, transparent), transparent 60%),
+    radial-gradient(1000px 800px at 88% 112%, color-mix(in srgb, var(--vinho) 26%, transparent), transparent 60%),
+    radial-gradient(820px 620px at -4% 104%, color-mix(in srgb, var(--ouro-claro) 70%, transparent), transparent 62%),
+    var(--fundo);
+  background-attachment: fixed;
+}
+body { background-color: transparent; }
+h3 { color: var(--vinho); }
+
+/* controles */
+button { border-radius: var(--raio-p); border-color: color-mix(in srgb, var(--borda-forte) 80%, transparent); }
+button:hover:not(:disabled) { background: rgba(255,255,255,.5); border-color: color-mix(in srgb, var(--vinho) 45%, transparent); }
+button.primario { background: linear-gradient(180deg, color-mix(in srgb, var(--vinho) 88%, #fff), var(--vinho)); border-color: var(--vinho); box-shadow: 0 1px 0 rgba(255,255,255,.25) inset, 0 6px 14px -8px var(--vinho); }
+button.primario:hover:not(:disabled) { background: var(--vinho-escuro); }
+button.ativo, button.ativo:hover:not(:disabled) { background: var(--vinho); border-color: var(--vinho); color: #fbf7ea; }
+button.ia { border-radius: 999px; background: rgba(251, 243, 223, .75); }
+button.link, button.icone { border-radius: 4px; }
+input, select, textarea { border-radius: var(--raio-p); background: rgba(255,255,255,.62); border-color: color-mix(in srgb, var(--borda-forte) 70%, transparent); }
+input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
+.aviso { border-radius: var(--raio-p); background: rgba(251, 241, 216, .8); backdrop-filter: var(--desfoque); }
+.etiqueta { border-radius: 999px; }
+
+/* cabeçalho: uma barra de vidro flutuante, com a logomarca */
+.app { background: none; }
+.topo { position: relative; z-index: 30; margin: 12px 16px 0; padding: 8px 20px; gap: 22px; border-radius: 18px; color: var(--texto);
+  background: var(--vidro-forte); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); border-bottom: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); }
+.topo button { color: color-mix(in srgb, var(--texto) 72%, transparent); }
+.topo button:hover:not(:disabled) { color: var(--vinho); background: none; }
+.topo .marca { display: flex; align-items: center; padding: 0; } .topo .marca img { height: 40px; width: auto; display: block; }
+.topo nav { gap: 4px; }
+.topo nav button { border: 0; border-radius: 999px; padding: 7px 14px; letter-spacing: .12em; }
+.topo nav button:hover:not(:disabled) { background: rgba(255,255,255,.6); }
+.topo nav .ativo, .topo nav .ativo:hover:not(:disabled) { background: var(--vinho); color: #fbf7ea; border: 0; }
+.topo .selo { border: 1px solid color-mix(in srgb, var(--ouro) 60%, transparent); border-radius: 999px; color: color-mix(in srgb, var(--ouro) 60%, #2a2416); background: rgba(255,255,255,.45); }
+.topo .selo:hover:not(:disabled) { background: rgba(255,255,255,.75); }
+.topo .selo.expirado { background: #7a2f28; color: #f6dcd2; border-color: #7a2f28; }
+.topo button:focus-visible { outline-color: var(--ouro); }
+.ambiente-caixa { border-radius: var(--raio); border: 1px solid var(--vidro-borda); border-top: 1px solid var(--vidro-borda); background: rgba(255, 253, 247, .94); backdrop-filter: var(--desfoque); box-shadow: 0 24px 50px -18px rgba(28,42,34,.45); }
+.versao { background: none; border-top: 0; padding: 4px 30px 6px; }
+
+/* janelas */
+.veu { background: rgba(24, 34, 28, .38); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+.modal { border-radius: 18px; border: 1px solid var(--vidro-borda); border-top: 1px solid var(--vidro-borda); background: rgba(255, 253, 247, .93); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 30px 70px -20px rgba(20, 30, 24, .55); overflow: hidden; }
+.modal header { border-bottom: 1px solid color-mix(in srgb, var(--ouro) 35%, transparent); margin-bottom: 8px; }
+
+/* oficina: barra do livro e painéis laterais em vidro; a mesa de trabalho é uma bandeja */
+.barra-livro { margin: 10px 16px 0; padding: 6px 16px; border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); position: relative; z-index: 4; }
+.abas button { border-radius: 999px; border: 0; padding: 7px 13px; }
+.abas button:hover:not(:disabled) { background: rgba(255,255,255,.6); }
+.abas button.ativo, .abas button.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--vinho) 12%, transparent); color: var(--vinho); border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vinho) 35%, transparent); }
+.manuscrito, .universo { gap: 12px; padding: 12px 16px 10px; }
+.capitulos, .lateral { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.capitulos li { border-left: 0; border-radius: var(--raio-p); } .capitulos li.ativo { background: color-mix(in srgb, var(--vinho) 11%, rgba(255,255,255,.5)); box-shadow: inset 3px 0 0 var(--vinho); }
+.capitulos li:hover:not(.ativo) { background: rgba(255,255,255,.45); } .capitulos .nome:hover:not(:disabled) { background: none; border: 0; }
+.mesa { border-radius: var(--raio); border: 1px solid var(--vidro-borda); box-shadow: 0 0 0 1px rgba(28,42,34,.05), 0 12px 30px -18px rgba(28,42,34,.4); }
+.barra-topo { background: color-mix(in srgb, var(--mesa) 82%, transparent); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border-bottom-color: rgba(255,255,255,.6); box-shadow: 0 8px 14px -12px rgba(28,42,34,.4); }
+.status button { border-radius: 999px; background: rgba(255,255,255,.4); } .status button.primario { background: var(--vinho); } .status button.ativo { background: var(--vinho); }
+.status .paginas input, .barra-formato select, .barra-formato input { border-radius: 6px; }
+.barra-formato button { border-radius: 6px; } .barra-formato button.ativo { color: #fbf7ea; }
+.foco .mesa { border-color: #3a2f28; box-shadow: none; } .foco.oficina .manuscrito { padding: 0; } .foco .mesa { border-radius: 0; border: 0; }
+.foco .barra-topo { background: #1d1714; backdrop-filter: none; box-shadow: none; }
+.folha, .pagina-branca { border-radius: 2px; }
+
+/* blocos, cartões e listas das outras telas */
+.bloco, .cartao { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.cartao { border-top: 1px solid var(--vidro-borda); position: relative; overflow: hidden; } .cartao::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--vinho); opacity: .8; }
+.cartao.virada::before { background: var(--ouro); }
+.cabecalho { border-bottom-color: color-mix(in srgb, var(--ouro) 45%, transparent); }
+.progresso { border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.6); } .progresso i { border-radius: 999px; background: linear-gradient(90deg, var(--ouro), var(--ouro-claro)); }
+.livro .capa { border-radius: 3px 8px 8px 3px; }
+.diag-opcoes button, .diag-versoes li, .diag-achados li, .emblemas button { border-radius: var(--raio-p); }
+.diag-opcoes button { background: rgba(255,255,255,.55); } .diag-opcoes button.ativo { background: color-mix(in srgb, var(--vinho) 10%, rgba(255,255,255,.6)); }
+.diag-abas button:first-child { border-radius: var(--raio-p) 0 0 var(--raio-p); } .diag-abas button:last-child { border-radius: 0 var(--raio-p) var(--raio-p) 0; }
+.diag-grupo button:first-child { border-radius: var(--raio-p) 0 0 var(--raio-p); } .diag-grupo button:last-child { border-radius: 0 var(--raio-p) var(--raio-p) 0; }
+.diag-mesa { border-radius: var(--raio); }
+.capa-convite { display: block; margin: 0 auto 18px; height: 72px; width: auto; }
+
+@media (max-width: 1000px) {
+  .topo { margin: 8px 8px 0; padding: 8px 12px; border-radius: 14px; } .topo .marca img { height: 32px; } .topo .marca { flex: 1; }
+  .barra-livro { margin: 8px 8px 0; } .manuscrito, .universo { padding: 8px; gap: 8px; }
+}
+@media (prefers-reduced-transparency: reduce) { :root { --vidro: rgba(255,253,247,.96); --vidro-forte: rgba(255,253,247,.98); --desfoque: none; } }
+.titulo-livro { flex-shrink: 0; max-width: 42vw; }
+.topo { z-index: 45; }

@@ -9,6 +9,7 @@ import Ambiente from './Ambiente'
 import { Dialogos } from './ui'
 import Convite from './Convite'
 import { EXIGE_CONVITE } from './extracao'
+import logo from './logo.png'
 
 export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
 
@@ -43,7 +44,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topo">
-        <button className="marca" onClick={() => setTela({ nome: 'biblioteca' })}><span className="florao">❦</span> EntreTramas</button>
+        <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="EntreTramas" /></button>
         <nav>
           <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} aria-current={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>

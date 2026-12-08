@@ -3,7 +3,7 @@ import { useApp } from './store'
 import { completo } from './planos'
 
 export const SKINS = [
-  { id: 'pergaminho', nome: 'Pergaminho', basica: true, cores: ['#f5efe3', '#6e2a34', '#a8843f'] },
+  { id: 'pergaminho', nome: 'Pena e ouro', basica: true, cores: ['#f6f1e6', '#1d4a35', '#a8873f'] },
   { id: 'nevoa', nome: 'Névoa', basica: true, cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'] },
   { id: 'bosque', nome: 'Bosque', basica: false, cores: ['#eef1e6', '#3d5a34', '#8a8f3f'] },
   { id: 'rosa', nome: 'Rosa antigo', basica: false, cores: ['#f6ecea', '#8a3d56', '#b08968'] },

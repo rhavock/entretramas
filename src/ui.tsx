@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { carregarImagem } from './store'
 
 const FOCAVEIS = 'button:not(:disabled), [href], input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
@@ -28,7 +29,8 @@ export function Modal({ titulo, onClose, children, largo }: { titulo: string; on
     document.addEventListener('keydown', tecla, true)
     return () => { document.removeEventListener('keydown', tecla, true); antes?.focus?.() }
   }, [])
-  return (
+  // a janela é desenhada direto no corpo da página: fica acima de tudo, não importa de que painel tenha sido aberta
+  return createPortal(
     <div className="veu" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={'modal' + (largo ? ' largo' : '')} role="dialog" aria-modal="true" aria-label={titulo} tabIndex={-1} ref={caixa}>
         <header>
@@ -37,8 +39,7 @@ export function Modal({ titulo, onClose, children, largo }: { titulo: string; on
         </header>
         <div className="modal-corpo">{children}</div>
       </div>
-    </div>
-  )
+    </div>, document.body)
 }
 
 // ---------- Confirmações e avisos: sempre na janela do app, nunca na caixa do navegador ----------
