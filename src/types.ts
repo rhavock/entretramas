@@ -165,6 +165,10 @@ export interface Livro {
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]
+  /** cronograma Norte: prazo (aaaa-mm-dd) e dias da semana em que o autor escreve (0 = domingo) */
+  norte?: { prazo: string; dias: number[] }
+  /** diário de escrita: por dia (aaaa-mm-dd), total de palavras do livro no começo e no fim do dia */
+  diario?: Record<string, [number, number]>
   /** nome do DOCX de origem; o arquivo fica guardado à parte, intacto */
   docx?: string
 }
@@ -208,4 +212,7 @@ export interface Config {
   iaAutorizada: boolean
   /** o autor já autorizou o envio de capítulos à Strella para revisão */
   revisaoAutorizada: boolean
+  /** aparência: cores da oficina e papel de parede */
+  skin: string
+  fundo: string
 }

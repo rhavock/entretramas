@@ -5,6 +5,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
+import Ambiente from './Ambiente'
 
 export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
 
@@ -27,6 +28,7 @@ export default function App() {
           <button className={tela.nome === 'portal' ? 'ativo' : ''} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
           <button className={tela.nome === 'conta' ? 'ativo' : ''} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
         </nav>
+        <Ambiente />
         <button className={'selo ' + ac.tipo} onClick={() => setTela({ nome: 'conta' })} title="Ver assinatura">
           {rotulo}{ac.tipo !== 'expirado' && <> · {cr.saldo} {cr.saldo === 1 ? 'crédito' : 'créditos'} de imagem</>}
         </button>

@@ -5,6 +5,7 @@ import { capaDe, capaJpeg, capaPdf, DESTINOS, FONTES_CAPA, LOMBADA_MINIMA, medid
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
+import Livro3D from './Livro3D'
 
 const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: casas })
 
@@ -29,6 +30,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   const [vista, setVista] = useState<'frente' | 'aberta'>('aberta')
   const [previa, setPrevia] = useState('')
   const [msg, setMsg] = useState('')
+  const [em3d, setEm3d] = useState(false)
   const [arteLarg, setArteLarg] = useState(0)
   const arquivo = useRef<HTMLInputElement>(null)
   const mudar = (p: Partial<TCapa>) => editarLivro(livro.id, l => { l.capa = { ...capaDe(l), ...p } })
@@ -155,11 +157,13 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           <div className="capa-modelos">
             <button className={vista === 'aberta' ? 'ativo' : ''} onClick={() => setVista('aberta')}>Capa aberta</button>
             <button className={vista === 'frente' ? 'ativo' : ''} onClick={() => setVista('frente')}>Só a capa</button>
+            <button disabled={!paginas} onClick={() => setEm3d(true)} title="Ver o livro fechado, com capa, lombada e contracapa">Ver em 3D</button>
           </div>
           {vista === 'aberta' && <span className="dica"><i className="guia corte" /> corte <i className="guia dobra" /> dobras da lombada · a área de fora é a sangria</span>}
         </div>
         {previa ? <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta: contracapa, lombada e capa' : 'Prévia da capa'} /> : <p className="dica">Desenhando a capa…</p>}
         {msg && <div className="aviso">{msg}</div>}
+        {em3d && <Livro3D livro={livro} paginas={paginas} onClose={() => setEm3d(false)} />}
         <div className="capa-saidas">
           <button className="primario" disabled={!editavel || !paginas} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica'); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${num(r.largura)} × ${num(r.altura)} mm com sangria, lombada de ${num(r.m.lombada)} mm, 300 dpi.` })}>PDF para gráfica</button>
           <button disabled={!editavel || !paginas} onClick={() => rodar('a capa para o KDP', async () => { const r = await capaPdf(livro, paginas, 'kdp'); baixar(r.blob, `${nome}_capa_kdp.pdf`); return `Capa para o KDP gerada: ${num(r.largura, 2)} × ${num(r.altura, 2)} mm, lombada de ${num(r.m.lombada)} mm.` })}>PDF para Amazon KDP</button>

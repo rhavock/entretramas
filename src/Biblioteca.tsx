@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { palavrasLivro, salvarDocx, useApp } from './store'
 import { PAGINA_PADRAO } from './pagina'
 import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
-import { lerBackup } from './exportar'
+import { abrirBackupTotal, gerarBackupTotal, lerBackup } from './exportar'
 import { importarDocx } from './docx'
-import { Modal } from './ui'
+import { baixar, Modal } from './ui'
+import { diaDe, useApp as estado } from './store'
 import { capaMiniatura } from './capa'
 import type { Livro } from './types'
 import type { Tela } from './App'
@@ -55,7 +56,14 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   }
   async function aoRestaurar(f?: File) {
     if (!f) return
-    try { inserirLivro(await lerBackup(f)); setMsg('Backup restaurado.') } catch (e) { setMsg((e as Error).message) }
+    try {
+      if (!/\.zip$/i.test(f.name)) { inserirLivro(await lerBackup(f)); return setMsg('Backup restaurado.') }
+      // backup da estante inteira: restaura livro a livro, até onde o plano comporta
+      const arquivos = await abrirBackupTotal(f)
+      let n = 0
+      for (const a of arquivos) { if (!podeCriarLivro(estado.getState().sub, estado.getState().livros)) break; inserirLivro(await lerBackup(a)); n++ }
+      setMsg(`${n} de ${arquivos.length} ${arquivos.length === 1 ? 'livro restaurado' : 'livros restaurados'}.${n < arquivos.length ? ' Os demais não couberam no limite de livros do seu plano.' : ''}`)
+    } catch (e) { setMsg((e as Error).message) }
   }
 
   const alvo = livros.find(l => l.id === excluir)
@@ -70,8 +78,9 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
           <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
           <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
+          {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
-          <input ref={backup} type="file" accept=".json,.autor" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
+          <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
         </div>
       </div>
       {msg && <div className="aviso">{msg}</div>}

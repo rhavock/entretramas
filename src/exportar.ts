@@ -6,6 +6,7 @@ import { nomeFonte, numeroCap, paginaDe } from './pagina'
 import { docxSobreOriginal } from './docxSaida'
 import type { Original } from './docx'
 import { capaJpeg } from './capa'
+import { arquivoSeguro } from './ui'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; br?: boolean }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number }
@@ -176,6 +177,26 @@ export async function lerBackup(arquivo: File): Promise<Livro> {
   if (dados.docx?.bytes && typeof dados.docx.bytes === 'string') await salvarDocx(livro.id, { ...dados.docx, bytes: Uint8Array.from(atob(dados.docx.bytes), c => c.charCodeAt(0)).buffer })
   else delete livro.docx
   return livro
+}
+
+/** Backup de toda a estante: um ZIP com o backup de cada livro. */
+export async function gerarBackupTotal(livros: Livro[]): Promise<Blob> {
+  const zip = new JSZip(), usados = new Set<string>()
+  for (const l of livros) {
+    let nome = arquivoSeguro(l.titulo)
+    for (let i = 2; usados.has(nome); i++) nome = `${arquivoSeguro(l.titulo)}_${i}`
+    usados.add(nome)
+    zip.file(`${nome}.autor.json`, await gerarBackup(l))
+  }
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
+}
+/** Arquivos de backup dentro de um ZIP da estante, um por livro. */
+export async function abrirBackupTotal(arquivo: File): Promise<File[]> {
+  let zip: JSZip
+  try { zip = await JSZip.loadAsync(arquivo) } catch { throw new Error('O arquivo não é um backup válido.') }
+  const itens = Object.values(zip.files).filter(f => !f.dir && f.name.endsWith('.json'))
+  if (!itens.length) throw new Error('Este ZIP não tem backups do EntreTramas.')
+  return Promise.all(itens.map(async f => new File([await f.async('blob')], f.name)))
 }
 
 export { apagarImagem }

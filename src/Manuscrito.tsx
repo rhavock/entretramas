@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
+import Historico from './TelaHistorico'
 import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -325,6 +326,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
   const [zoom, setZoom] = useState(1.25)
   const [config, setConfigAberta] = useState(false)
   const [editorAtual, setEditorAtual] = useState<TEditor | null>(null)
+  const [historico, setHistorico] = useState(false)
+  const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   const [medida, setMedida] = useState<{ caps: MedidaCap[]; total: number } | null>(null)
   const [naTela, setNaTela] = useState(0) // página do capítulo que está à vista (0 = a primeira)
@@ -439,7 +442,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
                     <button disabled={i === livro.capitulos.length - 1} onClick={() => mover(i, 1)} title="Descer">↓</button>
-                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={() => { if (confirm(`Excluir “${c.titulo}” e todo o seu texto?`)) { editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }); if (capId === c.id) setCapId(livro.capitulos.find(x => x.id !== c.id)?.id) } }}>×</button>
+                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={() => { if (confirm(`Excluir “${c.titulo}” e todo o seu texto? Ele fica guardado no Histórico deste navegador, de onde pode ser recuperado.`)) { editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }); if (capId === c.id) setCapId(livro.capitulos.find(x => x.id !== c.id)?.id) } }}>×</button>
                   </span>
                 )}
               </li>
@@ -473,6 +476,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
               <button className={links ? 'ativo' : ''} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
               {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
               {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
+              {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
               <button className={foco ? 'ativo' : ''} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
             </span>
           </div>
@@ -492,7 +496,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
                 <div className="ornamento" aria-hidden="true">{ORNAMENTOS[pg.abertura.ornamento] && <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H}><path d={ORNAMENTOS[pg.abertura.ornamento].d} fill="currentColor" /></svg>}</div>
               </div>
             )}
-            <Editor key={cap.id} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
+            <Editor key={cap.id + ':' + rev} cap={cap} editavel={editavel} nomes={nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
               aoCriar={setEditorAtual}
               aoMudar={html => editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html })}
               aoClicarNome={(id, r) => setTimeout(() => setBalao({ id, x: Math.min(r.left, window.innerWidth - 300), y: r.bottom + 6 }))} />
@@ -506,6 +510,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha 
         )}
       </div>
 
+      {historico && <Historico livro={livro} cap={cap} editavel={editavel} aoMudar={id => { setCapId(id); setRev(r => r + 1) }} onClose={() => setHistorico(false)} />}
       {!foco && painel === 'fichas' && (
         <aside className="lateral">
           <h4>Fichas para consulta</h4>

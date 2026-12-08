@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { del, get, set } from 'idb-keyval'
 import type { Assinatura, Config, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
+import { apagarVersoes, guardarVersao } from './historico'
 
 const CHAVE = 'entretramas:estado'
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -26,10 +27,19 @@ interface Estado {
 
 const CORES = ['#16294a', '#1c6f73', '#7a2e3b', '#5b4a8a', '#8a5a1f', '#2f5d3a']
 let timer: ReturnType<typeof setTimeout> | undefined
+/** Dia do calendário local, aaaa-mm-dd. */
+export const diaDe = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/** livros editados desde a última gravação: o diário de escrita deles é atualizado junto com ela */
+const sujos = new Set<string>()
 
 function agendar() {
   clearTimeout(timer)
   timer = setTimeout(async () => {
+    if (sujos.size) {
+      const hoje = diaDe()
+      useApp.setState(s => ({ livros: s.livros.map(l => { const d = l.diario?.[hoje]; if (!sujos.has(l.id) || !d) return l; const n = palavrasLivro(l); return d[1] === n ? l : { ...l, diario: { ...l.diario, [hoje]: [d[0], n] as [number, number] } } }) }))
+      sujos.clear()
+    }
     const { livros, sub, config, portal, pronto } = useApp.getState()
     // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
     if (!pronto) return
@@ -46,7 +56,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   pronto: false,
   livros: [],
   sub: novaAssinatura(),
-  config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false },
+  config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false, skin: 'pergaminho', fundo: 'liso' },
   portal: { pseudonimo: '', bio: '', trechos: [] },
   salvoEm: null,
   erro: null,
@@ -80,6 +90,7 @@ export const useApp = create<Estado>((setState, getState) => ({
     livro?.imagens.forEach(i => apagarImagem(i.id))
     if (livro?.capa?.imagemId) void apagarImagem(livro.capa.imagemId)
     void apagarDocx(id)
+    void apagarVersoes(id)
     setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
     agendar()
   },
@@ -90,6 +101,11 @@ export const useApp = create<Estado>((setState, getState) => ({
         const copia = structuredClone(l)
         fn(copia)
         copia.atualizadoEm = Date.now()
+        // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
+        for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
+        const hoje = diaDe()
+        if (!copia.diario?.[hoje]) { const n = palavrasLivro(l); copia.diario = { ...copia.diario, [hoje]: [n, n] } }
+        sujos.add(id)
         return copia
       }),
     }))

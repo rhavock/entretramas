@@ -255,3 +255,33 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .trecho-pub .leitura { font: 16px/1.65 var(--leitura); white-space: pre-wrap; max-height: 340px; overflow: auto; } .trecho-pub .leitura.inteiro { max-height: none; }
 .trecho-pub .acoes-pub { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; } .brilho.ativo, .brilho.ativo:hover { background: #fbf1d8; border-color: var(--ouro); color: var(--tinta); }
 .comentario { border-top: 1px solid var(--borda); padding: 8px 0; font-size: 13px; } .comentario small { color: var(--suave); margin-left: 6px; } .comentar { display: flex; gap: 8px; margin-top: 8px; } .comentar input { flex: 1; }
+
+/* ---------- Extras: skins, papel de parede, rádio Ecos, Norte, histórico, livro em 3D ---------- */
+[data-skin=nevoa] { --vinho: #2f4f6f; --vinho-escuro: #223b54; --ouro: #7d8ea0; --ouro-claro: #c5d0da; --fundo: #eef0f2; --mesa: #e2e6ea; --cartao: #f7f9fa; --borda: #d5dbe0; --borda-forte: #b9c2ca; --suave: #66727d; }
+[data-skin=bosque] { --vinho: #3d5a34; --vinho-escuro: #2c4426; --ouro: #8a8f3f; --ouro-claro: #cfd39a; --fundo: #eef1e6; --mesa: #e1e6d6; --cartao: #f7f9ee; --borda: #d3dac4; --borda-forte: #b7c1a3; --suave: #6a7360; }
+[data-skin=rosa] { --vinho: #8a3d56; --vinho-escuro: #6c2d42; --ouro: #b08968; --ouro-claro: #e0c9b4; --fundo: #f6ecea; --mesa: #eddfdc; --cartao: #fdf6f4; --borda: #e4d2ce; --borda-forte: #cfb6b0; --suave: #7d6a67; }
+[data-fundo=linho] body { background-image: repeating-linear-gradient(0deg, rgba(42,33,28,.035) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(42,33,28,.035) 0 1px, transparent 1px 4px); }
+[data-fundo=pontos] body { background-image: radial-gradient(rgba(42,33,28,.13) 1px, transparent 1.4px); background-size: 18px 18px; }
+[data-fundo=pautado] body { background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(42,33,28,.09) 27px 28px); }
+.ambiente { position: relative; } .ambiente > button { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; }
+.ambiente-caixa { position: absolute; right: 0; top: calc(100% + 10px); z-index: 40; width: 300px; background: var(--papel); color: var(--texto); border: 1px solid var(--borda-forte); border-top: 3px solid var(--ouro); padding: 14px 18px 10px; box-shadow: 0 18px 40px rgba(30,22,18,.3); }
+.ambiente-caixa h4 { margin: 10px 0 6px; } .ambiente-caixa button { border: 1px solid var(--borda-forte); color: var(--texto); font-size: 13px; padding: 4px 10px; }
+.ambiente-caixa button:hover:not(:disabled) { color: var(--texto); border-color: var(--tinta); } .ambiente-caixa button.ativo, .ambiente-caixa button.ativo:hover:not(:disabled) { background: var(--tinta); border-color: var(--tinta); color: #fbf4e4; }
+.ambiente-caixa .opcoes, .ambiente-caixa .skins { display: flex; flex-wrap: wrap; gap: 6px; } .skins button { display: flex; align-items: center; gap: 7px; } .skins i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.2); }
+.ambiente-caixa input[type=range] { padding: 0; border: 0; background: none; accent-color: var(--vinho); }
+.tres { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 14px; align-items: start; } .rotulo { font-size: 12px; color: var(--suave); margin: 10px 0; }
+.dias-semana { display: flex; gap: 3px; margin-top: 4px; } .dias-semana button { padding: 6px 0; flex: 1; font-size: 12px; }
+.progresso.grande { height: 8px; border-radius: 4px; overflow: hidden; } .progresso.grande i { background: var(--vinho); }
+.norte .sub { margin-bottom: 8px; } .norte .bloco h3 { margin-top: 0; }
+.diario { display: flex; align-items: flex-end; gap: 3px; height: 120px; border-bottom: 1px solid var(--borda-forte); margin: 6px 0 8px; }
+.diario .dia { flex: 1; height: 100%; display: flex; align-items: flex-end; } .diario .dia i { display: block; width: 100%; background: var(--vinho); border-radius: 2px 2px 0 0; }
+.diario .dia i.menos { background: var(--ouro-claro); } .diario .dia.hoje { box-shadow: inset 0 -3px 0 var(--ouro); }
+.historico { display: grid; grid-template-columns: 300px 1fr; gap: 22px; min-height: 420px; }
+.historico .lista { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 64vh; } .historico .lista h4 { margin: 10px 0 4px; }
+.historico .lista button { text-align: left; display: flex; flex-direction: column; border-color: var(--borda); } .historico .lista button span { font-size: 12px; color: var(--suave); }
+.historico .lista button.ativo span { color: #dccfb8; }
+.historico .previa { display: flex; flex-direction: column; min-width: 0; } .historico .texto { flex: 1; overflow: auto; max-height: 56vh; white-space: pre-wrap; font: 15px/1.7 var(--leitura); background: var(--cartao); border: 1px solid var(--borda); padding: 16px 20px; }
+.cena3d { display: flex; align-items: center; justify-content: center; perspective: 1600px; cursor: grab; touch-action: none; user-select: none; background: radial-gradient(ellipse at 50% 60%, var(--mesa), var(--papel) 70%); }
+.cena3d:active { cursor: grabbing; } .livro3d { position: relative; transform-style: preserve-3d; }
+.livro3d i { position: absolute; top: 0; left: 0; display: block; backface-visibility: hidden; background-color: #ddd; }
+.livro3d .folhas { background: repeating-linear-gradient(90deg, #f6f0e2 0 1px, #e4dccb 1px 2px); } .livro3d .folhas.deitada { background: repeating-linear-gradient(0deg, #f6f0e2 0 1px, #e4dccb 1px 2px); }

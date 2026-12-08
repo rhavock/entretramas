@@ -7,10 +7,11 @@ import Enredo from './Enredo'
 import Capa from './TelaCapa'
 import Mapas from './Mapas'
 import Exportar from './TelaExportar'
+import Norte from './Norte'
 import ExtrairIA from './ExtrairIA'
 import type { Tela } from './App'
 
-const ABAS = ['Manuscrito', 'Universo', 'Enredo', 'Mapas', 'Capa', 'Exportar'] as const
+const ABAS = ['Manuscrito', 'Universo', 'Enredo', 'Mapas', 'Capa', 'Norte', 'Exportar'] as const
 
 export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): void; extrair?: boolean }) {
   const { livros, sub, editarLivro, salvoEm } = useApp()
@@ -42,6 +43,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
       {aba === 'Universo' && <Universo livro={livro} editavel={editavel} inicial={fichaInicial} />}
       {aba === 'Enredo' && <Enredo livro={livro} editavel={editavel} />}
       {aba === 'Mapas' && <Mapas livro={livro} editavel={editavel} abrirFicha={f => { setFichaInicial(f); setAba('Universo') }} />}
+      {aba === 'Norte' && <Norte livro={livro} editavel={editavel} />}
       {aba === 'Capa' && <Capa livro={livro} editavel={editavel} />}
       {ia && editavel && <ExtrairIA livro={livro} onClose={() => setIa(false)} />}
       {aba === 'Exportar' && <Exportar livro={livro} editavel={editavel} />}
