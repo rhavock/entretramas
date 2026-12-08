@@ -91,7 +91,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     livro?.imagens.forEach(i => apagarImagem(i.id))
-    if (livro?.capa?.imagemId) void apagarImagem(livro.capa.imagemId)
+    for (const id of new Set([livro?.capa?.imagemId, ...(livro?.capaVersoes ?? []).map(v => v.capa.imagemId)])) if (id) void apagarImagem(id)
     void apagarDocx(id)
     void apagarVersoes(id)
     setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))

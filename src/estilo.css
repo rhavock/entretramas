@@ -371,3 +371,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .trocar-emblema:hover { background: rgba(42,33,28,.06); }
 .trocar-emblema.vazio { font: 11px var(--ui); color: var(--suave); opacity: 0; } .trocar-emblema.vazio:hover, .trocar-emblema.vazio:focus-visible, .cabeca-cap:hover .trocar-emblema.vazio { opacity: 1; }
 @media (pointer: coarse) { .trocar-emblema.vazio { opacity: .7; } }
+
+/* Capa: modos de criação, gêneros, textos livres, versões e conferência */
+.capa-generos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; } .capa-generos button { border-width: 2px; font-size: 12px; padding: 5px 10px; }
+.capa-modelos { flex-wrap: wrap; }
+.capa-tela .bloco label.check { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; font-size: 13px; }
+.capa-texto { border: 1px solid var(--borda); padding: 10px; margin: 10px 0; background: var(--papel); } .capa-texto textarea { width: 100%; }
+.capa-versoes { list-style: none; padding: 0; margin: 12px 0 0; } .capa-versoes li { border-top: 1px solid var(--borda); padding: 10px 0; }
+.capa-versoes small { display: block; color: var(--suave); margin-top: 2px; } .capa-versoes .etiqueta { margin-left: 8px; } .capa-versoes .acoes { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.capa-validacao { margin-top: 18px; } .capa-validacao h3 { margin: 0 0 6px; } .capa-validacao details { border-top: 1px solid var(--borda); padding: 8px 0; } .capa-validacao summary { cursor: pointer; }
+.capa-validacao .perigo { color: var(--perigo); }
+.achado { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--ouro); background: var(--papel); font-size: 13px; }
+.achado.erro { border-left-color: var(--perigo); } .achado em { color: var(--suave); }
+.capa-loja { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; } .capa-loja figure { margin: 0; text-align: center; } .capa-loja img { display: block; box-shadow: 0 6px 14px -8px rgba(42,33,28,.5); } .capa-loja figcaption { font-size: 11px; color: var(--suave); margin-top: 4px; } .capa-loja p { flex-basis: 100%; }
+.guia.segura { border-color: #3aa655; }
+.capa-tela .bloco label.check input { width: auto; flex: none; margin: 0; }

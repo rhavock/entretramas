@@ -5,7 +5,7 @@ import { Modal } from './ui'
 
 /** O livro fechado, em 3D, com a capa, a lombada e a contracapa que estão na aba Capa. Arraste para girar. */
 export default function Livro3D({ livro, paginas, onClose }: { livro: Livro; paginas: number; onClose(): void }) {
-  const m = medidasDe(livro, paginas, 0)
+  const m = { ...medidasDe(livro, paginas, 0), orelha: 0 } // o livro fechado: as orelhas ficam dobradas para dentro
   const [arte, setArte] = useState('')
   const [giro, setGiro] = useState({ x: -8, y: -32 })
   // quem pediu menos movimento ao sistema vê o livro parado

@@ -121,7 +121,8 @@ export interface Mapa {
 }
 
 export interface Capa {
-  modelo: 'classica' | 'faixa' | 'moderna'
+  /** desenho da frente; 'branco' não escreve nada: o autor monta com textos livres */
+  modelo: 'classica' | 'faixa' | 'moderna' | 'branco'
   fundo: string
   tinta: string
   destaque: string
@@ -144,6 +145,57 @@ export interface Capa {
   paginas: number
   /** reservar a área branca do código de barras na contracapa */
   barras: boolean
+  /** encadernação do livro impresso */
+  formato: 'brochura' | 'orelhas' | 'dura' | 'sobrecapa'
+  /** largura de cada orelha, em mm */
+  orelhaMm: number
+  orelhaFrente: string
+  orelhaTras: string
+  /** capa dura: sobra do cartão além do miolo em cada borda, acréscimo na lombada e virada (dobra para dentro), em mm */
+  duraFolga: number
+  duraLombada: number
+  duraVirada: number
+  /** margem de segurança: distância mínima entre textos e o corte ou as dobras, em mm */
+  seguranca: number
+  /** arte de capista: 'frente' já traz título e autor da capa; 'tudo' é a capa aberta inteira, pronta */
+  artePronta: 'nao' | 'frente' | 'tudo'
+  /** nome e tipo do arquivo enviado, guardado sem alterações */
+  arteNome?: string
+  arteTipo?: string
+  creditoArte: string
+  licencaArte: string
+  /** imprimir "Capa: fulano" na contracapa */
+  creditoNaCapa: boolean
+  isbn: string
+  /** textos acrescentados pelo autor por cima do modelo ou da arte */
+  textos: TextoCapa[]
+  /** unidade em que as medidas são mostradas */
+  unidade: 'mm' | 'cm' | 'pol' | 'px'
+}
+
+export interface TextoCapa {
+  id: string
+  texto: string
+  face: 'frente' | 'contracapa'
+  /** posição do centro do texto, em % da face */
+  x: number
+  y: number
+  /** altura da letra, em mm */
+  tam: number
+  cor: string
+  negrito: boolean
+  italico: boolean
+}
+
+/** Uma versão guardada da capa. A versão oficial de um formato não muda sozinha quando o miolo muda. */
+export interface VersaoCapa {
+  id: string
+  nome: string
+  criadaEm: number
+  capa: Capa
+  /** páginas do miolo e lombada (mm) com que a versão foi salva */
+  paginas: number
+  lombada: number
 }
 
 /** Língua inventada do universo: notas, vocabulário e alfabeto (letra do português → símbolo). */
@@ -171,6 +223,9 @@ export interface Livro {
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa
+  capaVersoes?: VersaoCapa[]
+  /** versão oficial por formato de publicação */
+  capaOficial?: { impressa?: string; digital?: string }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]

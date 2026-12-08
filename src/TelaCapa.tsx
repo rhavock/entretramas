@@ -1,40 +1,53 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Capa as TCapa, Livro } from './types'
+import type { Capa as TCapa, Livro, TextoCapa, VersaoCapa } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
-import { capaDe, capaJpeg, capaPdf, DESTINOS, FONTES_CAPA, LOMBADA_MINIMA, medidasDe, MODELOS, PALETAS, PAPEIS, renderizar } from './capa'
+import { capaDe, capaJpeg, capaPartes, capaPdf, capaPng, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
-import { arquivoSeguro, baixar } from './ui'
+import { arquivoSeguro, baixar, confirmar } from './ui'
 import Livro3D from './Livro3D'
 
 const NOMES_PALETAS = ['Azul-marinho e ouro', 'Preto e vermelho', 'Vinho e dourado', 'Creme e vinho', 'Verde-petróleo e âmbar', 'Verde-musgo e ouro']
 const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: casas })
+const quando = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+const peso = (bytes: number) => bytes > 1048576 ? `${num(bytes / 1048576)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+const ROTULO_DESTINO: Record<Destino, string> = { grafica: 'Gráfica', kdp: 'Amazon KDP', digital: 'Digital (e-book e lojas)' }
+const ACEITOS = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
+const MAX_ARTE = 40 * 1048576
 
-/** Arte da capa: guarda em boa resolução (até 3.000 px), porque vai para a gráfica a 300 dpi. */
+const abrirImagem = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('O navegador não conseguiu abrir esta imagem.')); i.src = src })
+
+/**
+ * Arte da capa: o arquivo é guardado exatamente como veio (os mesmos bytes), para poder ser devolvido sem perda.
+ * Nada é reduzido nem regravado; a capa é desenhada a partir do original.
+ */
 async function lerArte(f: File): Promise<string> {
-  const url = URL.createObjectURL(f)
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Este arquivo não é uma imagem que o navegador consiga abrir.')); i.src = url })
-    const k = Math.min(1, 3000 / Math.max(img.width, img.height))
-    const c = document.createElement('canvas')
-    c.width = Math.round(img.width * k)
-    c.height = Math.round(img.height * k)
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-    return c.toDataURL('image/jpeg', 0.92)
-  } finally { URL.revokeObjectURL(url) }
+  const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
+  if (['tif', 'tiff', 'pdf', 'psd', 'ai', 'eps', 'indd'].includes(ext) || /tiff|pdf|photoshop|postscript/.test(f.type))
+    throw new Error(`Arquivos ${ext.toUpperCase() || 'deste tipo'} ainda não são lidos aqui. Peça ao capista a mesma arte em PNG ou JPG, em alta resolução (300 dpi no tamanho final), e envie esse arquivo.`)
+  if (!ACEITOS.includes(f.type)) throw new Error('Envie a arte em PNG, JPG, WebP ou SVG.')
+  if (f.size > MAX_ARTE) throw new Error(`Este arquivo tem ${peso(f.size)}; o limite é ${peso(MAX_ARTE)}.`)
+  const dados = await new Promise<string>((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => erro(new Error('Não foi possível ler o arquivo.')); r.readAsDataURL(f) })
+  await abrirImagem(dados)
+  return dados
 }
+/** Tamanho, em bytes, do arquivo guardado como data URL. */
+const bytesDe = (dados: string) => { const b = dados.slice(dados.indexOf(',') + 1); return dados.includes(';base64,') ? Math.floor(b.length * 3 / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0) : b.length }
 
 export default function Capa({ livro, editavel }: { livro: Livro; editavel: boolean }) {
-  const { editarLivro } = useApp()
+  const { editarLivro, portal } = useApp()
   const c = capaDe(livro), pg = paginaDe(livro)
   const [miolo, setMiolo] = useState<number | null>(null)
-  const [vista, setVista] = useState<'frente' | 'aberta'>('aberta')
+  const [vista, setVista] = useState<'frente' | 'aberta' | 'loja'>('aberta')
   const [previa, setPrevia] = useState('')
+  const [notas, setNotas] = useState<Nota[]>([])
   const [msg, setMsg] = useState('')
   const [em3d, setEm3d] = useState(false)
-  const [arteLarg, setArteLarg] = useState(0)
+  const [arte, setArte] = useState<{ w: number; h: number; bytes: number } | null>(null)
+  const [nomeVersao, setNomeVersao] = useState('')
   const arquivo = useRef<HTMLInputElement>(null)
   const mudar = (p: Partial<TCapa>) => editarLivro(livro.id, l => { l.capa = { ...capaDe(l), ...p } })
+  const u = (mm: number) => medida(mm, c.unidade)
 
   // número de páginas do miolo, o mesmo da prévia do Manuscrito e do PDF
   useEffect(() => {
@@ -49,92 +62,237 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   useEffect(() => {
     let vivo = true
     const t = setTimeout(async () => {
-      const total = vista === 'aberta' ? m.larg * 2 + m.lombada + 10 : m.larg
-      const cv = await renderizar(livro, m, vista, (vista === 'aberta' ? 1500 : 800) / total, true)
-      if (vivo) setPrevia(cv.toDataURL('image/jpeg', 0.9))
+      // a capa aberta é sempre desenhada: é dela que saem as observações da validação
+      const ns: Nota[] = []
+      const aberta = await renderizar(livro, m, 'aberta', 1500 / larguraAberta(m), true, ns)
+      const cv = vista === 'aberta' ? aberta : await renderizar(livro, medidasFrente(livro), 'frente', 800 / pg.largura)
+      if (vivo) { setPrevia(cv.toDataURL('image/jpeg', 0.9)); setNotas(ns) }
     }, 160)
     return () => { vivo = false; clearTimeout(t) }
   }, [chave])
   useEffect(() => {
-    setArteLarg(0)
-    if (c.imagemId) void carregarImagem(c.imagemId).then(d => { if (!d) return; const i = new Image(); i.onload = () => setArteLarg(i.width); i.src = d })
+    setArte(null)
+    if (c.imagemId) void carregarImagem(c.imagemId).then(async d => { if (!d) return; const i = await abrirImagem(d).catch(() => null); if (i) setArte({ w: i.naturalWidth || i.width, h: i.naturalHeight || i.height, bytes: bytesDe(d) }) })
   }, [c.imagemId])
 
-  async function trocarArte(dados: string) {
+  /** Uma arte só é apagada do navegador quando nenhuma versão guardada a usa. */
+  const soltarArte = (id: string | undefined, versoes = livro.capaVersoes ?? []) => { if (id && !versoes.some(v => v.capa.imagemId === id)) void apagarImagem(id) }
+  async function trocarArte(dados: string, nome: string, tipo: string) {
     const id = uid()
     await salvarImagem(id, dados)
-    if (c.imagemId) void apagarImagem(c.imagemId)
-    mudar({ imagemId: id })
+    soltarArte(c.imagemId)
+    mudar({ imagemId: id, arteNome: nome, arteTipo: tipo })
   }
   async function rodar(rotulo: string, fn: () => Promise<string>) {
     setMsg(`Gerando ${rotulo}…`)
     try { setMsg(await fn()) } catch (e) { setMsg(`Falha ao gerar ${rotulo}: ${(e as Error).message}`) }
   }
   const nome = arquivoSeguro(livro.titulo)
-  // a arte precisa de uns 300 pontos por polegada na largura que ocupa
-  const precisa = Math.round((c.imagemEm === 'aberta' ? m.larg * 2 + m.lombada + 10 : c.imagemEm === 'janela' ? m.larg * 0.6 : m.larg + 5) / 25.4 * 300)
   const papel = PAPEIS.find(p => p.id === c.papel) ?? PAPEIS[0]
+  const modo = c.artePronta !== 'nao' ? 'capista' : c.modelo === 'branco' ? 'branco' : 'modelo'
+  const orelhas = c.formato === 'orelhas' || c.formato === 'sobrecapa', dura = c.formato === 'dura' || c.formato === 'sobrecapa'
+  const prontaTudo = c.artePronta === 'tudo' && !!c.imagemId
+
+  // ----- validação por destino -----
+  const dimArte = arte && { w: arte.w, h: arte.h }
+  const achados: Record<Destino, Achado[]> = { grafica: validar(livro, paginas, 'grafica', dimArte, notas), kdp: validar(livro, paginas, 'kdp', dimArte, notas), digital: validar(livro, paginas, 'digital', dimArte, notas) }
+  const impede = (d: Destino) => achados[d].some(a => a.nivel === 'erro')
+
+  // ----- versões e capa oficial -----
+  const versoes = livro.capaVersoes ?? []
+  const oficial = livro.capaOficial ?? {}
+  const igual = (a: TCapa, b: TCapa) => JSON.stringify({ ...a, paginas: 0 }) === JSON.stringify({ ...capaDe({ ...livro, capa: b }), paginas: 0 })
+  const pares = paginas + (paginas % 2)
+  /** a versão que está na tela: mesmo desenho e mesma lombada */
+  const atual = versoes.find(v => igual(c, v.capa) && v.paginas === pares)
+  const vImpressa = versoes.find(v => v.id === oficial.impressa)
+  const desatualizada = !!vImpressa && !!miolo && lombadaMm(vImpressa.paginas, vImpressa.capa.mmPorPagina) !== lombadaMm(miolo, vImpressa.capa.mmPorPagina)
+  function guardar(rotulo: string, marcar?: 'impressa' | 'digital') {
+    const id = uid()
+    // a versão guarda o número de páginas com que foi salva: a lombada dela não muda mais sozinha
+    const v: VersaoCapa = { id, nome: rotulo.trim() || `Versão ${versoes.length + 1}`, criadaEm: Date.now(), capa: { ...c, paginas: paginas + (paginas % 2) }, paginas: paginas + (paginas % 2), lombada: m.lombada }
+    editarLivro(livro.id, l => { l.capaVersoes = [v, ...(l.capaVersoes ?? [])]; if (marcar) l.capaOficial = { ...l.capaOficial, [marcar]: id } })
+    setNomeVersao('')
+  }
+  async function abrirVersao(v: VersaoCapa, comMioloAtual = false) {
+    const aviso = comMioloAtual
+      ? `Abrir a capa oficial para revisão com o miolo atual? A lombada passa de ${u(v.lombada)} (${v.paginas} páginas) para ${u(medidasDe({ ...livro, capa: { ...v.capa, paginas: 0 } }, miolo ?? 0, 5).lombada)} (${miolo} páginas). A versão oficial continua guardada: ela só é trocada quando você aprovar a nova.`
+      : `Abrir “${v.nome}” para edição? ${atual ? '' : 'A capa que está na tela ainda não foi guardada como versão e será substituída. '}As versões guardadas não mudam.`
+    if (!(await confirmar(aviso, comMioloAtual ? 'Rever' : 'Abrir', false))) return
+    soltarArte(c.imagemId === v.capa.imagemId ? undefined : c.imagemId)
+    editarLivro(livro.id, l => { l.capa = { ...v.capa, paginas: comMioloAtual ? 0 : v.capa.paginas } })
+  }
+  async function excluirVersao(v: VersaoCapa) {
+    if (!(await confirmar(`Excluir a versão “${v.nome}”? ${v.id === oficial.impressa || v.id === oficial.digital ? 'Ela é a capa oficial: o livro fica sem oficial nesse formato. ' : ''}A capa que está na tela não muda.`))) return
+    const resto = versoes.filter(x => x.id !== v.id)
+    if (v.capa.imagemId !== c.imagemId) soltarArte(v.capa.imagemId, resto)
+    editarLivro(livro.id, l => {
+      l.capaVersoes = resto
+      const o = { ...l.capaOficial }
+      if (o.impressa === v.id) delete o.impressa
+      if (o.digital === v.id) delete o.digital
+      l.capaOficial = o
+    })
+  }
+
+  const texto = (id: string, p: Partial<TextoCapa>) => mudar({ textos: c.textos.map(t => (t.id === id ? { ...t, ...p } : t)) })
 
   return (
     <div className="conteudo solto capa-tela">
       <div className="capa-controles">
         <h2>Capa</h2>
+        {desatualizada && vImpressa && (
+          <div className="aviso" role="status">
+            <strong>Capa oficial desatualizada.</strong> “{vImpressa.nome}” foi aprovada com {vImpressa.paginas} páginas (lombada de {u(vImpressa.lombada)}); o miolo agora tem {miolo}. Nada foi alterado na capa aprovada.
+            {editavel && <> <button className="link" onClick={() => void abrirVersao(vImpressa, true)}>Rever com o miolo atual</button></>}
+          </div>
+        )}
         <fieldset disabled={!editavel}>
           <section className="bloco">
-            <h3>Modelo e cores</h3>
-            <div className="capa-modelos">{MODELOS.map(mo => <button key={mo.id} className={c.modelo === mo.id ? 'ativo' : ''} onClick={() => mudar({ modelo: mo.id })}>{mo.nome}</button>)}</div>
-            <div className="capa-paletas">{PALETAS.map(([f, t, d], i) => <button key={f + d} title={NOMES_PALETAS[i]} aria-label={`Usar a combinação ${NOMES_PALETAS[i]}`} style={{ background: `linear-gradient(135deg, ${f} 0 60%, ${d} 60% 80%, ${t} 80%)` }} onClick={() => mudar({ fundo: f, tinta: t, destaque: d })} />)}</div>
-            <div className="capa-linha">
-              <label>Fundo<input type="color" value={c.fundo} onChange={e => mudar({ fundo: e.target.value })} /></label>
-              <label>Texto<input type="color" value={c.tinta} onChange={e => mudar({ tinta: e.target.value })} /></label>
-              <label>Destaque<input type="color" value={c.destaque} onChange={e => mudar({ destaque: e.target.value })} /></label>
-              <label className="cresce">Fonte<select value={c.fonte} onChange={e => mudar({ fonte: e.target.value })}>{FONTES_CAPA.map(f => <option key={f}>{f}</option>)}</select></label>
+            <h3>Como fazer a capa</h3>
+            <div className="capa-modelos" role="radiogroup" aria-label="Modo de criação">
+              <button role="radio" aria-checked={modo === 'modelo'} className={modo === 'modelo' ? 'ativo' : ''} onClick={() => mudar({ artePronta: 'nao', modelo: c.modelo === 'branco' ? 'classica' : c.modelo })}>A partir de um modelo</button>
+              <button role="radio" aria-checked={modo === 'capista'} className={modo === 'capista' ? 'ativo' : ''} onClick={() => mudar({ artePronta: c.artePronta === 'nao' ? 'frente' : c.artePronta })}>Arte de capista</button>
+              <button role="radio" aria-checked={modo === 'branco'} className={modo === 'branco' ? 'ativo' : ''} onClick={() => mudar({ artePronta: 'nao', modelo: 'branco' })}>Em branco</button>
             </div>
-            <p className="dica">O título e o nome do autor vêm do topo da oficina.</p>
+            <p className="dica">
+              {modo === 'modelo' && 'O modelo escreve título, autor, lombada e contracapa. Você escolhe o estilo, as cores e, se quiser, uma ilustração de fundo.'}
+              {modo === 'capista' && 'Use a arte pronta de um profissional. Ela entra como uma peça única, guardada sem alterações; o que você acrescentar aqui continua editável.'}
+              {modo === 'branco' && 'A frente começa vazia: monte com a cor de fundo, uma imagem e textos livres. A lombada e a contracapa seguem os campos de texto.'}
+            </p>
+            <div className="capa-linha">
+              <label className="cresce">Formato do livro impresso
+                <select value={c.formato} onChange={e => mudar({ formato: e.target.value as TCapa['formato'] })}>{FORMATOS.map(f => <option key={f.id} value={f.id}>{f.nome}</option>)}</select>
+              </label>
+              <label>Medidas em
+                <select value={c.unidade} onChange={e => mudar({ unidade: e.target.value as TCapa['unidade'] })}><option value="mm">mm</option><option value="cm">cm</option><option value="pol">polegadas</option><option value="px">pixels (300 dpi)</option></select>
+              </label>
+            </div>
+            <p className="dica">A capa digital (e-book e lojas) usa sempre a frente, no tamanho da página: {u(pg.largura)} × {u(pg.altura)}.</p>
           </section>
+
+          {modo === 'capista' && (
+            <section className="bloco">
+              <h3>O que a arte traz</h3>
+              <label className="check"><input type="radio" name="pronta" checked={c.artePronta === 'frente'} onChange={() => mudar({ artePronta: 'frente' })} /> Só a frente, já com título e autor</label>
+              <label className="check"><input type="radio" name="pronta" checked={c.artePronta === 'tudo'} onChange={() => mudar({ artePronta: 'tudo' })} /> A capa aberta inteira (contracapa, lombada e capa{orelhas ? ', com as orelhas' : ''})</label>
+              <p className="dica">
+                {c.artePronta === 'frente' ? 'O EntreTramas monta a lombada e a contracapa em volta da arte, com as cores e os textos abaixo.' : `A arte ocupa a capa aberta toda, que neste formato mede ${u(larguraAberta(m))} × ${u(m.alt + m.sangria * 2)} com a sangria. Nenhum texto do modelo é escrito por cima.`}
+                {' '}Se o capista entregou só uma ilustração, sem título, escolha “A partir de um modelo” e envie a ilustração em Arte.
+              </p>
+            </section>
+          )}
+
+          {!prontaTudo && (
+            <section className="bloco">
+              <h3>{modo === 'modelo' ? 'Modelo e cores' : 'Cores e fonte'}</h3>
+              {modo === 'modelo' && (
+                <>
+                  <div className="capa-generos" aria-label="Modelos por gênero">{GENEROS.map(g => <button key={g.id} title={`Aplicar o ponto de partida de ${g.nome}: desenho, cores e fonte`} style={{ background: g.fundo, color: g.tinta, borderColor: g.destaque }} onClick={() => mudar({ modelo: g.modelo, fundo: g.fundo, tinta: g.tinta, destaque: g.destaque, fonte: g.fonte })}>{g.nome}</button>)}</div>
+                  <p className="dica">Um gênero aplica desenho, cores e fonte de uma vez. Depois, mude o que quiser.</p>
+                  <div className="capa-modelos">{MODELOS.map(mo => <button key={mo.id} className={c.modelo === mo.id ? 'ativo' : ''} aria-pressed={c.modelo === mo.id} onClick={() => mudar({ modelo: mo.id })}>{mo.nome}</button>)}</div>
+                </>
+              )}
+              <div className="capa-paletas">{PALETAS.map(([f, t, d], i) => <button key={f + d} title={NOMES_PALETAS[i]} aria-label={`Usar a combinação ${NOMES_PALETAS[i]}`} style={{ background: `linear-gradient(135deg, ${f} 0 60%, ${d} 60% 80%, ${t} 80%)` }} onClick={() => mudar({ fundo: f, tinta: t, destaque: d })} />)}</div>
+              <div className="capa-linha">
+                <label>Fundo<input type="color" value={c.fundo} onChange={e => mudar({ fundo: e.target.value })} /></label>
+                <label>Texto<input type="color" value={c.tinta} onChange={e => mudar({ tinta: e.target.value })} /></label>
+                <label>Destaque<input type="color" value={c.destaque} onChange={e => mudar({ destaque: e.target.value })} /></label>
+                <label className="cresce">Fonte<select value={c.fonte} onChange={e => mudar({ fonte: e.target.value })}>{FONTES_CAPA.map(f => <option key={f}>{f}</option>)}</select></label>
+              </div>
+              {modo === 'modelo' && <p className="dica">O título e o nome do autor vêm do topo da oficina.</p>}
+            </section>
+          )}
 
           <section className="bloco">
             <h3>Arte</h3>
             <div className="capa-linha">
-              <button onClick={() => arquivo.current?.click()}>{c.imagemId ? 'Trocar imagem' : 'Enviar imagem'}</button>
-              {livro.imagens.length > 0 && (
-                <select value="" aria-label="Usar imagem da galeria" onChange={async e => { const d = await carregarImagem(e.target.value); if (d) await trocarArte(d) }}>
+              <button onClick={() => arquivo.current?.click()}>{c.imagemId ? 'Trocar o arquivo' : 'Enviar a arte'}</button>
+              {livro.imagens.length > 0 && modo !== 'capista' && (
+                <select value="" aria-label="Usar imagem da galeria" onChange={async e => { const d = await carregarImagem(e.target.value); if (d) await trocarArte(d, 'imagem do Universo', d.slice(5, d.indexOf(';'))) }}>
                   <option value="">Usar da galeria do livro…</option>
                   {livro.imagens.map(i => <option key={i.id} value={i.id}>{livro.fichas.find(f => f.id === i.fichaId)?.nome ?? 'Imagem'}{i.fase ? ` · ${i.fase}` : ''}</option>)}
                 </select>
               )}
-              {c.imagemId && <button className="link perigo" onClick={() => { void apagarImagem(c.imagemId!); mudar({ imagemId: undefined }) }}>Remover</button>}
-              <input ref={arquivo} type="file" accept="image/*" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await trocarArte(await lerArte(f)); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
+              {c.imagemId && <button className="link perigo" onClick={async () => { if (await confirmar('Tirar a arte desta capa? As versões guardadas que usam a arte continuam com ela.', 'Tirar')) { soltarArte(c.imagemId); mudar({ imagemId: undefined, arteNome: undefined, arteTipo: undefined }) } }}>Remover</button>}
+              <input ref={arquivo} type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.tif,.tiff,.pdf,.psd,.ai,image/*" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await trocarArte(await lerArte(f), f.name, f.type); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
             </div>
+            {c.imagemId && arte && (
+              <p className="dica">
+                <strong>{c.arteNome || 'Arte'}</strong> · {arte.w.toLocaleString('pt-BR')} × {arte.h.toLocaleString('pt-BR')} px · {peso(arte.bytes)}. O arquivo está guardado como veio, sem redução nem nova compressão.{' '}
+                <button className="link" onClick={async () => { const d = await carregarImagem(c.imagemId!); if (d) baixar(await (await fetch(d)).blob(), c.arteNome && /\.\w+$/.test(c.arteNome) ? c.arteNome : `${nome}_arte_original.${(c.arteTipo ?? 'image/png').split('/')[1].replace('svg+xml', 'svg').replace('jpeg', 'jpg')}`) }}>Baixar o original</button>
+              </p>
+            )}
+            {c.imagemId && c.artePronta === 'nao' && (
+              <div className="capa-linha">
+                <label className="cresce">Onde a arte aparece
+                  <select value={c.imagemEm} onChange={e => mudar({ imagemEm: e.target.value as TCapa['imagemEm'] })}>
+                    <option value="capa">Cobre a capa</option>
+                    <option value="aberta">Cobre a capa aberta inteira</option>
+                    {modo === 'modelo' && <option value="janela">Em uma janela, sobre a cor de fundo</option>}
+                  </select>
+                </label>
+                {c.imagemEm !== 'janela' && <label className="cresce">Escurecer ({c.escurecer}%)<input type="range" min={0} max={85} step={5} value={c.escurecer} onChange={e => mudar({ escurecer: Number(e.target.value) })} /></label>}
+              </div>
+            )}
             {c.imagemId && (
               <>
                 <div className="capa-linha">
-                  <label className="cresce">Onde a arte aparece
-                    <select value={c.imagemEm} onChange={e => mudar({ imagemEm: e.target.value as TCapa['imagemEm'] })}>
-                      <option value="capa">Cobre a capa</option>
-                      <option value="aberta">Cobre capa, lombada e contracapa</option>
-                      <option value="janela">Em uma janela, sobre a cor de fundo</option>
-                    </select>
-                  </label>
-                  {c.imagemEm !== 'janela' && <label className="cresce">Escurecer ({c.escurecer}%)<input type="range" min={0} max={85} step={5} value={c.escurecer} onChange={e => mudar({ escurecer: Number(e.target.value) })} /></label>}
+                  <label className="cresce">Crédito da arte<input value={c.creditoArte} placeholder="Quem fez a capa ou a ilustração" onChange={e => mudar({ creditoArte: e.target.value })} /></label>
+                  <label className="cresce">Licença de uso<input value={c.licencaArte} placeholder="Ex.: uso exclusivo, contrato de 03/2026" onChange={e => mudar({ licencaArte: e.target.value })} /></label>
                 </div>
-                {arteLarg > 0 && arteLarg < precisa * 0.8 && <div className="aviso">Esta imagem tem {arteLarg.toLocaleString('pt-BR')} px de largura; para imprimir nítida neste tamanho o ideal é perto de {precisa.toLocaleString('pt-BR')} px. Na tela e no e-book ela serve.</div>}
+                {!prontaTudo && <label className="check"><input type="checkbox" checked={c.creditoNaCapa} onChange={e => mudar({ creditoNaCapa: e.target.checked })} /> Imprimir o crédito na contracapa (“Capa: {c.creditoArte.trim() || 'nome'}”)</label>}
+                <p className="dica">O crédito e a licença ficam registrados com o livro e vão junto no backup. As permissões de uso da arte e das fontes são responsabilidade de quem publica.</p>
               </>
             )}
-            {!c.imagemId && <p className="dica">Sem imagem, a capa usa só a cor de fundo e a tipografia. Envie uma foto ou ilustração sua, ou aproveite uma imagem criada no Universo.</p>}
+            {!c.imagemId && <p className="dica">{modo === 'capista' ? 'Envie a arte em PNG, JPG, WebP ou SVG. Para imprimir, peça o arquivo em 300 dpi no tamanho final, já com a sangria.' : 'Sem imagem, a capa usa só a cor de fundo e a tipografia. Envie uma foto ou ilustração, ou aproveite uma imagem criada no Universo.'}</p>}
           </section>
 
           <section className="bloco">
             <h3>Textos</h3>
-            <label>Subtítulo<input value={c.subtitulo} placeholder="Opcional" onChange={e => mudar({ subtitulo: e.target.value })} /></label>
+            {prontaTudo && <p className="dica">A arte pronta já traz os textos da capa aberta. Os campos abaixo ficam guardados com o livro, mas não são escritos por cima dela.</p>}
+            {c.artePronta === 'nao' && modo === 'modelo' && <label>Subtítulo<input value={c.subtitulo} placeholder="Opcional" onChange={e => mudar({ subtitulo: e.target.value })} /></label>}
             <label>Texto da contracapa<textarea rows={6} value={c.sinopse} placeholder="A sinopse que convida à leitura." onChange={e => mudar({ sinopse: e.target.value })} /></label>
             <label>Sobre o autor<textarea rows={3} value={c.sobre} placeholder="Opcional: duas ou três linhas." onChange={e => mudar({ sobre: e.target.value })} /></label>
-            <label>Editora ou selo<input value={c.editora} placeholder="Opcional" onChange={e => mudar({ editora: e.target.value })} /></label>
-            <label className="check"><input type="checkbox" checked={c.barras} onChange={e => mudar({ barras: e.target.checked })} /> Reservar na contracapa a área branca do código de barras (ISBN)</label>
+            {portal.bio.trim() && !c.sobre.trim() && <button className="link" onClick={() => mudar({ sobre: portal.bio.trim() })}>Usar o texto do meu perfil no Portal</button>}
+            {orelhas && (
+              <>
+                <label>Orelha da frente<textarea rows={4} value={c.orelhaFrente} placeholder="Costuma trazer um trecho do livro ou a continuação da sinopse." onChange={e => mudar({ orelhaFrente: e.target.value })} /></label>
+                <label>Orelha de trás<textarea rows={4} value={c.orelhaTras} placeholder="Costuma trazer a biografia do autor." onChange={e => mudar({ orelhaTras: e.target.value })} /></label>
+              </>
+            )}
+            <div className="capa-linha">
+              <label className="cresce">Editora ou selo<input value={c.editora} placeholder="Opcional" onChange={e => mudar({ editora: e.target.value })} /></label>
+              <label className="cresce">ISBN<input value={c.isbn} placeholder="978-65-00-00000-0" inputMode="numeric" onChange={e => mudar({ isbn: e.target.value.replace(/[^0-9Xx-]/g, '').slice(0, 17) })} /></label>
+            </div>
+            <label className="check"><input type="checkbox" checked={c.barras} onChange={e => mudar({ barras: e.target.checked })} /> Reservar na contracapa a área branca do código de barras (o ISBN é escrito acima dela)</label>
           </section>
 
           <section className="bloco">
-            <h3>Lombada</h3>
+            <h3>Textos livres</h3>
+            <p className="dica">Frases que você acrescenta por cima do modelo ou da arte: uma chamada, um selo, “Livro 2”. Cada uma tem posição, tamanho e cor próprios.</p>
+            {c.textos.map(t => (
+              <div key={t.id} className="capa-texto">
+                <textarea rows={2} value={t.texto} aria-label="Texto livre" placeholder="Escreva o texto" onChange={e => texto(t.id, { texto: e.target.value })} />
+                <div className="capa-linha">
+                  <label>Onde<select value={t.face} onChange={e => texto(t.id, { face: e.target.value as TextoCapa['face'] })}><option value="frente">Capa</option><option value="contracapa">Contracapa</option></select></label>
+                  <label className="cresce">Horizontal ({t.x}%)<input type="range" min={0} max={100} value={t.x} onChange={e => texto(t.id, { x: Number(e.target.value) })} /></label>
+                  <label className="cresce">Vertical ({t.y}%)<input type="range" min={0} max={100} value={t.y} onChange={e => texto(t.id, { y: Number(e.target.value) })} /></label>
+                </div>
+                <div className="capa-linha">
+                  <label>Letra (mm)<input type="number" min={2} max={60} step={0.5} value={t.tam} onChange={e => texto(t.id, { tam: Math.min(60, Math.max(2, Number(e.target.value) || 5)) })} /></label>
+                  <label>Cor<input type="color" value={t.cor} onChange={e => texto(t.id, { cor: e.target.value })} /></label>
+                  <button className={t.negrito ? 'ativo' : ''} aria-pressed={t.negrito} aria-label="Negrito" onClick={() => texto(t.id, { negrito: !t.negrito })}><b>N</b></button>
+                  <button className={t.italico ? 'ativo' : ''} aria-pressed={t.italico} aria-label="Itálico" onClick={() => texto(t.id, { italico: !t.italico })}><i>I</i></button>
+                  <button className="link perigo" onClick={() => mudar({ textos: c.textos.filter(x => x.id !== t.id) })}>Remover</button>
+                </div>
+              </div>
+            ))}
+            <button onClick={() => mudar({ textos: [...c.textos, { id: uid(), texto: '', face: 'frente', x: 50, y: 50, tam: 6, cor: c.tinta, negrito: false, italico: false }] })}>+ Texto livre</button>
+          </section>
+
+          <section className="bloco">
+            <h3>Formato e lombada</h3>
             <div className="capa-linha">
               <label className="cresce">Papel do miolo
                 <select value={c.papel} onChange={e => { const p = PAPEIS.find(x => x.id === e.target.value)!; mudar({ papel: p.id, mmPorPagina: p.id === 'outro' ? c.mmPorPagina : p.mm }) }}>{PAPEIS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}</select>
@@ -142,13 +300,55 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
               <label>mm por página<input type="number" step={0.0005} min={0.03} max={0.2} value={c.mmPorPagina} disabled={c.papel !== 'outro'} onChange={e => mudar({ mmPorPagina: Math.min(0.2, Math.max(0.03, Number(e.target.value) || papel.mm)) })} /></label>
               <label>Páginas<input type="number" min={0} step={2} value={c.paginas || ''} placeholder={miolo ? String(miolo) : '…'} onChange={e => mudar({ paginas: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></label>
             </div>
-            <p className="capa-conta"><strong>Lombada: {num(m.lombada)} mm</strong> · {paginas + (paginas % 2)} páginas × {num(c.mmPorPagina, 4)} mm{paginas % 2 === 1 && ' (o total é arredondado para número par: cada folha tem duas páginas)'}</p>
+            {(orelhas || dura) && (
+              <div className="capa-linha">
+                {orelhas && <label>Largura de cada orelha (mm)<input type="number" min={40} max={pg.largura} step={1} value={c.orelhaMm} onChange={e => mudar({ orelhaMm: Math.min(pg.largura, Math.max(40, Number(e.target.value) || 80)) })} /></label>}
+                {dura && <label title="Quanto o cartão da capa passa do miolo em cada borda">Sobra do cartão (mm)<input type="number" min={0} max={10} step={0.5} value={c.duraFolga} onChange={e => mudar({ duraFolga: Math.min(10, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
+                {dura && <label title="Espessura dos dois cartões, somada à lombada do miolo">Acréscimo na lombada (mm)<input type="number" min={0} max={12} step={0.5} value={c.duraLombada} onChange={e => mudar({ duraLombada: Math.min(12, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
+                {c.formato === 'dura' && <label title="Papel que dobra para dentro do cartão; ocupa o lugar da sangria">Virada (mm)<input type="number" min={10} max={25} step={1} value={c.duraVirada} onChange={e => mudar({ duraVirada: Math.min(25, Math.max(10, Number(e.target.value) || 15)) })} /></label>}
+              </div>
+            )}
+            <div className="capa-linha">
+              <label title="Distância mínima entre textos e o corte ou as dobras">Área segura (mm)<input type="number" min={3} max={15} step={0.5} value={c.seguranca} onChange={e => mudar({ seguranca: Math.min(15, Math.max(3, Number(e.target.value) || 5)) })} /></label>
+            </div>
+            <p className="capa-conta"><strong>Lombada: {u(m.lombada)}</strong> · {paginas + (paginas % 2)} páginas × {num(c.mmPorPagina, 4)} mm{dura && ` + ${num(c.duraLombada)} mm dos cartões`}{paginas % 2 === 1 && ' (o total é arredondado para número par: cada folha tem duas páginas)'}</p>
             <p className="dica">
-              {c.paginas ? `Você informou ${c.paginas} páginas${miolo ? ` (o miolo diagramado aqui tem ${miolo})` : ''}; deixe o campo vazio para acompanhar o miolo.` : miolo ? `O miolo diagramado tem ${miolo} ${miolo === 1 ? 'página' : 'páginas'}; a lombada acompanha o texto conforme ele cresce.` : 'Contando as páginas do miolo…'}
-              {' '}Capa aberta: {num(m.larg * 2 + m.lombada)} × {num(m.alt)} mm, sem contar a sangria.
+              {c.paginas ? `Você informou ${c.paginas} páginas${miolo ? ` (o miolo diagramado aqui tem ${miolo})` : ''}; deixe o campo vazio para acompanhar o miolo.` : miolo ? `O miolo diagramado tem ${miolo} ${miolo === 1 ? 'página' : 'páginas'}; a capa em edição acompanha o texto conforme ele cresce. Uma versão guardada não muda.` : 'Contando as páginas do miolo…'}
+              {' '}Capa aberta: {u(larguraAberta({ ...m, sangria: 0 }))} × {u(m.alt)}, sem contar a {c.formato === 'dura' ? 'virada' : 'sangria'}.
             </p>
-            {m.lombada < LOMBADA_MINIMA && <div className="aviso">Com menos de {LOMBADA_MINIMA} mm a lombada fica sem texto: não há espaço seguro para o título.</div>}
-            <p className="dica">A espessura do papel é um valor de referência. Antes de imprimir, confirme com a gráfica a medida da lombada para o papel dela.</p>
+            <p className="dica">A espessura do papel{dura ? ' e as medidas da capa dura são valores' : ' é um valor'} de referência: cada gráfica tem a sua regra. Antes de imprimir, confirme a lombada com a gráfica ou use o gabarito dela.</p>
+          </section>
+
+          <section className="bloco">
+            <h3>Versões e capa oficial</h3>
+            <p className="dica">A capa em edição é salva sozinha. Guarde uma versão quando chegar a um resultado de que gosta, e marque qual é a oficial de cada formato: a oficial só muda quando você decide.</p>
+            <p className="dica" role="status">{atual ? <>Na tela: <strong>{atual.nome}</strong>, sem alterações.</> : versoes.length ? 'Na tela: uma capa diferente das versões guardadas.' : 'Nenhuma versão guardada ainda.'}</p>
+            <div className="capa-linha">
+              <label className="cresce">Nome da versão<input value={nomeVersao} placeholder={`Versão ${versoes.length + 1}`} maxLength={60} onChange={e => setNomeVersao(e.target.value)} /></label>
+              <button onClick={() => guardar(nomeVersao)}>Guardar versão</button>
+              <button className="primario" disabled={!paginas} title="Guarda esta capa como versão e a define como a oficial do livro impresso" onClick={() => guardar(nomeVersao || 'Capa aprovada', 'impressa')}>Guardar e aprovar</button>
+            </div>
+            {versoes.length > 0 && (
+              <ul className="capa-versoes">
+                {versoes.map(v => (
+                  <li key={v.id}>
+                    <div>
+                      <strong>{v.nome}</strong>
+                      {v.id === oficial.impressa && <span className="etiqueta manuscrito">Oficial impressa</span>}
+                      {v.id === oficial.digital && <span className="etiqueta autor">Oficial digital</span>}
+                      <small>{quando(v.criadaEm)} · {FORMATOS.find(f => f.id === v.capa.formato)?.nome ?? 'Capa comum'} · {v.paginas} páginas, lombada de {u(v.lombada)}</small>
+                    </div>
+                    <div className="acoes">
+                      <button className="link" disabled={v === atual} onClick={() => void abrirVersao(v)}>Abrir</button>
+                      <button className="link" onClick={() => editarLivro(livro.id, l => { l.capaVersoes = [{ ...v, id: uid(), nome: `Cópia de ${v.nome}`.slice(0, 60), criadaEm: Date.now(), capa: { ...v.capa } }, ...(l.capaVersoes ?? [])] })}>Duplicar</button>
+                      <button className="link" disabled={v.id === oficial.impressa} onClick={() => editarLivro(livro.id, l => { l.capaOficial = { ...l.capaOficial, impressa: v.id } })}>Oficial impressa</button>
+                      <button className="link" disabled={v.id === oficial.digital} onClick={() => editarLivro(livro.id, l => { l.capaOficial = { ...l.capaOficial, digital: v.id } })}>Oficial digital</button>
+                      <button className="link perigo" onClick={() => void excluirVersao(v)}>Excluir</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         </fieldset>
       </div>
@@ -156,21 +356,46 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
       <div className="capa-previa">
         <div className="capa-barra">
           <div className="capa-modelos">
-            <button className={vista === 'aberta' ? 'ativo' : ''} onClick={() => setVista('aberta')}>Capa aberta</button>
-            <button className={vista === 'frente' ? 'ativo' : ''} onClick={() => setVista('frente')}>Só a capa</button>
+            <button className={vista === 'aberta' ? 'ativo' : ''} aria-pressed={vista === 'aberta'} onClick={() => setVista('aberta')}>Capa aberta</button>
+            <button className={vista === 'frente' ? 'ativo' : ''} aria-pressed={vista === 'frente'} onClick={() => setVista('frente')}>Só a capa</button>
+            <button className={vista === 'loja' ? 'ativo' : ''} aria-pressed={vista === 'loja'} onClick={() => setVista('loja')} title="Como a capa aparece pequena, nas lojas e no leitor digital">Miniatura</button>
             <button disabled={!paginas} onClick={() => setEm3d(true)} title="Ver o livro fechado, com capa, lombada e contracapa">Ver em 3D</button>
           </div>
-          {vista === 'aberta' && <span className="dica"><i className="guia corte" /> corte <i className="guia dobra" /> dobras da lombada · a área de fora é a sangria</span>}
+          {vista === 'aberta' && <span className="dica"><i className="guia corte" /> {c.formato === 'dura' ? 'borda do cartão' : 'corte'} <i className="guia dobra" /> dobras <i className="guia segura" /> área segura · a faixa de fora é a {c.formato === 'dura' ? 'virada' : 'sangria'}</span>}
         </div>
-        {previa ? <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta: contracapa, lombada e capa' : 'Prévia da capa'} /> : <p className="dica">Desenhando a capa…</p>}
-        {msg && <div className="aviso">{msg}</div>}
+        {!previa ? <p className="dica">Desenhando a capa…</p>
+          : vista === 'loja' ? (
+            <div className="capa-loja">
+              {[220, 120, 64].map(w => <figure key={w}><img src={previa} width={w} alt="" /><figcaption>{w} px</figcaption></figure>)}
+              <p className="dica">Nas lojas a capa aparece assim, pequena. O título precisa continuar legível no tamanho do meio.</p>
+            </div>
+          ) : <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta, com as guias de corte, dobra e área segura' : 'Prévia da capa'} />}
+        {msg && <div className="aviso" role="status">{msg}</div>}
         {em3d && <Livro3D livro={livro} paginas={paginas} onClose={() => setEm3d(false)} />}
+
+        <section className="capa-validacao" aria-label="Conferência antes de exportar">
+          <h3>Conferência</h3>
+          {(Object.keys(achados) as Destino[]).map(d => (
+            <details key={d} open={achados[d].length > 0 && (impede(d) || d !== 'kdp')}>
+              <summary><strong>{ROTULO_DESTINO[d]}</strong> · {impede(d) ? <span className="perigo">{achados[d].filter(a => a.nivel === 'erro').length} impedimento(s)</span> : achados[d].length ? `${achados[d].length} alerta(s), pode exportar` : 'tudo certo'}</summary>
+              {achados[d].map((a, i) => <div key={i} className={'achado ' + a.nivel}><strong>{a.nivel === 'erro' ? 'Impede a exportação' : 'Alerta'} · {a.onde}</strong><span>{a.texto}</span><em>{a.correcao}</em></div>)}
+            </details>
+          ))}
+        </section>
+
         <div className="capa-saidas">
-          <button className="primario" disabled={!editavel || !paginas} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica'); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${num(r.largura)} × ${num(r.altura)} mm com sangria, lombada de ${num(r.m.lombada)} mm, 300 dpi.` })}>PDF para gráfica</button>
-          <button disabled={!editavel || !paginas} onClick={() => rodar('a capa para o KDP', async () => { const r = await capaPdf(livro, paginas, 'kdp'); baixar(r.blob, `${nome}_capa_kdp.pdf`); return `Capa para o KDP gerada: ${num(r.largura, 2)} × ${num(r.altura, 2)} mm, lombada de ${num(r.m.lombada)} mm.` })}>PDF para Amazon KDP</button>
-          <button disabled={!editavel} onClick={() => rodar('a capa do e-book', async () => { baixar(await capaJpeg(livro), `${nome}_capa.jpg`); return 'Capa do e-book gerada (JPEG, 1.600 px de largura).' })}>Capa do e-book (JPEG)</button>
+          <button className="primario" disabled={!editavel || impede('grafica')} title={impede('grafica') ? 'Resolva os impedimentos da conferência para gráfica' : undefined} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica'); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${u(r.largura)} × ${u(r.altura)} com ${c.formato === 'dura' ? 'a virada' : 'a sangria'}, lombada de ${u(r.m.lombada)}, 300 dpi, com marcas de corte e dobra.` })}>PDF para gráfica</button>
+          <button disabled={!editavel || impede('kdp')} title={impede('kdp') ? 'Resolva os impedimentos da conferência para a Amazon KDP' : undefined} onClick={() => rodar('a capa para o KDP', async () => { const r = await capaPdf(livro, paginas, 'kdp'); baixar(r.blob, `${nome}_capa_kdp.pdf`); return `Capa para o KDP gerada: ${u(r.largura)} × ${u(r.altura)}, lombada de ${u(r.m.lombada)}.` })}>PDF para Amazon KDP</button>
+          <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa do e-book', async () => { baixar(await capaJpeg(livro), `${nome}_capa.jpg`); return 'Capa digital gerada (JPEG, 1.600 px de largura).' })}>Capa digital (JPEG)</button>
+          <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa em PNG', async () => { baixar(await capaPng(livro), `${nome}_capa.png`); return 'Capa digital gerada (PNG, 2.560 px no lado maior).' })}>Capa digital (PNG)</button>
+          <button disabled={!editavel || impede('grafica')} title="Capa, contracapa, lombada e orelhas em arquivos separados, sem sangria nem guias" onClick={() => rodar('as partes da capa', async () => { baixar(await capaPartes(livro, paginas), `${nome}_capa_partes.zip`); return 'Partes da capa geradas: um PNG de 300 dpi para cada face, em um ZIP.' })}>Partes separadas (ZIP)</button>
         </div>
-        <p className="dica">{DESTINOS.grafica.nome}. {DESTINOS.kdp.nome}. A capa também entra no EPUB e aparece na estante.</p>
+        <p className="dica">
+          {DESTINOS.grafica.nome}. {DESTINOS.kdp.nome}. Os arquivos saem em RGB, sem as guias coloridas da prévia; se a gráfica exigir CMYK ou PDF/X, a conversão é feita por ela ou pelo capista.
+          {vImpressa && vImpressa !== atual && ' Atenção: os botões exportam a capa que está na tela, que é diferente da oficial impressa. Para exportar a oficial, abra-a em Versões.'}
+          {' '}A capa também entra no EPUB e aparece na estante.
+        </p>
+        {m.lombada < LOMBADA_MINIMA && paginas > 0 && <p className="dica">Lombada de {u(m.lombada)}: fina demais para levar texto.</p>}
       </div>
     </div>
   )

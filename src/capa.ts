@@ -2,6 +2,7 @@
 // à miniatura da estante e à capa aberta para gráfica (contracapa + lombada + capa, com sangria).
 import { PDFDocument, rgb } from 'pdf-lib'
 import type { Capa, Livro } from './types'
+import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { carregarImagem } from './store'
 
@@ -16,6 +17,19 @@ export const PAPEIS = [
   { id: 'outro', nome: 'Outro (informar a espessura)', mm: 0.06 },
 ]
 export const MODELOS = [{ id: 'classica', nome: 'Clássica' }, { id: 'faixa', nome: 'Faixa' }, { id: 'moderna', nome: 'Moderna' }] as const
+/** Pontos de partida por gênero: cada um combina um desenho, cores e fonte, e tudo continua editável. */
+export const GENEROS: { id: string; nome: string; modelo: Capa['modelo']; fundo: string; tinta: string; destaque: string; fonte: string }[] = [
+  { id: 'terror', nome: 'Terror', modelo: 'moderna', fundo: '#120c0c', tinta: '#ece6dc', destaque: '#a3211c', fonte: 'EB Garamond' },
+  { id: 'suspense', nome: 'Suspense', modelo: 'faixa', fundo: '#1d232b', tinta: '#f1ede4', destaque: '#d4a017', fonte: 'Arial' },
+  { id: 'fantasia', nome: 'Fantasia', modelo: 'classica', fundo: '#1f2f4d', tinta: '#f7efd9', destaque: '#d6b25e', fonte: 'Cormorant Garamond' },
+  { id: 'romance', nome: 'Romance', modelo: 'classica', fundo: '#7a2e3b', tinta: '#fdf3ea', destaque: '#f0c8b4', fonte: 'Cormorant Garamond' },
+  { id: 'ficcao', nome: 'Ficção científica', modelo: 'moderna', fundo: '#0d1b2a', tinta: '#e6f1f5', destaque: '#3fd0c9', fonte: 'Arial' },
+  { id: 'naoficcao', nome: 'Não ficção', modelo: 'faixa', fundo: '#f4efe4', tinta: '#1e1b18', destaque: '#1c4b4f', fonte: 'Georgia' },
+]
+export const FORMATOS: { id: Capa['formato']; nome: string }[] = [
+  { id: 'brochura', nome: 'Capa comum (brochura)' }, { id: 'orelhas', nome: 'Capa comum com orelhas' },
+  { id: 'dura', nome: 'Capa dura' }, { id: 'sobrecapa', nome: 'Sobrecapa (para capa dura)' },
+]
 export const FONTES_CAPA = ['Cormorant Garamond', 'EB Garamond', 'Literata', 'Georgia', 'Arial']
 export const PALETAS: [string, string, string][] = [
   ['#16294a', '#fbf4e4', '#d9bf8a'], ['#1d1a18', '#f4efe4', '#b8402e'], ['#7a2e3b', '#fbf4e4', '#e5c27a'],
@@ -28,16 +42,44 @@ const CODIGO = { w: 50.8, h: 30.5, margem: 6.35 }
 export const capaPadrao = (l: Livro): Capa => ({
   modelo: 'classica', fundo: l.cor || '#16294a', tinta: '#fbf4e4', destaque: '#d9bf8a', fonte: 'Cormorant Garamond',
   subtitulo: '', sinopse: '', sobre: '', editora: '', imagemEm: 'capa', escurecer: 45, papel: 'polen80', mmPorPagina: 0.0575, paginas: 0, barras: true,
+  formato: 'brochura', orelhaMm: 80, orelhaFrente: '', orelhaTras: '', duraFolga: 3, duraLombada: 4, duraVirada: 15, seguranca: 5,
+  artePronta: 'nao', creditoArte: '', licencaArte: '', creditoNaCapa: false, isbn: '', textos: [], unidade: 'mm',
 })
 export const capaDe = (l: Livro): Capa => ({ ...capaPadrao(l), ...l.capa })
 
 /** Lombada = páginas × espessura do papel. A contagem sobe para o par seguinte, porque folha tem dois lados. */
 export const lombadaMm = (paginas: number, mmPorPagina: number) => Math.round((paginas + (paginas % 2)) * mmPorPagina * 10) / 10
 
-export interface Medidas { larg: number; alt: number; lombada: number; sangria: number }
+export interface Medidas { larg: number; alt: number; lombada: number; sangria: number; orelha: number }
+const temOrelhas = (c: Capa) => c.formato === 'orelhas' || c.formato === 'sobrecapa'
+const ehDura = (c: Capa) => c.formato === 'dura' || c.formato === 'sobrecapa'
+/**
+ * Medidas da capa impressa, conforme a encadernação. Na capa dura o cartão é maior que o miolo, a lombada ganha a espessura
+ * dos cartões e a sangria vira a "virada" (o papel que dobra para dentro). São valores de referência: a gráfica confirma os dela.
+ */
 export const medidasDe = (l: Livro, paginas: number, sangria: number): Medidas => {
-  const pg = paginaDe(l), c = capaDe(l)
-  return { larg: pg.largura, alt: pg.altura, lombada: lombadaMm(c.paginas || paginas, c.mmPorPagina), sangria }
+  const pg = paginaDe(l), c = capaDe(l), dura = ehDura(c)
+  return {
+    larg: pg.largura + (dura ? c.duraFolga : 0), alt: pg.altura + (dura ? c.duraFolga * 2 : 0),
+    lombada: Math.round((lombadaMm(c.paginas || paginas, c.mmPorPagina) + (dura ? c.duraLombada : 0)) * 10) / 10,
+    sangria: sangria > 0 && c.formato === 'dura' ? c.duraVirada : sangria, orelha: temOrelhas(c) ? c.orelhaMm : 0,
+  }
+}
+/** Só a frente, no tamanho da página: capa do e-book, das lojas e da estante. */
+export const medidasFrente = (l: Livro): Medidas => { const pg = paginaDe(l); return { larg: pg.largura, alt: pg.altura, lombada: 0, sangria: 0, orelha: 0 } }
+/** Largura total da capa aberta, com orelhas e sangria. */
+export const larguraAberta = (m: Medidas) => m.larg * 2 + m.lombada + m.orelha * 2 + m.sangria * 2
+
+/** Mostra uma medida em mm na unidade escolhida pelo autor (px = pontos a 300 dpi). */
+export function medida(mm: number, u: Capa['unidade'] = 'mm') {
+  const n = (v: number, casas: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: casas })
+  return u === 'cm' ? `${n(mm / 10, 2)} cm` : u === 'pol' ? `${n(mm / 25.4, 3)} pol` : u === 'px' ? `${n(Math.round(mm / 25.4 * 300), 0)} px` : `${n(mm, 1)} mm`
+}
+
+/** ISBN-13 com dígito verificador certo? Aceita com ou sem hifens. */
+export function isbnValido(isbn: string) {
+  const d = isbn.replace(/[^0-9]/g, '')
+  return d.length === 13 && [...d].reduce((s, c, i) => s + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0
 }
 
 // ---------- texto ----------
@@ -57,7 +99,7 @@ function quebrar(g: CanvasRenderingContext2D, texto: string, largura: number) {
 const fonteDe = (familia: string, tam: number, peso: number | string = 400, italico = false) => `${italico ? 'italic ' : ''}${peso} ${tam}px "${familia}", Georgia, serif`
 
 /** Escreve um bloco e devolve o y do fim. Com `caber`, reduz o corpo até o texto ocupar no máximo aquelas linhas. */
-function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: number; larg: number; tam: number; familia: string; peso?: number | string; italico?: boolean; alinha?: CanvasTextAlign; entre?: number; caber?: number; cor: string; caixa?: boolean; espaco?: number; altMax?: number }) {
+function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: number; larg: number; tam: number; familia: string; peso?: number | string; italico?: boolean; alinha?: CanvasTextAlign; entre?: number; caber?: number; cor: string; caixa?: boolean; espaco?: number; altMax?: number; min?: number; aoEncolher?(): void }) {
   if (!texto.trim()) return o.y
   const t = o.caixa ? texto.toUpperCase() : texto
   let tam = o.tam, linhas: string[] = []
@@ -70,6 +112,7 @@ function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: nu
     if ((!o.caber || linhas.length <= o.caber) && largo <= o.larg && (!o.altMax || alto <= o.altMax)) break
     tam *= 0.94
   }
+  if (o.min && tam < o.min) o.aoEncolher?.()
   g.fillStyle = o.cor
   g.textAlign = o.alinha ?? 'left'
   g.textBaseline = 'alphabetic'
@@ -88,12 +131,33 @@ function cobrir(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y
 
 // ---------- desenho ----------
 
-interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement }
+/** Observação feita enquanto a capa é desenhada: vira alerta na validação. */
+export interface Nota { onde: string; texto: string; correcao: string }
+interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; notas?: Nota[]; /** medidas da capa aberta, para recortar a frente de uma arte que cobre tudo */ aberta?: Medidas }
+
+/** Textos livres do autor em uma face: centrados no ponto escolhido, uma linha por quebra. */
+function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number) {
+  for (const t of c.textos) {
+    if (t.face !== face || !t.texto.trim()) continue
+    const linhas = t.texto.split('\n'), passo = t.tam * 1.2
+    g.font = fonteDe(c.fonte, t.tam, t.negrito ? 700 : 400, t.italico)
+    g.fillStyle = t.cor
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    const cx = x + W * t.x / 100, topo = y + H * t.y / 100 - (linhas.length - 1) * passo / 2
+    linhas.forEach((l, i) => g.fillText(l, cx, topo + i * passo))
+    const larg = Math.max(...linhas.map(l => g.measureText(l).width)), alto = linhas.length * passo
+    const s = c.seguranca
+    if (cx - larg / 2 < x + s || cx + larg / 2 > x + W - s || topo - passo / 2 < y + s || topo - passo / 2 + alto > y + H - s)
+      notas?.push({ onde: face === 'frente' ? 'Capa' : 'Contracapa', texto: `O texto “${t.texto.split('\n')[0].slice(0, 30)}” passa da área segura.`, correcao: `Afaste-o das bordas ou diminua a letra: ele precisa ficar a pelo menos ${c.seguranca} mm do corte e das dobras.` })
+  }
+}
 
 function frente(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x: number, y: number, W: number, H: number) {
   const mg = W * 0.11, util = W - mg * 2
   const titulo = livro.titulo || 'Sem título', autor = livro.autor && livro.autor !== 'Autor(a)' ? livro.autor : ''
   const janela = arte && c.imagemEm === 'janela'
+  if (c.modelo === 'branco' || (arte && c.artePronta !== 'nao')) return
   if (c.modelo === 'classica') {
     g.strokeStyle = c.destaque
     g.lineWidth = 0.35
@@ -130,27 +194,39 @@ function frente(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x: 
   if (c.editora.trim() && c.modelo !== 'classica') bloco(g, c.editora, { x: x + mg, y: y + H * 0.94, larg: util, tam: W * 0.03, familia: c.fonte, alinha: c.modelo === 'faixa' ? 'center' : 'left', caber: 1, cor: c.tinta, caixa: true, espaco: 0.2 })
 }
 
-function verso(g: CanvasRenderingContext2D, { capa: c }: Cena, x: number, y: number, W: number, H: number) {
+function verso(g: CanvasRenderingContext2D, { capa: c, arte, notas }: Cena, x: number, y: number, W: number, H: number) {
   const mg = W * 0.13, util = W - mg * 2
+  const pronta = !!arte && c.artePronta === 'tudo' // a arte já traz a contracapa: só a área do código de barras é acrescentada
+  const pequeno = (campo: string) => () => notas?.push({ onde: 'Contracapa', texto: `${campo} ficou com letra muito pequena para caber.`, correcao: 'Encurte o texto ou divida-o com as orelhas, se o formato tiver.' })
   const base = y + H - (c.barras ? CODIGO.margem + CODIGO.h + 6 : 16)
   let yy = y + H * 0.14
-  if (c.sinopse.trim()) yy = bloco(g, c.sinopse.trim(), { x: x + mg, y: yy, larg: util, tam: 3.9, familia: c.fonte === 'Arial' ? 'Arial' : 'Literata', entre: 1.5, cor: c.tinta, altMax: (base - yy) * (c.sobre.trim() ? 0.68 : 1) })
-  if (c.sobre.trim()) {
+  if (!pronta && c.sinopse.trim()) yy = bloco(g, c.sinopse.trim(), { min: 2.8, aoEncolher: pequeno('O texto da contracapa'), x: x + mg, y: yy, larg: util, tam: 3.9, familia: c.fonte === 'Arial' ? 'Arial' : 'Literata', entre: 1.5, cor: c.tinta, altMax: (base - yy) * (c.sobre.trim() ? 0.68 : 1) })
+  if (!pronta && c.sobre.trim()) {
     yy += 7
     g.fillStyle = c.destaque
     g.fillRect(x + mg, yy, 14, 0.3)
-    bloco(g, c.sobre.trim(), { x: x + mg, y: yy + 4, larg: util, tam: 3.3, familia: c.fonte === 'Arial' ? 'Arial' : 'Literata', italico: true, entre: 1.45, cor: c.tinta, altMax: base - yy - 4 })
+    bloco(g, c.sobre.trim(), { min: 2.5, aoEncolher: pequeno('O texto sobre o autor'), x: x + mg, y: yy + 4, larg: util, tam: 3.3, familia: c.fonte === 'Arial' ? 'Arial' : 'Literata', italico: true, entre: 1.45, cor: c.tinta, altMax: base - yy - 4 })
   }
   if (c.barras) {
     // área branca reservada para o código de barras do ISBN (a gráfica ou o KDP imprimem por cima)
     g.fillStyle = '#ffffff'
     g.fillRect(x + W - CODIGO.margem - CODIGO.w, y + H - CODIGO.margem - CODIGO.h, CODIGO.w, CODIGO.h)
+    if (c.isbn.trim()) { g.font = fonteDe('Arial', 2.6); g.fillStyle = '#1d1814'; g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText('ISBN ' + c.isbn.trim(), x + W - CODIGO.margem - CODIGO.w / 2, y + H - CODIGO.margem - CODIGO.h + 1.6) }
   }
+  if (pronta) return
+  if (c.creditoNaCapa && c.creditoArte.trim()) bloco(g, 'Capa: ' + c.creditoArte.trim(), { x: x + mg, y: y + H - (c.editora.trim() ? 21 : 16), larg: util - (c.barras ? CODIGO.w : 0), tam: 2.6, familia: 'Literata', caber: 1, cor: c.tinta })
   if (c.editora.trim()) bloco(g, c.editora, { x: x + mg, y: y + H - 16, larg: util - (c.barras ? CODIGO.w : 0), tam: 3, familia: c.fonte, caber: 1, cor: c.tinta, caixa: true, espaco: 0.2 })
 }
 
-function lombada(g: CanvasRenderingContext2D, { livro, capa: c }: Cena, x: number, y: number, L: number, H: number) {
-  if (L < LOMBADA_MINIMA) return
+function orelha(g: CanvasRenderingContext2D, { capa: c, arte, notas }: Cena, texto: string, nome: string, x: number, y: number, O: number, H: number) {
+  if (!texto.trim() || (arte && c.artePronta === 'tudo')) return
+  const mg = Math.max(8, c.seguranca + 2)
+  bloco(g, texto.trim(), { x: x + mg, y: y + H * 0.12, larg: O - mg * 2, tam: 3.4, familia: c.fonte === 'Arial' ? 'Arial' : 'Literata', entre: 1.5, cor: c.tinta, altMax: H * 0.78, min: 2.6,
+    aoEncolher: () => notas?.push({ onde: nome, texto: `O texto da ${nome.toLowerCase()} ficou com letra muito pequena para caber.`, correcao: 'Encurte o texto ou aumente a largura das orelhas.' }) })
+}
+
+function lombada(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x: number, y: number, L: number, H: number) {
+  if (L < LOMBADA_MINIMA || (arte && c.artePronta === 'tudo')) return
   const tam = Math.min(L * 0.5, 6.5), folga = 12
   const autor = livro.autor && livro.autor !== 'Autor(a)' ? livro.autor : ''
   // título descendente (lê-se de cima para baixo com o livro deitado de capa para cima), como pede a norma brasileira
@@ -174,35 +250,60 @@ function lombada(g: CanvasRenderingContext2D, { livro, capa: c }: Cena, x: numbe
   g.restore()
 }
 
-/** Pinta a capa em milímetros. `modo` frente = só a primeira capa, sem sangria; aberta = contracapa + lombada + capa. */
+/** Desenha a arte cobrindo a área, sem deformar (o excesso é cortado por igual dos dois lados). */
+function arteEm(g: CanvasRenderingContext2D, arte: HTMLImageElement, x: number, y: number, w: number, h: number, recorte: [number, number, number, number], veu: number) {
+  g.save(); g.beginPath(); g.rect(...recorte); g.clip()
+  cobrir(g, arte, x, y, w, h)
+  if (veu) { g.fillStyle = `rgba(0,0,0,${veu / 100})`; g.fillRect(...recorte) }
+  g.restore()
+}
+
+/**
+ * Pinta a capa em milímetros. `modo` frente = só a primeira capa, sem sangria;
+ * aberta = orelha de trás + contracapa + lombada + capa + orelha da frente, com sangria em volta.
+ */
 export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' | 'aberta', guias = false) {
   const { capa: c, m, arte } = cena
-  const s = modo === 'aberta' ? m.sangria : 0
-  const W = m.larg, H = m.alt, L = modo === 'aberta' ? m.lombada : 0
-  const total = modo === 'aberta' ? W * 2 + L + s * 2 : W
-  const xf = modo === 'aberta' ? s + W + L : 0
+  const aberta = modo === 'aberta'
+  const s = aberta ? m.sangria : 0, O = aberta ? m.orelha : 0
+  const W = m.larg, H = m.alt, L = aberta ? m.lombada : 0
+  const total = aberta ? W * 2 + L + O * 2 + s * 2 : W, alto = H + s * 2
+  const xv = s + O, xl = xv + W, xf = aberta ? xl + L : 0
+  const pronta = arte ? c.artePronta : 'nao'
   g.fillStyle = c.fundo
-  g.fillRect(0, 0, total, H + s * 2)
-  if (arte && c.imagemEm !== 'janela') {
-    const [ax, aw] = c.imagemEm === 'aberta' && modo === 'aberta' ? [0, total] : [xf, total - xf]
-    g.save(); g.beginPath(); g.rect(ax, 0, aw, H + s * 2); g.clip()
-    cobrir(g, arte, ax, 0, aw, H + s * 2)
-    g.fillStyle = `rgba(0,0,0,${c.escurecer / 100})`
-    g.fillRect(ax, 0, aw, H + s * 2)
-    g.restore()
+  g.fillRect(0, 0, total, alto)
+  if (arte && pronta === 'tudo') {
+    if (aberta) arteEm(g, arte, 0, 0, total, alto, [0, 0, total, alto], 0)
+    else {
+      // só a frente de uma arte que cobre a capa aberta: recorta o pedaço que corresponde à primeira capa
+      const a = cena.aberta ?? { ...m, sangria: 0 }
+      arteEm(g, arte, -(a.sangria + a.orelha + a.larg + a.lombada), -a.sangria, larguraAberta(a), a.alt + a.sangria * 2, [0, 0, W, H], 0)
+    }
+  } else if (arte && c.imagemEm !== 'janela') {
+    const tudo = pronta === 'nao' && c.imagemEm === 'aberta' && aberta
+    // a arte da frente vai até a sangria da direita; com orelha, para na dobra
+    const [ax, aw] = tudo ? [0, total] : [xf, O ? W : total - xf]
+    arteEm(g, arte, ax, 0, aw, alto, [ax, 0, aw, alto], pronta === 'nao' ? c.escurecer : 0)
   }
   frente(g, cena, xf, s, W, H)
-  if (modo === 'aberta') {
-    verso(g, cena, s, s, W, H)
-    lombada(g, cena, s + W, s, L, H)
+  livres(g, cena, 'frente', xf, s, W, H)
+  if (aberta) {
+    verso(g, cena, xv, s, W, H)
+    livres(g, cena, 'contracapa', xv, s, W, H)
+    lombada(g, cena, xl, s, L, H)
+    if (O) { orelha(g, cena, c.orelhaTras, 'Orelha de trás', s, s, O, H); orelha(g, cena, c.orelhaFrente, 'Orelha da frente', xf + W, s, O, H) }
     if (guias) {
       g.save()
       g.lineWidth = 0.25
       g.setLineDash([1.5, 1.5])
-      g.strokeStyle = '#e0457b' // corte
-      g.strokeRect(s, s, W * 2 + L, H)
-      g.strokeStyle = '#2f9bd6' // dobras da lombada
-      for (const x of [s + W, s + W + L]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H + s * 2); g.stroke() }
+      g.strokeStyle = '#e0457b' // corte (na capa dura, a borda do cartão)
+      g.strokeRect(s, s, total - s * 2, H)
+      g.strokeStyle = '#2f9bd6' // dobras: lombada e orelhas
+      for (const x of [xl, xl + L, ...(O ? [xv, xf + W] : [])]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, alto); g.stroke() }
+      g.strokeStyle = '#3aa655' // área segura de cada face
+      g.setLineDash([0.8, 1.2])
+      const k = c.seguranca
+      for (const [x, w] of [[xv, W], [xf, W], ...(O ? [[s, O], [xf + W, O]] : [])]) g.strokeRect(x + k, s + k, w - k * 2, H - k * 2)
       g.restore()
     }
   }
@@ -210,28 +311,33 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
 
 const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Não foi possível abrir a imagem da capa.')); i.src = src })
 
-/** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. */
-export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false): Promise<HTMLCanvasElement> {
+/** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. As observações do desenho entram em `notas`. */
+export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false, notas?: Nota[]): Promise<HTMLCanvasElement> {
   const capa = capaDe(livro)
   await Promise.all([400, 500, 600, 700].flatMap(p => [document.fonts.load(fonteDe(capa.fonte, 20, p)), document.fonts.load(fonteDe(capa.fonte, 20, p, true)), document.fonts.load(fonteDe('Literata', 20, p)), document.fonts.load(fonteDe('Literata', 20, p, true))])).catch(() => {})
   const dados = capa.imagemId ? await carregarImagem(capa.imagemId) : undefined
   const arte = dados ? await carregar(dados).catch(() => undefined) : undefined
+  // a frente de uma arte de capa aberta depende da lombada: precisa das páginas do miolo
+  let aberta: Medidas | undefined
+  if (arte && capa.artePronta === 'tudo' && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
   const s = modo === 'aberta' ? m.sangria : 0
   const cv = document.createElement('canvas')
-  cv.width = Math.round((modo === 'aberta' ? m.larg * 2 + m.lombada + s * 2 : m.larg) * pxMm)
+  cv.width = Math.round((modo === 'aberta' ? larguraAberta(m) : m.larg) * pxMm)
   cv.height = Math.round((m.alt + s * 2) * pxMm)
   const g = cv.getContext('2d')!
   g.scale(pxMm, pxMm)
-  pintar(g, { livro, capa, m, arte }, modo, guias)
+  pintar(g, { livro, capa, m, arte, notas, aberta }, modo, guias)
   return cv
 }
 
 const paraBlob = (cv: HTMLCanvasElement, q = 0.94) => new Promise<Blob>(ok => cv.toBlob(b => ok(b!), 'image/jpeg', q))
 
 /** Capa do e-book e das lojas: só a frente, 1.600 px de largura. */
-export const capaJpeg = async (livro: Livro) => paraBlob(await renderizar(livro, medidasDe(livro, 0, 0), 'frente', 1600 / paginaDe(livro).largura))
+export const capaJpeg = async (livro: Livro) => paraBlob(await renderizar(livro, medidasFrente(livro), 'frente', 1600 / paginaDe(livro).largura))
+/** A frente em PNG (sem perda), 2.560 px no lado maior, como as lojas pedem. */
+export const capaPng = async (livro: Livro) => { const pg = paginaDe(livro); const cv = await renderizar(livro, medidasFrente(livro), 'frente', 2560 / Math.max(pg.largura, pg.altura)); return new Promise<Blob>(ok => cv.toBlob(b => ok(b!), 'image/png')) }
 /** Miniatura para a estante. */
-export const capaMiniatura = async (livro: Livro) => (await renderizar(livro, medidasDe(livro, 0, 0), 'frente', 420 / paginaDe(livro).largura)).toDataURL('image/jpeg', 0.85)
+export const capaMiniatura = async (livro: Livro) => (await renderizar(livro, medidasFrente(livro), 'frente', 420 / paginaDe(livro).largura)).toDataURL('image/jpeg', 0.85)
 
 export const DESTINOS = {
   grafica: { nome: 'Gráfica (sangria de 5 mm e marcas de corte)', sangria: 5, marcas: true },
@@ -243,7 +349,7 @@ export async function capaPdf(livro: Livro, paginas: number, destino: keyof type
   const d = DESTINOS[destino], m = medidasDe(livro, paginas, d.sangria)
   const cv = await renderizar(livro, m, 'aberta', 300 / 25.4)
   const MM = 72 / 25.4, folga = d.marcas ? 8 : 0 // espaço em volta para as marcas de corte
-  const larg = m.larg * 2 + m.lombada + m.sangria * 2, alt = m.alt + m.sangria * 2
+  const larg = larguraAberta(m), alt = m.alt + m.sangria * 2
   const pdf = await PDFDocument.create()
   pdf.setTitle(`${livro.titulo} — capa`)
   const p = pdf.addPage([(larg + folga * 2) * MM, (alt + folga * 2) * MM])
@@ -251,9 +357,88 @@ export async function capaPdf(livro: Livro, paginas: number, destino: keyof type
   if (d.marcas) {
     const preto = rgb(0, 0, 0), c = 5 * MM, o = (folga + m.sangria) * MM, Wp = (larg + folga * 2) * MM, Hp = (alt + folga * 2) * MM
     const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
-    // cantos (corte) e as duas dobras da lombada
-    for (const x of [o, Wp - o, o + m.larg * MM, o + (m.larg + m.lombada) * MM]) { marca(x, 0, x, c); marca(x, Hp, x, Hp - c) }
+    // cantos (corte), as duas dobras da lombada e as das orelhas
+    const dobras = [m.orelha + m.larg, m.orelha + m.larg + m.lombada, ...(m.orelha ? [m.orelha, m.orelha + m.larg * 2 + m.lombada] : [])]
+    for (const x of [o, Wp - o, ...dobras.map(d => o + d * MM)]) { marca(x, 0, x, c); marca(x, Hp, x, Hp - c) }
     for (const y of [o, Hp - o]) { marca(0, y, c, y); marca(Wp, y, Wp - c, y) }
   }
   return { blob: new Blob([(await pdf.save()) as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
+}
+
+/** Frente, contracapa, lombada e orelhas em arquivos PNG separados (300 dpi, sem sangria nem guias), dentro de um ZIP. */
+export async function capaPartes(livro: Livro, paginas: number): Promise<Blob> {
+  const { default: JSZip } = await import('jszip')
+  const m = { ...medidasDe(livro, paginas, 0), sangria: 0 }, k = 300 / 25.4
+  const cv = await renderizar(livro, m, 'aberta', k)
+  const zip = new JSZip()
+  const parte = async (nome: string, x: number, w: number) => {
+    if (w <= 0) return
+    const c = document.createElement('canvas')
+    c.width = Math.round(w * k); c.height = cv.height
+    c.getContext('2d')!.drawImage(cv, Math.round(x * k), 0, c.width, c.height, 0, 0, c.width, c.height)
+    zip.file(nome + '.png', await new Promise<Blob>(ok => c.toBlob(b => ok(b!), 'image/png')))
+  }
+  await parte('orelha_de_tras', 0, m.orelha)
+  await parte('contracapa', m.orelha, m.larg)
+  await parte('lombada', m.orelha + m.larg, m.lombada)
+  await parte('capa', m.orelha + m.larg + m.lombada, m.larg)
+  await parte('orelha_da_frente', m.orelha + m.larg * 2 + m.lombada, m.orelha)
+  return zip.generateAsync({ type: 'blob' })
+}
+
+// ---------- validação ----------
+
+export type Destino = keyof typeof DESTINOS | 'digital'
+export interface Achado extends Nota { nivel: 'erro' | 'alerta' }
+
+/**
+ * Confere a capa contra um destino. Erros impedem a exportação para aquele destino; alertas só avisam.
+ * `arte` é o tamanho em pixels do arquivo enviado; `notas` vêm do desenho (textos encolhidos ou fora da área segura).
+ */
+export function validar(livro: Livro, paginas: number, destino: Destino, arte: { w: number; h: number } | null, notas: Nota[] = []): Achado[] {
+  const c = capaDe(livro), r: Achado[] = []
+  const erro = (onde: string, texto: string, correcao: string) => r.push({ nivel: 'erro', onde, texto, correcao })
+  const alerta = (onde: string, texto: string, correcao: string) => r.push({ nivel: 'alerta', onde, texto, correcao })
+  const impresso = destino !== 'digital'
+  const m = impresso ? medidasDe(livro, paginas, DESTINOS[destino].sangria) : medidasFrente(livro)
+  const u = (mm: number) => medida(mm, c.unidade)
+  if (!livro.titulo.trim() && c.artePronta === 'nao') erro('Capa', 'O livro está sem título.', 'Escreva o título no topo da oficina.')
+
+  if (impresso) {
+    if (!(c.paginas || paginas)) erro('Lombada', 'Ainda não há número de páginas para calcular a lombada.', 'Espere a contagem do miolo terminar ou informe o número de páginas.')
+    else if (m.lombada < LOMBADA_MINIMA && c.artePronta !== 'tudo') alerta('Lombada', `Com ${u(m.lombada)} a lombada fica sem texto: não há espaço seguro para o título.`, 'É o esperado em livros finos. Se a arte tiver texto na lombada, confirme com a gráfica.')
+    if (destino === 'kdp') {
+      const p = c.paginas || paginas
+      if (p && p < 24) erro('Miolo', `A Amazon KDP imprime livros a partir de 24 páginas; este tem ${p}.`, 'Aumente o miolo ou use outro destino.')
+      if (p > 828) erro('Miolo', `A Amazon KDP imprime brochuras de até 828 páginas; este tem ${p}.`, 'Divida o livro em volumes ou use outro destino.')
+      if (c.formato === 'orelhas' || c.formato === 'sobrecapa') erro('Formato', 'A Amazon KDP não imprime capas com orelhas nem sobrecapas.', 'Mude o formato para capa comum, ou exporte para gráfica.')
+      if (c.formato === 'dura') alerta('Formato', 'A capa dura do KDP tem medidas próprias (virada e lombada), diferentes das de uma gráfica comum.', 'Confira as medidas com a calculadora de capas do KDP antes de enviar e ajuste os valores da capa dura.')
+    } else if (c.formato === 'dura' || c.formato === 'sobrecapa') alerta('Formato', 'As medidas da capa dura (sobra do cartão, lombada e virada) são valores de referência.', 'Peça o gabarito à gráfica e ajuste os três valores em “Formato e lombada”.')
+    if (c.barras && c.isbn.trim() && !isbnValido(c.isbn)) alerta('Contracapa', 'O ISBN informado não confere (são 13 dígitos, e o último é um verificador).', 'Corrija o número como veio no registro do ISBN.')
+    const of = livro.capaOficial?.impressa, v = livro.capaVersoes?.find(x => x.id === of)
+    if (v && paginas && v.paginas !== (paginas + (paginas % 2)) && v.paginas !== paginas) alerta('Lombada', `A capa oficial foi aprovada com ${v.paginas} páginas (lombada de ${u(v.lombada)}); o miolo agora tem ${paginas}.`, 'Use “Rever com o miolo atual”, confira a prévia e aprove de novo.')
+  }
+
+  if (arte && c.imagemId) {
+    // área que a arte cobre, em mm, e a escala com que ela é esticada para cobrir
+    const [aw, ah, onde] = !impresso ? [m.larg, m.alt, 'Capa'] as const
+      : c.artePronta === 'tudo' || (c.artePronta === 'nao' && c.imagemEm === 'aberta') ? [larguraAberta(m), m.alt + m.sangria * 2, 'Capa aberta'] as const
+      : c.imagemEm === 'janela' && c.artePronta === 'nao' ? [m.larg * 0.6, m.larg * 0.6, 'Capa'] as const
+      : [m.larg + (m.orelha ? 0 : m.sangria), m.alt + m.sangria * 2, 'Capa'] as const
+    const mmPorPx = Math.max(aw / arte.w, ah / arte.h), dpi = Math.round(25.4 / mmPorPx)
+    const ideal = `${Math.round(aw / 25.4 * 300).toLocaleString('pt-BR')} × ${Math.round(ah / 25.4 * 300).toLocaleString('pt-BR')} px`
+    if (impresso && dpi < 150) erro(onde, `A arte fica com ${dpi} dpi neste tamanho: sai borrada na impressão.`, `Peça ao capista o arquivo em alta resolução (perto de ${ideal}, que dá 300 dpi).`)
+    else if (impresso && dpi < 250) alerta(onde, `A arte fica com ${dpi} dpi neste tamanho; o ideal para impressão é 300.`, `Se puder, use um arquivo maior (perto de ${ideal}).`)
+    else if (!impresso && arte.h < 1000) alerta('Capa', `A arte tem só ${arte.h} px de altura; nas lojas a capa pode ficar sem nitidez.`, 'Use uma imagem com pelo menos 1.600 px de largura.')
+    if (c.artePronta !== 'nao' && impresso) {
+      const cl = arte.w * mmPorPx - aw, ca = arte.h * mmPorPx - ah
+      if (cl > 2) alerta(onde, `A proporção da arte é diferente da área: ${u(cl / 2)} serão cortados de cada lado.`, `A arte deveria ter ${u(aw)} × ${u(ah)}, já com a sangria. Confira se nada importante fica na borda.`)
+      if (ca > 2) alerta(onde, `A proporção da arte é diferente da área: ${u(ca / 2)} serão cortados em cima e embaixo.`, `A arte deveria ter ${u(aw)} × ${u(ah)}, já com a sangria. Confira se nada importante fica na borda.`)
+    }
+    if (c.artePronta === 'tudo' && impresso && c.barras) alerta('Contracapa', 'A área branca do código de barras será desenhada por cima da arte pronta.', 'Se a arte já reserva esse espaço, desmarque a opção do código de barras.')
+  }
+  if (c.artePronta !== 'nao' && !c.imagemId) erro('Arte', 'Você escolheu usar a arte de um capista, mas ainda não enviou o arquivo.', 'Envie a arte em “Arte”, ou volte para um modelo.')
+  if (c.imagemId && c.artePronta !== 'nao' && !c.creditoArte.trim()) alerta('Arte', 'A arte está sem crédito.', 'Anote quem fez a capa e a licença de uso: você responde pelas permissões.')
+  if (impresso) for (const n of notas) r.push({ nivel: 'alerta', ...n })
+  return r
 }
