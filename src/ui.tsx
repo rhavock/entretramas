@@ -88,3 +88,30 @@ export function baixar(blob: Blob, nome: string) {
 }
 
 export const arquivoSeguro = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'livro'
+
+const relogio = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+
+/**
+ * Andamento de um trabalho da Strella. Com `fracao` (0 a 1) a barra mostra o que já foi feito; `passo` é o tamanho da etapa em curso,
+ * e a barra avança devagar dentro dela. Sem `fracao`, o serviço não informa o andamento: a barra é uma estimativa pelo tempo
+ * que o trabalho costuma levar (`estimativa`, em segundos) e nunca chega ao fim antes de a resposta chegar.
+ */
+export function Progresso({ rotulo, fracao, passo, estimativa = 60 }: { rotulo: string; fracao?: number; passo?: number; estimativa?: number }) {
+  const inicio = useRef(Date.now())
+  const etapa = useRef({ fracao, desde: Date.now() })
+  if (etapa.current.fracao !== fracao) etapa.current = { fracao, desde: Date.now() }
+  const [agora, setAgora] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 500); return () => clearInterval(t) }, [])
+  const total = (agora - inicio.current) / 1000, naEtapa = (agora - etapa.current.desde) / 1000
+  // sobe depressa no começo e cada vez mais devagar: cerca de 80% no tempo estimado, no máximo 95%
+  const pelo = (t: number) => Math.min(0.95, 1 - Math.exp((-1.6 * t) / estimativa))
+  const valor = fracao === undefined ? pelo(total) : Math.min(0.99, fracao + (passo ?? 0) * pelo(naEtapa))
+  const demorando = total > estimativa * (fracao === undefined ? 1.6 : 1) && fracao === undefined
+  return (
+    <div className="andamento" role="progressbar" aria-label={rotulo} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(valor * 100)} aria-valuetext={`${rotulo} ${Math.round(valor * 100)}%, ${relogio(total)} decorridos`}>
+      <div className="andamento-topo"><span>{rotulo}</span><span className="tempo">{relogio(total)}</span></div>
+      <div className="progresso grande"><i style={{ width: valor * 100 + '%' }} /></div>
+      <p className="dica">{demorando ? 'Está levando mais que o normal; a Strella continua trabalhando.' : fracao === undefined ? `Costuma levar ${estimativa < 50 ? 'menos de um minuto' : estimativa < 100 ? 'cerca de um minuto' : `cerca de ${Math.round(estimativa / 60)} minutos`}. A barra é uma estimativa pelo tempo.` : `${Math.round(valor * 100)}% concluído.`}</p>
+    </div>
+  )
+}

@@ -3,7 +3,7 @@ import type { Livro } from './types'
 import { palavrasLivro, useApp } from './store'
 import { aplicar, camposDaIA, extrairLocal, extrairNuvem, modelosLocais, strellaPronta, type Extracao } from './extracao'
 import { varrer } from './varredura'
-import { Modal } from './ui'
+import { Modal, Progresso } from './ui'
 
 type Motor = 'nuvem' | 'local' | 'varredura'
 type Campos = Record<string, { rotulo: string; valor: string }[]>
@@ -16,6 +16,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
   const { editarLivro, config, setConfig } = useApp()
   const [autorizo, setAutorizo] = useState(false)
   const [progresso, setProgresso] = useState('')
+  const [andamento, setAndamento] = useState<{ rotulo: string; fracao?: number; passo?: number; estimativa: number }>({ rotulo: 'Abrindo…', estimativa: 5 })
   const [ocupado, setOcupado] = useState(false)
   const [feito, setFeito] = useState<Feito | null>(null)
   const [nuvem, setNuvem] = useState<boolean | null>(null)
@@ -69,12 +70,14 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
       if (motor === 'nuvem') {
         setConfig({ iaAutorizada: true })
         setProgresso('A Strella está lendo o livro inteiro; costuma levar de um a três minutos.')
+        // a leitura é um pedido só, sem andamento informado: a estimativa cresce com o tamanho do livro
+        setAndamento({ rotulo: 'A Strella está lendo o livro inteiro', estimativa: Math.round(Math.max(30, Math.min(180, 30 + n / 500))) })
         return gravarIA(await extrairNuvem(atual()), 'nuvem')
       }
       if (motor === 'local') {
         const modelo = modelos.includes(config.iaModelo) ? config.iaModelo : modelos[0]
         if (modelo !== config.iaModelo) setConfig({ iaModelo: modelo })
-        return gravarIA(await extrairLocal(atual(), modelo, (f, t) => setProgresso(`Trecho ${Math.min(f + 1, t)} de ${t}.`)), 'local')
+        return gravarIA(await extrairLocal(atual(), modelo, (f, t) => { setProgresso(`Trecho ${Math.min(f + 1, t)} de ${t}.`); setAndamento({ rotulo: `Lendo o trecho ${Math.min(f + 1, t)} de ${t}`, fracao: f / t, passo: 1 / t, estimativa: 60 }) }), 'local')
       }
     } catch (e) {
       aviso = `A leitura com IA não terminou: ${(e as Error).message} O universo foi montado pela varredura do texto; tente a Strella de novo quando quiser.`
@@ -83,6 +86,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     }
     setOcupado(true)
     setProgresso('Varrendo o texto…')
+    setAndamento({ rotulo: 'Varrendo o texto neste aparelho', estimativa: 4 })
     await new Promise(r => setTimeout(r, 30)) // deixa a tela mostrar o andamento antes da varredura
     try { const v = varrer(atual()); gravar(v, v.campos, 'varredura', aviso) } finally { setOcupado(false) }
   }
@@ -119,7 +123,8 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
         </>
       ) : ocupado || nuvem === null ? (
         <>
-          <p>Lendo o manuscrito ({n.toLocaleString('pt-BR')} palavras)… {progresso}</p>
+          <p>Lendo o manuscrito ({n.toLocaleString('pt-BR')} palavras).</p>
+          {ocupado ? <Progresso key={andamento.rotulo.replace(/\d+/g, '')} {...andamento} /> : <p className="dica">Verificando se a Strella está disponível…</p>}
           <p className="dica">As fichas são gravadas no livro assim que a leitura termina. Fechar esta janela interrompe a leitura.</p>
           <div className="rodape"><button onClick={onClose}>Interromper</button></div>
         </>

@@ -1,3 +1,4 @@
+import { Progresso } from './ui'
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/react'
 import type { Capitulo } from './types'
@@ -28,6 +29,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
   const [pronta, setPronta] = useState<boolean | null>(null)
   const [autorizo, setAutorizo] = useState(false)
   const [ocupado, setOcupado] = useState('')
+  const [andamento, setAndamento] = useState<{ fracao?: number; passo?: number }>({})
   const [erro, setErro] = useState('')
   const [lista, setLista] = useState<Sugestao[] | null>(null)
   const [feitas, setFeitas] = useState(0)
@@ -48,7 +50,8 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
     const todas: Sugestao[] = []
     try {
       for (const [i, texto] of partes.entries()) {
-        setOcupado(partes.length > 1 ? `Parte ${i + 1} de ${partes.length}…` : 'A Strella está lendo o capítulo…')
+        setOcupado(partes.length > 1 ? `A Strella está revisando a parte ${i + 1} de ${partes.length}` : 'A Strella está lendo o capítulo')
+        setAndamento(partes.length > 1 ? { fracao: i / partes.length, passo: 1 / partes.length } : {})
         const r = Revisao.parse(await pedir('/revisar', { texto }))
         // só fica o que existe mesmo no texto e muda alguma coisa
         for (const s of r.sugestoes) if (s.trecho.trim() && s.trecho !== s.correcao && localizar(editor, s.trecho) && !todas.some(x => x.trecho === s.trecho)) todas.push(s)
@@ -90,7 +93,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
           <button className="primario" disabled={!editavel || !editor || !palavras || (!config.revisaoAutorizada && !autorizo)} onClick={revisar}>Revisar este capítulo ({palavras.toLocaleString('pt-BR')} palavras)</button>
         </>
       )}
-      {ocupado && <p>{ocupado}</p>}
+      {ocupado && <Progresso rotulo={ocupado} {...andamento} estimativa={Math.round(Math.max(15, Math.min(90, 10 + palavras / 60)))} />}
       {erro && <div className="aviso">{erro}</div>}
       {lista && !ocupado && (
         <>

@@ -5,7 +5,7 @@ import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store
 import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
 import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, montarPromptItem, motorDe, type Motor, type Opcoes } from './imagens'
 import { acesso, consumirCredito, creditos, data } from './planos'
-import { arquivoSeguro, baixar, confirmar, Modal, Retrato, useImagem } from './ui'
+import { arquivoSeguro, baixar, confirmar, Modal, Progresso, Retrato, useImagem } from './ui'
 import { chavePar, juntar, suspeitas } from './juntar'
 
 const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
@@ -390,6 +390,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             <div className="rodape">
               <button onClick={onClose}>Cancelar</button>
               <button className="primario" disabled={ocupado || motor === null || cr.saldo < 1 || (externo && !autorizo) || (!personagem && !visual.trim())} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>
+              {ocupado && motor !== 'demo' && <Progresso rotulo="Criando a imagem" estimativa={25} />}
             </div>
           </div>
         </div>

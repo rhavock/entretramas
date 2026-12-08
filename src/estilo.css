@@ -345,3 +345,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (max-width: 720px) { .topo .selo, .autor-livro { display: none; } .salvo { margin-left: 0; } .barra-livro .ia { margin-left: auto; } .titulo-livro { flex: 1 1 60%; } }
 .mapa-barra .capa-modelos { flex-wrap: wrap; }
 .convite { max-width: 520px; } .convite input { font-size: 18px; letter-spacing: .08em; text-transform: uppercase; }
+.andamento { margin: 10px 0; } .andamento-topo { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; } .andamento .tempo { font-variant-numeric: tabular-nums; color: var(--suave); }
+.andamento .progresso { margin: 6px 0 4px; } .andamento .progresso i { transition: width .5s linear; background-image: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%); background-size: 200% 100%; animation: brilho-barra 1.6s linear infinite; }
+.andamento .dica { margin: 0; font-size: 12px; }
+@keyframes brilho-barra { from { background-position: 200% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .andamento .progresso i { animation: none; } }
