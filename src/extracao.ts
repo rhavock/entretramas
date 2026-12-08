@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Ficha, Livro } from './types'
 import { textoDe } from './analise'
-import { uid } from './store'
+import { uid, useApp } from './store'
 import { Esquema, SISTEMA, type Extracao } from './esquema'
 import { juntarCertas } from './juntar'
 
@@ -16,9 +16,10 @@ export const STRELLA = ((import.meta.env.VITE_STRELLA_URL as string | undefined)
 
 let pronta: Promise<boolean> | undefined
 /** O serviço existe e tem a chave do modelo configurada? */
-export const strellaPronta = () => (pronta ??= STRELLA ? fetch(STRELLA + '/estado').then(r => (r.ok ? r.json() : { pronta: false })).then(j => !!j.pronta).catch(() => false) : Promise.resolve(false))
+export const strellaPronta = () => useApp.getState().config.strellaDesligada ? Promise.resolve(false) : (pronta ??= STRELLA ? fetch(STRELLA + '/estado').then(r => (r.ok ? r.json() : { pronta: false })).then(j => !!j.pronta).catch(() => false) : Promise.resolve(false))
 
 export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
+  if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Conta e planos).')
   let resp: Response
   try {
     resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })

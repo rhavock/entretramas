@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { del, get, set } from 'idb-keyval'
-import type { Assinatura, Config, Livro, Portal } from './types'
+import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 import { apagarVersoes, guardarVersao } from './historico'
 
@@ -13,6 +13,7 @@ interface Estado {
   sub: Assinatura
   config: Config
   portal: Portal
+  inspiracoes: Inspiracao[]
   salvoEm: number | null
   erro: string | null
   iniciar(): Promise<void>
@@ -23,6 +24,7 @@ interface Estado {
   setSub(fn: (s: Assinatura) => Assinatura): void
   setConfig(c: Partial<Config>): void
   setPortal(fn: (p: Portal) => void): void
+  setInspiracoes(lista: Inspiracao[]): void
 }
 
 const CORES = ['#16294a', '#1c6f73', '#7a2e3b', '#5b4a8a', '#8a5a1f', '#2f5d3a']
@@ -40,11 +42,11 @@ function agendar() {
       useApp.setState(s => ({ livros: s.livros.map(l => { const d = l.diario?.[hoje]; if (!sujos.has(l.id) || !d) return l; const n = palavrasLivro(l); return d[1] === n ? l : { ...l, diario: { ...l.diario, [hoje]: [d[0], n] as [number, number] } } }) }))
       sujos.clear()
     }
-    const { livros, sub, config, portal, pronto } = useApp.getState()
+    const { livros, sub, config, portal, inspiracoes, pronto } = useApp.getState()
     // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
     if (!pronto) return
     try {
-      await set(CHAVE, { livros, sub, config, portal })
+      await set(CHAVE, { livros, sub, config, portal, inspiracoes })
       useApp.setState({ salvoEm: Date.now(), erro: null })
     } catch (e) {
       useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
@@ -58,11 +60,12 @@ export const useApp = create<Estado>((setState, getState) => ({
   sub: novaAssinatura(),
   config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false, skin: 'pergaminho', fundo: 'liso' },
   portal: { pseudonimo: '', bio: '', trechos: [] },
+  inspiracoes: [],
   salvoEm: null,
   erro: null,
   async iniciar() {
     const salvo = await get(CHAVE)
-    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, pronto: true })
+    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], pronto: true })
     else {
       setState({ pronto: true })
       agendar()
@@ -117,6 +120,10 @@ export const useApp = create<Estado>((setState, getState) => ({
   },
   setConfig(c) {
     setState(s => ({ config: { ...s.config, ...c } }))
+    agendar()
+  },
+  setInspiracoes(lista) {
+    setState({ inspiracoes: lista })
     agendar()
   },
   setPortal(fn) {

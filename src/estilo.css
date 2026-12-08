@@ -285,3 +285,14 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .cena3d:active { cursor: grabbing; } .livro3d { position: relative; transform-style: preserve-3d; }
 .livro3d i { position: absolute; top: 0; left: 0; display: block; backface-visibility: hidden; background-color: #ddd; }
 .livro3d .folhas { background: repeating-linear-gradient(90deg, #f6f0e2 0 1px, #e4dccb 1px 2px); } .livro3d .folhas.deitada { background: repeating-linear-gradient(0deg, #f6f0e2 0 1px, #e4dccb 1px 2px); }
+
+/* ---------- Línguas, roteiro e inspirações ---------- */
+.linguas .bloco h3 { margin-top: 0; } .linguas .busca { max-width: 280px; }
+.vocabulario { width: 100%; border-collapse: collapse; margin-bottom: 10px; } .vocabulario th { text-align: left; font: 600 11px var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--suave); padding: 4px 6px; }
+.vocabulario td { padding: 2px 4px; } .vocabulario td:last-child { width: 30px; }
+.alfabeto { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; margin: 10px 0; } .alfabeto .letra { display: flex; align-items: center; gap: 3px; }
+.alfabeto input { text-align: center; padding: 5px 4px; } .alfabeto .simbolo { font-size: 20px; padding: 1px 4px; }
+.transliterado { font-size: 30px; line-height: 1.4; letter-spacing: .06em; background: var(--cartao); border: 1px solid var(--borda); padding: 12px 18px; margin: 6px 0 0; word-break: break-word; }
+.roteiro section { margin: 18px 0; } .roteiro h3 { border-bottom: 1px solid var(--borda); padding-bottom: 4px; } .roteiro ol { margin: 8px 0; padding-left: 26px; } .roteiro li { margin: 10px 0; } .roteiro li p { margin: 3px 0; }
+.epigrafe.pequena { margin: 6px auto 26px; font-size: 24px; max-width: 640px; }
+.inspiracao { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--borda); padding: 6px 0; margin: 0; font: italic 18px var(--titulo); } .inspiracao small { font: 13px var(--ui); color: var(--suave); }

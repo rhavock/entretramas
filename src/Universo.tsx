@@ -1,3 +1,4 @@
+import Linguas from './Linguas'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Ficha, Imagem, Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
@@ -14,6 +15,7 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
   const editarLivro = useApp(s => s.editarLivro)
   const [sel, setSel] = useState<string | null>((livro.fichas.find(f => f.id === inicial) ?? livro.fichas[0])?.id ?? null)
   const [galeria, setGaleria] = useState(false)
+  const [linguas, setLinguas] = useState(false)
   const ficha = livro.fichas.find(f => f.id === sel)
   const parecidas = useMemo(() => (editavel ? suspeitas(livro) : []), [livro.fichas, livro.distintas, editavel])
 
@@ -21,7 +23,7 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
     const id = uid()
     editarLivro(livro.id, l => { l.fichas.push({ id, tipo, nome: tipo === 'personagem' ? 'Novo personagem' : tipo === 'lugar' ? 'Novo lugar' : 'Novo objeto', apelidos: '', descricao: '', campos: [], tracos: {} }) })
     setSel(id)
-    setGaleria(false)
+    setGaleria(false); setLinguas(false)
   }
 
   return (
@@ -32,17 +34,18 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
             <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={() => nova(tipo)} title={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
             <ol>
               {livro.fichas.filter(f => f.tipo === tipo).map(f => (
-                <li key={f.id} className={!galeria && f.id === sel ? 'ativo' : ''}>
-                  <button className="nome linha" onClick={() => { setSel(f.id); setGaleria(false) }}><Retrato id={f.retratoId} nome={f.nome} tam={28} /> {f.nome}</button>
+                <li key={f.id} className={!galeria && !linguas && f.id === sel ? 'ativo' : ''}>
+                  <button className="nome linha" onClick={() => { setSel(f.id); setGaleria(false); setLinguas(false) }}><Retrato id={f.retratoId} nome={f.nome} tam={28} /> {f.nome}</button>
                 </li>
               ))}
             </ol>
           </div>
         ))}
-        <button className={galeria ? 'ativo' : ''} onClick={() => setGaleria(true)}>Galeria do livro ({livro.imagens.length})</button>
+        <button className={linguas ? 'ativo' : ''} onClick={() => { setLinguas(true); setGaleria(false) }}>Línguas e alfabetos ({livro.linguas?.length ?? 0})</button>
+        <button className={galeria && !linguas ? 'ativo' : ''} onClick={() => { setGaleria(true); setLinguas(false) }}>Galeria do livro ({livro.imagens.length})</button>
       </aside>
       <div className="conteudo">
-        {parecidas.length > 0 && !galeria && (
+        {parecidas.length > 0 && !galeria && !linguas && (
           <details className="bloco repetidas">
             <summary>Fichas que parecem repetidas ({parecidas.length})</summary>
             <p className="dica">Ao juntar, a primeira ficha fica e recebe tudo da segunda: nomes (como apelidos), campos, características, imagens, relações e cenas. Nada é apagado.</p>
@@ -59,7 +62,7 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
             </ul>
           </details>
         )}
-        {galeria ? (
+        {linguas ? <Linguas livro={livro} editavel={editavel} /> : galeria ? (
           <>
             <h2>Galeria do livro</h2>
             {!livro.imagens.length && <p className="dica">Ainda não há imagens. Abra a ficha de um personagem para gerar ou importar referências.</p>}

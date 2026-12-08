@@ -146,6 +146,15 @@ export interface Capa {
   barras: boolean
 }
 
+/** Língua inventada do universo: notas, vocabulário e alfabeto (letra do português → símbolo). */
+export interface Lingua {
+  id: string
+  nome: string
+  notas: string
+  palavras: { id: string; termo: string; pronuncia: string; significado: string }[]
+  alfabeto: { letra: string; simbolo: string }[]
+}
+
 export interface Livro {
   id: string
   titulo: string
@@ -165,6 +174,7 @@ export interface Livro {
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]
+  linguas?: Lingua[]
   /** cronograma Norte: prazo (aaaa-mm-dd) e dias da semana em que o autor escreve (0 = domingo) */
   norte?: { prazo: string; dias: number[] }
   /** diário de escrita: por dia (aaaa-mm-dd), total de palavras do livro no começo e no fim do dia */
@@ -199,6 +209,8 @@ export interface Trecho {
   brilho: boolean
   comentarios: { id: string; autor: string; texto: string; criadoEm: number }[]
 }
+/** Frase, imagem mental ou referência que o autor guarda na estante para voltar a ela. */
+export interface Inspiracao { id: string; texto: string; fonte: string }
 export interface Portal { pseudonimo: string; bio: string; trechos: Trecho[] }
 
 export interface Config {
@@ -214,5 +226,7 @@ export interface Config {
   revisaoAutorizada: boolean
   /** aparência: cores da oficina e papel de parede */
   skin: string
+  /** o autor desligou a Strella: nada é enviado a serviços de IA */
+  strellaDesligada?: boolean
   fundo: string
 }

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
+import { completo } from './planos'
 
 export const SKINS = [
-  { id: 'pergaminho', nome: 'Pergaminho', cores: ['#f5efe3', '#6e2a34', '#a8843f'] },
-  { id: 'nevoa', nome: 'Névoa', cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'] },
-  { id: 'bosque', nome: 'Bosque', cores: ['#eef1e6', '#3d5a34', '#8a8f3f'] },
-  { id: 'rosa', nome: 'Rosa antigo', cores: ['#f6ecea', '#8a3d56', '#b08968'] },
+  { id: 'pergaminho', nome: 'Pergaminho', basica: true, cores: ['#f5efe3', '#6e2a34', '#a8843f'] },
+  { id: 'nevoa', nome: 'Névoa', basica: true, cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'] },
+  { id: 'bosque', nome: 'Bosque', basica: false, cores: ['#eef1e6', '#3d5a34', '#8a8f3f'] },
+  { id: 'rosa', nome: 'Rosa antigo', basica: false, cores: ['#f6ecea', '#8a3d56', '#b08968'] },
 ]
-export const FUNDOS = [{ id: 'liso', nome: 'Liso' }, { id: 'linho', nome: 'Linho' }, { id: 'pontos', nome: 'Pontilhado' }, { id: 'pautado', nome: 'Pautado' }]
+export const FUNDOS = [{ id: 'liso', nome: 'Liso', basica: true }, { id: 'linho', nome: 'Linho', basica: true }, { id: 'pontos', nome: 'Pontilhado', basica: false }, { id: 'pautado', nome: 'Pautado', basica: false }]
 
 // ---------- Rádio Ecos: sons de ambiente feitos na hora pelo navegador, sem baixar nem enviar nada ----------
 const ESTACOES = [{ id: 'chuva', nome: 'Chuva' }, { id: 'lareira', nome: 'Lareira' }, { id: 'mar', nome: 'Mar' }, { id: 'vento', nome: 'Vento' }] as const
@@ -80,14 +81,18 @@ function tocar(estacao: Estacao, volume: number) {
 
 /** Botão do topo: aparência da oficina (cores e papel de parede) e a rádio Ecos. */
 export default function Ambiente() {
-  const { config, setConfig } = useApp()
+  const { config, setConfig, sub } = useApp()
+  const tudo = completo(sub)
+  // fora do Premium, uma escolha que não é da seleção básica volta ao padrão (a preferência fica guardada)
+  const skin = SKINS.find(s => s.id === config.skin && (tudo || s.basica))?.id ?? 'pergaminho'
+  const fundo = FUNDOS.find(f => f.id === config.fundo && (tudo || f.basica))?.id ?? 'liso'
   const [aberto, setAberto] = useState(false)
   const [estacao, setEstacao] = useState<Estacao | null>(null)
   const [volume, setVolume] = useState(0.5)
   const som = useRef<ReturnType<typeof tocar> | null>(null)
   const caixa = useRef<HTMLDivElement>(null)
 
-  useEffect(() => { document.documentElement.dataset.skin = config.skin; document.documentElement.dataset.fundo = config.fundo }, [config.skin, config.fundo])
+  useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.fundo = fundo }, [skin, fundo])
   useEffect(() => {
     if (!aberto) return
     const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
@@ -110,15 +115,15 @@ export default function Ambiente() {
       {aberto && (
         <div className="ambiente-caixa" role="dialog" aria-label="Ambiente">
           <h4>Cores da oficina</h4>
-          <div className="skins">{SKINS.map(s => <button key={s.id} className={config.skin === s.id ? 'ativo' : ''} aria-pressed={config.skin === s.id} onClick={() => setConfig({ skin: s.id })}><i style={{ background: `linear-gradient(135deg, ${s.cores[0]} 50%, ${s.cores[1]} 50%, ${s.cores[1]} 80%, ${s.cores[2]} 80%)` }} />{s.nome}</button>)}</div>
+          <div className="skins">{SKINS.map(s => <button key={s.id} disabled={!tudo && !s.basica} title={!tudo && !s.basica ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}><i style={{ background: `linear-gradient(135deg, ${s.cores[0]} 50%, ${s.cores[1]} 50%, ${s.cores[1]} 80%, ${s.cores[2]} 80%)` }} />{s.nome}</button>)}</div>
           <h4>Papel de parede</h4>
-          <div className="opcoes">{FUNDOS.map(f => <button key={f.id} className={config.fundo === f.id ? 'ativo' : ''} aria-pressed={config.fundo === f.id} onClick={() => setConfig({ fundo: f.id })}>{f.nome}</button>)}</div>
+          <div className="opcoes">{FUNDOS.map(f => <button key={f.id} disabled={!tudo && !f.basica} title={!tudo && !f.basica ? 'Disponível no Premium' : undefined} className={fundo === f.id ? 'ativo' : ''} aria-pressed={fundo === f.id} onClick={() => setConfig({ fundo: f.id })}>{f.nome}</button>)}</div>
           <h4>Rádio Ecos</h4>
           <div className="opcoes">
             {ESTACOES.map(e => <button key={e.id} className={estacao === e.id ? 'ativo' : ''} aria-pressed={estacao === e.id} onClick={() => sintonizar(estacao === e.id ? null : e.id)}>{e.nome}</button>)}
           </div>
           <label>Volume<input type="range" min={0} max={1} step={0.05} value={volume} onChange={e => { const v = +e.target.value; setVolume(v); som.current?.volume(v) }} /></label>
-          <p className="dica">{estacao ? 'Tocando. Clique de novo na estação para desligar.' : 'Sons de ambiente para escrever, feitos pelo próprio navegador.'} A folha do manuscrito continua igual à do livro impresso em qualquer cor.</p>
+          <p className="dica">{estacao ? 'Tocando. Clique de novo na estação para desligar.' : 'Sons de ambiente para escrever, feitos pelo próprio navegador.'} A folha do manuscrito continua igual à do livro impresso em qualquer cor.{!tudo && ' No Essencial ficam disponíveis duas cores e dois papéis de parede; o Premium libera todos.'}</p>
         </div>
       )}
     </div>

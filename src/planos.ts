@@ -50,6 +50,9 @@ export function acesso(a: Assinatura, agora = Date.now()): Acesso {
 }
 
 /** Créditos de imagem: 3 no teste; cota do plano renovada a cada 30 dias, inclusive no anual. */
+/** Teste gratuito e Premium têm todos os recursos complementares; o Essencial, a seleção básica. */
+export const completo = (a: Assinatura, agora = Date.now()) => { const ac = acesso(a, agora); return ac.tipo === 'teste' || (ac.tipo === 'plano' && ac.plano === 'premium') }
+
 export function creditos(a: Assinatura, agora = Date.now()) {
   const ac = acesso(a, agora)
   if (ac.tipo === 'teste') return { limite: TESTE_IMAGENS, usados: a.testeImagens, saldo: Math.max(0, TESTE_IMAGENS - a.testeImagens), renova: null as number | null }

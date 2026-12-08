@@ -4,18 +4,22 @@ import { palavras, uid, useApp } from './store'
 import { desmarcarExcluido, guardarVersao, lerVersoes, type Versao } from './historico'
 import { textoDe } from './analise'
 import { Modal } from './ui'
+import { completo } from './planos'
 
 const quando = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 /** Versões anteriores do capítulo aberto e capítulos excluídos, com restauração. */
 export default function Historico({ livro, cap, editavel, aoMudar, onClose }: { livro: Livro; cap?: Capitulo; editavel: boolean; aoMudar(capId: string): void; onClose(): void }) {
-  const { editarLivro } = useApp()
+  const { editarLivro, sub } = useApp()
+  const avancado = completo(sub)
   const [versoes, setVersoes] = useState<Versao[] | null>(null)
   const [sel, setSel] = useState<Versao | null>(null)
   useEffect(() => { void lerVersoes(livro.id).then(v => setVersoes(v.sort((a, b) => b.em - a.em))) }, [livro.id])
 
   const vivos = new Set(livro.capitulos.map(c => c.id))
-  const doCap = versoes?.filter(v => v.capId === cap?.id) ?? []
+  const todasDoCap = versoes?.filter(v => v.capId === cap?.id) ?? []
+  // histórico avançado (15 versões por capítulo) é do Premium; no Essencial ficam à mão as 5 mais recentes
+  const doCap = avancado ? todasDoCap : todasDoCap.slice(0, 5)
   // de cada capítulo excluído, só a última versão
   const excluidos = (versoes ?? []).filter((v, i, t) => !vivos.has(v.capId) && t.findIndex(x => x.capId === v.capId) === i)
   const atual = cap ? palavras(cap.html) : 0
@@ -43,6 +47,7 @@ export default function Historico({ livro, cap, editavel, aoMudar, onClose }: { 
             <h4>Versões de “{cap?.titulo ?? ''}”</h4>
             {!doCap.length && <p className="dica">Ainda não há versões anteriores deste capítulo. Elas passam a ser guardadas quando você edita o texto.</p>}
             {doCap.map(v => { const d = v.palavras - atual; return <button key={v.id} className={sel?.id === v.id ? 'ativo' : ''} onClick={() => setSel(v)}><strong>{quando(v.em)}</strong><span>{v.palavras.toLocaleString('pt-BR')} palavras{d ? ` (${d > 0 ? '+' : ''}${d.toLocaleString('pt-BR')} em relação a agora)` : ''}</span></button> })}
+            {todasDoCap.length > doCap.length && <p className="dica">Há mais {todasDoCap.length - doCap.length} {todasDoCap.length - doCap.length === 1 ? 'versão mais antiga guardada' : 'versões mais antigas guardadas'}; o histórico avançado do Premium mostra todas.</p>}
             {excluidos.length > 0 && <h4>Capítulos excluídos</h4>}
             {excluidos.map(v => <button key={v.id} className={sel?.id === v.id ? 'ativo' : ''} onClick={() => setSel(v)}><strong>{v.titulo}</strong><span>{v.palavras.toLocaleString('pt-BR')} palavras · excluído em {quando(v.em)}</span></button>)}
           </div>

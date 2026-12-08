@@ -74,7 +74,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
   }
 
   if (pronta === null) return null
-  if (!pronta) return <p className="dica">A revisão com IA (Strella) não está disponível nesta instalação; a verificação por regras acima continua funcionando.</p>
+  if (!pronta) return <p className="dica">{useApp.getState().config.strellaDesligada ? 'A Strella está desligada (você pode religá-la em Conta e planos)' : 'A revisão com IA (Strella) não está disponível agora'}; a verificação por regras acima continua funcionando.</p>
   return (
     <div className="revisor">
       <h4>Revisão com a Strella</h4>

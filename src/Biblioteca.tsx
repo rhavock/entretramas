@@ -31,7 +31,10 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
 }
 
 export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
-  const { livros, sub, criarLivro, inserirLivro, excluirLivro } = useApp()
+  const { livros, sub, criarLivro, inserirLivro, excluirLivro, inspiracoes, setInspiracoes } = useApp()
+  const [insp, setInsp] = useState({ texto: '', fonte: '' })
+  // uma inspiração por dia, em rodízio
+  const doDia = inspiracoes.length ? inspiracoes[Math.floor(Date.now() / 86_400_000) % inspiracoes.length] : null
   const [limite, setLimite] = useState(false)
   const [novo, setNovo] = useState(false)
   const [form, setForm] = useState({ titulo: '', autor: '', genero: '' })
@@ -86,6 +89,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       {msg && <div className="aviso">{msg}</div>}
 
       {!livros.length && <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>}
+      {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}
       <div className="estante">
         {livros.map(l => {
           const n = palavrasLivro(l)
@@ -103,6 +107,17 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           )
         })}
       </div>
+
+      <details className="bloco inspiracoes">
+        <summary>Inspirações ({inspiracoes.length})</summary>
+        <p className="dica">Frases, imagens e ideias que você quer ter por perto. Uma delas aparece por dia no alto da estante. Ficam guardadas só neste navegador.</p>
+        {inspiracoes.map(i => <p key={i.id} className="inspiracao"><span>“{i.texto}”{i.fonte && <small> — {i.fonte}</small>}</span><button className="icone" title="Remover inspiração" onClick={() => setInspiracoes(inspiracoes.filter(x => x.id !== i.id))}>×</button></p>)}
+        <form className="comentar" onSubmit={e => { e.preventDefault(); if (!insp.texto.trim()) return; setInspiracoes([...inspiracoes, { id: Date.now().toString(36), texto: insp.texto.trim(), fonte: insp.fonte.trim() }]); setInsp({ texto: '', fonte: '' }) }}>
+          <input value={insp.texto} placeholder="A frase ou ideia" aria-label="Inspiração" maxLength={400} onChange={e => setInsp({ ...insp, texto: e.target.value })} />
+          <input value={insp.fonte} placeholder="De onde vem (opcional)" aria-label="Fonte" maxLength={120} style={{ maxWidth: 220 }} onChange={e => setInsp({ ...insp, fonte: e.target.value })} />
+          <button disabled={!insp.texto.trim()}>Guardar</button>
+        </form>
+      </details>
 
       {novo && (
         <Modal titulo="Novo livro" onClose={() => setNovo(false)}>

@@ -75,6 +75,11 @@ export default function Conta() {
       <p className="dica">Teste gratuito: {TESTE_DIAS} dias com até {TESTE_IMAGENS} imagens. O Portal do Escritor permanece gratuito. Acesso total não significa consumo ilimitado de serviços de IA. Itens da tabela ainda não construídos nesta versão: nuvem e sincronização, mapas, skins e revisão avançada.</p>
 
       <div className="bloco">
+        <h3>Strella · inteligência artificial</h3>
+        <label className="check"><input type="checkbox" checked={!config.strellaDesligada} onChange={e => setConfig({ strellaDesligada: !e.target.checked })} /> <span>Strella ligada. Desligada, nada é enviado a serviços de IA: o universo é montado pela varredura que roda neste aparelho, a revisão com IA fica indisponível e as imagens saem em modo de demonstração.</span></label>
+      </div>
+
+      <div className="bloco">
         <h3>Strella · geração de imagens</h3>
         <label>Serviço
           <select value={config.provedor} onChange={e => setConfig({ provedor: e.target.value as 'demo' | 'externo' })}>
