@@ -572,9 +572,9 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {notas.filter(n => n.tipo === 'grupo').map(n => {
               const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
               return (
-                <div key={n.id} className={'pn-area' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }}>
-                  <strong data-no={k} tabIndex={0} role="button" aria-label={`Grupo: ${n.titulo}. As setas movem o grupo com o que está dentro.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>{n.titulo || 'Grupo'}</strong>
-                  {editavel && <span data-no={k}><i className="pn-canto" title="Arraste para mudar o tamanho" /></span>}
+                <div key={n.id} data-no={k} className={'pn-area' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }}>
+                  <strong tabIndex={0} role="button" aria-label={`Grupo: ${n.titulo}. As setas movem o grupo com o que está dentro.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>{n.titulo || 'Grupo'}</strong>
+                  {editavel && <i className="pn-canto" title="Arraste para mudar o tamanho" />}
                 </div>
               )
             })}
@@ -702,7 +702,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {!notaSel.tipo && <label>Texto<textarea rows={6} value={notaSel.texto} onChange={e => mudarNota(notaSel.id, n => { n.texto = e.target.value }, 'texto')} /></label>}
                 {notaSel.tipo !== 'imagem' && <div className="pn-cores" role="group" aria-label="Cor">{(notaSel.tipo === 'grupo' ? CORES_GRUPO : CORES_NOTA).map(c => <button key={c} className={notaSel.cor === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={notaSel.cor === c} onClick={() => mudarNota(notaSel.id, n => { n.cor = c })} />)}</div>}
                 {!notaSel.tipo && <div className="chips pequenos" role="group" aria-label="Tamanho">{TAMANHOS.map(([r, w, h]) => <button key={r} className={notaSel.w === w && notaSel.h === h ? 'ativo' : ''} onClick={() => mudarNota(notaSel.id, n => { n.w = w; n.h = h })}>{r}</button>)}</div>}
-                {notaSel.tipo === 'grupo' && <p className="dica">Arraste o nome do grupo para movê-lo com tudo o que está dentro; o canto muda o tamanho.</p>}
+                {notaSel.tipo === 'grupo' && <p className="dica">Arraste o grupo por qualquer ponto vazio dele para movê-lo com tudo o que está dentro; o canto muda o tamanho.</p>}
                 {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: {n.titulo || 'sem título'}</option>)}</select></label>}
               </fieldset>
               {(dados?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
