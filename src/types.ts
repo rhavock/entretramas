@@ -157,7 +157,8 @@ export interface Relacao {
   evidencia?: { capituloId?: string; trecho: string; literal?: boolean }
 }
 
-export interface NotaPainel { id: string; titulo: string; texto: string; cor: string; x: number; y: number; w: number; h: number }
+/** Item solto do quadro: anotação (o padrão), grupo nomeado (uma área que leva junto o que está dentro) ou imagem de referência. */
+export interface NotaPainel { id: string; titulo: string; texto: string; cor: string; x: number; y: number; w: number; h: number; tipo?: 'grupo' | 'imagem'; imagem?: string }
 
 /** Painel narrativo: onde cada card está, as anotações e os fios que as ligam a personagens ou a outras anotações. */
 export interface Painel {

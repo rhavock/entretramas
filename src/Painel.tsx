@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
 import type { CategoriaVinculo, Ficha, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
 import { uid, useApp } from './store'
-import { Modal, Retrato } from './ui'
+import { avisar, baixar, arquivoSeguro, Modal, Retrato } from './ui'
+import { carregarImagem } from './store'
 import { Resumo } from './Manuscrito'
 import { mesmoNome } from './extracao'
 import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinculos'
@@ -11,6 +12,7 @@ import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinc
 
 const LC = 184, AC = 64 // tamanho do card de personagem
 const CORES_NOTA = ['#fdf0a6', '#fbd3c4', '#cfe8d4', '#cfe0f3', '#e6d6f2', '#f3eee3']
+const CORES_GRUPO = ['#e3ecd9', '#f3e3d3', '#dde6f1', '#ecdff0', '#f1ead2', '#e4e1da']
 const CORES_FIO = ['#2f6b4f', '#b0436a', '#3a66a0', '#b23a2e', '#c08a1e', '#6b4fa0', '#3f3a34']
 const TAMANHOS: [string, number, number][] = [['P', 160, 110], ['M', 220, 150], ['G', 300, 220]]
 
@@ -56,7 +58,7 @@ function arrumar(ps: Ficha[], rel: Relacao[], ja: Record<string, Ponto>) {
 
 interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca'; x0: number; y0: number; vista: { x: number; y: number; z: number }; moveu: boolean; chave?: string; d0?: number }
 
-export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCapitulo }: { livro: Livro; editavel: boolean; analisar(): void; abrirFicha(id: string): void; abrirCapitulo(id: string): void }) {
+export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCapitulo }: { livro: Livro; editavel: boolean; analisar(): void; abrirFicha(id: string): void; abrirCapitulo(id: string, trecho?: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const ps = useMemo(() => livro.fichas.filter(f => f.tipo === 'personagem'), [livro.fichas])
   const notas = livro.painel?.notas ?? []
@@ -113,11 +115,26 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
 
   // ---------- geometria ----------
   const movendo = gesto.current?.tipo === 'mover' && delta, redim = gesto.current?.tipo === 'redim' && delta ? gesto.current.chave : null
+  // onde cada coisa está guardada, antes de qualquer arrasto em curso
+  const base = new Map<string, Caixa>()
+  for (const p of ps) base.set('f:' + p.id, { ...pos[p.id], w: LC, h: AC })
+  for (const n of notas) base.set('n:' + n.id, { x: n.x, y: n.y, w: n.w, h: n.h })
+  const ehGrupo = (k: string) => k.startsWith('n:') && notas.find(n => n.id === k.slice(2))?.tipo === 'grupo'
+  /** Um grupo leva junto o que está dentro dele (o centro do item dentro da área). */
+  const comMembros = (chaves: string[]) => {
+    const out = new Set(chaves)
+    for (const k of chaves) {
+      const g = ehGrupo(k) && base.get(k)
+      if (!g) continue
+      for (const [q, c] of base) { const o = meio(c); if (q !== k && !ehGrupo(q) && o.x >= g.x && o.x <= g.x + g.w && o.y >= g.y && o.y <= g.y + g.h) out.add(q) }
+    }
+    return [...out]
+  }
+  const levados = movendo ? comMembros(sel.includes(gesto.current!.chave!) ? sel : [gesto.current!.chave!]) : []
   const caixas = new Map<string, Caixa>()
-  for (const p of ps) { const q = pos[p.id], m = movendo && sel.includes('f:' + p.id); caixas.set('f:' + p.id, { x: q.x + (m ? delta!.x : 0), y: q.y + (m ? delta!.y : 0), w: LC, h: AC }) }
-  for (const n of notas) {
-    const m = movendo && sel.includes('n:' + n.id), r = redim === 'n:' + n.id
-    caixas.set('n:' + n.id, { x: n.x + (m ? delta!.x : 0), y: n.y + (m ? delta!.y : 0), w: Math.max(120, n.w + (r ? delta!.x : 0)), h: Math.max(80, n.h + (r ? delta!.y : 0)) })
+  for (const [k, c] of base) {
+    const m = levados.includes(k), r = redim === k
+    caixas.set(k, { x: c.x + (m ? delta!.x : 0), y: c.y + (m ? delta!.y : 0), w: r ? Math.max(120, c.w + delta!.x) : c.w, h: r ? Math.max(80, c.h + delta!.y) : c.h })
   }
   const noMundo = (cx: number, cy: number): Ponto => { const r = quadro.current!.getBoundingClientRect(); return { x: (cx - r.left - vista.x) / vista.z, y: (cy - r.top - vista.y) / vista.z } }
   const centroDaTela = (): Ponto => { const r = quadro.current!.getBoundingClientRect(); return { x: (r.width / 2 - vista.x) / vista.z, y: (r.height / 2 - vista.y) / vista.z } }
@@ -174,13 +191,40 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     gravar((_l, p) => { p.notas = p.notas.filter(n => !ids.includes(n.id)); p.fios = p.fios.filter(f => !ids.includes(f.nota) && !ids.some(i => f.alvo === 'n:' + i)) })
     setSel(s => s.filter(k => !ids.includes(k.slice(2))))
   }
-  function mover(dx: number, dy: number, chaves = sel) {
+  function mover(dx: number, dy: number, pedidas = sel) {
+    const chaves = comMembros(pedidas)
     gravar((_l, p) => {
       for (const k of chaves) {
         if (k.startsWith('f:')) { const q = p.pos[k.slice(2)] ?? pos[k.slice(2)]; if (q) p.pos[k.slice(2)] = { x: Math.round(q.x + dx), y: Math.round(q.y + dy) } }
         else { const n = p.notas.find(x => x.id === k.slice(2)); if (n) { n.x = Math.round(n.x + dx); n.y = Math.round(n.y + dy) } }
       }
     }, 'mover' + chaves.join())
+  }
+  function novoGrupo() {
+    const c = centroDaTela(), id = uid()
+    gravar((_l, p) => { p.notas.push({ id, tipo: 'grupo', titulo: 'Grupo', texto: '', cor: CORES_GRUPO[p.notas.filter(n => n.tipo === 'grupo').length % CORES_GRUPO.length], x: Math.round(c.x - 230), y: Math.round(c.y - 160), w: 460, h: 320 }) })
+    setSel(['n:' + id]); setFio(null)
+  }
+  const campoImagem = useRef<HTMLInputElement>(null)
+  /** Imagem de referência: entra reduzida (até 640 px), guardada no próprio livro. */
+  async function novaImagem(arq: File | undefined) {
+    if (!arq) return
+    const url = URL.createObjectURL(arq)
+    try {
+      const im = new Image()
+      im.src = url
+      await im.decode()
+      const k = Math.min(1, 640 / Math.max(im.naturalWidth, im.naturalHeight, 1))
+      const cv = document.createElement('canvas')
+      cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k))
+      const x = cv.getContext('2d')!
+      x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height)
+      x.drawImage(im, 0, 0, cv.width, cv.height)
+      const dados = cv.toDataURL('image/jpeg', 0.85), w = 240, h = Math.max(80, Math.round((240 * cv.height) / cv.width))
+      const c = centroDaTela(), id = uid()
+      gravar((_l, p) => { p.notas.push({ id, tipo: 'imagem', imagem: dados, titulo: '', texto: '', cor: '#ffffff', x: Math.round(c.x - w / 2), y: Math.round(c.y - h / 2), w, h }) })
+      setSel(['n:' + id]); setFio(null)
+    } catch { void avisar('Não consegui ler essa imagem. Use um arquivo PNG ou JPG.') } finally { URL.revokeObjectURL(url) }
   }
   function novaNota() {
     const c = centroDaTela(), id = uid()
@@ -317,13 +361,25 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const naTela = livro.relacoes.filter(r => r.a !== r.b && caixas.has('f:' + r.a) && caixas.has('f:' + r.b) && estadoDe(r) !== 'rejeitada' && !ocultas.includes(categoriaDe(r)))
   const porPar = new Map<string, Relacao[]>()
   for (const r of naTela) { const k = [r.a, r.b].sort().join('|'); porPar.set(k, [...(porPar.get(k) ?? []), r]) }
+  /** Por onde passa a seta de um vínculo: pontas na borda dos cards, curva e lugar do rótulo. */
+  const tracado = (r: Relacao) => {
+    const A = caixas.get('f:' + r.a)!, B = caixas.get('f:' + r.b)!, ca = meio(A), cb = meio(B)
+    const par = porPar.get([r.a, r.b].sort().join('|'))!, i = par.indexOf(r)
+    // o desvio é medido sempre no mesmo sentido do par, para dois vínculos opostos não caírem um sobre o outro
+    const [c1, c2] = r.a < r.b ? [ca, cb] : [cb, ca], dist = Math.hypot(c2.x - c1.x, c2.y - c1.y) || 1
+    const desvio = (i - (par.length - 1) / 2) * 46 + (r.curva ? 54 : 0)
+    const c = { x: (ca.x + cb.x) / 2 - ((c2.y - c1.y) / dist) * desvio * 2, y: (ca.y + cb.y) / 2 + ((c2.x - c1.x) / dist) * desvio * 2 }
+    const p0 = borda(A, desvio ? c : cb), p1 = borda(B, desvio ? c : ca)
+    const t = desvio ? { x: 0.25 * p0.x + 0.5 * c.x + 0.25 * p1.x, y: 0.25 * p0.y + 0.5 * c.y + 0.25 * p1.y } : { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+    return { p0, p1, c, desvio, t }
+  }
   const grau = new Map<string, number>()
   for (const r of naTela) { grau.set(r.a, (grau.get(r.a) ?? 0) + 1); grau.set(r.b, (grau.get(r.b) ?? 0) + 1) }
   const maior = Math.max(0, ...grau.values())
   const pendentes = livro.relacoes.filter(r => estadoDe(r) === 'sugerida' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const rejeitadas = livro.relacoes.filter(r => estadoDe(r) === 'rejeitada' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const nomeDe = (id: string) => ps.find(p => p.id === id)?.nome ?? '?'
-  const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : notas.find(n => n.id === k.slice(2))?.titulo || 'Anotação')
+  const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => n?.titulo || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
   const relSel = fio && !fio.startsWith('fio:') ? livro.relacoes.find(r => r.id === fio) : undefined
   const fioSel = fio?.startsWith('fio:') ? livro.painel?.fios.find(f => 'fio:' + f.id === fio) : undefined
   const unico = sel.length === 1 ? sel[0] : null
@@ -332,6 +388,100 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const mudarNota = (id: string, fn: (n: NotaPainel) => void, chave = '') => gravar((_l, p) => { const n = p.notas.find(x => x.id === id); if (n) fn(n) }, chave && chave + id)
   const selecionarFio = (r: Relacao) => { setFio(r.id); setSel([]); const a = caixas.get('f:' + r.a), b = caixas.get('f:' + r.b), el = quadro.current; if (a && b && el) { const o = { x: (meio(a).x + meio(b).x) / 2, y: (meio(a).y + meio(b).y) / 2 }, z = Math.max(vista.z, 0.6); setVista({ z, x: el.clientWidth / 2 - o.x * z, y: el.clientHeight / 2 - o.y * z }) } }
   const ficha = fichaAberta ? livro.fichas.find(f => f.id === fichaAberta) : undefined
+
+  // ---------- exportar o quadro inteiro, como está (com os filtros de categoria em uso) ----------
+  const [exportando, setExportando] = useState<'png' | 'pdf' | null>(null)
+  async function exportar(formato: 'png' | 'pdf') {
+    setExportando(formato)
+    try {
+      const cs = [...caixas.values()], M = 48
+      const x0 = Math.min(...cs.map(c => c.x)) - M, y0 = Math.min(...cs.map(c => c.y)) - M, W = Math.max(...cs.map(c => c.x + c.w)) + M - x0, H = Math.max(...cs.map(c => c.y + c.h)) + M - y0
+      const S = Math.max(1, Math.min(2, 6000 / Math.max(W, H)))
+      const cv = document.createElement('canvas')
+      cv.width = Math.round(W * S); cv.height = Math.round(H * S)
+      const x = cv.getContext('2d')!
+      const carregar = async (src?: string) => { if (!src) return null; try { const im = new Image(); im.src = src; await im.decode(); return im } catch { return null } }
+      const cs2 = getComputedStyle(document.documentElement), TITULO = cs2.getPropertyValue('--titulo').trim() || 'Georgia, serif', UI = cs2.getPropertyValue('--ui').trim() || 'system-ui, sans-serif'
+      await document.fonts.ready
+      x.scale(S, S); x.translate(-x0, -y0)
+      x.fillStyle = '#fbf8f0'; x.fillRect(x0, y0, W, H)
+      x.textBaseline = 'alphabetic'; x.lineCap = 'round'; x.lineJoin = 'round'
+      const caixa = (c: Caixa, r: number) => { x.beginPath(); x.roundRect(c.x, c.y, c.w, c.h, r) }
+      const cabe = (t: string, larg: number) => { if (x.measureText(t).width <= larg) return t; let s = t; while (s.length > 1 && x.measureText(s + '…').width > larg) s = s.slice(0, -1); return s + '…' }
+      const linhasDe = (t: string, larg: number) => { const out: string[] = []; for (const par of t.split('\n')) { let l = ''; for (const p of par.split(' ')) { const n = l ? l + ' ' + p : p; if (l && x.measureText(n).width > larg) { out.push(l); l = p } else l = n } out.push(l) } return out }
+      // grupos, ao fundo
+      for (const n of notas.filter(n => n.tipo === 'grupo')) {
+        const c = caixas.get('n:' + n.id)!
+        caixa(c, 16); x.globalAlpha = 0.55; x.fillStyle = n.cor; x.fill(); x.globalAlpha = 1
+        x.setLineDash([7, 5]); x.lineWidth = 1.5; x.strokeStyle = 'rgba(42,36,28,.35)'; x.stroke(); x.setLineDash([])
+        x.font = `600 17px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26)
+      }
+      // ligações das anotações
+      for (const f of livro.painel?.fios ?? []) {
+        const a = caixas.get('n:' + f.nota), b = caixas.get(f.alvo)
+        if (!a || !b) continue
+        const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2)
+        x.beginPath(); x.moveTo(p0.x, p0.y); x.lineTo(p1.x, p1.y); x.setLineDash([3, 5]); x.lineWidth = 1.4; x.strokeStyle = '#7b7468'; x.stroke(); x.setLineDash([])
+      }
+      // vínculos
+      const rotulos: (() => void)[] = []
+      for (const r of naTela) {
+        const { p0, p1, c, desvio, t } = tracado(r), cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
+        x.globalAlpha = sug ? 0.55 : 1
+        x.beginPath(); x.moveTo(p0.x, p0.y); if (desvio) x.quadraticCurveTo(c.x, c.y, p1.x, p1.y); else x.lineTo(p1.x, p1.y)
+        x.setLineDash((tracoDe(r) || '').split(' ').filter(Boolean).map(Number)); x.lineWidth = 2; x.strokeStyle = cor; x.stroke(); x.setLineDash([])
+        const seta = (p: Ponto, de: Ponto) => { const v = ponta(p, de).split(' ').map(q => q.split(',').map(Number)); x.beginPath(); x.moveTo(v[0][0], v[0][1]); x.lineTo(v[1][0], v[1][1]); x.lineTo(v[2][0], v[2][1]); x.closePath(); x.fillStyle = cor; x.fill() }
+        if (dir !== 'sem') seta(p1, desvio ? c : p0)
+        if (dir === 'dupla') seta(p0, desvio ? c : p1)
+        x.globalAlpha = 1
+        const txt = (sug ? '? ' : '') + (r.rotulo || (sug ? CATEGORIAS[categoriaDe(r)].nome : ''))
+        if (txt.trim()) rotulos.push(() => { x.font = `italic 600 13px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = '#fbf8f0'; x.strokeText(txt, t.x, t.y - 6); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 6); x.textAlign = 'left' })
+      }
+      rotulos.forEach(f => f())
+      // anotações e imagens
+      for (const n of notas.filter(n => n.tipo !== 'grupo')) {
+        const c = caixas.get('n:' + n.id)!
+        x.save(); caixa(c, 4); x.shadowColor = 'rgba(28,42,34,.25)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = n.tipo === 'imagem' ? '#fff' : n.cor; x.fill(); x.restore()
+        x.save(); caixa(c, 4); x.clip()
+        if (n.tipo === 'imagem') {
+          const im = await carregar(n.imagem), pe = n.titulo ? 24 : 0
+          if (im) { const k = Math.min(c.w / im.naturalWidth, (c.h - pe) / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.drawImage(im, c.x + (c.w - w) / 2, c.y + (c.h - pe - h) / 2, w, h) }
+          if (n.titulo) { x.font = `600 13px ${TITULO}`; x.fillStyle = '#2a241c'; x.textAlign = 'center'; x.fillText(cabe(n.titulo, c.w - 12), c.x + c.w / 2, c.y + c.h - 8); x.textAlign = 'left' }
+        } else {
+          x.font = `600 15px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo, c.w - 24), c.x + 12, c.y + 25)
+          x.font = `13px ${UI}`; linhasDe(n.texto, c.w - 24).forEach((l, i) => x.fillText(l, c.x + 12, c.y + 46 + i * 17.5))
+        }
+        x.restore()
+      }
+      // personagens
+      for (const p of ps) {
+        const c = caixas.get('f:' + p.id)!, g = grau.get(p.id) ?? 0, central = g >= 3 && g >= maior * 0.6, papel = papelDe(p)
+        x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
+        caixa(c, 14); x.lineWidth = central ? 2.5 : 1; x.strokeStyle = central ? '#b89b55' : '#cdbfa6'; x.stroke()
+        const cx = c.x + 10 + 22, cy = c.y + AC / 2, im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
+        x.save(); x.beginPath(); x.arc(cx, cy, 22, 0, Math.PI * 2); x.clip()
+        if (im) { const k = Math.max(44 / im.naturalWidth, 44 / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
+        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - 22, cy - 22, 44, 44); x.font = `600 19px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + 6.5); x.textAlign = 'left' }
+        x.restore()
+        x.font = `600 16px ${TITULO}`; x.fillStyle = '#231d16'; x.fillText(cabe(p.nome, LC - 78), c.x + 64, cy + (papel ? -2 : 5))
+        if (papel) { x.font = `11px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, LC - 78), c.x + 64, cy + 14) }
+      }
+      const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
+      if (!png) throw new Error('sem imagem')
+      const nomeArq = arquivoSeguro(livro.titulo || 'livro') + '_painel'
+      if (formato === 'png') baixar(png, nomeArq + '.png')
+      else {
+        const { PDFDocument } = await import('pdf-lib')
+        const doc = await PDFDocument.create()
+        doc.setTitle(`${livro.titulo} — Painel narrativo`)
+        const fig = await doc.embedPng(await png.arrayBuffer())
+        // uma página do tamanho do quadro, limitada ao que os leitores de PDF aceitam
+        const k = Math.min(0.75, 14000 / Math.max(W, H))
+        doc.addPage([W * k, H * k]).drawImage(fig, { x: 0, y: 0, width: W * k, height: H * k })
+        baixar(new Blob([(await doc.save()) as BlobPart], { type: 'application/pdf' }), nomeArq + '.pdf')
+      }
+    } catch { void avisar('Não consegui gerar o arquivo do painel. Tente de novo; se o quadro for muito grande, afaste menos itens entre si.') } finally { setExportando(null) }
+  }
   const capDe = (id?: string) => livro.capitulos.find(c => c.id === id)
 
   return (
@@ -341,9 +491,12 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           ? <button onClick={() => setNome('')} title="Cria a ficha e o card. Quem já tem ficha não é duplicado.">+ Personagem</button>
           : <form onSubmit={e => { e.preventDefault(); novoPersonagem() }}><input autoFocus value={nome} placeholder="Nome do personagem" aria-label="Nome do personagem" onChange={e => setNome(e.target.value)} onBlur={() => !nome.trim() && setNome(null)} onKeyDown={e => e.key === 'Escape' && setNome(null)} /><button className="primario">Criar</button></form>)}
         {editavel && <button onClick={novaNota} title="Post-it solto no quadro; pode ser ligado a personagens">+ Anotação</button>}
+        {editavel && <button onClick={novoGrupo} title="Área com nome para reunir um núcleo (família, delegacia…). Mover o grupo leva junto o que está dentro.">+ Grupo</button>}
+        {editavel && <><button onClick={() => campoImagem.current?.click()} title="Imagem de referência solta no quadro; pode ser ligada a personagens">+ Imagem</button><input ref={campoImagem} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { void novaImagem(e.target.files?.[0]); e.target.value = '' }} /></>}
         {editavel && <button className={ligar !== null ? 'ativo' : ''} aria-pressed={ligar !== null} onClick={() => setLigar(ligar !== null ? null : unico ?? true)} title="Liga dois itens sem arrastar: escolha a origem e depois o destino">↗ Ligar</button>}
         {editavel && <span className="pn-grupo"><button className="icone" disabled={!hist.current.des.length} onClick={() => voltar('des')} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button className="icone" disabled={!hist.current.ref.length} onClick={() => voltar('ref')} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></span>}
         <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><span className="pn-zoom">{Math.round(vista.z * 100)}%</span><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Mostra o quadro inteiro">Ajustar à tela</button></span>
+        <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title="Baixa o quadro inteiro como imagem">{exportando === 'png' ? 'Gerando…' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title="Baixa o quadro inteiro em uma página de PDF">{exportando === 'pdf' ? 'Gerando…' : 'PDF'}</button></span>
         <input className="pn-busca" type="search" value={busca} placeholder="Buscar no quadro…" aria-label="Buscar no quadro" onChange={e => setBusca(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { const k = [...caixas.keys()].find(acha); if (k && termo) { setSel([k]); setFio(null); centrar(k) } } }} />
         {editavel && <button className="ia" onClick={analisar} title="Lê o manuscrito e propõe personagens e vínculos. O que você já arrumou, confirmou ou rejeitou não é alterado.">✦ Analisar o manuscrito</button>}
       </div>
@@ -356,6 +509,15 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           onPointerDown={aoApertar} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoSoltar} onKeyDown={aoTeclar}
         >
           <div className="pn-mundo" style={{ transform: `translate(${vista.x}px, ${vista.y}px) scale(${vista.z})` }}>
+            {notas.filter(n => n.tipo === 'grupo').map(n => {
+              const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
+              return (
+                <div key={n.id} className={'pn-area' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }}>
+                  <strong data-no={k} tabIndex={0} role="button" aria-label={`Grupo: ${n.titulo}. As setas movem o grupo com o que está dentro.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>{n.titulo || 'Grupo'}</strong>
+                  {editavel && <span data-no={k}><i className="pn-canto" title="Arraste para mudar o tamanho" /></span>}
+                </div>
+              )
+            })}
             <svg className="pn-fios" width="1" height="1" aria-hidden="true">
               {(livro.painel?.fios ?? []).map(f => {
                 const a = caixas.get('n:' + f.nota), b = caixas.get(f.alvo)
@@ -364,15 +526,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 return <g key={f.id} className={'pn-fio nota' + (fio === 'fio:' + f.id ? ' sel' : '')}><path d={d} /><path d={d} className="toque" data-fio={'fio:' + f.id} /></g>
               })}
               {naTela.map(r => {
-                const A = caixas.get('f:' + r.a)!, B = caixas.get('f:' + r.b)!, ca = meio(A), cb = meio(B)
-                const par = porPar.get([r.a, r.b].sort().join('|'))!, i = par.indexOf(r)
-                // o desvio é medido sempre no mesmo sentido do par, para dois vínculos opostos não caírem um sobre o outro
-                const [c1, c2] = r.a < r.b ? [ca, cb] : [cb, ca], dist = Math.hypot(c2.x - c1.x, c2.y - c1.y) || 1
-                const desvio = (i - (par.length - 1) / 2) * 46 + (r.curva ? 54 : 0)
-                const c = { x: (ca.x + cb.x) / 2 - ((c2.y - c1.y) / dist) * desvio * 2, y: (ca.y + cb.y) / 2 + ((c2.x - c1.x) / dist) * desvio * 2 }
-                const p0 = borda(A, desvio ? c : cb), p1 = borda(B, desvio ? c : ca)
+                const { p0, p1, c, desvio, t } = tracado(r)
                 const d = desvio ? `M${p0.x},${p0.y} Q${c.x},${c.y} ${p1.x},${p1.y}` : `M${p0.x},${p0.y} L${p1.x},${p1.y}`
-                const t = desvio ? { x: 0.25 * p0.x + 0.5 * c.x + 0.25 * p1.x, y: 0.25 * p0.y + 0.5 * c.y + 0.25 * p1.y } : { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
                 const cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
                 const apagado = termo && !acha('f:' + r.a) && !acha('f:' + r.b)
                 return (
@@ -387,8 +542,16 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               })}
               {puxando && caixas.get(puxando.de) && (() => { const o = meio(caixas.get(puxando.de)!); return <path className="pn-puxando" d={`M${o.x},${o.y} L${puxando.x},${puxando.y}`} /> })()}
             </svg>
-            {notas.map(n => {
+            {notas.filter(n => n.tipo !== 'grupo').map(n => {
               const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
+              if (n.tipo === 'imagem') return (
+                <div key={n.id} data-no={k} className={'pn-nota pn-imagem' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h }} tabIndex={0} role="button" aria-label={`Imagem de referência${n.titulo ? ': ' + n.titulo : ''}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                  <img src={n.imagem} alt="" draggable={false} />
+                  {n.titulo && <strong>{n.titulo}</strong>}
+                  {editavel && <i className="pn-ancora" title="Arraste até um card para ligar" />}
+                  {editavel && <i className="pn-canto" title="Arraste para mudar o tamanho" />}
+                </div>
+              )
               return (
                 <div key={n.id} data-no={k} className={'pn-nota' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }} tabIndex={0} role="button" aria-label={`Anotação: ${n.titulo}. ${n.texto}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   <strong>{n.titulo}</strong>
@@ -442,7 +605,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   <h5>De onde veio</h5>
                   {relSel.evidencia.trecho && <q>{relSel.evidencia.trecho}</q>}
                   {relSel.evidencia.trecho && !relSel.evidencia.literal && <p className="dica">Este trecho não foi encontrado letra por letra no manuscrito: confira antes de aceitar.</p>}
-                  {capDe(relSel.evidencia.capituloId) && <p><button className="link" onClick={() => abrirCapitulo(relSel.evidencia!.capituloId!)}>Abrir “{capDe(relSel.evidencia.capituloId)!.titulo || 'capítulo sem título'}” no manuscrito →</button></p>}
+                  {capDe(relSel.evidencia.capituloId) && <p><button className="link" onClick={() => abrirCapitulo(relSel.evidencia!.capituloId!, relSel.evidencia!.literal ? relSel.evidencia!.trecho : undefined)}>Abrir “{capDe(relSel.evidencia.capituloId)!.titulo || 'capítulo sem título'}” no manuscrito →</button></p>}
                 </div>
               )}
               {editavel && estadoDe(relSel) !== 'sugerida' && <p><button className="link perigo" onClick={() => tirarFio(relSel.id)} title={relSel.estado ? 'Veio da análise: fica guardado como rejeitado, para não ser sugerido de novo' : undefined}>Excluir este vínculo</button></p>}
@@ -455,16 +618,17 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             </>
           ) : notaSel ? (
             <>
-              <h4>Anotação</h4>
+              <h4>{notaSel.tipo === 'grupo' ? 'Grupo' : notaSel.tipo === 'imagem' ? 'Imagem de referência' : 'Anotação'}</h4>
               <fieldset disabled={!editavel}>
-                <label>Título<input value={notaSel.titulo} onChange={e => mudarNota(notaSel.id, n => { n.titulo = e.target.value }, 'titulo')} /></label>
-                <label>Texto<textarea rows={6} value={notaSel.texto} onChange={e => mudarNota(notaSel.id, n => { n.texto = e.target.value }, 'texto')} /></label>
-                <div className="pn-cores" role="group" aria-label="Cor da anotação">{CORES_NOTA.map(c => <button key={c} className={notaSel.cor === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={notaSel.cor === c} onClick={() => mudarNota(notaSel.id, n => { n.cor = c })} />)}</div>
-                <div className="chips pequenos" role="group" aria-label="Tamanho">{TAMANHOS.map(([r, w, h]) => <button key={r} className={notaSel.w === w && notaSel.h === h ? 'ativo' : ''} onClick={() => mudarNota(notaSel.id, n => { n.w = w; n.h = h })}>{r}</button>)}</div>
-                <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id).map(n => <option key={n.id} value={'n:' + n.id}>Anotação: {n.titulo}</option>)}</select></label>
+                <label>{notaSel.tipo === 'grupo' ? 'Nome do grupo' : notaSel.tipo === 'imagem' ? 'Legenda' : 'Título'}<input value={notaSel.titulo} onChange={e => mudarNota(notaSel.id, n => { n.titulo = e.target.value }, 'titulo')} /></label>
+                {!notaSel.tipo && <label>Texto<textarea rows={6} value={notaSel.texto} onChange={e => mudarNota(notaSel.id, n => { n.texto = e.target.value }, 'texto')} /></label>}
+                {notaSel.tipo !== 'imagem' && <div className="pn-cores" role="group" aria-label="Cor">{(notaSel.tipo === 'grupo' ? CORES_GRUPO : CORES_NOTA).map(c => <button key={c} className={notaSel.cor === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={notaSel.cor === c} onClick={() => mudarNota(notaSel.id, n => { n.cor = c })} />)}</div>}
+                {!notaSel.tipo && <div className="chips pequenos" role="group" aria-label="Tamanho">{TAMANHOS.map(([r, w, h]) => <button key={r} className={notaSel.w === w && notaSel.h === h ? 'ativo' : ''} onClick={() => mudarNota(notaSel.id, n => { n.w = w; n.h = h })}>{r}</button>)}</div>}
+                {notaSel.tipo === 'grupo' && <p className="dica">Arraste o nome do grupo para movê-lo com tudo o que está dentro; o canto muda o tamanho.</p>}
+                {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: {n.titulo || 'sem título'}</option>)}</select></label>}
               </fieldset>
               {(livro.painel?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
-              {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>Excluir a anotação</button></p>}
+              {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>{notaSel.tipo === 'grupo' ? 'Excluir o grupo (o que está dentro fica)' : notaSel.tipo === 'imagem' ? 'Excluir a imagem' : 'Excluir a anotação'}</button></p>}
             </>
           ) : fichaSel ? (
             <>

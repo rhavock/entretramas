@@ -307,7 +307,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   )
 }
 
-export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha, capInicial }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void; capInicial?: string }) {
+export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha, capInicial, trechoInicial }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void; capInicial?: string; trechoInicial?: string }) {
   const editarLivro = useApp(s => s.editarLivro)
   const links = useApp(s => s.config.links)
   const setConfig = useApp(s => s.setConfig)
@@ -483,6 +483,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     editarLivro(livro.id, l => l.capitulos.forEach(c => { const h = novos.get(c.id); if (h != null) c.html = h }))
     setRev(r => r + 1)
   }, [livro.id, editavel])
+
+  // veio do Painel com o trecho que sustenta um vínculo: abre o Localizar já nele (a procura não atravessa parágrafos: vale a primeira linha, até 90 letras)
+  useEffect(() => {
+    const t = (trechoInicial ?? '').split('\n')[0].trim().slice(0, 90)
+    if (!capInicial || t.length < 4) return
+    const id = setTimeout(() => setBusca(b => ({ termo: t, por: b?.por ?? '', caixa: false, inteira: false, trocar: false })), 400)
+    return () => clearTimeout(id)
+  }, [capInicial, trechoInicial])
 
   // ----- localizar e substituir, no livro inteiro -----
   const [busca, setBusca] = useState<{ termo: string; por: string; caixa: boolean; inteira: boolean; trocar: boolean } | null>(null)

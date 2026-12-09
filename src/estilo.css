@@ -628,3 +628,12 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .texto p:has(> .capitular), .texto p:has(> * > .capitular) { text-indent: 0 !important; }
 .texto p[data-epigrafe] { margin-left: 35%; text-align: right; text-indent: 0; font-style: italic; font-size: .92em; hyphens: manual; -webkit-hyphens: manual; }
 .texto p[data-epigrafe] + p:not([data-epigrafe]), .texto p[data-epigrafe] + .pg-quebra + p:not([data-epigrafe]) { text-indent: 0; margin-top: 1.6em; }
+
+/* painel: grupos nomeados e imagens de referência */
+.pn-area { position: absolute; box-sizing: border-box; border: 1.5px dashed rgba(42, 36, 28, .35); border-radius: 16px; opacity: .92; pointer-events: none; }
+.pn-area > strong { position: absolute; left: 10px; top: 6px; max-width: calc(100% - 20px); padding: 2px 8px; border-radius: 8px; font: 600 17px/1.3 var(--titulo); color: #2a241c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: auto; cursor: grab; }
+.pn-area > strong:hover { background: rgba(255, 255, 255, .6); } .pn-area > strong:focus-visible { outline: 2.5px solid var(--ouro); }
+.pn-area > span { pointer-events: auto; } .pn-area.sel { border: 2px solid var(--vinho); } .pn-area.origem { border: 2px dashed var(--ouro); } .pn-area.apagado { opacity: .3; }
+.pn-imagem { padding: 0; background: #fff; display: flex; flex-direction: column; }
+.pn-imagem img { flex: 1; min-height: 0; width: 100%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
+.pn-imagem strong { margin: 0; padding: 3px 6px 4px; text-align: center; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

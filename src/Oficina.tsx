@@ -22,6 +22,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
   const livro = livros.find(l => l.id === id)
   const [aba, setAbaEstado] = useState<Aba>(abaDoEndereco)
   const [capInicial, setCapInicial] = useState<string | undefined>()
+  const [trechoInicial, setTrechoInicial] = useState<string | undefined>()
   const setAba = (a: Aba) => { if (a !== 'Manuscrito') setCapInicial(undefined); setAbaEstado(a); location.hash = `#/livro/${encodeURIComponent(id)}/${a.toLowerCase()}` }
   useEffect(() => {
     const mudou = () => { if (location.hash.startsWith(`#/livro/${encodeURIComponent(id)}`)) setAbaEstado(abaDoEndereco()) }
@@ -50,10 +51,10 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
       {!editavel && !foco && (
         <div className="aviso">Este livro está em modo leitura: o texto, as fichas e as imagens continuam disponíveis, e a exportação em DOCX segue liberada. <button className="link" onClick={() => ir({ nome: 'conta' })}>Ver planos</button></div>
       )}
-      {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} capInicial={capInicial} abrirFicha={f => { setFichaInicial(f); setFoco(false); setAba('Universo') }} />}
+      {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} capInicial={capInicial} trechoInicial={trechoInicial} abrirFicha={f => { setFichaInicial(f); setFoco(false); setAba('Universo') }} />}
       {aba === 'Universo' && <Universo livro={livro} editavel={editavel} inicial={fichaInicial} />}
       {aba === 'Enredo' && <Enredo livro={livro} editavel={editavel} />}
-      {aba === 'Painel' && <Painel livro={livro} editavel={editavel} analisar={() => setIa(true)} abrirFicha={f => { setFichaInicial(f); setAba('Universo') }} abrirCapitulo={c => { setCapInicial(c); setAba('Manuscrito') }} />}
+      {aba === 'Painel' && <Painel livro={livro} editavel={editavel} analisar={() => setIa(true)} abrirFicha={f => { setFichaInicial(f); setAba('Universo') }} abrirCapitulo={(c, trecho) => { setTrechoInicial(trecho); setCapInicial(c); setAba('Manuscrito') }} />}
       {aba === 'Mapas' && <Mapas livro={livro} editavel={editavel} abrirFicha={f => { setFichaInicial(f); setAba('Universo') }} />}
       {aba === 'Norte' && <Norte livro={livro} editavel={editavel} />}
       {aba === 'Capa' && <Capa livro={livro} editavel={editavel} />}
