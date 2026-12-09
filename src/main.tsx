@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { confirmar } from './ui'
 import '@fontsource/cormorant-garamond/500.css'
 import '@fontsource/cormorant-garamond/600.css'
 import '@fontsource/cormorant-garamond/700.css'
@@ -21,3 +22,13 @@ import '@fontsource/cormorant-garamond/700-italic.css'
 import './estilo.css'
 
 createRoot(document.getElementById('root')!).render(<App />)
+
+// A página ficou aberta enquanto saía uma versão nova: os pedaços da versão antiga (PDF, DOCX…) já não existem no servidor.
+// Em vez de um erro técnico, o autor é avisado e recarrega; os livros ficam guardados no navegador e não se perdem.
+let avisouVersao = false
+window.addEventListener('vite:preloadError', () => {
+  if (avisouVersao) return
+  avisouVersao = true
+  void confirmar('Saiu uma versão nova do Entretramas e esta página ainda é a anterior. Recarregue para continuar; seus livros estão guardados e não se perdem.', 'Recarregar agora', false)
+    .then(sim => { if (sim) setTimeout(() => window.location.reload(), 600); else avisouVersao = false })
+})
