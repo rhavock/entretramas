@@ -208,6 +208,13 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       }
     }, 'mover' + chaves.join())
   }
+  /** Duplica anotações, imagens e grupos selecionados (personagem não se duplica: a ficha é uma só). A cópia entra um pouco deslocada e fica selecionada. */
+  function duplicar(chaves = sel) {
+    const ids = chaves.filter(k => k.startsWith('n:')).map(k => k.slice(2)), novas: string[] = []
+    if (!ids.length) return
+    gravar((_l, p) => { for (const n of p.notas.filter(n => ids.includes(n.id))) { const id = uid(); novas.push('n:' + id); p.notas.push({ ...n, id, x: n.x + 28, y: n.y + 28 }) } })
+    setSel(novas); setFio(null)
+  }
   function novoGrupo() {
     const c = centroDaTela(), id = uid()
     gravar((_l, p) => { p.notas.push({ id, tipo: 'grupo', titulo: 'Grupo', texto: '', cor: CORES_GRUPO[p.notas.filter(n => n.tipo === 'grupo').length % CORES_GRUPO.length], x: Math.round(c.x - 230), y: Math.round(c.y - 160), w: 460, h: 320 }) })
@@ -384,6 +391,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     } else if (e.key === 'Escape') { setLigar(null); setSel([]); setFio(null) }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); voltar(e.shiftKey ? 'ref' : 'des') }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); voltar('ref') }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && editavel) { e.preventDefault(); duplicar() }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSel([...caixas.keys()]); setFio(null) }
   }
 
@@ -443,7 +451,9 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   async function exportar(formato: 'png' | 'pdf') {
     setExportando(formato)
     try {
-      const cs = [...caixas.values()], M = 48
+      // com itens selecionados, sai só a seleção (um grupo leva o que está dentro)
+      const so = sel.length ? new Set(comMembros(sel)) : null, dentro = (k: string) => !so || so.has(k)
+      const cs = [...caixas].filter(([k]) => dentro(k)).map(([, c]) => c), M = 48
       const x0 = Math.min(...cs.map(c => c.x)) - M, y0 = Math.min(...cs.map(c => c.y)) - M, W = Math.max(...cs.map(c => c.x + c.w)) + M - x0, H = Math.max(...cs.map(c => c.y + c.h)) + M - y0
       const S = Math.max(1, Math.min(2, 6000 / Math.max(W, H)))
       const cv = document.createElement('canvas')
@@ -459,7 +469,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       const cabe = (t: string, larg: number) => { if (x.measureText(t).width <= larg) return t; let s = t; while (s.length > 1 && x.measureText(s + '…').width > larg) s = s.slice(0, -1); return s + '…' }
       const linhasDe = (t: string, larg: number) => { const out: string[] = []; for (const par of t.split('\n')) { let l = ''; for (const p of par.split(' ')) { const n = l ? l + ' ' + p : p; if (l && x.measureText(n).width > larg) { out.push(l); l = p } else l = n } out.push(l) } return out }
       // grupos, ao fundo
-      for (const n of notas.filter(n => n.tipo === 'grupo')) {
+      for (const n of notas.filter(n => n.tipo === 'grupo' && dentro('n:' + n.id))) {
         const c = caixas.get('n:' + n.id)!
         caixa(c, 16); x.globalAlpha = 0.55; x.fillStyle = n.cor; x.fill(); x.globalAlpha = 1
         x.setLineDash([7, 5]); x.lineWidth = 1.5; x.strokeStyle = 'rgba(42,36,28,.35)'; x.stroke(); x.setLineDash([])
@@ -468,13 +478,14 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       // ligações das anotações
       for (const f of dados?.fios ?? []) {
         const a = caixas.get('n:' + f.nota), b = caixas.get(f.alvo)
-        if (!a || !b) continue
+        if (!a || !b || !dentro('n:' + f.nota) || !dentro(f.alvo)) continue
         const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2)
         x.beginPath(); x.moveTo(p0.x, p0.y); x.lineTo(p1.x, p1.y); x.setLineDash([3, 5]); x.lineWidth = 1.4; x.strokeStyle = '#7b7468'; x.stroke(); x.setLineDash([])
       }
       // vínculos
       const rotulos: (() => void)[] = []
       for (const r of naTela) {
+        if (!dentro('f:' + r.a) || !dentro('f:' + r.b)) continue
         const { p0, p1, c, desvio, t } = tracado(r), cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
         x.globalAlpha = sug ? 0.55 : 1
         x.beginPath(); x.moveTo(p0.x, p0.y); if (desvio) x.quadraticCurveTo(c.x, c.y, p1.x, p1.y); else x.lineTo(p1.x, p1.y)
@@ -488,7 +499,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       }
       rotulos.forEach(f => f())
       // anotações e imagens
-      for (const n of notas.filter(n => n.tipo !== 'grupo')) {
+      for (const n of notas.filter(n => n.tipo !== 'grupo' && dentro('n:' + n.id))) {
         const c = caixas.get('n:' + n.id)!
         x.save(); caixa(c, 4); x.shadowColor = 'rgba(28,42,34,.25)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = n.tipo === 'imagem' ? '#fff' : n.cor; x.fill(); x.restore()
         x.save(); caixa(c, 4); x.clip()
@@ -504,6 +515,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       }
       // personagens
       for (const p of ps) {
+        if (!dentro('f:' + p.id)) continue
         const c = caixas.get('f:' + p.id)!, g = grau.get(p.id) ?? 0, central = g >= 3 && g >= maior * 0.6, papel = papelDe(p)
         x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
@@ -519,7 +531,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       x.globalAlpha = 1
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
       if (!png) throw new Error('sem imagem')
-      const nomeArq = arquivoSeguro(livro.titulo || 'livro') + '_painel'
+      const nomeArq = arquivoSeguro(livro.titulo || 'livro') + '_painel' + (so ? '_selecao' : '')
       if (formato === 'png') baixar(png, nomeArq + '.png')
       else {
         const { PDFDocument } = await import('pdf-lib')
@@ -547,7 +559,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         {editavel && <button className={ligar !== null ? 'ativo' : ''} aria-pressed={ligar !== null} onClick={() => setLigar(ligar !== null ? null : unico ?? true)} title="Liga dois itens sem arrastar: escolha a origem e depois o destino">↗ Ligar</button>}
         {editavel && <span className="pn-grupo"><button className="icone" disabled={!hist.current.des.length} onClick={() => voltar('des')} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button className="icone" disabled={!hist.current.ref.length} onClick={() => voltar('ref')} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></span>}
         <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><span className="pn-zoom">{Math.round(vista.z * 100)}%</span><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Mostra o quadro inteiro">Ajustar à tela</button></span>
-        <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title="Baixa o quadro inteiro como imagem">{exportando === 'png' ? 'Gerando…' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title="Baixa o quadro inteiro em uma página de PDF">{exportando === 'pdf' ? 'Gerando…' : 'PDF'}</button></span>
+        <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title={sel.length ? 'Baixa só os itens selecionados como imagem' : 'Baixa o quadro inteiro como imagem. Com itens selecionados, sai só a seleção.'}>{exportando === 'png' ? 'Gerando…' : sel.length ? 'PNG da seleção' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title={sel.length ? 'Baixa só os itens selecionados em uma página de PDF' : 'Baixa o quadro inteiro em uma página de PDF. Com itens selecionados, sai só a seleção.'}>{exportando === 'pdf' ? 'Gerando…' : sel.length ? 'PDF da seleção' : 'PDF'}</button></span>
         {livro.capitulos.length > 1 && <select className={'pn-ate' + (ate ? ' ativo' : '')} value={ate} aria-label="Mostrar o quadro até um capítulo" title="Mostra os vínculos que já existem até o capítulo escolhido e apaga quem ainda não foi citado" onChange={e => setAte(e.target.value)}><option value="">Livro inteiro</option>{livro.capitulos.map((c, i) => <option key={c.id} value={c.id}>Até: {c.titulo || 'Capítulo ' + (i + 1)}</option>)}</select>}
         <input className="pn-busca" type="search" value={busca} placeholder="Buscar no quadro…" aria-label="Buscar no quadro" onChange={e => setBusca(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { const k = [...caixas.keys()].find(acha); if (k && termo) { setSel([k]); setFio(null); centrar(k) } } }} />
         {editavel && <button className="ia" onClick={analisar} title="Lê o manuscrito e propõe personagens e vínculos. O que você já arrumou, confirmou ou rejeitou não é alterado.">✦ Analisar o manuscrito</button>}
@@ -706,6 +718,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: {n.titulo || 'sem título'}</option>)}</select></label>}
               </fieldset>
               {(dados?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
+              {editavel && <p><button onClick={() => duplicar()} title="Cria uma cópia ao lado (Ctrl+D)">Duplicar</button></p>}
               {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>{notaSel.tipo === 'grupo' ? 'Excluir o grupo (o que está dentro fica)' : notaSel.tipo === 'imagem' ? 'Excluir a imagem' : 'Excluir a anotação'}</button></p>}
             </>
           ) : fichaSel ? (
@@ -723,6 +736,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             <>
               <h4>{sel.length} itens selecionados</h4>
               <p className="dica">Arraste qualquer um deles para mover o grupo, ou use as setas do teclado. Shift + clique acrescenta ou tira itens da seleção.</p>
+              {editavel && sel.some(k => k.startsWith('n:')) && <p><button onClick={() => duplicar()} title="Copia as anotações, imagens e grupos selecionados (Ctrl+D). Personagens não são duplicados.">Duplicar anotações e grupos</button></p>}
+              <p className="dica">Os botões PNG e PDF exportam só estes itens.</p>
             </>
           ) : (
             <>
