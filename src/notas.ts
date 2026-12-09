@@ -23,11 +23,31 @@ export const Nota = Node.create({
 })
 
 /** As notas do capítulo, na ordem do texto, com a posição de cada marcador. */
-export function notasDe(doc: NoPM): { pos: number; texto: string }[] {
-  const out: { pos: number; texto: string }[] = []
-  doc.descendants((no, pos) => { if (no.type.name === 'nota') out.push({ pos, texto: String(no.attrs.texto ?? '') }) })
+export function notasDe(doc: NoPM): { pos: number; texto: string; tabela?: boolean }[] {
+  const out: { pos: number; texto: string; tabela?: boolean }[] = []
+  doc.descendants((no, pos) => {
+    if (no.type.name === 'nota') out.push({ pos, texto: String(no.attrs.texto ?? '') })
+    // tabela vinda do Word: as notas dela contam na numeração, mas não são editadas aqui
+    else if (no.type.name === 'tabela' && String(no.attrs.html).includes('data-nota'))
+      for (const s of new DOMParser().parseFromString(String(no.attrs.html), 'text/html').querySelectorAll('sup[data-nota]')) out.push({ pos, texto: s.getAttribute('data-nota') ?? '', tabela: true })
+  })
   return out
 }
+
+/** Dentro da nota, *um asterisco* de cada lado dá itálico e **dois** dão negrito. */
+export function partesNota(texto: string): { t: string; i?: boolean; b?: boolean }[] {
+  const out: { t: string; i?: boolean; b?: boolean }[] = []
+  const re = /\*\*([^*\s](?:[^*]*[^*\s])?)\*\*|\*([^*\s](?:[^*]*[^*\s])?)\*/g
+  let ult = 0
+  for (let m: RegExpExecArray | null; (m = re.exec(texto));) {
+    if (m.index > ult) out.push({ t: texto.slice(ult, m.index) })
+    out.push(m[1] !== undefined ? { t: m[1], b: true } : { t: m[2], i: true })
+    ult = re.lastIndex
+  }
+  if (ult < texto.length) out.push({ t: texto.slice(ult) })
+  return out
+}
+export const htmlNota = (texto: string) => partesNota(texto).map(p => (p.b ? `<strong>${esc(p.t)}</strong>` : p.i ? `<em>${esc(p.t)}</em>` : esc(p.t))).join('')
 
 /** No editor, a lista de notas aparece depois do texto, como vai sair no livro. É só desenho: clicar em uma nota abre a edição. */
 export const ListaNotas = Extension.create({
@@ -46,7 +66,7 @@ export const ListaNotas = Extension.create({
             t.setAttribute('data-nota-fim', 't')
             t.textContent = 'Notas'
             d.append(t)
-            ns.forEach((n, i) => { const p = document.createElement('p'); p.setAttribute('data-nota-fim', '1'); p.dataset.i = String(i); p.title = 'Clique para editar a nota'; p.textContent = `${i + 1}. ${n.texto}`; d.append(p) })
+            ns.forEach((n, i) => { const p = document.createElement('p'); p.setAttribute('data-nota-fim', '1'); p.dataset.i = String(i); p.title = 'Clique para editar a nota'; p.innerHTML = `${i + 1}. ${htmlNota(n.texto)}`; d.append(p) })
             return d
           }
           // side -2: fica antes da faixa que fecha a última página
@@ -74,7 +94,7 @@ export function comNotas(html: string, links = false): string {
     s.removeAttribute('data-nota')
     s.setAttribute('data-nota-n', String(n))
     if (links) s.innerHTML = `<a id="r${n}" href="#n${n}">${n}</a>`; else s.textContent = String(n)
-    fim.push(links ? `<p data-nota-fim="1" id="n${n}"><a href="#r${n}">${n}.</a> ${esc(t)}</p>` : `<p data-nota-fim="1">${n}. ${esc(t)}</p>`)
+    fim.push(links ? `<p data-nota-fim="1" id="n${n}"><a href="#r${n}">${n}.</a> ${htmlNota(t)}</p>` : `<p data-nota-fim="1">${n}. ${htmlNota(t)}</p>`)
   })
   return d.body.innerHTML + fim.join('')
 }

@@ -147,7 +147,13 @@ export function lerNotas(xml: Document | null, prefixo: 'f' | 'e', em = new Map<
     const id = attr(n, 'id')
     // as notas com "type" são os traços separadores do Word, não texto do autor
     if (id === null || attr(n, 'type')) continue
-    const texto = [...n.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 't')].map(t => t.textContent ?? '').join('')).join(' ').replace(/\s+/g, ' ').trim()
+    // itálico e negrito da nota vêm como *asteriscos*, que é como o editor os guarda
+    const corrida = (r: Element) => {
+      const t = [...r.children].map(c => (c.localName === 't' ? c.textContent ?? '' : c.localName === 'tab' ? ' ' : '')).join('')
+      const f = formatoDe(um(r, 'rPr')), k = f.b ? '**' : f.i ? '*' : '', m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t)!
+      return k && m[2] && !m[2].includes('*') ? m[1] + k + m[2] + k + m[3] : t
+    }
+    const texto = [...n.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 'r')].map(corrida).join('')).join(' ').replace(/\*\*\*\*/g, '').replace(/\s+/g, ' ').trim()
     if (texto) em.set(prefixo + id, texto)
   }
   return em
@@ -227,7 +233,7 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
 function lerTabela(tbl: Element, o: number, L: Leitura): Bloco {
   const linhasT = [...tbl.children].filter(c => c.localName === 'tr').map(tr => {
     const celulas = [...tr.children].filter(c => c.localName === 'tc').map(tc => {
-      const ps = [...tc.getElementsByTagNameNS(W, 'p')].map(p => lerParagrafo(p, o, L).trechos.map(t => (t.br ? '<br>' : esc(t.t))).join(''))
+      const ps = [...tc.getElementsByTagNameNS(W, 'p')].map(p => lerParagrafo(p, o, L).trechos.map(t => (t.nota !== undefined ? `<sup data-nota="${escAttr(t.nota)}" data-ref="${escAttr(t.ref ?? '')}"></sup>` : t.br ? '<br>' : esc(t.t))).join(''))
       return `<td>${ps.filter(Boolean).join('<br>')}</td>`
     })
     return `<tr>${celulas.join('')}</tr>`

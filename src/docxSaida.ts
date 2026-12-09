@@ -6,10 +6,13 @@ import type { Livro } from './types'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
 import { nomeFonte, paginaDe } from './pagina'
+import { partesNota } from './notas'
 import { assinaturaLivro, blocosDe, lerNotas, origemDe, W, type Original } from './docx'
 
 /** notas do arquivo de origem (referência → texto), lidas a cada exportação */
 let notasDoArquivo = new Map<string, string>()
+/** word/footnotes.xml aberto para receber as notas novas ou alteradas; null quando o arquivo não comporta */
+let rod: { doc: Document; prox: number; mudou: boolean; pPr: Element | null; rPr: Element | null } | null = null
 
 const ORDEM_P = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku', 'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents', 'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange']
 const ORDEM_R = ['rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow', 'emboss', 'imprint', 'noProof', 'snapToGrid', 'vanish', 'webHidden', 'color', 'spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'highlight', 'u', 'effect', 'bdr', 'shd', 'fitText', 'vertAlign', 'rtl', 'cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath']
@@ -67,13 +70,34 @@ function corridas(p: Element, origem: Node, base: Element | null, titulo: boolea
     if (n.nodeType !== 1) return
     const el = n as HTMLElement
     if (el.tagName === 'BR') { corrida(m, r => r.append(doc.createElementNS(W, 'w:br'))); return }
-    // livro importado: o arquivo original é preservado, então a nota entra no próprio texto, entre colchetes
     if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) {
       const texto = el.getAttribute('data-nota') ?? '', ref = el.getAttribute('data-ref') ?? ''
       // nota que já era do arquivo e não foi alterada: volta como a nota de rodapé (ou de fim) original
       if (ref && notasDoArquivo.get(ref) === texto) {
         const r = doc.createElementNS(W, 'w:r'), rPr = doc.createElementNS(W, 'w:rPr'), alto = doc.createElementNS(W, 'w:vertAlign'), n = doc.createElementNS(W, ref[0] === 'e' ? 'w:endnoteReference' : 'w:footnoteReference')
         por(alto, 'val', 'superscript'); por(n, 'id', ref.slice(1))
+        rPr.append(alto); r.append(rPr, n); p.append(r)
+      } else if (rod) {
+        // nota nova ou alterada: entra no arquivo como mais uma nota de rodapé, no formato das que ele já tem
+        const D = rod.doc, mk = (nome: string) => D.createElementNS(W, 'w:' + nome), id = rod.prox++
+        rod.mudou = true
+        const nota = mk('footnote'), np = mk('p'), r0 = mk('r'), rp0 = mk('rPr'), a0 = mk('vertAlign')
+        por(nota, 'id', id); por(a0, 'val', 'superscript')
+        if (rod.pPr) np.append(rod.pPr.cloneNode(true))
+        rp0.append(a0); r0.append(rp0, mk('footnoteRef')); np.append(r0)
+        for (const parte of [{ t: ' ' } as ReturnType<typeof partesNota>[number], ...partesNota(texto)]) {
+          const r = mk('r'), rPr = (rod.rPr?.cloneNode(true) as Element | undefined) ?? mk('rPr')
+          tirar(rPr, 'b', 'bCs', 'i', 'iCs')
+          if (!rod.rPr) por(posto(rPr, 'sz', ORDEM_R), 'val', 20)
+          if (parte.b) posto(rPr, 'b', ORDEM_R)
+          if (parte.i) posto(rPr, 'i', ORDEM_R)
+          if (rPr.children.length) r.append(rPr)
+          const t = mk('t'); t.setAttribute('xml:space', 'preserve'); t.textContent = parte.t
+          r.append(t); np.append(r)
+        }
+        nota.append(np); D.documentElement.append(nota)
+        const r = doc.createElementNS(W, 'w:r'), rPr = doc.createElementNS(W, 'w:rPr'), alto = doc.createElementNS(W, 'w:vertAlign'), n = doc.createElementNS(W, 'w:footnoteReference')
+        por(alto, 'val', 'superscript'); por(n, 'id', id)
         rPr.append(alto); r.append(rPr, n); p.append(r)
       } else andar(doc.createTextNode(` [Nota: ${texto}]`), m)
       return
@@ -132,6 +156,23 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
   const zip = await JSZip.loadAsync(orig.bytes)
   const xmlDe = async (c: string) => { const f = zip.file(c); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null }
   notasDoArquivo = lerNotas(await xmlDe('word/endnotes.xml'), 'e', lerNotas(await xmlDe('word/footnotes.xml'), 'f'))
+  // onde as notas novas ou alteradas vão morar: o footnotes.xml do arquivo, ou um novo, ligado ao documento
+  const T_NOTAS = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml', R_NOTAS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes'
+  let fn = await xmlDe('word/footnotes.xml'), criarNotas = false
+  const tipos = zip.file('[Content_Types].xml'), ligas = zip.file('word/_rels/document.xml.rels')
+  if (!fn && tipos && ligas) {
+    fn = new DOMParser().parseFromString(`<w:footnotes xmlns:w="${W}"><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote></w:footnotes>`, 'application/xml')
+    criarNotas = true
+  }
+  rod = null
+  if (fn && !fn.getElementsByTagName('parsererror').length) {
+    const todas = [...fn.documentElement.children].filter(c => c.localName === 'footnote')
+    const ids = todas.map(c => Number(c.getAttributeNS(W, 'id') ?? c.getAttribute('w:id'))).filter(Number.isFinite)
+    const modelo = todas.find(c => !(c.getAttributeNS(W, 'type') ?? c.getAttribute('w:type')))
+    const mp = modelo && [...modelo.children].find(c => c.localName === 'p')
+    const mr = mp && [...mp.getElementsByTagNameNS(W, 'r')].find(r => [...r.children].some(c => c.localName === 't'))
+    rod = { doc: fn, prox: Math.max(0, ...ids) + 1, mudou: false, pPr: (mp && filho(mp, 'pPr')) ?? null, rPr: (mr && filho(mr, 'rPr')) ?? null }
+  }
   const arquivo = zip.file('word/document.xml')
   if (!arquivo) throw new Error('O DOCX original guardado não pôde ser lido.')
   const { abre, filhos, fecha, raiz } = fatiar(await arquivo.async('string'))
@@ -236,6 +277,14 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     troca('pgMar', { top: tw(pg.sup), bottom: tw(pg.inf), left: tw(pg.esq), right: tw(pg.dir) })
   }
 
+  if (rod?.mudou) {
+    zip.file('word/footnotes.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + serie.serializeToString(rod.doc.documentElement))
+    if (criarNotas) {
+      zip.file('[Content_Types].xml', (await tipos!.async('string')).replace('</Types>', `<Override PartName="/word/footnotes.xml" ContentType="${T_NOTAS}"/></Types>`))
+      zip.file('word/_rels/document.xml.rels', (await ligas!.async('string')).replace('</Relationships>', `<Relationship Id="rIdNotasEntretramas" Type="${R_NOTAS}" Target="footnotes.xml"/></Relationships>`))
+    }
+  }
+  rod = null
   zip.file('word/document.xml', abre + saida.join('') + fecha)
   return { blob: await zip.generateAsync({ type: 'blob', mimeType: tipo, compression: 'DEFLATE' }), intacto: false }
 }

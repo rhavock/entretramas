@@ -127,7 +127,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           const item = alvo?.closest?.('.notas-fim p[data-i]'), marca = alvo?.closest?.('sup[data-nota]')
           const i = item ? Number((item as HTMLElement).dataset.i) : marca ? [...view.dom.querySelectorAll('sup[data-nota]')].indexOf(marca) : -1
           const n = notasDe(view.state.doc)[i]
-          if (!n) return false
+          if (!n || n.tabela) return false
           setNota({ pos: n.pos, texto: n.texto })
           return true
         },
@@ -311,7 +311,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     {nota && (
       <Modal titulo={nota.pos === undefined ? 'Nova nota' : 'Editar a nota'} onClose={() => setNota(null)}>
         <label>Texto da nota<textarea autoFocus rows={4} value={nota.texto} readOnly={!editavel} onChange={e => setNota({ ...nota, texto: e.target.value })} /></label>
-        <p className="dica">O número entra no texto, onde está o cursor, e a nota sai no fim do capítulo, numerada na ordem em que aparece. No Word, vira nota de rodapé.</p>
+        <p className="dica">O número entra no texto, onde está o cursor, e a nota sai no fim do capítulo, numerada na ordem em que aparece. No Word, vira nota de rodapé. Para destacar um trecho da nota, escreva *assim* (itálico) ou **assim** (negrito).</p>
         <div className="rodape">{nota.pos !== undefined && editavel && <button className="link perigo" onClick={() => gravarNota(true)}>Excluir a nota</button>}<button onClick={() => setNota(null)}>Cancelar</button>{editavel && <button className="primario" disabled={!nota.texto.trim()} onClick={() => gravarNota()}>Salvar</button>}</div>
       </Modal>
     )}

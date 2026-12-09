@@ -116,6 +116,8 @@ function limparTabela(no: globalThis.Node): string {
   if (no.nodeType === 3) return esc(no.textContent ?? '')
   if (no.nodeType !== 1) return ''
   const el = no as Element
+  // nota de rodapé que estava dentro da tabela no Word
+  if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) { const q = (a: string) => esc(el.getAttribute(a) ?? '').replace(/"/g, '&quot;'); return `<sup data-nota="${q('data-nota')}"${el.hasAttribute('data-ref') ? ` data-ref="${q('data-ref')}"` : ''}></sup>` }
   const dentro = [...el.childNodes].map(limparTabela).join('')
   if (!PERMITIDAS.has(el.tagName)) return dentro
   const tag = el.tagName.toLowerCase()

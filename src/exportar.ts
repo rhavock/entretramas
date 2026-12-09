@@ -9,7 +9,7 @@ import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
-import { agrupar, comNotas } from './notas'
+import { agrupar, comNotas, partesNota } from './notas'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
@@ -56,7 +56,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
     const estilo = { bold: t.b || undefined, italics: t.i || undefined, underline: t.u ? {} : undefined, font: t.fonte, size: t.tam ? Math.round(t.tam * 2) : undefined, color: t.cor || undefined }
     if (t.br) return [new TextRun({ ...estilo, break: 1 })]
     // nota do autor: no Word é nota de rodapé de verdade, numerada e posta no pé da página por ele
-    if (t.nota !== undefined) { const id = Object.keys(rodape).length + 1; rodape[id] = { children: [new Paragraph({ children: [new TextRun({ text: t.nota, size: Math.round(pg.tamanho * 2 * 0.85) })] })] }; return [new FootnoteReferenceRun(id)] }
+    if (t.nota !== undefined) { const id = Object.keys(rodape).length + 1; rodape[id] = { children: [new Paragraph({ children: partesNota(t.nota).map(p => new TextRun({ text: p.t, italics: p.i || undefined, bold: p.b || undefined, size: Math.round(pg.tamanho * 2 * 0.85) })) })] }; return [new FootnoteReferenceRun(id)] }
     return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
