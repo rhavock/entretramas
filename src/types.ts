@@ -252,6 +252,19 @@ export interface TextoCapa {
   cor: string
   negrito: boolean
   italico: boolean
+  /** camada de forma em vez de texto: `larg` e `alt` em % da face */
+  forma?: 'retangulo' | 'elipse'
+  larg?: number
+  alt?: number
+  /** fonte própria da camada; sem ela, vale a fonte da capa */
+  fonte?: string
+  /** giro em graus, opacidade em % (100 = cheia) */
+  giro?: number
+  opacidade?: number
+  sombra?: boolean
+  /** contorno: cor e espessura em mm */
+  contorno?: string
+  contornoMm?: number
 }
 
 /** Uma versão guardada da capa. A versão oficial de um formato não muda sozinha quando o miolo muda. */

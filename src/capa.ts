@@ -137,17 +137,41 @@ interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; 
 
 /** Textos livres do autor em uma face: centrados no ponto escolhido, uma linha por quebra. */
 function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number) {
+  // as camadas são desenhadas na ordem da lista: a última fica por cima
   for (const t of c.textos) {
-    if (t.face !== face || !t.texto.trim()) continue
-    const linhas = t.texto.split('\n'), passo = t.tam * 1.2
-    g.font = fonteDe(c.fonte, t.tam, t.negrito ? 700 : 400, t.italico)
+    if (t.face !== face || (!t.forma && !t.texto.trim())) continue
+    const px = x + W * t.x / 100, py = y + H * t.y / 100
+    g.save()
+    // nada passa da face: uma forma grande não invade a lombada
+    g.beginPath(); g.rect(x, y, W, H); g.clip()
+    g.translate(px, py)
+    if (t.giro) g.rotate(t.giro * Math.PI / 180)
+    g.globalAlpha = Math.min(1, Math.max(0.05, (t.opacidade ?? 100) / 100))
+    if (t.sombra) { const e = g.getTransform().a; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = (t.forma ? 2.5 : t.tam * 0.18) * e; g.shadowOffsetY = (t.forma ? 1.2 : t.tam * 0.07) * e }
     g.fillStyle = t.cor
+    const borda = t.contorno && (t.contornoMm ?? 0) > 0
+    if (borda) { g.strokeStyle = t.contorno!; g.lineWidth = t.contornoMm! * (t.forma ? 1 : 2); g.lineJoin = 'round' }
+    if (t.forma) {
+      const w = W * (t.larg ?? 40) / 100, h = H * (t.alt ?? 10) / 100
+      g.beginPath()
+      if (t.forma === 'elipse') g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); else g.rect(-w / 2, -h / 2, w, h)
+      g.fill()
+      if (borda) { g.shadowColor = 'transparent'; g.stroke() }
+      g.restore()
+      continue
+    }
+    const linhas = t.texto.split('\n'), passo = t.tam * 1.2
+    g.font = fonteDe(t.fonte || c.fonte, t.tam, t.negrito ? 700 : 400, t.italico)
     g.textAlign = 'center'
     g.textBaseline = 'middle'
-    const cx = x + W * t.x / 100, topo = y + H * t.y / 100 - (linhas.length - 1) * passo / 2
-    linhas.forEach((l, i) => g.fillText(l, cx, topo + i * passo))
+    const cx = px, topo = py - (linhas.length - 1) * passo / 2, y0 = -(linhas.length - 1) * passo / 2
+    // o contorno vai por baixo do preenchimento, para não comer a letra
+    if (borda) { linhas.forEach((l, i) => g.strokeText(l, 0, y0 + i * passo)); g.shadowColor = 'transparent' }
+    linhas.forEach((l, i) => g.fillText(l, 0, y0 + i * passo))
     const larg = Math.max(...linhas.map(l => g.measureText(l).width)), alto = linhas.length * passo
+    g.restore()
     const s = c.seguranca
+    if (t.giro) continue // texto girado: a conferência da área segura fica por conta do autor, na prévia
     if (cx - larg / 2 < x + s || cx + larg / 2 > x + W - s || topo - passo / 2 < y + s || topo - passo / 2 + alto > y + H - s)
       notas?.push({ onde: face === 'frente' ? 'Capa' : 'Contracapa', texto: `O texto “${t.texto.split('\n')[0].slice(0, 30)}” passa da área segura.`, correcao: `Afaste-o das bordas ou diminua a letra: ele precisa ficar a pelo menos ${c.seguranca} mm do corte e das dobras.` })
   }
@@ -314,6 +338,7 @@ const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { 
 /** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. As observações do desenho entram em `notas`. */
 export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false, notas?: Nota[]): Promise<HTMLCanvasElement> {
   const capa = capaDe(livro)
+  await Promise.all(capa.textos.filter(t => t.fonte).flatMap(t => [document.fonts.load(fonteDe(t.fonte!, 20, t.negrito ? 700 : 400, t.italico))])).catch(() => {})
   await Promise.all([400, 500, 600, 700].flatMap(p => [document.fonts.load(fonteDe(capa.fonte, 20, p)), document.fonts.load(fonteDe(capa.fonte, 20, p, true)), document.fonts.load(fonteDe('Literata', 20, p)), document.fonts.load(fonteDe('Literata', 20, p, true))])).catch(() => {})
   const dados = capa.imagemId ? await carregarImagem(capa.imagemId) : undefined
   const arte = dados ? await carregar(dados).catch(() => undefined) : undefined

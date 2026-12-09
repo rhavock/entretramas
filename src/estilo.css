@@ -648,3 +648,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .pn-card.ausente { opacity: .35; border-style: dashed; box-shadow: none; }
 .pn-ate { max-width: 190px; } .pn-ate.ativo { border-color: var(--ouro); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ouro) 35%, transparent); }
 @media (max-width: 700px) { .pn-mini { width: 120px; height: 80px; } }
+
+/* capa: camadas, efeitos e arte gerada */
+.capa-camada { align-items: center; margin-bottom: 6px; } .capa-camada strong { margin-right: auto; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--suave); }
+.capa-efeitos { margin-top: 8px; } .capa-efeitos summary { cursor: pointer; font-size: 13px; color: var(--suave); } .capa-efeitos .capa-linha { margin-top: 6px; }
+.capa-ia { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; } .capa-ia img { width: 260px; max-width: 100%; border: 1px solid var(--borda); } .capa-ia > div { flex: 1; min-width: 220px; }
+.capa-ia-pedido q { display: block; font-size: 13px; color: var(--suave); border-left: 3px solid var(--ouro); padding-left: 10px; }

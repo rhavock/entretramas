@@ -4,7 +4,9 @@ import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store
 import { capaDe, capaJpeg, capaPartes, capaPdf, capaPng, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
-import { arquivoSeguro, baixar, confirmar } from './ui'
+import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
+import { gerar, motorDe, ESTILOS, type Motor } from './imagens'
+import { consumirCredito, creditos } from './planos'
 import Livro3D from './Livro3D'
 
 const NOMES_PALETAS = ['Azul-marinho e ouro', 'Preto e vermelho', 'Vinho e dourado', 'Creme e vinho', 'Verde-petróleo e âmbar', 'Verde-musgo e ouro']
@@ -35,7 +37,7 @@ async function lerArte(f: File): Promise<string> {
 const bytesDe = (dados: string) => { const b = dados.slice(dados.indexOf(',') + 1); return dados.includes(';base64,') ? Math.floor(b.length * 3 / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0) : b.length }
 
 export default function Capa({ livro, editavel }: { livro: Livro; editavel: boolean }) {
-  const { editarLivro, portal } = useApp()
+  const { editarLivro, portal, sub, setSub, config } = useApp()
   const c = capaDe(livro), pg = paginaDe(livro)
   const [miolo, setMiolo] = useState<number | null>(null)
   const [vista, setVista] = useState<'frente' | 'aberta' | 'loja'>('aberta')
@@ -83,6 +85,32 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
     soltarArte(c.imagemId)
     mudar({ imagemId: id, arteNome: nome, arteTipo: tipo })
   }
+  // ----- arte criada pela Strella a partir da descrição do autor -----
+  const [ia, setIa] = useState<{ descricao: string; estilo: string; previa?: string; ilustracao?: boolean; ocupado?: boolean; erro?: string } | null>(null)
+  const [motor, setMotor] = useState<Motor | null>(null)
+  useEffect(() => { if (ia && !motor) void motorDe(config).then(setMotor) }, [!!ia])
+  const emVoo = useRef(false)
+  const saldo = creditos(sub).saldo
+  const pedidoIa = ia ? `Ilustração para a capa de um livro de ficção, estilo ${ia.estilo.toLowerCase()}, em formato vertical: ${ia.descricao.trim().replace(/[.\s]+$/, '')}. Composição com espaço livre para o título; sem nenhum texto, letra, logotipo ou marca-d’água na imagem.` : ''
+  async function gerarArte() {
+    if (!ia || emVoo.current || ia.descricao.trim().length < 8) return
+    if (saldo < 1) return setIa({ ...ia, erro: 'Você não tem créditos de imagem disponíveis. Nada foi enviado.' })
+    emVoo.current = true
+    setIa({ ...ia, ocupado: true, erro: '' })
+    try {
+      const r = await gerar(config, pedidoIa, true)
+      setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou
+      setIa(a => a && { ...a, previa: r.dataUrl, ilustracao: r.ilustracao, ocupado: false })
+    } catch (e) { setIa(a => a && { ...a, ocupado: false, erro: (e as Error).message + ' Nenhum crédito foi descontado.' }) } finally { emVoo.current = false }
+  }
+  async function usarArteIa() {
+    if (!ia?.previa) return
+    await trocarArte(ia.previa, 'arte gerada pela Strella.png', ia.previa.slice(5, ia.previa.indexOf(';')))
+    // arte sem título: entra como ilustração de um modelo, nunca como "arte pronta de capista"
+    mudar({ artePronta: 'nao', creditoArte: c.creditoArte || 'Imagem gerada por IA (Strella)' })
+    setIa(null)
+  }
+
   async function rodar(rotulo: string, fn: () => Promise<string>) {
     setMsg(`Gerando ${rotulo}…`)
     try { setMsg(await fn()) } catch (e) { setMsg(`Falha ao gerar ${rotulo}: ${(e as Error).message}`) }
@@ -136,6 +164,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   }
 
   const texto = (id: string, p: Partial<TextoCapa>) => mudar({ textos: c.textos.map(t => (t.id === id ? { ...t, ...p } : t)) })
+  const ordem = (i: number, d: number) => { const l = [...c.textos]; [l[i], l[i + d]] = [l[i + d], l[i]]; mudar({ textos: l }) }
 
   return (
     <div className="conteudo solto capa-tela">
@@ -214,6 +243,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
                   {livro.imagens.map(i => <option key={i.id} value={i.id}>{livro.fichas.find(f => f.id === i.fichaId)?.nome ?? 'Imagem'}{i.fase ? ` · ${i.fase}` : ''}</option>)}
                 </select>
               )}
+              {modo !== 'capista' && <button className="ia" onClick={() => setIa({ descricao: '', estilo: ESTILOS[1] })} title="A Strella cria uma ilustração a partir da sua descrição. Usa 1 crédito de imagem.">✦ Gerar com a Strella</button>}
               {c.imagemId && <button className="link perigo" onClick={async () => { if (await confirmar('Tirar a arte desta capa? As versões guardadas que usam a arte continuam com ela.', 'Tirar')) { soltarArte(c.imagemId); mudar({ imagemId: undefined, arteNome: undefined, arteTipo: undefined }) } }}>Remover</button>}
               <input ref={arquivo} type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.tif,.tiff,.pdf,.psd,.ai,image/*" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await trocarArte(await lerArte(f), f.name, f.type); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
             </div>
@@ -269,26 +299,51 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           </section>
 
           <section className="bloco">
-            <h3>Textos livres</h3>
-            <p className="dica">Frases que você acrescenta por cima do modelo ou da arte: uma chamada, um selo, “Livro 2”. Cada uma tem posição, tamanho e cor próprios.</p>
-            {c.textos.map(t => (
+            <h3>Camadas: textos e formas</h3>
+            <p className="dica">O que você acrescenta por cima do modelo ou da arte: uma chamada, um selo, “Livro 2”, uma faixa atrás do título. A de baixo na lista fica por cima no desenho.</p>
+            {c.textos.map((t, i) => (
               <div key={t.id} className="capa-texto">
-                <textarea rows={2} value={t.texto} aria-label="Texto livre" placeholder="Escreva o texto" onChange={e => texto(t.id, { texto: e.target.value })} />
+                <div className="capa-linha capa-camada">
+                  <strong>{t.forma ? (t.forma === 'elipse' ? 'Elipse' : 'Retângulo') : 'Texto'}</strong>
+                  <button className="icone" disabled={!i} aria-label="Levar para trás" title="Levar para trás" onClick={() => ordem(i, -1)}>↑</button>
+                  <button className="icone" disabled={i === c.textos.length - 1} aria-label="Trazer para a frente" title="Trazer para a frente" onClick={() => ordem(i, 1)}>↓</button>
+                  <button className="link" onClick={() => mudar({ textos: [...c.textos.slice(0, i + 1), { ...t, id: uid(), x: Math.min(100, t.x + 4), y: Math.min(100, t.y + 4) }, ...c.textos.slice(i + 1)] })}>Duplicar</button>
+                </div>
+                {t.forma
+                  ? <div className="capa-linha"><label className="cresce">Largura ({t.larg ?? 40}%)<input type="range" min={2} max={100} value={t.larg ?? 40} onChange={e => texto(t.id, { larg: Number(e.target.value) })} /></label><label className="cresce">Altura ({t.alt ?? 10}%)<input type="range" min={1} max={100} value={t.alt ?? 10} onChange={e => texto(t.id, { alt: Number(e.target.value) })} /></label></div>
+                  : <textarea rows={2} value={t.texto} aria-label="Texto livre" placeholder="Escreva o texto" onChange={e => texto(t.id, { texto: e.target.value })} />}
                 <div className="capa-linha">
                   <label>Onde<select value={t.face} onChange={e => texto(t.id, { face: e.target.value as TextoCapa['face'] })}><option value="frente">Capa</option><option value="contracapa">Contracapa</option></select></label>
                   <label className="cresce">Horizontal ({t.x}%)<input type="range" min={0} max={100} value={t.x} onChange={e => texto(t.id, { x: Number(e.target.value) })} /></label>
                   <label className="cresce">Vertical ({t.y}%)<input type="range" min={0} max={100} value={t.y} onChange={e => texto(t.id, { y: Number(e.target.value) })} /></label>
                 </div>
                 <div className="capa-linha">
-                  <label>Letra (mm)<input type="number" min={2} max={60} step={0.5} value={t.tam} onChange={e => texto(t.id, { tam: Math.min(60, Math.max(2, Number(e.target.value) || 5)) })} /></label>
+                  {!t.forma && <label>Letra (mm)<input type="number" min={2} max={60} step={0.5} value={t.tam} onChange={e => texto(t.id, { tam: Math.min(60, Math.max(2, Number(e.target.value) || 5)) })} /></label>}
                   <label>Cor<input type="color" value={t.cor} onChange={e => texto(t.id, { cor: e.target.value })} /></label>
-                  <button className={t.negrito ? 'ativo' : ''} aria-pressed={t.negrito} aria-label="Negrito" onClick={() => texto(t.id, { negrito: !t.negrito })}><b>N</b></button>
-                  <button className={t.italico ? 'ativo' : ''} aria-pressed={t.italico} aria-label="Itálico" onClick={() => texto(t.id, { italico: !t.italico })}><i>I</i></button>
-                  <button className="link perigo" onClick={() => mudar({ textos: c.textos.filter(x => x.id !== t.id) })}>Remover</button>
+                  {!t.forma && <button className={t.negrito ? 'ativo' : ''} aria-pressed={t.negrito} aria-label="Negrito" onClick={() => texto(t.id, { negrito: !t.negrito })}><b>N</b></button>}
+                  {!t.forma && <button className={t.italico ? 'ativo' : ''} aria-pressed={t.italico} aria-label="Itálico" onClick={() => texto(t.id, { italico: !t.italico })}><i>I</i></button>}
+                  {!t.forma && <label className="cresce">Fonte<select value={t.fonte ?? ''} onChange={e => texto(t.id, { fonte: e.target.value || undefined })}><option value="">A da capa</option>{FONTES_CAPA.map(f => <option key={f}>{f}</option>)}</select></label>}
                 </div>
+                <details className="capa-efeitos" open={!!(t.giro || t.sombra || t.contornoMm || (t.opacidade ?? 100) < 100)}>
+                  <summary>Efeitos</summary>
+                  <div className="capa-linha">
+                    <label className="cresce">Giro ({t.giro ?? 0}°)<input type="range" min={-90} max={90} value={t.giro ?? 0} onChange={e => texto(t.id, { giro: Number(e.target.value) || undefined })} /></label>
+                    <label className="cresce">Opacidade ({t.opacidade ?? 100}%)<input type="range" min={10} max={100} step={5} value={t.opacidade ?? 100} onChange={e => texto(t.id, { opacidade: Number(e.target.value) })} /></label>
+                  </div>
+                  <div className="capa-linha">
+                    <label className="check"><input type="checkbox" checked={!!t.sombra} onChange={e => texto(t.id, { sombra: e.target.checked || undefined })} /> Sombra</label>
+                    <label>Contorno (mm)<input type="number" min={0} max={3} step={0.1} value={t.contornoMm ?? 0} onChange={e => texto(t.id, { contornoMm: Math.min(3, Math.max(0, Number(e.target.value) || 0)), contorno: t.contorno ?? '#000000' })} /></label>
+                    <label>Cor do contorno<input type="color" value={t.contorno ?? '#000000'} onChange={e => texto(t.id, { contorno: e.target.value })} /></label>
+                  </div>
+                </details>
+                <p><button className="link perigo" onClick={() => mudar({ textos: c.textos.filter(x => x.id !== t.id) })}>Remover</button></p>
               </div>
             ))}
-            <button onClick={() => mudar({ textos: [...c.textos, { id: uid(), texto: '', face: 'frente', x: 50, y: 50, tam: 6, cor: c.tinta, negrito: false, italico: false }] })}>+ Texto livre</button>
+            <div className="capa-linha">
+              <button onClick={() => mudar({ textos: [...c.textos, { id: uid(), texto: '', face: 'frente', x: 50, y: 50, tam: 6, cor: c.tinta, negrito: false, italico: false }] })}>+ Texto</button>
+              <button onClick={() => mudar({ textos: [...c.textos, { id: uid(), forma: 'retangulo', larg: 100, alt: 12, texto: '', face: 'frente', x: 50, y: 50, tam: 6, cor: c.destaque, negrito: false, italico: false }] })} title="Uma faixa ou um bloco de cor; coloque-o antes do texto na lista para ficar atrás dele">+ Retângulo</button>
+              <button onClick={() => mudar({ textos: [...c.textos, { id: uid(), forma: 'elipse', larg: 28, alt: 18, texto: '', face: 'frente', x: 78, y: 16, tam: 6, cor: c.destaque, negrito: false, italico: false }] })} title="Um selo redondo ou oval">+ Elipse</button>
+            </div>
           </section>
 
           <section className="bloco">
@@ -372,6 +427,31 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           ) : <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta, com as guias de corte, dobra e área segura' : 'Prévia da capa'} />}
         {msg && <div className="aviso" role="status">{msg}</div>}
         {em3d && <Livro3D livro={livro} paginas={paginas} onClose={() => setEm3d(false)} />}
+        {ia && (
+          <Modal titulo="Gerar a arte da capa com a Strella" onClose={() => !ia.ocupado && setIa(null)} largo>
+            {ia.previa ? (
+              <div className="capa-ia">
+                <img src={ia.previa} alt="Arte gerada" />
+                <div>
+                  {ia.ilustracao && <p className="dica">Esta é uma ilustração desenhada pela Strella. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
+                  <p className="dica">A imagem entra como arte da capa, por baixo do título e do autor do modelo. O crédito “Imagem gerada por IA” fica registrado na capa; você decide se ele é impresso.</p>
+                  <div className="rodape"><button onClick={() => setIa({ ...ia, previa: undefined })}>Tentar de novo</button><button className="primario" onClick={usarArteIa}>Usar como arte da capa</button></div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <label>Descreva a imagem<textarea rows={4} autoFocus value={ia.descricao} placeholder="Ex.: um farol em um penhasco à noite, mar revolto, luz dourada cortando a neblina" onChange={e => setIa({ ...ia, descricao: e.target.value })} /></label>
+                <label>Estilo<select value={ia.estilo} onChange={e => setIa({ ...ia, estilo: e.target.value })}>{ESTILOS.map(s => <option key={s}>{s}</option>)}</select></label>
+                {motor === 'demo'
+                  ? <div className="aviso">A arte da capa é criada pela Strella, que não está disponível agora. Nada será enviado.</div>
+                  : <p className="dica">Só o texto abaixo é enviado ao serviço de IA; nada do manuscrito vai junto. Custa 1 crédito de imagem (você tem {saldo}), descontado apenas se a imagem chegar.</p>}
+                {ia.descricao.trim().length >= 8 && motor !== 'demo' && <p className="capa-ia-pedido"><q>{pedidoIa}</q></p>}
+                {ia.erro && <div className="aviso">{ia.erro}</div>}
+                <div className="rodape"><button onClick={() => setIa(null)} disabled={ia.ocupado}>Cancelar</button><button className="primario" disabled={ia.ocupado || motor === 'demo' || !motor || ia.descricao.trim().length < 8 || saldo < 1} onClick={gerarArte}>{ia.ocupado ? 'Gerando…' : 'Gerar (1 crédito)'}</button></div>
+              </>
+            )}
+          </Modal>
+        )}
 
         <section className="capa-validacao" aria-label="Conferência antes de exportar">
           <h3>Conferência</h3>
