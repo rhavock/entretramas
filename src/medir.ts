@@ -1,7 +1,7 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import type { Capitulo, Livro, Pagina, Peca } from './types'
-import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
+import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
 import { paginar, type Margem } from './paginar'
 
 // ---------- peças prontas do livro ----------
@@ -100,6 +100,22 @@ export function ornamentoSvg(id: string) {
   return svg
 }
 
+/** Marca a capitular na cópia estática do capítulo, pela mesma regra que o editor usa para desenhá-la. */
+function porCapitular(raiz: HTMLElement) {
+  const p = [...raiz.children].find(e => !(e.tagName === 'P' && e.hasAttribute('data-epigrafe')))
+  if (!p || p.tagName !== 'P' || /^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) return
+  let n: Node | null = p.firstChild
+  while (n && n.nodeType === 1 && /^(STRONG|B|EM|I|U|SPAN)$/.test((n as Element).tagName)) n = n.firstChild
+  if (!n || n.nodeType !== 3 || !LETRA_CAPITULAR.test(n.textContent ?? '')) return
+  const t = n as Text
+  const resto = t.splitText(t.data.codePointAt(0)! > 0xffff ? 2 : 1)
+  const s = document.createElement('span')
+  s.className = 'capitular'
+  t.replaceWith(s)
+  s.append(t)
+  void resto
+}
+
 export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const host = document.createElement('div')
   host.className = 'medicao'
@@ -130,6 +146,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const raiz = document.createElement('div')
   raiz.className = 'ProseMirror'
   raiz.append(sanear(cap.html))
+  if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
   texto.append(raiz)
   folha.append(texto)
   host.append(folha)

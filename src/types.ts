@@ -89,6 +89,8 @@ export interface Pagina {
   espelhadas: boolean
   /** capítulos abrem sempre em página ímpar (à direita); a página par anterior fica em branco */
   impar: boolean
+  /** parte as palavras no fim da linha (hifenização automática), para as linhas justificadas não abrirem vãos */
+  hifenizar: boolean
   /** evita linha sozinha no pé (órfã) ou no alto (viúva) de uma página */
   viuvas: boolean
   /** cabeçalho corrente: um texto nas páginas pares e outro nas ímpares */
@@ -97,6 +99,8 @@ export interface Pagina {
   abertura: {
     /** o título fica no alto da página ou desce para perto de um terço dela */
     altura: 'alto' | 'terco'
+    /** capitular: a primeira letra do capítulo ocupa 2 ou 3 linhas (0 = sem capitular) */
+    capitular: 0 | 2 | 3
     /** mostra "Capítulo N" acima do título */
     numero: boolean
     /** ornamento sob o título */

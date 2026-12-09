@@ -54,9 +54,9 @@ export const CORPOS = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36, 4
 export const PAGINA_PADRAO: Pagina = {
   largura: 140, altura: 210, sup: 20, inf: 22, esq: 18, dir: 18,
   fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true,
-  espelhadas: false, impar: false, viuvas: false,
+  espelhadas: false, impar: false, viuvas: false, hifenizar: false,
   cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
-  abertura: { altura: 'alto', numero: false, ornamento: 'folha', separador: 'asteriscos' },
+  abertura: { altura: 'alto', numero: false, capitular: 0, ornamento: 'folha', separador: 'asteriscos' },
   num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, ocultas: 1, contar: true, romanos: false },
 }
 
@@ -95,17 +95,49 @@ export const ladoDe = (p: number, alinha: Pagina['num']['alinha']): 'esq' | 'cen
 /** Margens esquerda e direita da página física p, em milímetros: nas espelhadas, as pares trocam de lado. */
 export const margensDe = (p: number, pg: Pagina) => (pg.espelhadas && p % 2 === 0 ? { esq: pg.dir, dir: pg.esq } : { esq: pg.esq, dir: pg.dir })
 
+/** Medidas da fonte, em em: subida e descida da caixa da linha e altura das maiúsculas. Só ficam guardadas depois de a fonte carregar. */
+const medidasFonte = new Map<string, { a: number; d: number; c: number }>()
+function medidasDe(fonte: string): { a: number; d: number; c: number } {
+  const guardada = medidasFonte.get(fonte)
+  if (guardada) return guardada
+  const padrao = { a: 0.95, d: 0.25, c: 0.7 }
+  try {
+    const css = `400 100px ${familia(fonte)}`
+    const x = document.createElement('canvas').getContext('2d')!
+    x.font = css
+    const m = x.measureText('H')
+    const r = { a: m.fontBoundingBoxAscent / 100, d: m.fontBoundingBoxDescent / 100, c: m.actualBoundingBoxAscent / 100 }
+    if (!(r.a > 0 && r.c > 0.4 && r.c < 1)) return padrao
+    if (document.fonts.check(css)) medidasFonte.set(fonte, r)
+    return r
+  } catch { return padrao }
+}
+/** Tamanho e posição da capitular: a maiúscula vai do alto das maiúsculas da primeira linha à linha de base da última das n linhas. */
+const capitularCss = (pg: Pagina): Record<string, string> => {
+  const n = pg.abertura.capitular
+  if (!n) return {}
+  const { a, d, c } = medidasDe(pg.fonte), L = pg.entre
+  const escala = ((n - 1) * L + c) / c
+  // a caixa da letra fica um fio mais baixa que as n linhas, para nunca empurrar a linha seguinte
+  const lh = (n * L - 0.04) / escala
+  // quanto a letra, centrada na caixa, fica abaixo da linha de base da última linha (em em da própria capitular)
+  const sobe = (a - d) / 2 - ((n - 1) * L + a - d) / (2 * escala) - 0.02 / escala
+  return { '--cap-tam': escala.toFixed(3) + 'em', '--cap-lh': lh.toFixed(4), '--cap-sobe': (-sobe).toFixed(4) + 'em' }
+}
+/** Letra que pode virar capitular: a primeira do texto, se for mesmo uma letra (um travessão de diálogo não vira). */
+export const LETRA_CAPITULAR = /^\p{L}/u
+
 /** Variáveis CSS que a folha (na tela e na medição) usa para se desenhar. */
 export function estiloFolha(pg: Pagina): CSSProperties {
   const g = geoDe(pg)
   return {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
-    '--pg-recuo': pg.recuo + 'cm', '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt',
+    '--pg-recuo': pg.recuo + 'cm', '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
     ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),
   } as CSSProperties
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular].join('|')

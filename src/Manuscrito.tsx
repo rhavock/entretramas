@@ -9,7 +9,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
-import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
+import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { cabecaDe, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
@@ -109,7 +109,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const refImagem = useRef<HTMLInputElement>(null)
 
   const editor = useEditor({
-    extensions: [...extensoes(), Busca, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     parseOptions: LEITURA,
     editable: editavel,
@@ -220,9 +220,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button className={editor.isActive('underline') ? 'ativo' : ''} aria-pressed={editor.isActive('underline')} aria-label="Sublinhado" onClick={() => editor.chain().focus().toggleUnderline().run()} title="Sublinhado (Ctrl+U)"><u>S</u></button>
         <CorTexto atual={ts.color ?? ''} aoEscolher={c => (c ? editor.chain().focus().setColor(c).run() : editor.chain().focus().unsetColor().run())} />
         <span className="sep" />
-        <select aria-label="Estilo do parágrafo" title="Estilo do parágrafo" value={editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'}
-          onChange={e => (e.target.value === 'p' ? editor.chain().focus().setParagraph().run() : editor.chain().focus().setHeading({ level: e.target.value === 'h2' ? 2 : 3 }).run())}>
-          <option value="p">Texto</option><option value="h2">Título</option><option value="h3">Subtítulo</option>
+        <select aria-label="Estilo do parágrafo" title="Estilo do parágrafo" value={editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : editor.isActive('paragraph', { epigrafe: '1' }) ? 'ep' : 'p'}
+          onChange={e => { const v = e.target.value; if (v === 'p' || v === 'ep') editor.chain().focus().setParagraph().updateAttributes('paragraph', { epigrafe: v === 'ep' ? '1' : null }).run(); else editor.chain().focus().setHeading({ level: v === 'h2' ? 2 : 3 }).run() }}>
+          <option value="p">Texto</option><option value="h2">Título</option><option value="h3">Subtítulo</option><option value="ep" title="Citação à direita, em itálico; no começo do capítulo fica entre o título e o texto">Epígrafe</option>
         </select>
         <span className="sep" />
         {([['left', 'Esq.', 'Alinhar à esquerda'], ['center', 'Centro', 'Centralizar'], ['right', 'Dir.', 'Alinhar à direita'], ['justify', 'Just.', 'Justificar']] as const).map(([v, r, t]) => (
@@ -275,7 +275,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg))
   const ctx = useRef<Contexto | null>(null)
   ctx.current = {
-    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas,
+    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, capitular: cap.avulsa ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
     aoPaginar: () => requestAnimationFrame(() => aoPaginar(cap.id)),
   }

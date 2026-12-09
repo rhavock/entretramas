@@ -171,7 +171,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
 
       const escrever = async (t: string, r: DOMRect, e: Estilo) => {
         const { f, tem } = await fonte(e.fam, e.b, e.i)
-        const s = [...t].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : ch === ' ' ? ' ' : '?')).join('')
+        const s = [...t.replace(/\u00ad/g, '')].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : ch === ' ' ? ' ' : '?')).join('')
         const k = qual((r.top + r.bottom) / 2 - cy)
         const d = ponto(r.left, r.top + baseDe(e), k)
         const size = e.px * PT
@@ -191,14 +191,24 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
           const rs = [...faixa.getClientRects()].filter(r => r.width > 0)
           if (rs.length === 1) { await escrever(m[0], rs[0], e); continue }
           // palavra partida entre duas linhas: desenha cada pedaço na sua
-          let pedaco = '', caixa: DOMRect | null = null, ini = m.index
+          let pedaco = '', caixa: DOMRect | null = null, ini = m.index, mole = false
           for (let i = m.index; i <= m.index + m[0].length; i++) {
+            // o hífen opcional não tem desenho próprio: só marca onde a palavra pode partir
+            if (txt[i] === '­' && i < m.index + m[0].length) { mole = true; continue }
             let r: DOMRect | null = null
-            if (i < m.index + m[0].length) { faixa.setStart(n, i); faixa.setEnd(n, i + 1); r = faixa.getBoundingClientRect() }
+            // a letra que abre a linha nova também tem uma caixa vazia no fim da anterior: vale a última caixa com largura
+            if (i < m.index + m[0].length) { faixa.setStart(n, i); faixa.setEnd(n, i + 1); r = [...faixa.getClientRects()].filter(q => q.width > 0).at(-1) ?? faixa.getBoundingClientRect() }
             if (!r || (caixa && Math.abs(r.top - caixa.top) > 2)) {
-              if (pedaco && caixa) { faixa.setStart(n, ini); faixa.setEnd(n, i); await escrever(pedaco, faixa.getClientRects()[0] ?? caixa, e) }
+              if (pedaco && caixa) {
+                // a palavra foi partida no fim da linha (hifenização automática ou hífen opcional): o hífen só existe no desenho da tela
+                const partida = !!r && /\p{L}$/u.test(pedaco) && /\p{L}/u.test(txt[i] ?? '') && (mole || pg.hifenizar)
+                faixa.setStart(n, ini); faixa.setEnd(n, i)
+                const topo = caixa.top
+                await escrever(pedaco + (partida ? '-' : ''), [...faixa.getClientRects()].filter(q => q.width > 0 && Math.abs(q.top - topo) < 2).sort((x, y) => y.width - x.width)[0] ?? caixa, e)
+              }
               pedaco = ''; ini = i; caixa = null
             }
+            mole = false
             if (r) { pedaco += txt[i]; caixa ??= r }
           }
         }

@@ -4,6 +4,9 @@ import { Editor, Extension, Node, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
 import Image from '@tiptap/extension-image'
+import { Plugin } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { LETRA_CAPITULAR } from './pagina'
 
 type At = Record<string, any>
 const numero = (nome: string, css?: (v: number) => string) => ({
@@ -36,6 +39,12 @@ const Diagramacao = Extension.create({
           entre: numero('entre', v => `line-height:${v}`),
         },
       },
+      // epígrafe de capítulo: citação à direita, em itálico, antes do texto
+      { types: ['paragraph'], attributes: { epigrafe: {
+        default: null as string | null,
+        parseHTML: (el: HTMLElement) => (el.hasAttribute('data-epigrafe') ? '1' : null),
+        renderHTML: (at: At) => (at.epigrafe ? { 'data-epigrafe': '1' } : {}),
+      } } },
       // linha do sumário automático: o número da página fica no atributo e é desenhado à direita
       { types: ['paragraph'], attributes: { pag: {
         default: null as string | null,
@@ -155,4 +164,33 @@ export function assinar(s: string): string {
   let a = 5381, b = 52711
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = (a * 33) ^ c; b = (b * 33) ^ c }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36) + s.length.toString(36)
+}
+
+/**
+ * Capitular: a primeira letra do capítulo, grande, ocupando as primeiras linhas. É só desenho (uma decoração): o texto não muda.
+ * Vale para o primeiro parágrafo de texto do capítulo, depois das epígrafes, quando ele começa por uma letra.
+ */
+export function Capitular(ativa: () => boolean) {
+  return Extension.create({
+    name: 'capitular',
+    addProseMirrorPlugins() {
+      return [new Plugin({
+        props: {
+          decorations(state) {
+            if (!ativa()) return null
+            let alvo = -1, fim = false
+            state.doc.forEach((no, pos) => {
+              if (fim) return
+              if (no.type.name === 'paragraph' && no.attrs.epigrafe) return
+              fim = true
+              if (no.type.name === 'paragraph' && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right' && no.firstChild?.isText && LETRA_CAPITULAR.test(no.firstChild.text ?? '')) alvo = pos + 1
+            })
+            if (alvo < 0) return null
+            const letra = state.doc.textBetween(alvo, Math.min(alvo + 2, state.doc.content.size))
+            return DecorationSet.create(state.doc, [Decoration.inline(alvo, alvo + (letra.codePointAt(0)! > 0xffff ? 2 : 1), { class: 'capitular' })])
+          },
+        },
+      })]
+    },
+  })
 }

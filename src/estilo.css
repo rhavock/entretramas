@@ -125,7 +125,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .cabeca-cap .titulo-cap { display: block; width: 100%; height: 56px; margin: 0; padding: 18px 0 0; border: 0; background: none; font: 600 26px/1.2 var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cabeca-cap .ornamento { margin: 4px 0 0; height: 18px; text-align: center; color: var(--tinta); line-height: 1; } .cabeca-cap .ornamento svg { display: inline-block; vertical-align: top; }
 .texto .ProseMirror { outline: none; font-family: var(--pg-fonte); font-size: var(--pg-tam); line-height: var(--pg-entre); font-weight: 400; color: #1d1814; white-space: break-spaces; overflow-wrap: break-word; tab-size: var(--pg-tab, 1.27cm); -moz-tab-size: var(--pg-tab, 1.27cm); font-variant-ligatures: none; }
-.texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: manual; }
+.texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: var(--pg-hifen, manual); -webkit-hyphens: var(--pg-hifen, manual); }
 .texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child, .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
 .texto h2, .texto h3 { margin: 0; font-family: inherit; font-weight: 700; line-height: 1.25; text-align: center; color: inherit; }
 .texto h2 { font-size: 1.45em; padding: 1.1em 0 .5em; } .texto h3 { font-size: 1.2em; padding: .9em 0 .4em; }
@@ -622,3 +622,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .cabeca-cap .ornamento img { max-width: 120px; max-height: 48px; vertical-align: top; }
 .emblemas button.meu, .emblemas button.meu.ativo { background: var(--papel); color: var(--tinta); } .emblemas button.meu .desenho { height: 48px; } .emblemas .desenho img { max-width: 120px; max-height: 48px; }
 .importar-emblema { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; } .importar-emblema small { flex-basis: 100%; color: var(--suave); font-size: 11px; }
+
+/* capitular e epígrafe de capítulo */
+.texto .capitular { float: left; font-size: var(--cap-tam, 3em); line-height: var(--cap-lh, 1); padding-right: .07em; font-style: normal; position: relative; top: var(--cap-sobe, 0); }
+.texto p:has(> .capitular), .texto p:has(> * > .capitular) { text-indent: 0 !important; }
+.texto p[data-epigrafe] { margin-left: 35%; text-align: right; text-indent: 0; font-style: italic; font-size: .92em; hyphens: manual; -webkit-hyphens: manual; }
+.texto p[data-epigrafe] + p:not([data-epigrafe]), .texto p[data-epigrafe] + .pg-quebra + p:not([data-epigrafe]) { text-indent: 0; margin-top: 1.6em; }

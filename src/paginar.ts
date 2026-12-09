@@ -106,6 +106,8 @@ export interface Contexto {
   /** altura já ocupada no alto da primeira página */
   inicio: number
   viuvas: boolean
+  /** linhas da capitular deste capítulo (0 = sem) */
+  capitular?: number
   /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */
   margem(k: number): Margem
   onde: 'cabecalho' | 'rodape'

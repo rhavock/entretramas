@@ -125,10 +125,14 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
       <label className="check"><input type="checkbox" checked={pg.impar} disabled={!pg.capNova} onChange={e => mudar({ impar: e.target.checked })} /> Capítulos abrem sempre em página ímpar (à direita); quando preciso, a página anterior fica em branco</label>
       <label className="check"><input type="checkbox" checked={pg.viuvas} onChange={e => mudar({ viuvas: e.target.checked })} /> Evitar linhas sozinhas no pé ou no alto da página (órfãs e viúvas)</label>
+      <label className="check"><input type="checkbox" checked={pg.hifenizar} onChange={e => mudar({ hifenizar: e.target.checked })} /> Hifenizar: partir palavras no fim da linha, para o texto justificado não abrir vãos (depende do navegador; vale para a tela e o PDF)</label>
       <h4>Abertura dos capítulos</h4>
       <div className="grade">
         <label>Posição do título
           <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
+        </label>
+        <label>Capitular (primeira letra grande)
+          <select value={pg.abertura.capitular} onChange={e => mudar({ abertura: { ...pg.abertura, capitular: Number(e.target.value) as Pagina['abertura']['capitular'] } })}><option value={0}>Sem capitular</option><option value={2}>2 linhas</option><option value={3}>3 linhas</option></select>
         </label>
         <label>Separador de cena
           <select value={pg.abertura.separador === 'proprio' && pg.abertura.emblema ? 'proprio' : ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{pg.abertura.emblema && <option value="proprio">Meu emblema</option>}{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
