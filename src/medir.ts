@@ -1,5 +1,6 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
+import { comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
 import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
 import { paginar, type Margem } from './paginar'
@@ -145,7 +146,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   texto.className = 'texto'
   const raiz = document.createElement('div')
   raiz.className = 'ProseMirror'
-  raiz.append(sanear(cap.html))
+  raiz.append(sanear(comNotas(cap.html)))
   if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
   texto.append(raiz)
   folha.append(texto)

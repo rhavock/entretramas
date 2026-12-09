@@ -658,3 +658,13 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* poesia: cada verso é um parágrafo; o verso que não cabe dobra recolhido, e a linha vazia separa as estrofes */
 .texto p[data-verso] { text-align: left; text-indent: -1.5em; padding-left: 1.5em; white-space: pre-wrap; hyphens: manual; -webkit-hyphens: manual; min-height: 1lh; }
 .texto p[data-verso][data-alinha="center"], .texto p[data-verso][data-alinha="right"] { text-indent: 0; padding-left: 0; }
+
+/* notas do autor: número no texto e lista no fim do capítulo */
+.texto { counter-reset: nota; }
+.texto sup[data-nota]::before { counter-increment: nota; content: counter(nota); }
+.texto sup[data-nota], .texto sup[data-nota-n] { font-size: .68em; line-height: 0; vertical-align: super; font-style: normal; font-weight: 400; text-decoration: none; }
+.texto sup[data-nota] { cursor: pointer; color: var(--vinho); padding: 0 1px; border-radius: 3px; }
+.texto sup[data-nota]:hover, .texto sup[data-nota].ProseMirror-selectednode { background: color-mix(in srgb, var(--ouro) 35%, transparent); }
+.texto p[data-nota-fim] { text-indent: -1.4em; padding: 0 0 .2em 1.4em; font-size: .86em; line-height: 1.35; text-align: left; hyphens: manual; -webkit-hyphens: manual; }
+.texto p[data-nota-fim="t"] { text-indent: 0; padding: 1.8em 0 .5em; font-variant: small-caps; letter-spacing: .08em; }
+.notas-fim { cursor: default; user-select: none; } .notas-fim p[data-i] { cursor: pointer; } .notas-fim p[data-i]:hover { background: color-mix(in srgb, var(--ouro) 18%, transparent); }

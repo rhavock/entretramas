@@ -64,6 +64,8 @@ function corridas(p: Element, origem: Node, base: Element | null, titulo: boolea
     if (n.nodeType !== 1) return
     const el = n as HTMLElement
     if (el.tagName === 'BR') { corrida(m, r => r.append(doc.createElementNS(W, 'w:br'))); return }
+    // livro importado: o arquivo original é preservado, então a nota entra no próprio texto, entre colchetes
+    if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) { andar(doc.createTextNode(` [Nota: ${el.getAttribute('data-nota') ?? ''}]`), m); return }
     const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : 0
     const novo: Marca = {
       b: m.b || el.tagName === 'STRONG' || el.tagName === 'B', i: m.i || el.tagName === 'EM' || el.tagName === 'I', u: m.u || el.tagName === 'U',

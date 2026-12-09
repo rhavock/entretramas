@@ -1,4 +1,4 @@
-import { AlignmentType, Document, Footer, Header, HeadingLevel, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, TextRun } from 'docx'
+import { AlignmentType, Document, Footer, FootnoteReferenceRun, Header, HeadingLevel, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, TextRun } from 'docx'
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
@@ -9,8 +9,9 @@ import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
+import { comNotas } from './notas'
 
-interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean }
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
 
 function blocos(html: string): Bloco[] {
@@ -20,6 +21,7 @@ function blocos(html: string): Bloco[] {
     if (n.nodeType === 3) { if (n.textContent) acc.push({ ...m, t: n.textContent }); return }
     const el = n as HTMLElement
     if (el.tagName === 'BR') { acc.push({ ...m, t: '', br: true }); return }
+    if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) { acc.push({ ...m, t: '', nota: el.getAttribute('data-nota') ?? '' }); return }
     const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : undefined
     const novo = { b: m.b || /^(STRONG|B)$/.test(el.tagName), i: m.i || /^(EM|I)$/.test(el.tagName), u: m.u || el.tagName === 'U', fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam ?? m.tam, cor: corHex(el.style?.color) || m.cor }
     n.childNodes.forEach(f => coletar(f, novo, acc))
@@ -49,9 +51,12 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const tw = (mm: number) => Math.round(mm / 25.4 * 1440)
   const util = tw(pg.largura - pg.esq - pg.dir)
   const ALINHA: Record<string, (typeof AlignmentType)[keyof typeof AlignmentType]> = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED }
+  const rodape: Record<number, { children: Paragraph[] }> = {}
   const corridas = (b: Bloco) => b.trechos.flatMap(t => {
     const estilo = { bold: t.b || undefined, italics: t.i || undefined, underline: t.u ? {} : undefined, font: t.fonte, size: t.tam ? Math.round(t.tam * 2) : undefined, color: t.cor || undefined }
     if (t.br) return [new TextRun({ ...estilo, break: 1 })]
+    // nota do autor: no Word é nota de rodapé de verdade, numerada e posta no pé da página por ele
+    if (t.nota !== undefined) { const id = Object.keys(rodape).length + 1; rodape[id] = { children: [new Paragraph({ children: [new TextRun({ text: t.nota, size: Math.round(pg.tamanho * 2 * 0.85) })] })] }; return [new FootnoteReferenceRun(id)] }
     return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
@@ -82,6 +87,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const vazio = () => new Paragraph({})
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
+    footnotes: rodape,
     styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / 1.15 * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: [{
       properties: {
@@ -115,7 +121,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
   const figuras: { nome: string; tipo: string }[] = []
   const comRotulo = paginaDe(livro).abertura.numero
   livro.capitulos.forEach((c, i) => {
-    const d = new DOMParser().parseFromString(c.html, 'text/html')
+    const d = new DOMParser().parseFromString(comNotas(c.html, true), 'text/html')
     for (const img of d.querySelectorAll('img')) {
       const m = (img.getAttribute('src') ?? '').match(/^data:(image\/(png|jpe?g|gif|webp|svg\+xml));base64,(.+)$/i)
       if (!m) continue
@@ -137,7 +143,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
     zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
   }
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => (noSumario(c) || !livro.capitulos.some(noSumario) ? `<li><a href="cap${i + 1}.xhtml">${xml(tituloNoSumario(c))}</a></li>` : '')).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">

@@ -10,6 +10,7 @@ import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
+import { ListaNotas, notasDe } from './notas'
 import { cabecaDe, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
@@ -108,13 +109,27 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   }, [parAberto])
   const refImagem = useRef<HTMLInputElement>(null)
 
+  // nota em edição: `pos` é o marcador existente; sem ele, a nota é nova e entra onde está o cursor
+  const [nota, setNota] = useState<{ pos?: number; texto: string } | null>(null)
   const editor = useEditor({
-    extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     parseOptions: LEITURA,
     editable: editavel,
     shouldRerenderOnTransaction: true,
     editorProps: {
+      handleDOMEvents: {
+        // clicar no número da nota, ou na nota da lista do fim do capítulo, abre a edição
+        click(view, ev) {
+          const alvo = ev.target as Element | null
+          const item = alvo?.closest?.('.notas-fim p[data-i]'), marca = alvo?.closest?.('sup[data-nota]')
+          const i = item ? Number((item as HTMLElement).dataset.i) : marca ? [...view.dom.querySelectorAll('sup[data-nota]')].indexOf(marca) : -1
+          const n = notasDe(view.state.doc)[i]
+          if (!n) return false
+          setNota({ pos: n.pos, texto: n.texto })
+          return true
+        },
+      },
       // o livro é contínuo: no fim de um capítulo, a seta para baixo leva o cursor ao começo do seguinte (e vice-versa)
       handleKeyDown(view, ev) {
         if (ev.shiftKey || ev.ctrlKey || ev.metaKey || ev.altKey || !view.state.selection.empty) return false
@@ -250,13 +265,32 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
+        <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>
         <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
         <button className={pincel ? 'ativo' : ''} aria-pressed={!!pincel} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
         {pincel && <em className="aviso-pincel">Formatação copiada: selecione o trecho de destino.</em>}
       </>, barra)
   }
 
-  return <>{ferramentas}<EditorContent editor={editor} className="texto" /></>
+  function gravarNota(excluir = false) {
+    if (!nota || !editor) return
+    const texto = nota.texto.trim().replace(/\s*\n\s*/g, ' '), tipo = editor.schema.nodes.nota
+    const { state, view } = editor
+    if (nota.pos !== undefined) {
+      if (state.doc.nodeAt(nota.pos)?.type !== tipo) return setNota(null)
+      view.dispatch(excluir || !texto ? state.tr.delete(nota.pos, nota.pos + 1) : state.tr.setNodeMarkup(nota.pos, undefined, { texto }))
+    } else if (texto) editor.chain().focus().insertContentAt(state.selection.to, { type: 'nota', attrs: { texto } }).run()
+    setNota(null)
+  }
+  return <>{ferramentas}<EditorContent editor={editor} className="texto" />
+    {nota && (
+      <Modal titulo={nota.pos === undefined ? 'Nova nota' : 'Editar a nota'} onClose={() => setNota(null)}>
+        <label>Texto da nota<textarea autoFocus rows={4} value={nota.texto} readOnly={!editavel} onChange={e => setNota({ ...nota, texto: e.target.value })} /></label>
+        <p className="dica">O número entra no texto, onde está o cursor, e a nota sai no fim do capítulo, numerada na ordem em que aparece. No Word, vira nota de rodapé.</p>
+        <div className="rodape">{nota.pos !== undefined && editavel && <button className="link perigo" onClick={() => gravarNota(true)}>Excluir a nota</button>}<button onClick={() => setNota(null)}>Cancelar</button>{editavel && <button className="primario" disabled={!nota.texto.trim()} onClick={() => gravarNota()}>Salvar</button>}</div>
+      </Modal>
+    )}
+  </>
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
