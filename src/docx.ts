@@ -114,7 +114,7 @@ function lerEstilos(xml: Document | null) {
   return { estilo: (id: string | null): Estilo => ({ ...padrao, ...(id ?? normal ? resolver((id ?? normal)!) : {}) }), titulos }
 }
 
-interface Trecho { t: string; b: boolean; i: boolean; u: boolean; sz: number; fonte: string; br?: boolean }
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; sz: number; fonte: string; br?: boolean; /** nota de rodapé ou de fim: o texto dela e a referência no arquivo ("f3", "e2") */ nota?: string; ref?: string }
 interface Bloco {
   o: number
   trechos: Trecho[]
@@ -139,7 +139,19 @@ interface Bloco {
   tabela?: string
 }
 
-interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; imagens: number }
+interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; imagens: number; notas: Map<string, string> }
+
+/** Texto de cada nota de rodapé (prefixo "f") ou de fim (prefixo "e") do arquivo, pela referência que o texto usa. */
+export function lerNotas(xml: Document | null, prefixo: 'f' | 'e', em = new Map<string, string>()): Map<string, string> {
+  for (const n of xml?.documentElement.children ?? []) {
+    const id = attr(n, 'id')
+    // as notas com "type" são os traços separadores do Word, não texto do autor
+    if (id === null || attr(n, 'type')) continue
+    const texto = [...n.getElementsByTagNameNS(W, 'p')].map(p => [...p.getElementsByTagNameNS(W, 't')].map(t => t.textContent ?? '').join('')).join(' ').replace(/\s+/g, ' ').trim()
+    if (texto) em.set(prefixo + id, texto)
+  }
+  return em
+}
 
 function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
   const pPr = um(p, 'pPr')
@@ -160,6 +172,11 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
           if (!t) break
           trechos.push({ t, ...marca })
           if (t.trim()) temTexto = true
+          break
+        }
+        case 'footnoteReference': case 'endnoteReference': {
+          const ref = (c.localName === 'footnoteReference' ? 'f' : 'e') + (attr(c, 'id') ?? ''), nota = L.notas.get(ref)
+          if (nota) trechos.push({ t: '', nota, ref, ...marca })
           break
         }
         case 'tab': trechos.push({ t: '\t', ...marca }); break
@@ -190,7 +207,7 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
   if (um(pPr, 'sectPr')) quebraDepois = true
 
   // tira espaços e quebras de linha do fim; os do começo ficam (tabulação e espaços iniciais são do autor)
-  while (trechos.length && (trechos.at(-1)!.br || !trechos.at(-1)!.t.trim())) trechos.pop()
+  while (trechos.length && trechos.at(-1)!.nota === undefined && (trechos.at(-1)!.br || !trechos.at(-1)!.t.trim())) trechos.pop()
   if (trechos.length) { const u = trechos.at(-1)!; u.t = u.t.replace(/[ \t]+$/, '') }
   const maior = (campo: 'sz' | 'fonte') => {
     const m = new Map<string | number, number>()
@@ -276,7 +293,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   const pagina: Partial<Pagina> = { largura: mm(wTw), altura: mm(hTw), sup: mm(tw(pgMar, 'top', 1440)), inf: mm(tw(pgMar, 'bottom', 1440)), esq: mm(mE), dir: mm(mD) }
   const larg = Math.max(2000, wTw - mE - mD)
 
-  const L: Leitura = { est, midia, imagens: 0 }
+  const L: Leitura = { est, midia, imagens: 0, notas: lerNotas(await ler('word/endnotes.xml'), 'e', lerNotas(await ler('word/footnotes.xml'), 'f')) }
   const blocos: Bloco[] = []
   ;[...corpo.children].forEach((c, o) => {
     if (c.localName === 'p') blocos.push(lerParagrafo(c, o, L))
@@ -305,8 +322,10 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     const chaveT = (t: Trecho) => [t.b, t.i, t.u, t.sz, t.fonte].join()
     for (let k = 0; k < b.trechos.length;) {
       const a = b.trechos[k]
+      // a nota vira o marcador do editor e guarda de qual nota do arquivo veio
+      if (a.nota !== undefined) { html += `<sup data-nota="${escAttr(a.nota)}" data-ref="${escAttr(a.ref ?? '')}"></sup>`; k++; continue }
       let dentro = ''
-      for (; k < b.trechos.length && chaveT(b.trechos[k]) === chaveT(a); k++) dentro += b.trechos[k].br ? '<br>' : esc(b.trechos[k].t)
+      for (; k < b.trechos.length && b.trechos[k].nota === undefined && chaveT(b.trechos[k]) === chaveT(a); k++) dentro += b.trechos[k].br ? '<br>' : esc(b.trechos[k].t)
       const estilo = (a.fonte && a.fonte !== fonteCorpo ? `font-family: ${a.fonte.replace(/[;"<>]/g, '')}; ` : '') + (a.sz && a.sz !== szCorpo ? `font-size: ${a.sz / 2}pt; ` : '')
       if (estilo) dentro = `<span style="${escAttr(estilo.trim())}">${dentro}</span>`
       html += (a.b ? '<strong>' : '') + (a.i ? '<em>' : '') + (a.u ? '<u>' : '') + dentro + (a.u ? '</u>' : '') + (a.i ? '</em>' : '') + (a.b ? '</strong>' : '')

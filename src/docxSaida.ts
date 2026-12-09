@@ -6,7 +6,10 @@ import type { Livro } from './types'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
 import { nomeFonte, paginaDe } from './pagina'
-import { assinaturaLivro, blocosDe, origemDe, W, type Original } from './docx'
+import { assinaturaLivro, blocosDe, lerNotas, origemDe, W, type Original } from './docx'
+
+/** notas do arquivo de origem (referência → texto), lidas a cada exportação */
+let notasDoArquivo = new Map<string, string>()
 
 const ORDEM_P = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku', 'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents', 'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl', 'divId', 'cnfStyle', 'rPr', 'sectPr', 'pPrChange']
 const ORDEM_R = ['rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow', 'emboss', 'imprint', 'noProof', 'snapToGrid', 'vanish', 'webHidden', 'color', 'spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'highlight', 'u', 'effect', 'bdr', 'shd', 'fitText', 'vertAlign', 'rtl', 'cs', 'em', 'lang', 'eastAsianLayout', 'specVanish', 'oMath']
@@ -65,7 +68,16 @@ function corridas(p: Element, origem: Node, base: Element | null, titulo: boolea
     const el = n as HTMLElement
     if (el.tagName === 'BR') { corrida(m, r => r.append(doc.createElementNS(W, 'w:br'))); return }
     // livro importado: o arquivo original é preservado, então a nota entra no próprio texto, entre colchetes
-    if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) { andar(doc.createTextNode(` [Nota: ${el.getAttribute('data-nota') ?? ''}]`), m); return }
+    if (el.tagName === 'SUP' && el.hasAttribute('data-nota')) {
+      const texto = el.getAttribute('data-nota') ?? '', ref = el.getAttribute('data-ref') ?? ''
+      // nota que já era do arquivo e não foi alterada: volta como a nota de rodapé (ou de fim) original
+      if (ref && notasDoArquivo.get(ref) === texto) {
+        const r = doc.createElementNS(W, 'w:r'), rPr = doc.createElementNS(W, 'w:rPr'), alto = doc.createElementNS(W, 'w:vertAlign'), n = doc.createElementNS(W, ref[0] === 'e' ? 'w:endnoteReference' : 'w:footnoteReference')
+        por(alto, 'val', 'superscript'); por(n, 'id', ref.slice(1))
+        rPr.append(alto); r.append(rPr, n); p.append(r)
+      } else andar(doc.createTextNode(` [Nota: ${texto}]`), m)
+      return
+    }
     const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : 0
     const novo: Marca = {
       b: m.b || el.tagName === 'STRONG' || el.tagName === 'B', i: m.i || el.tagName === 'EM' || el.tagName === 'I', u: m.u || el.tagName === 'U',
@@ -118,6 +130,8 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
   if (assinaturaLivro(livro) === orig.assinatura) return { blob: new Blob([orig.bytes], { type: tipo }), intacto: true }
 
   const zip = await JSZip.loadAsync(orig.bytes)
+  const xmlDe = async (c: string) => { const f = zip.file(c); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null }
+  notasDoArquivo = lerNotas(await xmlDe('word/endnotes.xml'), 'e', lerNotas(await xmlDe('word/footnotes.xml'), 'f'))
   const arquivo = zip.file('word/document.xml')
   if (!arquivo) throw new Error('O DOCX original guardado não pôde ser lido.')
   const { abre, filhos, fecha, raiz } = fatiar(await arquivo.async('string'))

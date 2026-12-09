@@ -296,7 +296,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     const { state, view } = editor
     if (nota.pos !== undefined) {
       if (state.doc.nodeAt(nota.pos)?.type !== tipo) return setNota(null)
-      view.dispatch(excluir || !texto ? state.tr.delete(nota.pos, nota.pos + 1) : state.tr.setNodeMarkup(nota.pos, undefined, { texto }))
+      view.dispatch(excluir || !texto ? state.tr.delete(nota.pos, nota.pos + 1) : state.tr.setNodeMarkup(nota.pos, undefined, { ...state.doc.nodeAt(nota.pos)!.attrs, texto }))
     } else if (texto) editor.chain().focus().insertContentAt(state.selection.to, { type: 'nota', attrs: { texto } }).run()
     setNota(null)
   }

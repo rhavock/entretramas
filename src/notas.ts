@@ -12,7 +12,11 @@ export const Nota = Node.create({
   atom: true,
   selectable: true,
   addAttributes() {
-    return { texto: { default: '', parseHTML: (el: HTMLElement) => el.getAttribute('data-nota') ?? '', renderHTML: (at: Record<string, any>) => ({ 'data-nota': at.texto }) } }
+    return {
+      texto: { default: '', parseHTML: (el: HTMLElement) => el.getAttribute('data-nota') ?? '', renderHTML: (at: Record<string, any>) => ({ 'data-nota': at.texto }) },
+      // nota que veio de um DOCX: a referência dela no arquivo de origem
+      ref: { default: null as string | null, parseHTML: (el: HTMLElement) => el.getAttribute('data-ref'), renderHTML: (at: Record<string, any>) => (at.ref ? { 'data-ref': at.ref } : {}) },
+    }
   },
   parseHTML() { return [{ tag: 'sup[data-nota]' }] },
   renderHTML({ HTMLAttributes }) { return ['sup', HTMLAttributes] },
