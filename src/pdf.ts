@@ -2,7 +2,7 @@
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe } from './pagina'
+import { geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
 import { margemDe, medirLivro, montar, naPagina } from './medir'
 
@@ -230,6 +230,13 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
       }
       for (const hr of raiz.querySelectorAll('hr:not([data-quebra])')) {
         const r = hr.getBoundingClientRect()
+        const fig = separadorProprio(pg) ? await imagem(separadorProprio(pg)) : null
+        if (fig) { // a imagem do autor, encaixada na mesma caixa em que a tela a mostra
+          const k = Math.min(ORN_W / fig.width, SEP_H / fig.height), w = fig.width * k, h = fig.height * k
+          const d = ponto((r.left + r.right) / 2 - w / 2, (r.top + r.bottom) / 2 + h / 2, qual((r.top + r.bottom) / 2 - cy))
+          d.p.drawImage(fig, { x: d.x, y: d.y, width: w * PT, height: h * PT })
+          continue
+        }
         if (ORNAMENTOS[pg.abertura.separador]) { ornamento(pg.abertura.separador, { left: (r.left + r.right) / 2 - ORN_W / 2, top: (r.top + r.bottom) / 2 - ORN_H / 2, width: ORN_W }, (r.top + r.bottom) / 2); continue }
         const { f } = await fonte(pg.fonte, false, false)
         const size = pg.tamanho, s = '* * *'

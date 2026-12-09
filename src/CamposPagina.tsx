@@ -56,8 +56,8 @@ export function EscolhaEmblema({ ab, aoMudar }: { ab: Pagina['abertura']; aoMuda
       </div>
       <p className="importar-emblema">
         <button type="button" onClick={() => campo.current?.click()}>{ab.emblema ? 'Trocar a minha imagem…' : 'Importar o meu emblema…'}</button>
-        {ab.emblema && <button type="button" onClick={() => aoMudar({ ...ab, ornamento: proprio ? 'nenhum' : ab.ornamento, emblema: undefined })}>Remover a minha imagem</button>}
-        <small>PNG, JPG ou SVG. Aparece com até 3,2 cm de largura e 1,3 cm de altura; fundo transparente e desenho escuro ficam melhores no papel.</small>
+        {ab.emblema && <button type="button" onClick={() => aoMudar({ ...ab, ornamento: proprio ? 'nenhum' : ab.ornamento, separador: ab.separador === 'proprio' ? 'asteriscos' : ab.separador, emblema: undefined })}>Remover a minha imagem</button>}
+        <small>PNG, JPG ou SVG. Aparece com até 3,2 cm de largura e 1,3 cm de altura; fundo transparente e desenho escuro ficam melhores no papel. Depois de importar, a imagem também pode ser o separador de cena (janela Página).</small>
         <input ref={campo} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden onChange={e => { void importar(e.target.files?.[0]); e.target.value = '' }} />
       </p>
     </>
@@ -131,7 +131,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
           <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
         </label>
         <label>Separador de cena
-          <select value={ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
+          <select value={pg.abertura.separador === 'proprio' && pg.abertura.emblema ? 'proprio' : ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{pg.abertura.emblema && <option value="proprio">Meu emblema</option>}{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
         </label>
       </div>
       <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>

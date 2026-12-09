@@ -25,6 +25,10 @@ export const ORN_W = 120, ORN_H = 16
 /** altura máxima do emblema importado pelo autor (a largura máxima é a dos demais, ORN_W) */
 export const EMB_H = 48
 /** A imagem do emblema do autor, quando é ela que está escolhida; senão, vazio. */
+/** altura máxima do emblema do autor quando ele serve de separador de cena (menor que na abertura do capítulo) */
+export const SEP_H = 32
+/** A imagem do autor como separador de cena, quando é ela que está escolhida; senão, vazio. */
+export const separadorProprio = (pg: Pagina) => (pg.abertura.separador === 'proprio' && pg.abertura.emblema ? pg.abertura.emblema : '')
 export const emblemaProprio = (pg: Pagina) => (pg.abertura.ornamento === 'proprio' && pg.abertura.emblema ? pg.abertura.emblema : '')
 const ornUrl = (id: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}"><path d="${ORNAMENTOS[id].d}"/></svg>`)}")`
 
@@ -98,6 +102,7 @@ export function estiloFolha(pg: Pagina): CSSProperties {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
     '--pg-recuo': pg.recuo + 'cm', '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt',
+    ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),
   } as CSSProperties
 }
