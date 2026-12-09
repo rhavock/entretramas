@@ -654,3 +654,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .capa-efeitos { margin-top: 8px; } .capa-efeitos summary { cursor: pointer; font-size: 13px; color: var(--suave); } .capa-efeitos .capa-linha { margin-top: 6px; }
 .capa-ia { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; } .capa-ia img { width: 260px; max-width: 100%; border: 1px solid var(--borda); } .capa-ia > div { flex: 1; min-width: 220px; }
 .capa-ia-pedido q { display: block; font-size: 13px; color: var(--suave); border-left: 3px solid var(--ouro); padding-left: 10px; }
+
+/* poesia: cada verso é um parágrafo; o verso que não cabe dobra recolhido, e a linha vazia separa as estrofes */
+.texto p[data-verso] { text-align: left; text-indent: -1.5em; padding-left: 1.5em; white-space: pre-wrap; hyphens: manual; -webkit-hyphens: manual; min-height: 1lh; }
+.texto p[data-verso][data-alinha="center"], .texto p[data-verso][data-alinha="right"] { text-indent: 0; padding-left: 0; }

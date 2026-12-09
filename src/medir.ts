@@ -103,7 +103,7 @@ export function ornamentoSvg(id: string) {
 /** Marca a capitular na cópia estática do capítulo, pela mesma regra que o editor usa para desenhá-la. */
 function porCapitular(raiz: HTMLElement) {
   const p = [...raiz.children].find(e => !(e.tagName === 'P' && e.hasAttribute('data-epigrafe')))
-  if (!p || p.tagName !== 'P' || /^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) return
+  if (!p || p.tagName !== 'P' || p.hasAttribute('data-verso') || /^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) return
   let n: Node | null = p.firstChild
   while (n && n.nodeType === 1 && /^(STRONG|B|EM|I|U|SPAN)$/.test((n as Element).tagName)) n = n.firstChild
   if (!n || n.nodeType !== 3 || !LETRA_CAPITULAR.test(n.textContent ?? '')) return

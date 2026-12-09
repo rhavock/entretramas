@@ -45,6 +45,12 @@ const Diagramacao = Extension.create({
         parseHTML: (el: HTMLElement) => (el.hasAttribute('data-epigrafe') ? '1' : null),
         renderHTML: (at: At) => (at.epigrafe ? { 'data-epigrafe': '1' } : {}),
       } } },
+      // verso de poema: à esquerda, sem recuo, com os espaços do autor; o verso longo dobra recolhido
+      { types: ['paragraph'], attributes: { verso: {
+        default: null as string | null,
+        parseHTML: (el: HTMLElement) => (el.hasAttribute('data-verso') ? '1' : null),
+        renderHTML: (at: At) => (at.verso ? { 'data-verso': '1' } : {}),
+      } } },
       // linha do sumário automático: o número da página fica no atributo e é desenhado à direita
       { types: ['paragraph'], attributes: { pag: {
         default: null as string | null,
@@ -183,7 +189,7 @@ export function Capitular(ativa: () => boolean) {
               if (fim) return
               if (no.type.name === 'paragraph' && no.attrs.epigrafe) return
               fim = true
-              if (no.type.name === 'paragraph' && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right' && no.firstChild?.isText && LETRA_CAPITULAR.test(no.firstChild.text ?? '')) alvo = pos + 1
+              if (no.type.name === 'paragraph' && !no.attrs.verso && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right' && no.firstChild?.isText && LETRA_CAPITULAR.test(no.firstChild.text ?? '')) alvo = pos + 1
             })
             if (alvo < 0) return null
             const letra = state.doc.textBetween(alvo, Math.min(alvo + 2, state.doc.content.size))
