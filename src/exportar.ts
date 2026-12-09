@@ -8,8 +8,9 @@ import type { Original } from './docx'
 import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
+import { corHex } from './formato'
 
-interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; br?: boolean }
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number }
 
 function blocos(html: string): Bloco[] {
@@ -20,7 +21,7 @@ function blocos(html: string): Bloco[] {
     const el = n as HTMLElement
     if (el.tagName === 'BR') { acc.push({ ...m, t: '', br: true }); return }
     const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : undefined
-    const novo = { b: m.b || /^(STRONG|B)$/.test(el.tagName), i: m.i || /^(EM|I)$/.test(el.tagName), u: m.u || el.tagName === 'U', fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam ?? m.tam }
+    const novo = { b: m.b || /^(STRONG|B)$/.test(el.tagName), i: m.i || /^(EM|I)$/.test(el.tagName), u: m.u || el.tagName === 'U', fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam ?? m.tam, cor: corHex(el.style?.color) || m.cor }
     n.childNodes.forEach(f => coletar(f, novo, acc))
   }
   const dado = (el: Element, a: string) => { const v = el.getAttribute('data-' + a); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }
@@ -49,7 +50,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const util = tw(pg.largura - pg.esq - pg.dir)
   const ALINHA: Record<string, (typeof AlignmentType)[keyof typeof AlignmentType]> = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED }
   const corridas = (b: Bloco) => b.trechos.flatMap(t => {
-    const estilo = { bold: t.b || undefined, italics: t.i || undefined, underline: t.u ? {} : undefined, font: t.fonte, size: t.tam ? Math.round(t.tam * 2) : undefined }
+    const estilo = { bold: t.b || undefined, italics: t.i || undefined, underline: t.u ? {} : undefined, font: t.fonte, size: t.tam ? Math.round(t.tam * 2) : undefined, color: t.cor || undefined }
     if (t.br) return [new TextRun({ ...estilo, break: 1 })]
     return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
   })

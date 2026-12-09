@@ -2,7 +2,7 @@
 // parágrafos (alinhamento, recuos, espaçamentos), tabulação, imagens e tabelas preservadas do Word.
 import { Editor, Extension, Node, type Extensions } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
+import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style'
 import Image from '@tiptap/extension-image'
 
 type At = Record<string, any>
@@ -65,14 +65,28 @@ const Tabulacao = Extension.create({
       Tab: () => {
         if (this.editor.isActive('listItem')) return false
         const { state, view } = this.editor
+        const { $from, empty } = state.selection
+        // no começo do parágrafo, Tab é o recuo de primeira linha: o mesmo dos demais parágrafos, nunca somado a ele.
+        // (Um caractere de tabulação ali ficaria de outra largura, e ainda estica nas linhas justificadas.)
+        if (empty && $from.parentOffset === 0 && $from.depth > 0 && $from.parent.type.name === 'paragraph') {
+          const dom = view.nodeDOM($from.before()) as HTMLElement | null
+          if (dom instanceof HTMLElement) {
+            const cs = getComputedStyle(dom)
+            if (parseFloat(cs.textIndent) > 0) return true
+            const recuo = parseFloat(cs.getPropertyValue('--pg-recuo')) || 1.27
+            view.dispatch(state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, recuo }))
+            return true
+          }
+        }
         view.dispatch(state.tr.insertText('\t').scrollIntoView())
         return true
       },
       'Shift-Tab': () => {
         if (this.editor.isActive('listItem')) return false
         const { state, view } = this.editor
-        const { from, empty } = state.selection
+        const { from, empty, $from } = state.selection
         if (empty && from > 0 && state.doc.textBetween(from - 1, from) === '\t') view.dispatch(state.tr.delete(from - 1, from))
+        else if (empty && $from.parentOffset === 0 && $from.depth > 0 && $from.parent.attrs.recuo != null) view.dispatch(state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, recuo: null }))
         return true
       },
     }
@@ -113,7 +127,16 @@ const Tabela = Node.create({
 
 export function extensoes(): Extensions {
   // sem parágrafo vazio automático no fim: o texto fica exatamente como o autor (ou o arquivo importado) o deixou
-  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Image.configure({ inline: false, allowBase64: true }), Tabela, Diagramacao, Tabulacao]
+  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, Image.configure({ inline: false, allowBase64: true }), Tabela, Diagramacao, Tabulacao]
+}
+
+/** Cor escrita no estilo de um elemento ("rgb(178, 58, 46)" ou "#b23a2e") como RRGGBB; vazio se não houver. */
+export function corHex(cor: string | null | undefined): string {
+  if (!cor) return ''
+  const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(cor.trim())
+  if (h) return (h[1].length === 3 ? [...h[1]].map(c => c + c).join('') : h[1]).toUpperCase()
+  const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(cor)
+  return m ? [m[1], m[2], m[3]].map(n => Number(n).toString(16).padStart(2, '0')).join('').toUpperCase() : ''
 }
 
 /** Opções de leitura do HTML: espaços e tabulações do autor são conteúdo, não se descartam. */

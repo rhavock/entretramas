@@ -62,7 +62,7 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
   return saida
 }
 
-interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string }
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: ReturnType<typeof rgb> }
 
 export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
   const pg = paginaDe(livro), g = geoDe(pg)
@@ -74,6 +74,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
   pdf.setTitle(livro.titulo)
   if (livro.autor) pdf.setAuthor(livro.autor)
   const preto = rgb(0, 0, 0)
+  // só o que o autor coloriu leva cor; o resto (texto, títulos) sai preto puro, como sempre saiu
+  const corDe = (css: string) => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
 
   // fontes, carregadas só quando alguma palavra as usa
   const fontes = new Map<string, Promise<{ f: PDFFont; tem: Set<number> }>>()
@@ -138,7 +140,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
         let e = estilos.get(el)
         if (!e) {
           const cs = getComputedStyle(el)
-          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u'), css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
+          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
           estilos.set(el, e)
         }
         return e
@@ -170,8 +172,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
         const k = qual((r.top + r.bottom) / 2 - cy)
         const d = ponto(r.left, r.top + baseDe(e), k)
         const size = e.px * PT
-        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: preto })
-        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + r.width * PT, y: d.y - size * 0.12 }, thickness: size * 0.05, color: preto })
+        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor })
+        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + r.width * PT, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor })
       }
 
       const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)

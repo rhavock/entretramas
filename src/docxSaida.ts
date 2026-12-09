@@ -4,7 +4,7 @@
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { carregarDocx } from './store'
-import { assinar } from './formato'
+import { assinar, corHex } from './formato'
 import { nomeFonte, paginaDe } from './pagina'
 import { assinaturaLivro, blocosDe, origemDe, W, type Original } from './docx'
 
@@ -26,7 +26,7 @@ const tirar = (pai: Element, ...nomes: string[]) => nomes.forEach(n => filho(pai
 const por = (el: Element, a: string, v: string | number) => el.setAttributeNS(W, 'w:' + a, String(v))
 const dado = (el: Element, a: string) => { const v = el.getAttribute('data-' + a); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }
 
-interface Marca { b: boolean; i: boolean; u: boolean; fonte: string; tam: number }
+interface Marca { b: boolean; i: boolean; u: boolean; fonte: string; tam: number; cor: string }
 
 /** Escreve o texto de `origem` (um bloco do editor) como corridas do Word dentro do parágrafo `p`. */
 function corridas(p: Element, origem: Node, base: Element | null, titulo: boolean) {
@@ -41,6 +41,7 @@ function corridas(p: Element, origem: Node, base: Element | null, titulo: boolea
     } else if (m.i) posto(rPr, 'i', ORDEM_R)
     if (m.u) por(posto(rPr, 'u', ORDEM_R), 'val', 'single')
     if (m.fonte) { tirar(rPr, 'rFonts'); const f = posto(rPr, 'rFonts', ORDEM_R); for (const a of ['ascii', 'hAnsi', 'cs']) por(f, a, m.fonte) }
+    if (m.cor) por(posto(rPr, 'color', ORDEM_R), 'val', m.cor)
     if (m.tam) { por(posto(rPr, 'sz', ORDEM_R), 'val', Math.round(m.tam * 2)); por(posto(rPr, 'szCs', ORDEM_R), 'val', Math.round(m.tam * 2)) }
     if (rPr.children.length) r.append(rPr)
     encher(r)
@@ -66,11 +67,11 @@ function corridas(p: Element, origem: Node, base: Element | null, titulo: boolea
     const tam = el.style?.fontSize ? parseFloat(el.style.fontSize) * (el.style.fontSize.endsWith('px') ? 0.75 : 1) : 0
     const novo: Marca = {
       b: m.b || el.tagName === 'STRONG' || el.tagName === 'B', i: m.i || el.tagName === 'EM' || el.tagName === 'I', u: m.u || el.tagName === 'U',
-      fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam || m.tam,
+      fonte: el.style?.fontFamily ? nomeFonte(el.style.fontFamily) : m.fonte, tam: tam || m.tam, cor: corHex(el.style?.color) || m.cor,
     }
     el.childNodes.forEach(f => andar(f, novo))
   }
-  origem.childNodes.forEach(f => andar(f, { b: false, i: false, u: false, fonte: '', tam: 0 }))
+  origem.childNodes.forEach(f => andar(f, { b: false, i: false, u: false, fonte: '', tam: 0, cor: '' }))
 }
 
 /** Aplica ao parágrafo do Word o que o autor definiu no Layout (só o que está definido). */

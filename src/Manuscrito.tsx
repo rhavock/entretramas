@@ -13,7 +13,7 @@ import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
 import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
-import { assinar } from './formato'
+import { assinar, corHex } from './formato'
 import { avisar, confirmar, Modal, Retrato } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
@@ -61,7 +61,7 @@ function refPersonagens(nomes: { current: Nomes | null }, aoClicar: (fichaId: st
 }
 
 /** Formatação copiada pelo pincel: a dos caracteres e a do parágrafo. */
-interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | null; fontSize: string | null; par: Record<string, unknown> }
+interface Copiado { b: boolean; i: boolean; u: boolean; fontFamily: string | null; fontSize: string | null; color: string | null; par: Record<string, unknown> }
 
 
 /** Imagem para o miolo: reduzida a no máximo 1.800 px (cerca de 300 dpi na largura de uma página), em JPEG ou PNG. */
@@ -160,7 +160,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         if (x > caixa.left) par.recuo = Math.round(((x - caixa.left) / escala / PX_CM) * 100) / 100
       } catch { /* sem medida, fica o recuo declarado */ }
     }
-    setPincel({ b: tem('bold'), i: tem('italic'), u: tem('underline'), fontFamily: ts.fontFamily ?? null, fontSize: ts.fontSize ?? null, par })
+    setPincel({ b: tem('bold'), i: tem('italic'), u: tem('underline'), fontFamily: ts.fontFamily ?? null, fontSize: ts.fontSize ?? null, color: ts.color ?? null, par })
   }
   useEffect(() => {
     if (!editor || !pincel) return
@@ -173,7 +173,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         if (pincel.b) ch.setBold()
         if (pincel.i) ch.setItalic()
         if (pincel.u) ch.setUnderline()
-        if (pincel.fontFamily || pincel.fontSize) ch.setMark('textStyle', { fontFamily: pincel.fontFamily, fontSize: pincel.fontSize })
+        if (pincel.fontFamily || pincel.fontSize || pincel.color) ch.setMark('textStyle', { fontFamily: pincel.fontFamily, fontSize: pincel.fontSize, color: pincel.color })
       }
       ch.updateAttributes('paragraph', pincel.par).updateAttributes('heading', pincel.par).run()
       setPincel(null)
@@ -217,6 +217,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button className={editor.isActive('bold') ? 'ativo' : ''} aria-pressed={editor.isActive('bold')} aria-label="Negrito" onClick={() => editor.chain().focus().toggleBold().run()} title="Negrito (Ctrl+B)"><b>N</b></button>
         <button className={editor.isActive('italic') ? 'ativo' : ''} aria-pressed={editor.isActive('italic')} aria-label="Itálico" onClick={() => editor.chain().focus().toggleItalic().run()} title="Itálico (Ctrl+I)"><i>I</i></button>
         <button className={editor.isActive('underline') ? 'ativo' : ''} aria-pressed={editor.isActive('underline')} aria-label="Sublinhado" onClick={() => editor.chain().focus().toggleUnderline().run()} title="Sublinhado (Ctrl+U)"><u>S</u></button>
+        <CorTexto atual={ts.color ?? ''} aoEscolher={c => (c ? editor.chain().focus().setColor(c).run() : editor.chain().focus().unsetColor().run())} />
         <span className="sep" />
         <select aria-label="Estilo do parágrafo" title="Estilo do parágrafo" value={editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'}
           onChange={e => (e.target.value === 'p' ? editor.chain().focus().setParagraph().run() : editor.chain().focus().setHeading({ level: e.target.value === 'h2' ? 2 : 3 }).run())}>
@@ -618,6 +619,34 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       {config && <ConfigPagina livro={livro} onClose={() => setConfigAberta(false)} />}
       {diagramar && <Diagramar livro={livro} onClose={() => setDiagramar(false)} />}
     </div>
+  )
+}
+
+const CORES_TEXTO: [string, string][] = [['Vermelho', '#b23a2e'], ['Vinho', '#7a2e3b'], ['Laranja', '#c2661c'], ['Ouro', '#a8873f'], ['Verde', '#2f6b4f'], ['Azul', '#2f5f9e'], ['Marinho', '#16294a'], ['Roxo', '#6b4fa0'], ['Cinza', '#6b645a']]
+/** Cor do texto selecionado: cores prontas, uma cor à escolha e a volta à cor padrão. */
+function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string | null): void }) {
+  const [aberto, setAberto] = useState(false)
+  const caixa = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!aberto) return
+    const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setAberto(false) }
+    document.addEventListener('mousedown', fora); document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
+  }, [aberto])
+  const escolher = (c: string | null) => { aoEscolher(c); setAberto(false) }
+  const hex = corHex(atual) ? '#' + corHex(atual).toLowerCase() : ''
+  return (
+    <span className="cor-texto" ref={caixa}>
+      <button aria-label="Cor do texto" aria-haspopup="true" aria-expanded={aberto} title="Cor do texto selecionado" onMouseDown={e => e.preventDefault()} onClick={() => setAberto(a => !a)}><span style={{ borderBottomColor: atual || 'currentColor' }}>A</span></button>
+      {aberto && (
+        <span className="cor-texto-menu" role="group" aria-label="Cores do texto" onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'INPUT') e.preventDefault() }}>
+          <button className="padrao" onClick={() => escolher(null)}>Cor padrão</button>
+          {CORES_TEXTO.map(([n, c]) => <button key={c} className={'amostra' + (hex === c ? ' ativo' : '')} style={{ background: c }} title={n} aria-label={n} aria-pressed={hex === c} onClick={() => escolher(c)} />)}
+          <label title="Escolher outra cor">Outra<input type="color" value={hex || '#b23a2e'} onChange={e => aoEscolher(e.target.value)} /></label>
+        </span>
+      )}
+    </span>
   )
 }
 
