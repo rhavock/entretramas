@@ -33,7 +33,7 @@ function blocos(html: string): Bloco[] {
     if (!/^(P|H\d)$/.test(el.tagName)) return
     const trechos: Trecho[] = []
     coletar(el, { b: false, i: el.hasAttribute('data-epigrafe'), u: false }, trechos)
-    out.push({ tipo: el.tagName === 'P' ? 'p' : el.tagName === 'H3' ? 'h3' : 'h2', trechos, alinha: el.getAttribute('data-alinha'), recuo: dado(el, 'recuo'), antes: dado(el, 'antes'), depois: dado(el, 'depois'), entre: dado(el, 'entre'), esq: dado(el, 'esq') ?? 0, ep: el.hasAttribute('data-epigrafe'), vs: el.hasAttribute('data-verso') })
+    out.push({ tipo: el.tagName === 'P' ? 'p' : el.tagName === 'H3' ? 'h3' : 'h2', trechos, alinha: el.getAttribute('data-alinha'), recuo: dado(el, 'recuo'), antes: dado(el, 'antes'), depois: dado(el, 'depois'), entre: dado(el, 'entre'), esq: dado(el, 'esq') ?? 0, ep: el.hasAttribute('data-epigrafe'), vs: el.hasAttribute('data-verso') || el.hasAttribute('data-indice-linha') })
   }
   ;[...doc.body.children].forEach(visitar)
   return out
