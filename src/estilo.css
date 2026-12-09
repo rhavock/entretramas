@@ -605,3 +605,14 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .cor-texto-menu .amostra { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--borda-forte); }
 .cor-texto-menu .amostra.ativo { box-shadow: 0 0 0 2.5px var(--vinho); }
 .cor-texto-menu label { grid-column: 1 / -1; font-size: 12px; justify-content: space-between; margin: 0; } .cor-texto-menu input[type=color] { width: 44px; height: 22px; padding: 0; }
+
+/* localizar e substituir */
+.barra-busca { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 8px; font-size: 12px; color: var(--suave); }
+.barra-busca .linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.barra-busca input[type=search], .barra-busca input:not([type]) { width: 240px; max-width: 100%; padding: 4px 8px; font-size: 13px; background: var(--papel); }
+.barra-busca button { padding: 3px 11px; font-size: 12px; } .barra-busca .conta { min-width: 92px; text-align: center; }
+.barra-busca label.check { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: 12px; white-space: nowrap; } .barra-busca label.check input { width: auto; margin: 0; }
+.barra-busca .fechar { margin-left: auto; font-size: 15px; line-height: 1.2; padding: 1px 9px; }
+.texto .busca-achado { background: rgba(214, 178, 76, .45); border-radius: 2px; }
+.texto .busca-achado.atual { background: #e08a2c; color: #fff; }
+.foco .barra-busca { color: #9c8c78; } .foco .barra-busca button { color: #c9bba3; border-color: #4a3d33; }
