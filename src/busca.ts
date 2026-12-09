@@ -84,3 +84,28 @@ export function trocarNoHtml(html: string, re: RegExp, por: string): { html: str
   const n = trocarTudo(ed, re, por)
   return { html: n ? ed.getHTML() : html, n }
 }
+
+/**
+ * Tab no começo de um parágrafo vira o recuo de primeira linha (o caractere de tabulação estica nas linhas justificadas e
+ * desalinha o parágrafo). Onde o parágrafo já abre recuado sozinho, o Tab só sai; nos demais entra o recuo da página.
+ * Devolve o mesmo HTML quando não há o que trocar.
+ */
+export function tabsEmRecuo(html: string, recuoPg: number): string {
+  if (!html.includes('\t')) return html
+  const ed = ler()
+  ed.commands.setContent(html, { emitUpdate: false, parseOptions: LEITURA })
+  let tr = ed.state.tr, mudou = false, anterior = ''
+  ed.state.doc.forEach((no, pos, i) => {
+    const antes = anterior
+    anterior = no.type.name
+    if (no.type.name !== 'paragraph' || !no.firstChild?.isText || !no.firstChild.text!.startsWith('\t')) return
+    const p = tr.mapping.map(pos)
+    const sozinho = recuoPg > 0 && i > 0 && antes === 'paragraph' && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right'
+    if (!sozinho && no.attrs.recuo == null) tr = tr.setNodeMarkup(p, undefined, { ...no.attrs, recuo: recuoPg > 0 ? recuoPg : 1.27 })
+    tr = tr.delete(p + 1, p + 2)
+    mudou = true
+  })
+  if (!mudou) return html
+  ed.view.dispatch(tr)
+  return ed.getHTML()
+}

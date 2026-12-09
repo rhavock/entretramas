@@ -14,7 +14,7 @@ import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nom
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
-import { achar, Busca, chaveBusca, docDe, regexDe, trocarNoHtml, trocarTudo } from './busca'
+import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
 import { avisar, confirmar, Modal, Retrato } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
@@ -474,6 +474,16 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     e.commands.focus(d > 0 ? 'start' : 'end')
     return true
   }
+  // livros de antes: o Tab no começo do parágrafo vira o recuo normal, uma vez, ao abrir
+  useEffect(() => {
+    if (!editavel) return
+    const novos = new Map<string, string>()
+    for (const c of livro.capitulos) { if (c.peca === 'sumario' || !c.html.includes('	')) continue; const h = tabsEmRecuo(c.html, pg.recuo); if (h !== c.html) novos.set(c.id, h) }
+    if (!novos.size) return
+    editarLivro(livro.id, l => l.capitulos.forEach(c => { const h = novos.get(c.id); if (h != null) c.html = h }))
+    setRev(r => r + 1)
+  }, [livro.id, editavel])
+
   // ----- localizar e substituir, no livro inteiro -----
   const [busca, setBusca] = useState<{ termo: string; por: string; caixa: boolean; inteira: boolean; trocar: boolean } | null>(null)
   const [termoB, setTermoB] = useState('') // o termo, com um respiro depois da digitação
