@@ -1,6 +1,6 @@
 // Notas do autor: um marcador numerado no texto e a lista no fim do capítulo.
 // O texto da nota mora no próprio marcador; o número não é gravado: sai da ordem em que as notas aparecem.
-import { Extension, Node } from '@tiptap/core'
+import { Extension, Mark, Node } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import type { Node as NoPM } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -73,4 +73,28 @@ export function comNotas(html: string, links = false): string {
     fim.push(links ? `<p data-nota-fim="1" id="n${n}"><a href="#r${n}">${n}.</a> ${esc(t)}</p>` : `<p data-nota-fim="1">${n}. ${esc(t)}</p>`)
   })
   return d.body.innerHTML + fim.join('')
+}
+
+/** Entrada do índice remissivo: marca um trecho do texto com o termo sob o qual ele aparece no índice. Não muda o texto. */
+export const Indice = Mark.create({
+  name: 'indice',
+  inclusive: false,
+  addAttributes() {
+    return { termo: { default: '', parseHTML: (el: HTMLElement) => el.getAttribute('data-indice') ?? '', renderHTML: (at: Record<string, any>) => ({ 'data-indice': at.termo }) } }
+  },
+  parseHTML() { return [{ tag: 'span[data-indice]' }] },
+  renderHTML({ HTMLAttributes }) { return ['span', HTMLAttributes, 0] },
+})
+
+/** Junta as entradas por termo (sem diferenciar maiúsculas e acentos) e as põe em ordem alfabética. */
+export function agrupar<T>(entradas: { termo: string; onde: T }[]): { termo: string; onde: T[] }[] {
+  const cmp = new Intl.Collator('pt-BR', { sensitivity: 'base' })
+  const out: { termo: string; onde: T[] }[] = []
+  for (const e of entradas) {
+    const t = e.termo.trim().replace(/\s+/g, ' ')
+    if (!t) continue
+    const ja = out.find(o => cmp.compare(o.termo, t) === 0)
+    if (ja) { if (!ja.onde.includes(e.onde)) ja.onde.push(e.onde) } else out.push({ termo: t, onde: [e.onde] })
+  }
+  return out.sort((a, b) => cmp.compare(a.termo, b.termo))
 }

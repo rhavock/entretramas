@@ -668,3 +668,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .texto p[data-nota-fim] { text-indent: -1.4em; padding: 0 0 .2em 1.4em; font-size: .86em; line-height: 1.35; text-align: left; hyphens: manual; -webkit-hyphens: manual; }
 .texto p[data-nota-fim="t"] { text-indent: 0; padding: 1.8em 0 .5em; font-variant: small-caps; letter-spacing: .08em; }
 .notas-fim { cursor: default; user-select: none; } .notas-fim p[data-i] { cursor: pointer; } .notas-fim p[data-i]:hover { background: color-mix(in srgb, var(--ouro) 18%, transparent); }
+
+/* índice remissivo: trecho marcado (só no editor) e linhas do índice */
+.texto [contenteditable="true"] span[data-indice] { border-bottom: 1.5px dotted var(--ouro); }
+.texto p[data-indice-linha] { text-indent: -1.4em; padding: .12em 0 .12em 1.4em; text-align: left; hyphens: manual; -webkit-hyphens: manual; }

@@ -9,7 +9,7 @@ import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
-import { comNotas } from './notas'
+import { agrupar, comNotas } from './notas'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
@@ -132,7 +132,11 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
       if (!img.hasAttribute('alt')) img.setAttribute('alt', '')
     }
     // o sumário do e-book não tem números de página: cada entrada é um link para o seu capítulo
-    const corpo = c.peca === 'sumario'
+    // no e-book não há página fixa: cada termo do índice leva aos capítulos em que foi marcado
+    const termos = c.peca === 'indice' ? agrupar(livro.capitulos.flatMap((x, k) => (x.peca === 'indice' ? [] : [...new DOMParser().parseFromString(x.html, 'text/html').querySelectorAll('span[data-indice]')].map(s => ({ termo: s.getAttribute('data-indice') ?? '', onde: k }))))) : []
+    const corpo = c.peca === 'indice'
+      ? '<h2>Índice remissivo</h2>' + termos.map(t => `<p class="sum">${xml(t.termo)}: ${t.onde.map(k => `<a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(livro.capitulos[k]))}</a>`).join(', ')}</p>`).join('')
+      : c.peca === 'sumario'
       ? '<h2>Sumário</h2>' + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
       : [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1>${xml(c.titulo)}</h1>`) + corpo))

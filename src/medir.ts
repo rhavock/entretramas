@@ -1,6 +1,6 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
-import { comNotas } from './notas'
+import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
 import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
 import { paginar, type Margem } from './paginar'
@@ -17,6 +17,7 @@ export const PECAS: Record<Peca, { nome: string; antes: boolean }> = {
   glossario: { nome: 'Glossário', antes: false },
   bibliografia: { nome: 'Bibliografia', antes: false },
   autor: { nome: 'Sobre o autor', antes: false },
+  indice: { nome: 'Índice remissivo', antes: false },
 }
 const ORDEM = Object.keys(PECAS) as Peca[]
 /** peças de abertura que não levam número nem cabeçalho */
@@ -34,6 +35,7 @@ export function textoPeca(l: Livro, peca: Peca): string {
     case 'dedicatoria': return vazios(6) + dir('Para …')
     case 'epigrafe': return vazios(6) + dir('“Escreva aqui a citação que abre o livro.”') + `<p data-alinha="right" style="text-align:right">${xml('— Autor da citação')}</p>`
     case 'sumario': return '<h2>Sumário</h2>'
+    case 'indice': return '<h2>Índice remissivo</h2>'
     default: return `<h2>${xml(PECAS[peca].nome)}</h2><p></p>`
   }
 }
@@ -54,6 +56,13 @@ export function lugarDaPeca(l: Livro, peca: Peca): number {
 /** Entra no sumário: os capítulos e as peças que têm título próprio. */
 export const noSumario = (c: Capitulo) => !c.avulsa || (!!c.peca && !MUDAS.includes(c.peca) && c.peca !== 'sumario')
 export const tituloNoSumario = (c: Capitulo) => (c.peca ? PECAS[c.peca].nome : c.titulo || 'Sem título')
+/** Peças que o livro escreve sozinho: o autor não edita o texto delas. */
+export const automatica = (c: Capitulo) => c.peca === 'sumario' || c.peca === 'indice'
+/** Índice remissivo: cada termo marcado no texto, em ordem alfabética, com as páginas impressas em que aparece. */
+export function htmlIndice(entradas: { termo: string; pagina: number }[], pg: Pagina): string {
+  const linhas = agrupar(entradas.map(e => ({ termo: e.termo, onde: e.pagina }))).map(t => { const ps = [...new Set(t.onde.sort((a, b) => a - b).map(p => numeroDe(p, pg)).filter(Boolean))]; return `<p data-indice-linha="1">${xml(t.termo)}${ps.length ? ', ' + ps.join(', ') : ''}</p>` })
+  return '<h2>Índice remissivo</h2>' + (linhas.join('') || '<p data-indice-linha="1"><em>Nenhum termo marcado ainda. Selecione uma palavra no texto e use o botão “Índice”.</em></p>')
+}
 /** Sumário do livro, com a página impressa de cada entrada (vazia enquanto o livro não foi medido). */
 export function htmlSumario(l: Livro, pg: Pagina, caps?: MedidaCap[]): string {
   return '<h2>Sumário</h2>' + l.capitulos.map((c, i) => (noSumario(c) ? `<p data-pag="${caps?.[i] ? numeroDe(caps[i].pagina, pg) : ''}">${xml(tituloNoSumario(c))}</p>` : '')).join('')
@@ -180,7 +189,7 @@ export interface Medida { caps: MedidaCap[]; total: number }
 /** Abre em página ímpar quando a opção está ligada: os capítulos e as peças, menos os créditos (que ficam no verso do rosto). */
 const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos')
 
-const memo = new Map<string, { paginas: number; restoFinal: number }>()
+const memo = new Map<string, { paginas: number; restoFinal: number; marcas: { termo: string; k: number }[] }>()
 
 /** Percorre o livro e diz onde cada capítulo começa e quantas páginas o livro tem. */
 export async function medirLivro(livro: Livro, vivo: () => boolean = () => true): Promise<Medida | null> {
@@ -188,17 +197,25 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
   await fontesProntas(livro)
   const caps: MedidaCap[] = []
   let prox = 1, usado = 0, antAvulsa = true
+  // termos do índice achados até aqui, com a página física de cada um
+  const termos: { termo: string; pagina: number }[] = []
   for (const cap of livro.capitulos) {
     if (!vivo()) return null
     const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg) + 90
     const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg))
     // o sumário é medido com as suas linhas de agora; os números não mudam a altura
-    const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.html
+    // o índice sai com as páginas dos termos marcados antes dele (o que vem depois ainda não tem página)
+    const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.peca === 'indice' ? htmlIndice(termos, pg) : cap.html
     const chave = [base, inicio, html].join('\u0001')
     let m = memo.get(chave)
     if (!m) {
       const { raiz, desmontar } = montar({ ...cap, html }, pg)
-      try { const r = paginar(raiz, util, inicio, pg.viuvas); m = { paginas: r.paginas, restoFinal: r.restoFinal } } finally { desmontar() }
+      try {
+        const r = paginar(raiz, util, inicio, pg.viuvas), topo = raiz.getBoundingClientRect().top
+        // em que página do capítulo (0 = a primeira) cai cada trecho marcado para o índice
+        const marcas = cap.peca === 'indice' ? [] : [...raiz.querySelectorAll<HTMLElement>('span[data-indice]')].map(s => { const y = s.getBoundingClientRect().top - topo + 2; let k = 0; while (k + 1 < r.tops.length && r.tops[k + 1] <= y) k++; return { termo: s.dataset.indice ?? '', k } })
+        m = { paginas: r.paginas, restoFinal: r.restoFinal, marcas }
+      } finally { desmontar() }
       if (memo.size > 400) memo.clear()
       memo.set(chave, m)
       await new Promise(r => setTimeout(r))
@@ -206,7 +223,8 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
     let pagina = fluir ? prox - 1 : prox
     const branca = pg.impar && !fluir && pagina > 1 && pagina % 2 === 0 && abreImpar(cap)
     if (branca) pagina++
-    caps.push({ pagina, paginas: m.paginas, inicio, branca })
+    caps.push({ pagina, paginas: m.paginas, inicio, branca, html: cap.peca === 'indice' ? html : undefined })
+    for (const x of m.marcas) termos.push({ termo: x.termo, pagina: pagina + x.k })
     prox = pagina + m.paginas
     usado = util - m.restoFinal
     antAvulsa = !!cap.avulsa

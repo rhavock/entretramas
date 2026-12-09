@@ -46,7 +46,7 @@ export interface Capitulo {
   peca?: Peca
 }
 
-export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor'
+export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'
 /** o que vai escrito no cabeçalho corrente de uma página */
 export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
 export type ModeloMiolo = 'romance' | 'contos' | 'naoficcao'

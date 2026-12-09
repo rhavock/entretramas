@@ -7,7 +7,7 @@ import Image from '@tiptap/extension-image'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { LETRA_CAPITULAR } from './pagina'
-import { Nota } from './notas'
+import { Indice, Nota } from './notas'
 
 type At = Record<string, any>
 const numero = (nome: string, css?: (v: number) => string) => ({
@@ -143,7 +143,7 @@ const Tabela = Node.create({
 
 export function extensoes(): Extensions {
   // sem parágrafo vazio automático no fim: o texto fica exatamente como o autor (ou o arquivo importado) o deixou
-  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, Image.configure({ inline: false, allowBase64: true }), Tabela, Nota, Diagramacao, Tabulacao]
+  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, Image.configure({ inline: false, allowBase64: true }), Tabela, Nota, Indice, Diagramacao, Tabulacao]
 }
 
 /** Cor escrita no estilo de um elemento ("rgb(178, 58, 46)" ou "#b23a2e") como RRGGBB; vazio se não houver. */

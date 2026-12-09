@@ -13,7 +13,7 @@ import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
 import { cabecaDe, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
-import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
+import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
 import { avisar, confirmar, Modal, Retrato } from './ui'
@@ -111,6 +111,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 
   // nota em edição: `pos` é o marcador existente; sem ele, a nota é nova e entra onde está o cursor
   const [nota, setNota] = useState<{ pos?: number; texto: string } | null>(null)
+  // entrada do índice remissivo em edição: `nova` quando o trecho selecionado ainda não está marcado
+  const [indice, setIndice] = useState<{ termo: string; nova: boolean } | null>(null)
   const editor = useEditor({
     extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
@@ -265,6 +267,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
+        <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
         <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>
         <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
         <button className={pincel ? 'ativo' : ''} aria-pressed={!!pincel} onClick={copiarFormato} title="Pincel: copia a formatação do trecho onde está o cursor. Depois, selecione o trecho que deve recebê-la (Esc cancela).">Pincel</button>
@@ -272,6 +275,21 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
       </>, barra)
   }
 
+  function abrirIndice() {
+    if (!editor) return
+    if (editor.isActive('indice')) return setIndice({ termo: String(editor.getAttributes('indice').termo ?? ''), nova: false })
+    const { from, to, empty } = editor.state.selection
+    if (empty) return void avisar('Selecione no texto a palavra ou o trecho que deve entrar no índice e clique em “Índice” de novo.')
+    setIndice({ termo: editor.state.doc.textBetween(from, to, ' ').trim().slice(0, 80), nova: true })
+  }
+  function gravarIndice(remover = false) {
+    if (!indice || !editor) return
+    const termo = indice.termo.trim().replace(/\s+/g, ' ')
+    const ch = editor.chain().focus()
+    if (!indice.nova) ch.extendMarkRange('indice')
+    if (remover || !termo) ch.unsetMark('indice').run(); else ch.setMark('indice', { termo }).run()
+    setIndice(null)
+  }
   function gravarNota(excluir = false) {
     if (!nota || !editor) return
     const texto = nota.texto.trim().replace(/\s*\n\s*/g, ' '), tipo = editor.schema.nodes.nota
@@ -283,6 +301,13 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     setNota(null)
   }
   return <>{ferramentas}<EditorContent editor={editor} className="texto" />
+    {indice && (
+      <Modal titulo={indice.nova ? 'Nova entrada do índice' : 'Entrada do índice'} onClose={() => setIndice(null)}>
+        <label>Termo no índice<input autoFocus value={indice.termo} onChange={e => setIndice({ ...indice, termo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') gravarIndice() }} /></label>
+        <p className="dica">É como o termo aparece no índice; o texto do livro não muda. Marque o mesmo termo em vários lugares para reunir as páginas (“Marina” e “marina” contam como um só). Para o índice sair no livro, acrescente a peça “Índice remissivo” em + Página pronta.</p>
+        <div className="rodape">{!indice.nova && <button className="link perigo" onClick={() => gravarIndice(true)}>Tirar do índice</button>}<button onClick={() => setIndice(null)}>Cancelar</button><button className="primario" disabled={!indice.termo.trim()} onClick={() => gravarIndice()}>Salvar</button></div>
+      </Modal>
+    )}
     {nota && (
       <Modal titulo={nota.pos === undefined ? 'Nova nota' : 'Editar a nota'} onClose={() => setNota(null)}>
         <label>Texto da nota<textarea autoFocus rows={4} value={nota.texto} readOnly={!editavel} onChange={e => setNota({ ...nota, texto: e.target.value })} /></label>
@@ -317,7 +342,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const m0 = margemDe(livro, pg, cap, primeira, 0)
   const numTopo = pg.num.onde === 'cabecalho' ? m0.numero : ''
   // o sumário é automático: o texto vem da medição do livro e não se edita à mão
-  const sumario = cap.peca === 'sumario'
+  const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
     <div className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
@@ -381,8 +406,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // o sumário automático fica guardado no livro como foi medido, para as exportações que leem o texto direto
   useEffect(() => {
     if (!medida || !editavel || medida.caps.length !== livro.capitulos.length) return
-    if (livro.capitulos.some((c, i) => c.peca === 'sumario' && medida.caps[i].html && medida.caps[i].html !== c.html))
-      editarLivro(livro.id, l => l.capitulos.forEach((c, i) => { if (c.peca === 'sumario' && medida.caps[i]?.html) c.html = medida.caps[i].html! }))
+    if (livro.capitulos.some((c, i) => automatica(c) && medida.caps[i].html && medida.caps[i].html !== c.html))
+      editarLivro(livro.id, l => l.capitulos.forEach((c, i) => { if (automatica(c) && medida.caps[i]?.html) c.html = medida.caps[i].html! }))
   }, [medida])
 
   useEffect(() => {
@@ -512,7 +537,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   useEffect(() => {
     if (!editavel) return
     const novos = new Map<string, string>()
-    for (const c of livro.capitulos) { if (c.peca === 'sumario' || !c.html.includes('	')) continue; const h = tabsEmRecuo(c.html, pg.recuo); if (h !== c.html) novos.set(c.id, h) }
+    for (const c of livro.capitulos) { if (automatica(c) || !c.html.includes('	')) continue; const h = tabsEmRecuo(c.html, pg.recuo); if (h !== c.html) novos.set(c.id, h) }
     if (!novos.size) return
     editarLivro(livro.id, l => l.capitulos.forEach(c => { const h = novos.get(c.id); if (h != null) c.html = h }))
     setRev(r => r + 1)
@@ -536,7 +561,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const re = useMemo(() => regexDe(busca && termoB ? { termo: termoB, caixa: busca.caixa, inteira: busca.inteira } : null), [termoB, busca?.caixa, busca?.inteira, !busca])
   const docBusca = (c: Capitulo) => { const e = editores.current.get(c.id); return e && !e.isDestroyed ? e.state.doc : docDe(c.id, c.html) }
   /** quantas ocorrências há em cada capítulo (o sumário é automático e fica de fora) */
-  const contagem = useMemo(() => (re ? livro.capitulos.filter(c => c.peca !== 'sumario').map(c => ({ id: c.id, n: achar(docBusca(c), re).length })).filter(x => x.n) : []), [re, livro.capitulos, nEd, verB])
+  const contagem = useMemo(() => (re ? livro.capitulos.filter(c => !automatica(c)).map(c => ({ id: c.id, n: achar(docBusca(c), re).length })).filter(x => x.n) : []), [re, livro.capitulos, nEd, verB])
   const totalB = contagem.reduce((s, x) => s + x.n, 0)
   const ordemB = atual ? (() => { let s = 0; for (const x of contagem) { if (x.id === atual.id) return atual.i < x.n ? s + atual.i + 1 : 0; s += x.n } return 0 })() : 0
   // o realce acompanha a procura em todos os capítulos desenhados
@@ -623,7 +648,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     const novos = new Map<string, string>()
     let feitas = 0
     for (const c of livro.capitulos) {
-      if (c.peca === 'sumario' || !contagem.some(x => x.id === c.id)) continue
+      if (automatica(c) || !contagem.some(x => x.id === c.id)) continue
       const e = editores.current.get(c.id)
       if (e && !e.isDestroyed) { const k = trocarTudo(e, re, busca.por); if (k) { feitas += k; novos.set(c.id, e.getHTML()) } }
       else { const r = trocarNoHtml(c.html, re, busca.por); if (r.n) { feitas += r.n; novos.set(c.id, r.html) } }
@@ -662,7 +687,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <ol>
             {livro.capitulos.map((c, i) => (
               <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
-                <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} title="Ir para este capítulo">{c.titulo || 'Sem título'}<small>{c.peca === 'sumario' ? 'automático · ' : c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
+                <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} title="Ir para este capítulo">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
                 {editavel && (
                   <span className="mini">
                     <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
@@ -679,7 +704,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <option value="">+ Página pronta…</option>
               <option value="avulsa">Página avulsa em branco</option>
               <optgroup label="Antes do texto">{(Object.keys(PECAS) as Peca[]).filter(p => PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'sumario' && livro.capitulos.some(c => c.peca === 'sumario')}>{PECAS[p].nome}{p === 'sumario' ? ' (automático)' : ''}</option>)}</optgroup>
-              <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes).map(p => <option key={p} value={p}>{PECAS[p].nome}</option>)}</optgroup>
+              <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'indice' && livro.capitulos.some(c => c.peca === 'indice')}>{PECAS[p].nome}{p === 'indice' ? ' (automático)' : ''}</option>)}</optgroup>
             </select>
           )}
         </aside>
