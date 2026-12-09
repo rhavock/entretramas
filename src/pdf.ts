@@ -62,6 +62,9 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
   return saida
 }
 
+// As ligaduras (fi, fl, ff…) ficam desligadas: o PDF só guarda a largura das letras que têm código próprio, e a letra
+// ligada saía com uma largura errada, abrindo um vão no meio da palavra ("fi m", "crucifi cado"). A folha na tela faz o mesmo.
+const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
 interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: ReturnType<typeof rgb> }
 
 export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
@@ -97,7 +100,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
         const url = EMBUTIDAS[nome]?.[v]
         if (url) {
           if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
-          f = await pdf.embedFont(await woffParaSfnt(await (await fetch(url)).arrayBuffer()))
+          f = await pdf.embedFont(await woffParaSfnt(await (await fetch(url)).arrayBuffer()), { features: SEM_LIGADURAS })
         } else f = await pdf.embedFont(PADRAO[generica][v])
         return { f, tem: new Set(f.getCharacterSet()) }
       })()

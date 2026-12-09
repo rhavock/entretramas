@@ -118,7 +118,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .rotulo-avulsa { display: block; width: 100%; margin: 12px 0 -4px; border: 0; background: none; text-align: center; font: 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
 
 /* A folha: uma tira de páginas no tamanho real do livro. As faixas .pg-quebra desenham o pé de uma página, o vão e o alto da seguinte. */
-.folha { position: relative; margin: 12px auto 0; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 12px 30px -10px rgba(42,33,28,.28); }
+.folha { font-variant-ligatures: none; position: relative; margin: 12px auto 0; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 12px 30px -10px rgba(42,33,28,.28); }
 .medicao { position: absolute; left: -30000px; top: 0; visibility: hidden; pointer-events: none; }
 .pg-topo { position: absolute; left: 0; right: 0; top: 0; }
 .cabeca-cap { height: 118px; overflow: hidden; text-align: center; box-sizing: border-box; } .rotulo-cap { height: 26px; padding-top: 10px; box-sizing: border-box; font: 500 12px/16px var(--titulo); color: var(--tinta); white-space: nowrap; }
