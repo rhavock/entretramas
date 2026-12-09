@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
 import type { CategoriaVinculo, Ficha, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
 import { uid, useApp } from './store'
-import { avisar, baixar, arquivoSeguro, Modal, Retrato } from './ui'
+import { avisar, baixar, arquivoSeguro, confirmar, Modal, Retrato } from './ui'
 import { carregarImagem } from './store'
 import { Resumo } from './Manuscrito'
 import { mesmoNome } from './extracao'
@@ -60,13 +60,20 @@ interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca'; x0: numbe
 
 export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCapitulo }: { livro: Livro; editavel: boolean; analisar(): void; abrirFicha(id: string): void; abrirCapitulo(id: string, trecho?: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
-  const ps = useMemo(() => livro.fichas.filter(f => f.tipo === 'personagem'), [livro.fichas])
-  const notas = livro.painel?.notas ?? []
-  const pos = useMemo(() => arrumar(ps, vivas(livro), livro.painel?.pos ?? {}), [ps, livro.relacoes, livro.painel?.pos])
+  // o quadro principal mostra todos os personagens; os extras, só quem foi trazido para eles
+  const [quadroId, setQuadroId] = useState<string | null>(null)
+  const extra = livro.quadros?.find(q => q.id === quadroId)
+  const dados = extra ?? livro.painel
+  const todos = useMemo(() => livro.fichas.filter(f => f.tipo === 'personagem'), [livro.fichas])
+  const ps = useMemo(() => (extra ? todos.filter(f => extra.membros?.includes(f.id)) : todos), [todos, extra?.membros])
+  const alvoEm = (l: Livro): Dados => l.quadros?.find(q => q.id === quadroId) ?? (l.painel ??= { pos: {}, notas: [], fios: [] })
+  const psDe = (l: Livro, d: Dados) => l.fichas.filter(f => f.tipo === 'personagem' && (!d.membros || d.membros.includes(f.id)))
+  const notas = dados?.notas ?? []
+  const pos = useMemo(() => arrumar(ps, vivas(livro), dados?.pos ?? {}), [ps, livro.relacoes, dados?.pos])
   // a primeira arrumação fica gravada: daí em diante os cards só saem do lugar pela mão do autor
   useEffect(() => {
-    if (editavel && ps.some(p => !livro.painel?.pos[p.id])) editarLivro(livro.id, l => { l.painel = { notas: [], fios: [], ...l.painel, pos: arrumar(l.fichas.filter(f => f.tipo === 'personagem'), vivas(l), l.painel?.pos ?? {}) } })
-  }, [ps, editavel])
+    if (editavel && ps.some(p => !dados?.pos[p.id])) editarLivro(livro.id, l => { const d = alvoEm(l); d.pos = arrumar(psDe(l, d), vivas(l), d.pos) })
+  }, [ps, editavel, quadroId])
 
   const quadro = useRef<HTMLDivElement>(null)
   const [vista, setVista] = useState({ x: 0, y: 0, z: 1 })
@@ -76,6 +83,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const [delta, setDelta] = useState<Ponto | null>(null)
   const [puxando, setPuxando] = useState<{ de: string; x: number; y: number } | null>(null)
   const [busca, setBusca] = useState('')
+  const [ate, setAte] = useState('') // id do capítulo-limite da visão histórica
   const [ocultas, setOcultas] = useState<CategoriaVinculo[]>([])
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   const [nome, setNome] = useState<string | null>(null) // campo "novo personagem"
@@ -86,7 +94,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
 
   // ---------- desfazer e refazer: guardam as relações e o quadro, nunca as fichas ----------
   const hist = useRef({ des: [] as string[], ref: [] as string[], marca: '', chave: '', t: 0 })
-  const foto = (l: Livro) => JSON.stringify({ r: l.relacoes, p: l.painel ?? null })
+  const foto = (l: Livro) => JSON.stringify({ r: l.relacoes, p: l.painel ?? null, q: l.quadros ?? null })
   const agora = () => useApp.getState().livros.find(l => l.id === livro.id) ?? livro
   const fotoAtual = useMemo(() => foto(livro), [livro])
   // mudou por fora (análise, ficha excluída, outra aba): o histórico deixa de valer
@@ -94,7 +102,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   function gravar(fn: (l: Livro, p: Dados) => void, chave = '') {
     if (!editavel) return
     const h = hist.current, antes = foto(agora())
-    editarLivro(livro.id, l => { l.painel ??= { pos: {}, notas: [], fios: [] }; fn(l, l.painel) })
+    editarLivro(livro.id, l => { fn(l, alvoEm(l)) })
     const depois = foto(agora())
     if (depois === antes) return
     // digitar no mesmo campo conta como uma alteração só
@@ -106,8 +114,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     const h = hist.current, alvo = h[de].pop()
     if (!alvo) return
     h[de === 'des' ? 'ref' : 'des'].push(foto(agora()))
-    const { r, p } = JSON.parse(alvo) as { r: Relacao[]; p: Dados | null }
-    editarLivro(livro.id, l => { l.relacoes = r; l.painel = p ?? undefined })
+    const { r, p, q } = JSON.parse(alvo) as { r: Relacao[]; p: Dados | null; q: Dados[] | null }
+    editarLivro(livro.id, l => { l.relacoes = r; l.painel = p ?? undefined; l.quadros = q ?? undefined })
     h.marca = alvo; h.chave = ''
     setFio(null); setSel([])
     redesenhar(n => n + 1)
@@ -240,8 +248,9 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (!n) return setNome(null)
     const igual = (a: string) => a.trim().toLowerCase() === n.toLowerCase()
     // quem já tem ficha não é criado de novo: o quadro vai até o card
-    const ja = ps.find(f => igual(f.nome) || f.apelidos.split(',').some(igual)) ?? ps.find(f => mesmoNome(f.nome, n))
+    const ja = todos.find(f => igual(f.nome) || f.apelidos.split(',').some(igual)) ?? todos.find(f => mesmoNome(f.nome, n))
     setNome(null)
+    if (ja && !ps.includes(ja)) return trazer(ja.id)
     if (ja) { setSel(['f:' + ja.id]); setFio(null); centrar('f:' + ja.id); return }
     const c = centroDaTela(), id = uid()
     // se o centro da tela já tem um card, o novo entra um pouco ao lado, para não cobrir
@@ -249,11 +258,38 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     while (Object.values(pos).some(q => Math.abs(q.x - livre.x) < 30 && Math.abs(q.y - livre.y) < 30)) { livre.x += 36; livre.y += AC + 16 }
     editarLivro(livro.id, l => {
       l.fichas.push({ id, tipo: 'personagem', nome: n, apelidos: '', descricao: '', campos: [], tracos: {} })
-      l.painel ??= { pos: {}, notas: [], fios: [] }
-      l.painel.pos[id] = livre
+      const d = alvoEm(l)
+      d.pos[id] = livre
+      d.membros?.push(id)
     })
     setSel(['f:' + id]); setFio(null)
   }
+  /** Quadro extra: traz um personagem que já tem ficha, no centro da tela. */
+  function trazer(id: string) {
+    const c = centroDaTela(), livre = { x: Math.round(c.x - LC / 2), y: Math.round(c.y - AC / 2) }
+    while (Object.values(pos).some(q => Math.abs(q.x - livre.x) < 30 && Math.abs(q.y - livre.y) < 30)) { livre.x += 36; livre.y += AC + 16 }
+    gravar((_l, p) => { if (p.membros && !p.membros.includes(id)) { p.membros.push(id); p.pos[id] = livre } })
+    setSel(['f:' + id]); setFio(null)
+  }
+  function tirarDoQuadro(id: string) {
+    gravar((_l, p) => { if (!p.membros) return; p.membros = p.membros.filter(m => m !== id); delete p.pos[id]; p.fios = p.fios.filter(f => f.alvo !== 'f:' + id) })
+    setSel([])
+  }
+  const trocarQuadro = (id: string | null) => { setQuadroId(id); setSel([]); setFio(null); setLigar(null) }
+  /** Quadro novo: começa com os personagens selecionados, se houver, nos lugares em que estão. */
+  function novoQuadro() {
+    const id = uid(), ids = sel.filter(k => k.startsWith('f:')).map(k => k.slice(2))
+    gravar(l => { (l.quadros ??= []).push({ id, nome: 'Quadro ' + (l.quadros.length + 2), membros: ids, pos: Object.fromEntries(ids.map(i => [i, pos[i]])), notas: [], fios: [] }) })
+    trocarQuadro(id)
+  }
+  async function excluirQuadro() {
+    if (!extra || !(await confirmar(`Excluir o quadro “${extra.nome}”? Os personagens e os vínculos continuam no livro; só a arrumação e as anotações deste quadro saem.`, 'Excluir o quadro'))) return
+    const id = extra.id
+    trocarQuadro(null)
+    // o quadro ativo já é o principal quando a alteração é gravada; Ctrl+Z traz o quadro de volta
+    setTimeout(() => { const antes = foto(agora()); editarLivro(livro.id, l => { l.quadros = l.quadros?.filter(q => q.id !== id) }); const h = hist.current; h.des.push(antes); h.ref = []; h.marca = foto(agora()); h.chave = ''; redesenhar(n => n + 1) })
+  }
+  useEffect(() => { if (pronto.current) ajustar() }, [quadroId])
 
   // ---------- mouse e toque ----------
   function escolher(chave: string) { // modo "Ligar": primeiro a origem, depois o destino
@@ -358,7 +394,20 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (k.startsWith('f:')) { const f = ps.find(p => p.id === k.slice(2)); return !!f && (f.nome + ' ' + f.apelidos + ' ' + papelDe(f)).toLowerCase().includes(termo) }
     const n = notas.find(x => x.id === k.slice(2)); return !!n && (n.titulo + ' ' + n.texto).toLowerCase().includes(termo)
   }
-  const naTela = livro.relacoes.filter(r => r.a !== r.b && caixas.has('f:' + r.a) && caixas.has('f:' + r.b) && estadoDe(r) !== 'rejeitada' && !ocultas.includes(categoriaDe(r)))
+  // visão "até o capítulo": some o vínculo que nasce depois, e fica apagado quem ainda não foi citado
+  const ordemCap = new Map(livro.capitulos.map((c, i) => [c.id, i])), limite = ate ? ordemCap.get(ate) : undefined
+  const capDaRel = (r: Relacao) => ordemCap.get(r.desde ?? r.evidencia?.capituloId ?? '')
+  const jaExiste = (r: Relacao) => { const c = capDaRel(r); return limite === undefined || c === undefined || c <= limite }
+  const ausentes = useMemo(() => {
+    const out = new Set<string>(), i = ate ? livro.capitulos.findIndex(c => c.id === ate) : -1
+    if (i < 0) return out
+    const texto = ' ' + livro.capitulos.slice(0, i + 1).map(c => c.titulo + ' ' + c.html.replace(/<[^>]+>/g, ' ')).join(' ').toLowerCase() + ' '
+    // vale o nome inteiro, um apelido ou só o primeiro nome, sempre como palavra inteira
+    const citado = (n: string) => { for (let i = texto.indexOf(n); i >= 0; i = texto.indexOf(n, i + 1)) if (!/\p{L}/u.test(texto[i - 1] ?? '') && !/\p{L}/u.test(texto[i + n.length] ?? '')) return true; return false }
+    for (const p of todos) if (![p.nome, p.nome.trim().split(/\s+/)[0], ...p.apelidos.split(',')].map(n => n.trim().toLowerCase()).some(n => n.length > 2 && citado(n))) out.add(p.id)
+    return out
+  }, [ate, livro.capitulos, todos])
+  const naTela = livro.relacoes.filter(r => r.a !== r.b && caixas.has('f:' + r.a) && caixas.has('f:' + r.b) && estadoDe(r) !== 'rejeitada' && !ocultas.includes(categoriaDe(r)) && jaExiste(r))
   const porPar = new Map<string, Relacao[]>()
   for (const r of naTela) { const k = [r.a, r.b].sort().join('|'); porPar.set(k, [...(porPar.get(k) ?? []), r]) }
   /** Por onde passa a seta de um vínculo: pontas na borda dos cards, curva e lugar do rótulo. */
@@ -381,7 +430,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const nomeDe = (id: string) => ps.find(p => p.id === id)?.nome ?? '?'
   const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => n?.titulo || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
   const relSel = fio && !fio.startsWith('fio:') ? livro.relacoes.find(r => r.id === fio) : undefined
-  const fioSel = fio?.startsWith('fio:') ? livro.painel?.fios.find(f => 'fio:' + f.id === fio) : undefined
+  const fioSel = fio?.startsWith('fio:') ? dados?.fios.find(f => 'fio:' + f.id === fio) : undefined
   const unico = sel.length === 1 ? sel[0] : null
   const fichaSel = unico?.startsWith('f:') ? ps.find(p => p.id === unico.slice(2)) : undefined
   const notaSel = unico?.startsWith('n:') ? notas.find(n => n.id === unico.slice(2)) : undefined
@@ -417,7 +466,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.font = `600 17px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26)
       }
       // ligações das anotações
-      for (const f of livro.painel?.fios ?? []) {
+      for (const f of dados?.fios ?? []) {
         const a = caixas.get('n:' + f.nota), b = caixas.get(f.alvo)
         if (!a || !b) continue
         const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2)
@@ -456,6 +505,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       // personagens
       for (const p of ps) {
         const c = caixas.get('f:' + p.id)!, g = grau.get(p.id) ?? 0, central = g >= 3 && g >= maior * 0.6, papel = papelDe(p)
+        x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
         caixa(c, 14); x.lineWidth = central ? 2.5 : 1; x.strokeStyle = central ? '#b89b55' : '#cdbfa6'; x.stroke()
         const cx = c.x + 10 + 22, cy = c.y + AC / 2, im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
@@ -466,6 +516,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.font = `600 16px ${TITULO}`; x.fillStyle = '#231d16'; x.fillText(cabe(p.nome, LC - 78), c.x + 64, cy + (papel ? -2 : 5))
         if (papel) { x.font = `11px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, LC - 78), c.x + 64, cy + 14) }
       }
+      x.globalAlpha = 1
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
       if (!png) throw new Error('sem imagem')
       const nomeArq = arquivoSeguro(livro.titulo || 'livro') + '_painel'
@@ -497,9 +548,18 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         {editavel && <span className="pn-grupo"><button className="icone" disabled={!hist.current.des.length} onClick={() => voltar('des')} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button className="icone" disabled={!hist.current.ref.length} onClick={() => voltar('ref')} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></span>}
         <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><span className="pn-zoom">{Math.round(vista.z * 100)}%</span><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Mostra o quadro inteiro">Ajustar à tela</button></span>
         <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title="Baixa o quadro inteiro como imagem">{exportando === 'png' ? 'Gerando…' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title="Baixa o quadro inteiro em uma página de PDF">{exportando === 'pdf' ? 'Gerando…' : 'PDF'}</button></span>
+        {livro.capitulos.length > 1 && <select className={'pn-ate' + (ate ? ' ativo' : '')} value={ate} aria-label="Mostrar o quadro até um capítulo" title="Mostra os vínculos que já existem até o capítulo escolhido e apaga quem ainda não foi citado" onChange={e => setAte(e.target.value)}><option value="">Livro inteiro</option>{livro.capitulos.map((c, i) => <option key={c.id} value={c.id}>Até: {c.titulo || 'Capítulo ' + (i + 1)}</option>)}</select>}
         <input className="pn-busca" type="search" value={busca} placeholder="Buscar no quadro…" aria-label="Buscar no quadro" onChange={e => setBusca(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { const k = [...caixas.keys()].find(acha); if (k && termo) { setSel([k]); setFio(null); centrar(k) } } }} />
         {editavel && <button className="ia" onClick={analisar} title="Lê o manuscrito e propõe personagens e vínculos. O que você já arrumou, confirmou ou rejeitou não é alterado.">✦ Analisar o manuscrito</button>}
       </div>
+
+      {(editavel || !!livro.quadros?.length) && (
+        <div className="pn-quadros" role="tablist" aria-label="Quadros do livro">
+          <button role="tab" aria-selected={!extra} className={!extra ? 'ativo' : ''} onClick={() => trocarQuadro(null)}>Quadro principal</button>
+          {(livro.quadros ?? []).map(q => <button key={q.id} role="tab" aria-selected={extra?.id === q.id} className={extra?.id === q.id ? 'ativo' : ''} onClick={() => trocarQuadro(q.id!)}>{q.nome || 'Quadro'}</button>)}
+          {editavel && <button className="link" onClick={novoQuadro} title="Outro quadro do mesmo livro, com os mesmos personagens e vínculos e arrumação própria. Começa com os personagens selecionados, se houver.">+ Novo quadro</button>}
+        </div>
+      )}
 
       <div className="pn-meio">
         <div
@@ -519,7 +579,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               )
             })}
             <svg className="pn-fios" width="1" height="1" aria-hidden="true">
-              {(livro.painel?.fios ?? []).map(f => {
+              {(dados?.fios ?? []).map(f => {
                 const a = caixas.get('n:' + f.nota), b = caixas.get(f.alvo)
                 if (!a || !b) return null
                 const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2), d = `M${p0.x},${p0.y} L${p1.x},${p1.y}`
@@ -564,7 +624,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {ps.map(p => {
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
-                <div key={p.id} data-no={k} className={'pn-card' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: LC, height: AC }} tabIndex={0} role="button" aria-label={`${p.nome}${papel ? ', ' + papel : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                <div key={p.id} data-no={k} className={'pn-card' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: LC, height: AC }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   <Retrato id={p.retratoId} nome={p.nome} tam={44} />
                   <span><b>{p.nome}</b>{papel && <small>{papel}</small>}</span>
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
@@ -572,7 +632,24 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               )
             })}
           </div>
-          {!ps.length && !notas.length && <p className="pn-vazio">O quadro está vazio. Crie um personagem ou uma anotação{editavel && <>, ou use <strong>✦ Analisar o manuscrito</strong> para a Strella propor personagens e vínculos</>}.</p>}
+          {!ps.length && !notas.length && (extra
+            ? <p className="pn-vazio">Este quadro está vazio. Traga personagens pelo painel ao lado, ou digite o nome em <strong>+ Personagem</strong>.</p>
+            : <p className="pn-vazio">O quadro está vazio. Crie um personagem ou uma anotação{editavel && <>, ou use <strong>✦ Analisar o manuscrito</strong> para a Strella propor personagens e vínculos</>}.</p>)}
+          {caixas.size > 0 && quadro.current && (() => {
+            // minimapa: o quadro inteiro em miniatura, com a moldura do que está na tela
+            const el = quadro.current!, cs = [...caixas.values()], v = { x: -vista.x / vista.z, y: -vista.y / vista.z, w: el.clientWidth / vista.z, h: el.clientHeight / vista.z }
+            const x0 = Math.min(v.x, ...cs.map(c => c.x)) - 40, y0 = Math.min(v.y, ...cs.map(c => c.y)) - 40, x1 = Math.max(v.x + v.w, ...cs.map(c => c.x + c.w)) + 40, y1 = Math.max(v.y + v.h, ...cs.map(c => c.y + c.h)) + 40
+            const ir = (e: PonteiroReact<SVGSVGElement>) => { const r = e.currentTarget.getBoundingClientRect(), k = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)), mx = x0 + (x1 - x0) / 2 + (e.clientX - r.left - r.width / 2) / k, my = y0 + (y1 - y0) / 2 + (e.clientY - r.top - r.height / 2) / k; setVista(a => ({ ...a, x: el.clientWidth / 2 - mx * a.z, y: el.clientHeight / 2 - my * a.z })) }
+            return (
+              <svg className="pn-mini" viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} role="img" aria-label="Minimapa do quadro: clique ou arraste para ir a um ponto"
+                onPointerDown={e => { e.stopPropagation(); ir(e); try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* sem captura, o arrasto vale só dentro do minimapa */ } }} onPointerMove={e => { e.stopPropagation(); if (e.buttons & 1) ir(e) }} onPointerUp={e => e.stopPropagation()}>
+                {notas.filter(n => n.tipo === 'grupo').map(n => { const c = caixas.get('n:' + n.id)!; return <rect key={n.id} x={c.x} y={c.y} width={c.w} height={c.h} fill={n.cor} stroke="rgba(42,36,28,.4)" strokeWidth="1" vectorEffect="non-scaling-stroke" /> })}
+                {notas.filter(n => n.tipo !== 'grupo').map(n => { const c = caixas.get('n:' + n.id)!; return <rect key={n.id} x={c.x} y={c.y} width={c.w} height={c.h} fill={n.tipo === 'imagem' ? '#9aa7ae' : n.cor} stroke="rgba(42,36,28,.35)" strokeWidth="1" vectorEffect="non-scaling-stroke" /> })}
+                {ps.map(p => { const c = caixas.get('f:' + p.id)!; return <rect key={p.id} x={c.x} y={c.y} width={c.w} height={c.h} rx="14" className={'card' + (sel.includes('f:' + p.id) ? ' sel' : '')} /> })}
+                <rect className="vista" x={v.x} y={v.y} width={v.w} height={v.h} vectorEffect="non-scaling-stroke" />
+              </svg>
+            )
+          })()}
           {ligar !== null && <p className="pn-aviso">{ligar === true ? 'Escolha o item de origem.' : <>Origem: <strong>{rotuloDaChave(ligar)}</strong>. Agora escolha o destino.</>} <button className="link" onClick={() => setLigar(null)}>Cancelar</button></p>}
         </div>
 
@@ -594,6 +671,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 <label>Categoria<select value={categoriaDe(relSel)} onChange={e => mudarFio(relSel.id, r => { r.categoria = e.target.value as CategoriaVinculo })}>{ORDEM.map(c => <option key={c} value={c}>{CATEGORIAS[c].nome}</option>)}</select></label>
                 <label>Direção<select value={relSel.direcao ?? 'ida'} onChange={e => mudarFio(relSel.id, r => { r.direcao = e.target.value as Relacao['direcao'] })}><option value="ida">→ de um para o outro</option><option value="dupla">↔ nos dois sentidos</option><option value="sem">— sem direção</option></select></label>
                 <label>Linha<select value={relSel.traco ?? ''} onChange={e => mudarFio(relSel.id, r => { r.traco = (e.target.value || undefined) as Relacao['traco'] })}><option value="">Da categoria ({CATEGORIAS[categoriaDe(relSel)].desenho})</option><option value="solida">Contínua</option><option value="tracejada">Tracejada</option><option value="pontilhada">Pontilhada</option></select></label>
+                <label>Existe a partir de<select value={relSel.desde ?? ''} onChange={e => mudarFio(relSel.id, r => { r.desde = e.target.value || undefined })}><option value="">{capDe(relSel.evidencia?.capituloId) ? 'Capítulo da evidência' : 'Sempre (não informado)'}</option>{livro.capitulos.map((c, i) => <option key={c.id} value={c.id}>{c.titulo || 'Capítulo ' + (i + 1)}</option>)}</select></label>
                 <label className="check"><input type="checkbox" checked={!!relSel.curva} onChange={e => mudarFio(relSel.id, r => { r.curva = e.target.checked || undefined })} /> Linha curva</label>
                 <div className="pn-cores" role="group" aria-label="Cor da linha">
                   <button className={'da-categoria' + (!relSel.cor ? ' ativo' : '')} onClick={() => mudarFio(relSel.id, r => { delete r.cor })}>Cor da categoria</button>
@@ -627,14 +705,14 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {notaSel.tipo === 'grupo' && <p className="dica">Arraste o nome do grupo para movê-lo com tudo o que está dentro; o canto muda o tamanho.</p>}
                 {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: {n.titulo || 'sem título'}</option>)}</select></label>}
               </fieldset>
-              {(livro.painel?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
+              {(dados?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
               {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>{notaSel.tipo === 'grupo' ? 'Excluir o grupo (o que está dentro fica)' : notaSel.tipo === 'imagem' ? 'Excluir a imagem' : 'Excluir a anotação'}</button></p>}
             </>
           ) : fichaSel ? (
             <>
               <h4>{fichaSel.nome}</h4>
               {papelDe(fichaSel) && <p className="dica">{papelDe(fichaSel)}</p>}
-              <p><button onClick={() => setFichaAberta(fichaSel.id)}>Abrir a ficha</button></p>
+              <p><button onClick={() => setFichaAberta(fichaSel.id)}>Abrir a ficha</button>{extra && editavel && <> <button onClick={() => tirarDoQuadro(fichaSel.id)} title="Sai só deste quadro: a ficha e os vínculos continuam no livro">Tirar deste quadro</button></>}</p>
               {editavel && <label>Criar vínculo com<select value="" onChange={e => e.target.value && criarLigacao('f:' + fichaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.filter(p => p.id !== fichaSel.id).map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}</select></label>}
               <h5>Vínculos</h5>
               {!vivas(livro).some(r => r.a === fichaSel.id || r.b === fichaSel.id) && <p className="dica">Nenhum vínculo ainda.</p>}
@@ -648,6 +726,17 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             </>
           ) : (
             <>
+              {extra && (
+                <>
+                  <h4>Este quadro</h4>
+                  <fieldset disabled={!editavel}>
+                    <label>Nome do quadro<input value={extra.nome ?? ''} onChange={e => gravar((_l, p) => { p.nome = e.target.value }, 'nomeq')} /></label>
+                    {todos.some(f => !ps.includes(f)) && <label>Trazer personagem<select value="" onChange={e => e.target.value && trazer(e.target.value)}><option value="">Escolha…</option>{todos.filter(f => !ps.includes(f)).map(f => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>}
+                  </fieldset>
+                  <p className="dica">Os personagens e os vínculos são os mesmos do livro; a arrumação, as anotações e os grupos são só deste quadro.</p>
+                  {editavel && <p><button className="link perigo" onClick={excluirQuadro}>Excluir este quadro</button></p>}
+                </>
+              )}
               <h4>Categorias</h4>
               <div className="pn-legenda">
                 {ORDEM.map(c => {

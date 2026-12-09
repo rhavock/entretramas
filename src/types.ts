@@ -140,6 +140,8 @@ export type CategoriaVinculo = 'familiar' | 'romantica' | 'profissional' | 'conf
 
 export interface Relacao {
   id: string
+  /** capítulo a partir do qual o vínculo existe, para a visão "até o capítulo"; sem isso, vale o capítulo da evidência */
+  desde?: string
   /** origem e destino: ids de fichas de personagem */
   a: string
   b: string
@@ -162,6 +164,10 @@ export interface NotaPainel { id: string; titulo: string; texto: string; cor: st
 
 /** Painel narrativo: onde cada card está, as anotações e os fios que as ligam a personagens ou a outras anotações. */
 export interface Painel {
+  /** só nos quadros extras (livro.quadros): nome e quem participa. O quadro principal mostra todos os personagens. */
+  id?: string
+  nome?: string
+  membros?: string[]
   pos: Record<string, { x: number; y: number }>
   notas: NotaPainel[]
   fios: { id: string; nota: string; alvo: string }[]
@@ -282,6 +288,8 @@ export interface Livro {
   cenas: Cena[]
   relacoes: Relacao[]
   painel?: Painel
+  /** quadros além do principal: reaproveitam os personagens e os vínculos do livro, cada um com a sua arrumação */
+  quadros?: Painel[]
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa
