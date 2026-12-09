@@ -2,25 +2,65 @@
 // Usados na janela "Página" do Manuscrito e no modo avançado da tela Diagramar.
 import type { Livro, Pagina, TextoCabecalho } from './types'
 import { useApp } from './store'
-import { FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
-import { Modal } from './ui'
+import { useRef } from 'react'
+import { EMB_H, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
+import { avisar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
 
-export const desenhoEmblema = (id: string) => <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H} aria-hidden="true"><path d={ORNAMENTOS[id].d} fill="currentColor" /></svg>
+const svgEmblema = (id: string) => <svg viewBox={`0 0 ${ORN_W} ${ORN_H}`} width={ORN_W} height={ORN_H} aria-hidden="true"><path d={ORNAMENTOS[id].d} fill="currentColor" /></svg>
+/** O emblema da abertura como aparece na folha: um dos desenhos, a imagem do autor, ou nada. */
+export const desenhoEmblema = (pg: Pagina) => (emblemaProprio(pg) ? <img src={emblemaProprio(pg)} alt="" /> : ORNAMENTOS[pg.abertura.ornamento] ? svgEmblema(pg.abertura.ornamento) : null)
 
-/** Emblemas disponíveis para a abertura dos capítulos, mostrados como são, mais a opção de não usar nenhum. */
-export function EscolhaEmblema({ valor, aoEscolher }: { valor: string; aoEscolher(v: string): void }) {
-  const atual = ORNAMENTOS[valor] ? valor : 'nenhum'
+/** Lê a imagem escolhida pelo autor e a guarda como PNG pequeno (até 4× o tamanho em que aparece, para sair nítida no PDF). */
+async function lerEmblema(arq: File): Promise<string> {
+  const url = URL.createObjectURL(arq)
+  try {
+    const im = new Image()
+    im.src = url
+    await im.decode()
+    const w0 = im.naturalWidth || 480, h0 = im.naturalHeight || 192
+    const k = Math.min(1, (ORN_W * 4) / w0, (EMB_H * 4) / h0)
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k))
+    c.getContext('2d')!.drawImage(im, 0, 0, c.width, c.height)
+    return c.toDataURL('image/png')
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/** Emblemas disponíveis para a abertura dos capítulos, mostrados como são, o emblema importado pelo autor e a opção de não usar nenhum. */
+export function EscolhaEmblema({ ab, aoMudar }: { ab: Pagina['abertura']; aoMudar(ab: Pagina['abertura']): void }) {
+  const proprio = ab.ornamento === 'proprio' && !!ab.emblema
+  const atual = proprio ? 'proprio' : ORNAMENTOS[ab.ornamento] ? ab.ornamento : 'nenhum'
+  const campo = useRef<HTMLInputElement>(null)
+  const importar = async (arq: File | undefined) => {
+    if (!arq) return
+    try { aoMudar({ ...ab, ornamento: 'proprio', emblema: await lerEmblema(arq) }) }
+    catch { void avisar('Não consegui ler essa imagem. Use um arquivo PNG, JPG ou SVG.') }
+  }
   return (
-    <div className="emblemas" role="radiogroup" aria-label="Emblema sob o título do capítulo">
-      {[...Object.keys(ORNAMENTOS), 'nenhum'].map(k => (
-        <button key={k} type="button" role="radio" aria-checked={atual === k} className={atual === k ? 'ativo' : ''} onClick={() => aoEscolher(k)}>
-          <span className="desenho">{k === 'nenhum' ? '' : desenhoEmblema(k)}</span>
-          <small>{k === 'nenhum' ? 'Sem emblema' : ORNAMENTOS[k].nome}</small>
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="emblemas" role="radiogroup" aria-label="Emblema sob o título do capítulo">
+        {[...Object.keys(ORNAMENTOS), 'nenhum'].map(k => (
+          <button key={k} type="button" role="radio" aria-checked={atual === k} className={atual === k ? 'ativo' : ''} onClick={() => aoMudar({ ...ab, ornamento: k })}>
+            <span className="desenho">{k === 'nenhum' ? '' : svgEmblema(k)}</span>
+            <small>{k === 'nenhum' ? 'Sem emblema' : ORNAMENTOS[k].nome}</small>
+          </button>
+        ))}
+        {ab.emblema && (
+          <button type="button" role="radio" aria-checked={proprio} className={'meu' + (proprio ? ' ativo' : '')} onClick={() => aoMudar({ ...ab, ornamento: 'proprio' })}>
+            <span className="desenho"><img src={ab.emblema} alt="" /></span>
+            <small>Meu emblema</small>
+          </button>
+        )}
+      </div>
+      <p className="importar-emblema">
+        <button type="button" onClick={() => campo.current?.click()}>{ab.emblema ? 'Trocar a minha imagem…' : 'Importar o meu emblema…'}</button>
+        {ab.emblema && <button type="button" onClick={() => aoMudar({ ...ab, ornamento: proprio ? 'nenhum' : ab.ornamento, emblema: undefined })}>Remover a minha imagem</button>}
+        <small>PNG, JPG ou SVG. Aparece com até 3,2 cm de largura e 1,3 cm de altura; fundo transparente e desenho escuro ficam melhores no papel.</small>
+        <input ref={campo} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden onChange={e => { void importar(e.target.files?.[0]); e.target.value = '' }} />
+      </p>
+    </>
   )
 }
 
@@ -96,7 +136,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       </div>
       <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
       <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
-      <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => mudar({ abertura: { ...pg.abertura, ornamento: v } })} />
+      <EscolhaEmblema ab={pg.abertura} aoMudar={ab => mudar({ abertura: ab })} />
       <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
       <h4>Cabeçalho das páginas</h4>
       <label className="check"><input type="checkbox" checked={pg.cabecalho.ativo} onChange={e => mudarCab({ ativo: e.target.checked })} /> Mostrar um cabeçalho no alto das páginas</label>

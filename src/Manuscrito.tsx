@@ -10,7 +10,7 @@ import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
 import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, extensoes, LEITURA } from './formato'
-import { cabecaDe, chavePagina, CORPOS, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { cabecaDe, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
@@ -292,10 +292,10 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         <div className="cabeca-cap" style={{ height: cabecaDe(pg), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
           <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
-          <div className="ornamento">
+          <div className={'ornamento' + (emblemaProprio(pg) ? ' proprio' : '')}>
             {editavel
-              ? <button className={'trocar-emblema' + (ORNAMENTOS[pg.abertura.ornamento] ? '' : ' vazio')} onClick={aoEmblema} title="Trocar ou tirar o emblema dos capítulos" aria-label="Trocar ou tirar o emblema dos capítulos">{ORNAMENTOS[pg.abertura.ornamento] ? desenhoEmblema(pg.abertura.ornamento) : '+ emblema'}</button>
-              : ORNAMENTOS[pg.abertura.ornamento] && desenhoEmblema(pg.abertura.ornamento)}
+              ? <button className={'trocar-emblema' + (desenhoEmblema(pg) ? '' : ' vazio')} onClick={aoEmblema} title="Trocar ou tirar o emblema dos capítulos" aria-label="Trocar ou tirar o emblema dos capítulos">{desenhoEmblema(pg) ?? '+ emblema'}</button>
+              : desenhoEmblema(pg)}
           </div>
         </div>
       )}
@@ -752,8 +752,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       )}
       {emblema && (
         <Modal titulo="Emblema dos capítulos" onClose={() => setEmblema(false)}>
-          <p className="dica">O emblema aparece sob o título de todos os capítulos, na tela e no PDF. Escolha um desenho ou fique sem nenhum.</p>
-          <EscolhaEmblema valor={pg.abertura.ornamento} aoEscolher={v => editarLivro(livro.id, l => { const p = paginaDe(l); l.pagina = { ...p, abertura: { ...p.abertura, ornamento: v } } })} />
+          <p className="dica">O emblema aparece sob o título de todos os capítulos, na tela e no PDF. Escolha um desenho, importe o seu ou fique sem nenhum.</p>
+          <EscolhaEmblema ab={pg.abertura} aoMudar={ab => editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), abertura: ab } })} />
           <div className="rodape"><button className="primario" onClick={() => setEmblema(false)}>Pronto</button></div>
         </Modal>
       )}

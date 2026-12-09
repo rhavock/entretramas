@@ -223,6 +223,11 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
         d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: preto, borderWidth: 0 })
       }
       for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2) }
+      for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
+        try { await im.decode() } catch { /* desenha com o tamanho que tiver */ }
+        const r = im.getBoundingClientRect(), fig = r.width ? await imagem(im.src) : null
+        if (fig) { const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy)); d.p.drawImage(fig, { x: d.x, y: d.y, width: r.width * PT, height: r.height * PT }) }
+      }
       for (const hr of raiz.querySelectorAll('hr:not([data-quebra])')) {
         const r = hr.getBoundingClientRect()
         if (ORNAMENTOS[pg.abertura.separador]) { ornamento(pg.abertura.separador, { left: (r.left + r.right) / 2 - ORN_W / 2, top: (r.top + r.bottom) / 2 - ORN_H / 2, width: ORN_W }, (r.top + r.bottom) / 2); continue }

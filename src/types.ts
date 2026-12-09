@@ -101,6 +101,8 @@ export interface Pagina {
     numero: boolean
     /** ornamento sob o título */
     ornamento: string
+    /** emblema importado pelo autor (imagem PNG guardada no próprio livro); vale quando `ornamento` é 'proprio' */
+    emblema?: string
     /** separador de cena: 'asteriscos' ou um ornamento */
     separador: string
   }

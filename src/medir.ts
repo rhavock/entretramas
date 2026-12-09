@@ -1,7 +1,7 @@
 // Cópia estática do capítulo, fora da tela, com a mesma folha e os mesmos estilos do editor.
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import type { Capitulo, Livro, Pagina, Peca } from './types'
-import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
+import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
 import { paginar, type Margem } from './paginar'
 
 // ---------- peças prontas do livro ----------
@@ -120,7 +120,8 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
     t.textContent = cap.titulo
     const o = document.createElement('div')
     o.className = 'ornamento'
-    if (ORNAMENTOS[pg.abertura.ornamento]) o.append(ornamentoSvg(pg.abertura.ornamento))
+    if (emblemaProprio(pg)) { o.className = 'ornamento proprio'; const im = document.createElement('img'); im.src = emblemaProprio(pg); im.alt = ''; im.dataset.emblema = '1'; o.append(im) }
+    else if (ORNAMENTOS[pg.abertura.ornamento]) o.append(ornamentoSvg(pg.abertura.ornamento))
     cabeca.append(t, o)
     folha.append(cabeca)
   }

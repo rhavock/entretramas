@@ -616,3 +616,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .texto .busca-achado { background: rgba(214, 178, 76, .45); border-radius: 2px; }
 .texto .busca-achado.atual { background: #e08a2c; color: #fff; }
 .foco .barra-busca { color: #9c8c78; } .foco .barra-busca button { color: #c9bba3; border-color: #4a3d33; }
+
+/* emblema importado pelo autor */
+.cabeca-cap .ornamento.proprio { height: 50px; } .cabeca-cap .ornamento.proprio .trocar-emblema { height: 50px; }
+.cabeca-cap .ornamento img { max-width: 120px; max-height: 48px; vertical-align: top; }
+.emblemas button.meu, .emblemas button.meu.ativo { background: var(--papel); color: var(--tinta); } .emblemas button.meu .desenho { height: 48px; } .emblemas .desenho img { max-width: 120px; max-height: 48px; }
+.importar-emblema { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; } .importar-emblema small { flex-basis: 100%; color: var(--suave); font-size: 11px; }

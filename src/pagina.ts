@@ -22,10 +22,14 @@ export const ORNAMENTOS: Record<string, { nome: string; d: string }> = {
   brilho: { nome: 'Brilho', d: 'M24 7.5H50V8.5H24Z M70 7.5H96V8.5H70Z M60 1L62 6L67 8L62 10L60 15L58 10L53 8L58 6Z' },
 }
 export const ORN_W = 120, ORN_H = 16
+/** altura máxima do emblema importado pelo autor (a largura máxima é a dos demais, ORN_W) */
+export const EMB_H = 48
+/** A imagem do emblema do autor, quando é ela que está escolhida; senão, vazio. */
+export const emblemaProprio = (pg: Pagina) => (pg.abertura.ornamento === 'proprio' && pg.abertura.emblema ? pg.abertura.emblema : '')
 const ornUrl = (id: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}"><path d="${ORNAMENTOS[id].d}"/></svg>`)}")`
 
 /** Altura reservada à abertura do capítulo, em px: muda com a posição do título e com a linha "Capítulo N". */
-export const cabecaDe = (pg: Pagina) => CABECA + (pg.abertura.numero ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
+export const cabecaDe = (pg: Pagina) => CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
 /** "CAPÍTULO 3" com as letras separadas por espaços finos: assim o espaçamento sai igual na tela e no PDF, que desenha palavra por palavra. */
 export const rotuloCap = (n: number) => [...'CAPÍTULO'].join(' ') + '  ' + [...String(n || 1)].join(' ')
 /** Número do capítulo, contando só os capítulos de verdade (páginas avulsas ficam de fora). */
