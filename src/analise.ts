@@ -229,5 +229,13 @@ export function revisar(html: string): Alerta[] {
     for (const frase of par.split(/(?<=[.!?…])\s+/))
       if (frase.split(/\s+/).length > 45) out.push({ tipo: 'Frase muito longa', texto: `${frase.split(/\s+/).length} palavras`, trecho: frase.slice(0, 120) + '…' })
   }
+  // parágrafo partido no meio: o de cima acaba sem pontuação e o de baixo continua em minúscula (um Enter que caiu dentro da frase ou da palavra)
+  const ps = [...new DOMParser().parseFromString(html, 'text/html').body.children]
+  for (let i = 1; i < ps.length; i++) {
+    if (ps[i - 1].tagName !== 'P' || ps[i].tagName !== 'P') continue
+    const cima = (ps[i - 1].textContent ?? '').trimEnd(), baixo = (ps[i].textContent ?? '').trimStart()
+    if (/[\p{L}\p{N},]$/u.test(cima) && /^\p{Ll}/u.test(baixo))
+      out.push({ tipo: 'Parágrafo partido no meio', texto: 'o de cima termina sem pontuação e o de baixo continua em minúscula; se for a mesma frase, junte os dois com Backspace', trecho: cima.slice(-50) + ' ⏎ ' + baixo.slice(0, 50) })
+  }
   return out
 }
