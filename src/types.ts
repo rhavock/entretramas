@@ -53,7 +53,7 @@ export interface Capitulo {
 export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'
 /** o que vai escrito no cabeçalho corrente de uma página */
 export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
-export type ModeloMiolo = 'romance' | 'contos' | 'naoficcao'
+export type ModeloMiolo = 'romance' | 'contos' | 'naoficcao' | 'edital'
 export type DestinoMiolo = 'impresso' | 'digital' | 'ambos'
 
 /** Uma diagramação guardada: só o layout. O texto do manuscrito não é copiado nem alterado. */

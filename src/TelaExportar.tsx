@@ -7,9 +7,9 @@ import { arquivoSeguro, baixar } from './ui'
 
 export default function Exportar({ livro, editavel }: { livro: Livro; editavel: boolean }) {
   const pg = paginaDe(livro)
-  const [sangria, setSangria] = useState(true)
+  const [sangria, setSangria] = useState(livro.diagrama?.modelo !== 'edital')
   const [grafica, setGrafica] = useState(false)
-  const [rosto, setRosto] = useState(true)
+  const [rosto, setRosto] = useState(livro.diagrama?.modelo !== 'edital')
   const [msg, setMsg] = useState('')
   const nome = arquivoSeguro(livro.titulo)
 

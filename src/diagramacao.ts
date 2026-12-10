@@ -1,7 +1,7 @@
 // Diagramação do miolo: modelos editoriais prontos, conferência antes de exportar e checagem do EPUB gerado.
 import JSZip from 'jszip'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
-import { completar, nomeFonte, paginaDe, PX_MM } from './pagina'
+import { completar, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
 import { montar, PECAS, type Medida } from './medir'
 import { EMBUTIDAS } from './pdf'
 
@@ -48,6 +48,19 @@ export const MODELOS: Record<ModeloMiolo, { nome: string; para: string; resumo: 
       num: { ativa: true, onde: 'rodape', alinha: 'fora', inicio: 1, contar: true, romanos: true },
     },
     pecas: ['rosto', 'sumario'],
+  },
+  edital: {
+    nome: 'Edital, concurso ou trabalho', para: 'Texto no formato pedido por editais, concursos literários e trabalhos acadêmicos',
+    resumo: 'A4, margens de 3 cm nas laterais e 2,5 cm em cima e embaixo, Times New Roman 12, entrelinha 1,5, recuo de 1,25 cm em todos os parágrafos, título na mesma fonte e tamanho do texto, sem emblema, sem cabeçalho e sem folha de rosto. Confira com o seu edital e ajuste o que for diferente no modo avançado.',
+    pagina: {
+      largura: 210, altura: 297, sup: 25, inf: 25, esq: 30, dir: 30, espelhadas: false,
+      fonte: 'Times New Roman', tamanho: 12, entre: 1.5 * ENTRE_WORD, recuo: 1.25, recuoTodos: true, tituloFonte: 'texto', tituloTamanho: 12,
+      antes: 0, depois: 0, capNova: true, impar: false, viuvas: false, hifenizar: false,
+      cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
+      abertura: { altura: 'alto', numero: false, capitular: 0, ornamento: 'nenhum' },
+      num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, contar: true, romanos: false },
+    },
+    pecas: [],
   },
 }
 

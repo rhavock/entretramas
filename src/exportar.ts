@@ -10,7 +10,7 @@ import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
 import { agrupar, comNotas, partesNota } from './notas'
-import { ENTRE_WORD, fonteTitulo, TITULO_PT } from './pagina'
+import { ENTRE_WORD, fonteTitulo } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
@@ -89,7 +89,12 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
     footnotes: rodape,
-    styles: { ...(fonteTitulo(pg) || pg.tituloTamanho ? { paragraphStyles: [{ id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || 'Cormorant Garamond', size: Math.round((pg.tituloTamanho ?? TITULO_PT) * 2), bold: true, color: '000000' } }] } : {}), default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
+    styles: { paragraphStyles: [
+      // títulos sempre em preto (o padrão do Word é azul); fonte e tamanho do título do capítulo são os escolhidos na página
+      { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round((pg.tituloTamanho ?? 16) * 2), bold: !!(fonteTitulo(pg) || pg.tituloTamanho) || undefined, color: '000000' } },
+      { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(13, (pg.tituloTamanho ?? 13)) * 2), bold: true, color: '000000' } },
+      { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(12, (pg.tituloTamanho ?? 12)) * 2), bold: true, italics: true, color: '000000' } },
+    ], default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: [{
       properties: {
         // o Word só sabe esconder o número da primeira página da seção

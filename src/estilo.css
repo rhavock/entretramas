@@ -707,3 +707,5 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 
 /* título do capítulo com a fonte e o tamanho escolhidos na página */
 .cabeca-cap .titulo-cap { font-family: var(--pg-tit-fonte, var(--titulo)); font-size: var(--pg-tit-tam, 26px); } .cabeca-cap .rotulo-cap, .cabeca-cap .sub-cap { font-family: var(--pg-tit-fonte, var(--titulo)); } .cabeca-cap .sub-cap { font-size: var(--pg-sub-tam, 15px); }
+/* com o título ajustado pelo autor (editais, trabalhos), os subtítulos acompanham o corpo do texto */
+[style*="--pg-sub-tam"] .texto :is(h2, h3) { font-size: var(--pg-sub-tam); }

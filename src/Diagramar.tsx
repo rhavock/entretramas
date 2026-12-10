@@ -30,7 +30,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [pecas, setPecas] = useState<Peca[]>(MODELOS[modelo].pecas)
   const [msg, setMsg] = useState('')
   const [achados, setAchados] = useState<Achado[] | null>(null)
-  const [sangria, setSangria] = useState(true)
+  const [sangria, setSangria] = useState(livro.diagrama?.modelo !== 'edital')
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
@@ -48,7 +48,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chave, pg.capNova, tudo])
   useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino])
-  useEffect(() => { setPecas(MODELOS[modelo].pecas) }, [modelo])
+  useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital') }, [modelo])
 
   const total = medida?.total ?? 1
   const atual = Math.min(p, total)
@@ -96,7 +96,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
         editarLivro(livro.id, l => { const q = paginaDe(l); l.pagina = { ...q, num: { ...q.num, ocultas: antes } } })
         setP(m.caps[primeiro].pagina)
       }
-      setMsg(`Livro diagramado no modelo “${MODELOS[modelo].nome}”. Folheie a prévia ao lado; para ajustar qualquer detalhe, use o modo avançado.`)
+      const sobra = modelo === 'edital' && novo.capitulos.some(c => c.peca === 'rosto' || (c.avulsa && !c.peca))
+      setMsg(`Livro diagramado no modelo “${MODELOS[modelo].nome}”. Folheie a prévia ao lado; para ajustar qualquer detalhe, use o modo avançado.${modelo === 'edital' ? ' Para o envio, exporte sem sangria e sem o padrão para gráfica; no DOCX, desmarque a folha de rosto.' : ''}${sobra ? ' Atenção: o livro tem folha de rosto ou página avulsa; se o edital pede o texto sem capa nem identificação, exclua-a na lista de capítulos.' : ''}`)
     } catch (e) { setMsg('Não foi possível diagramar: ' + (e as Error).message) } finally { setOcupado('') }
   }
 
