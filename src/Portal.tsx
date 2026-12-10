@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
 import { Modal } from './ui'
-import { EXIGE_CONVITE, STRELLA } from './extracao'
+import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 const MAX_PALAVRAS = 1500
 const contar = (t: string) => t.split(/\s+/).filter(Boolean).length
@@ -26,7 +26,7 @@ const SELOS: { nome: string; como: string; tem(meus: Publicado[]): boolean }[] =
 
 /** O Portal de verdade: trechos, comentários e brilhos ficam no serviço e são vistos pelos convidados do teste fechado. */
 function useServico(ligado: boolean) {
-  const codigo = useApp(s => s.sub.convite?.codigo)
+  const codigo = useApp(s => s.sub.conta?.sessao ?? s.sub.convite?.codigo)
   const [visao, setVisao] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -34,7 +34,7 @@ function useServico(ligado: boolean) {
     if (!ligado || !codigo) return false
     if (rota !== 'ler') setOcupado(true)
     try {
-      const resp = await fetch(`${STRELLA}/portal/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Convite': codigo }, body: JSON.stringify(corpo) })
+      const resp = await fetch(`${STRELLA}/portal/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
       const j = await resp.json().catch(() => null)
       if (!resp.ok || !j?.trechos) { setErro(j?.erro || 'O Portal não respondeu agora. Tente de novo em instantes.'); if (resp.status === 404 || resp.status === 403) void pedir('ler'); return false }
       setVisao(j as Visao); setErro('')
@@ -58,7 +58,7 @@ function useServico(ligado: boolean) {
 // pelos outros convidados). Sem serviço (no computador de desenvolvimento), vale a prévia local: nada sai do navegador.
 export default function Portal() {
   const { livros, portal, setPortal, sub } = useApp()
-  const noAr = EXIGE_CONVITE && !!sub.convite
+  const noAr = EXIGE_CONVITE && !!(sub.conta || sub.convite)
   const servico = useServico(noAr)
   const [novo, setNovo] = useState(false)
   const [aberto, setAberto] = useState<string | null>(null)
@@ -99,7 +99,7 @@ export default function Portal() {
         <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo(true)}>Publicar um trecho</button></div>
       </div>
       {noAr
-        ? <p className="dica">Teste fechado: o que você publica aqui é visto por quem tem convite, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o manuscrito continua guardado neste navegador.</p>
+        ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o manuscrito continua guardado neste navegador.</p>
         : <div className="aviso"><strong>Prévia local.</strong> Este endereço não está ligado ao serviço do Portal: o que você publica aqui fica guardado só neste navegador e ninguém mais vê. Use para experimentar como funciona.</div>}
       {noAr && servico.erro && <div className="aviso erro" role="alert">{servico.erro} <button className="link" onClick={() => void servico.pedir('ler')}>Tentar de novo</button></div>}
       {!visao ? (!servico.erro && <p className="dica" role="status">Abrindo o Portal…</p>) : <>
@@ -194,7 +194,7 @@ function Publicar({ noAr, pedir, onClose }: { noAr: boolean; pedir: Pedido; onCl
         <label>Título da publicação<input value={titulo} onChange={e => setTitulo(e.target.value)} placeholder="Ex.: A noite do clarão" /></label>
         <label>Trecho<textarea rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escolha um capítulo para trazer o começo dele, ou cole aqui o trecho que quer compartilhar." /></label>
         <p className={'dica' + (n > MAX_PALAVRAS ? ' perigo' : '')}>{n.toLocaleString('pt-BR')} de até {MAX_PALAVRAS.toLocaleString('pt-BR')} palavras. O campo é uma cópia: editar aqui não altera o manuscrito.</p>
-        <div className="aviso">{noAr ? 'Ao publicar, este trecho (título, texto, nome do livro e do capítulo) é enviado ao serviço do Entretramas e fica visível para os convidados do teste fechado. Você pode retirá-lo quando quiser.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
+        <div className="aviso">{noAr ? 'Ao publicar, este trecho (título, texto, nome do livro e do capítulo) é enviado ao serviço do Entretramas e fica visível para quem tem conta no Entretramas. Você pode retirá-lo quando quiser.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
         {falhou && <div className="aviso erro" role="alert">Não foi possível publicar agora. O trecho continua aqui: tente de novo em instantes.</div>}
         <div className="rodape"><button type="button" onClick={onClose}>Cancelar</button><button className="primario" disabled={!texto.trim() || n > MAX_PALAVRAS || enviando}>{enviando ? 'Publicando…' : 'Publicar'}</button></div>
       </form>

@@ -7,7 +7,8 @@ import Conta from './Conta'
 import Portal from './Portal'
 import Ambiente from './Ambiente'
 import { Dialogos } from './ui'
-import Convite from './Convite'
+import Entrada from './Entrada'
+import { conferirSessao } from './sessao'
 import { EXIGE_CONVITE } from './extracao'
 import logo from './logo.png'
 
@@ -33,9 +34,10 @@ export default function App() {
     return () => window.removeEventListener('hashchange', mudou)
   }, [])
   useEffect(() => { iniciar() }, [iniciar])
+  useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
-  if (EXIGE_CONVITE && !sub.convite) return <Convite />
+  if (EXIGE_CONVITE && !sub.conta && !sub.convite) return <Entrada />
 
   const ac = acesso(sub)
   const cr = creditos(sub)

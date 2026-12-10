@@ -4,6 +4,7 @@ import { acesso, brl, COMPARATIVO, creditos, data, DIA, novaAssinatura, PLANOS, 
 import type { Ciclo, PlanoId } from './types'
 import { gravarChave, lerChave } from './imagens'
 import { Modal } from './ui'
+import { MinhaConta } from './MinhaConta'
 
 export default function Conta() {
   const { sub, setSub, livros, config, setConfig } = useApp()
@@ -32,9 +33,10 @@ export default function Conta() {
       <h1>Conta e planos</h1>
       <div className="aviso">Protótipo: a contratação é simulada. Nenhum pagamento é processado e nenhum dado de cobrança é pedido.</div>
 
+      <MinhaConta />
       <div className="bloco assinatura">
         <h3>Sua assinatura</h3>
-        {ac.tipo === 'convidado' && <><p><strong>Convidado do teste fechado{ac.nome && ` (${ac.nome})`}.</strong> Acesso completo, com os recursos do Premium, sem cobrança e sem prazo enquanto o teste durar. Os planos abaixo ainda não podem ser contratados: o pagamento entra depois do teste.</p><button className="link" onClick={() => setSub(s => { const { convite: _, ...resto } = s; return resto })}>Sair deste convite neste navegador</button></>}
+        {ac.tipo === 'convidado' && <><p><strong>Convidado do teste fechado{ac.nome && ` (${ac.nome})`}.</strong> Acesso completo, com os recursos do Premium, sem cobrança e sem prazo enquanto o teste durar. Os planos abaixo ainda não podem ser contratados: o pagamento entra depois do teste.</p>{!sub.conta && <button className="link" onClick={() => setSub(s => { const { convite: _, ...resto } = s; return resto })}>Sair deste convite neste navegador</button>}</>}
         {ac.tipo === 'teste' && <p><strong>Teste gratuito</strong> com recursos Premium até {data(ac.fim)} ({ac.dias} {ac.dias === 1 ? 'dia restante' : 'dias restantes'}). Sem cartão e sem cobrança automática.</p>}
         {ac.tipo === 'plano' && <p><strong>Plano {PLANOS[ac.plano].nome}</strong> ({ac.ciclo}), {brl(PLANOS[ac.plano][ac.ciclo])}. Vigente desde {data(sub.inicio)}. {ac.cancelado ? `Cancelado: acesso até ${data(ac.renovacao)}.` : `Próxima renovação em ${data(ac.renovacao)}.`}</p>}
         {ac.tipo === 'expirado' && <p><strong>Sem plano ativo.</strong> Seus livros e imagens estão preservados em modo leitura, com exportação em DOCX.</p>}

@@ -39,6 +39,7 @@ export type Acesso =
 const duracao = (c: Ciclo) => (c === 'anual' ? 365 : 30) * DIA
 
 export function acesso(a: Assinatura, agora = Date.now()): Acesso {
+  if (a.conta?.convidado) return { tipo: 'convidado', nome: a.conta.nome }
   if (a.convite) return { tipo: 'convidado', nome: a.convite.nome }
   if (a.plano && (a.canceladoFim === null || agora < a.canceladoFim)) {
     const d = duracao(a.ciclo)

@@ -1,0 +1,154 @@
+// Contas dos autores: cadastro com e-mail e senha, sessões e exclusão. A senha nunca é guardada: fica só o resultado
+// de PBKDF2-SHA256 com sal próprio de cada conta. A sessão é um código sorteado; no banco fica só o SHA-256 dele.
+// Cada conta tem um "dono": é a chave do que ela guarda no Portal e na nuvem. Quem se cadastra com um convite ainda
+// livre herda o rótulo do convite como dono (e, com ele, o que já tinha publicado ou guardado).
+import { Recusa, type Banco } from './portal'
+
+/** o máximo que a plataforma do serviço aceita para PBKDF2 */
+const VOLTAS = 100_000
+const SESSAO_DIAS = 90
+const SENHA_MIN = 8
+/** depois de tantas senhas erradas para o mesmo e-mail, a entrada fica suspensa por um tempo */
+const MAX_ERROS = 8
+const ESPERA = 15 * 60_000
+/** pedidos de IA por dia para contas sem convite */
+export const IA_POR_DIA = 40
+
+const hex = (b: ArrayBuffer | Uint8Array) => Array.from(b instanceof Uint8Array ? b : new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('')
+const deHex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], x => parseInt(x, 16))
+const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
+const sorteio = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)))
+
+async function derivar(senha: string, sal: string, voltas: number) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveBits'])
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: deHex(sal), iterations: voltas, hash: 'SHA-256' }, base, 256))
+}
+/** compara sem parar no primeiro caractere diferente */
+const iguais = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0 }
+
+interface Conta { id: string; email: string; nome: string; dono: string; sal: string; hash: string; voltas: number; criadoEm: number }
+export interface Quem { conta: string; dono: string; convidado: boolean }
+
+const emailDe = (v: unknown) => { const e = String(v ?? '').trim().toLowerCase(); return e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : '' }
+const senhaDe = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (s.length < SENHA_MIN) throw new Recusa(400, `A senha precisa de pelo menos ${SENHA_MIN} caracteres.`); if (s.length > 200) throw new Recusa(400, 'A senha é longa demais.'); return s }
+const convidado = (dono: string) => !dono.startsWith('conta:')
+const publico = (c: Conta) => ({ email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm })
+
+async function abrirSessao(db: Banco, conta: string) {
+  const sessao = sorteio(32), agora = Date.now()
+  await db.batch([
+    db.prepare('DELETE FROM sessoes WHERE expira < ?').bind(agora),
+    db.prepare('INSERT INTO sessoes (hash, conta, criadoEm, expira) VALUES (?, ?, ?, ?)').bind(await sha(sessao), conta, agora, agora + SESSAO_DIAS * 86_400_000),
+  ])
+  return sessao
+}
+
+/** De quem é esta sessão? Devolve null quando ela não existe ou venceu. */
+export async function quemE(db: Banco, sessao: string | null): Promise<Quem | null> {
+  if (!sessao || !/^[0-9a-f]{64}$/.test(sessao)) return null
+  const l = await db.prepare('SELECT c.id AS id, c.dono AS dono FROM sessoes s JOIN contas c ON c.id = s.conta WHERE s.hash = ? AND s.expira > ?').bind(await sha(sessao), Date.now()).first<{ id: string; dono: string }>()
+  return l ? { conta: l.id, dono: l.dono, convidado: convidado(l.dono) } : null
+}
+
+/** Conta um pedido de IA no dia de uma conta sem convite; recusa quando passa do limite. */
+export async function contarIA(db: Banco, dono: string) {
+  const dia = new Date().toISOString().slice(0, 10)
+  const l = await db.prepare('INSERT INTO uso (dono, dia, n) VALUES (?, ?, 1) ON CONFLICT(dono, dia) DO UPDATE SET n = n + 1 RETURNING n').bind(dono, dia).first<{ n: number }>()
+  if ((l?.n ?? 0) > IA_POR_DIA) throw new Recusa(429, `Você chegou ao limite de ${IA_POR_DIA} pedidos à Strella por dia. Amanhã ele se renova.`)
+}
+
+/**
+ * Trata um pedido de conta. `sessao` é o código enviado pelo navegador (se houver); `rotuloDe` confere um convite e
+ * devolve o rótulo dele.
+ */
+export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined) {
+  const agora = Date.now()
+
+  if (rota === 'criar') {
+    const email = emailDe(corpo.email), nome = String(corpo.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!email) throw new Recusa(400, 'Informe um e-mail válido.')
+    if (!nome) throw new Recusa(400, 'Informe o seu nome.')
+    const senha = senhaDe(corpo.senha)
+    if (await db.prepare('SELECT 1 AS x FROM contas WHERE email = ?').bind(email).first()) throw new Recusa(409, 'Já existe uma conta com este e-mail. Use "Entrar".')
+    const id = crypto.randomUUID()
+    // convite informado: a conta herda o rótulo dele, se nenhuma outra conta já o tiver
+    let dono = 'conta:' + id
+    if (String(corpo.convite ?? '').trim()) {
+      const rotulo = rotuloDe(corpo.convite)
+      if (rotulo === undefined) throw new Recusa(401, 'Este código de convite não foi reconhecido. Confira se digitou como recebeu, ou deixe o campo vazio.')
+      if (await db.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(rotulo).first()) throw new Recusa(409, 'Este convite já está ligado a outra conta. Deixe o campo vazio para criar a conta sem ele.')
+      dono = rotulo
+    }
+    const sal = sorteio(16)
+    await db.prepare('INSERT INTO contas (id, email, nome, dono, sal, hash, voltas, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, email, nome, dono, sal, await derivar(senha, sal, VOLTAS), VOLTAS, agora).run()
+    return { sessao: await abrirSessao(db, id), conta: publico({ id, email, nome, dono, sal: '', hash: '', voltas: VOLTAS, criadoEm: agora }) }
+  }
+
+  if (rota === 'entrar') {
+    const email = emailDe(corpo.email), senha = typeof corpo.senha === 'string' ? corpo.senha.slice(0, 200) : ''
+    const recusa = new Recusa(401, 'E-mail ou senha incorretos.')
+    if (!email || !senha) throw recusa
+    const t = await db.prepare('SELECT n, ate FROM tentativas WHERE chave = ?').bind(email).first<{ n: number; ate: number }>()
+    if (t && t.n >= MAX_ERROS && t.ate > agora) throw new Recusa(429, 'Muitas tentativas com este e-mail. Aguarde alguns minutos e tente de novo.')
+    const c = await db.prepare('SELECT id, email, nome, dono, sal, hash, voltas, criadoEm FROM contas WHERE email = ?').bind(email).first<Conta>()
+    // sem conta, o cálculo é feito do mesmo jeito, para a resposta levar o mesmo tempo
+    const certo = iguais(await derivar(senha, c?.sal ?? '00000000000000000000000000000000', c?.voltas ?? VOLTAS), c?.hash ?? '')
+    if (!c || !certo) {
+      await db.prepare('INSERT INTO tentativas (chave, n, ate) VALUES (?, 1, ?) ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN ate > ? THEN n + 1 ELSE 1 END, ate = ?').bind(email, agora + ESPERA, agora, agora + ESPERA).run()
+      throw recusa
+    }
+    await db.prepare('DELETE FROM tentativas WHERE chave = ?').bind(email).run()
+    return { sessao: await abrirSessao(db, c.id), conta: publico(c) }
+  }
+
+  // daqui em diante, só com sessão válida
+  const eu = await quemE(db, sessao)
+  if (!eu) throw new Recusa(401, 'Sua sessão terminou. Entre de novo com e-mail e senha.')
+  const minha = async () => (await db.prepare('SELECT id, email, nome, dono, sal, hash, voltas, criadoEm FROM contas WHERE id = ?').bind(eu.conta).first<Conta>())!
+  const confere = async (c: Conta, senha: unknown) => { if (typeof senha !== 'string' || !iguais(await derivar(senha.slice(0, 200), c.sal, c.voltas), c.hash)) throw new Recusa(403, 'A senha atual não confere.') }
+
+  if (rota === 'eu') return { conta: publico(await minha()) }
+
+  if (rota === 'sair') { await db.prepare('DELETE FROM sessoes WHERE hash = ?').bind(await sha(sessao!)).run(); return { ok: true } }
+
+  if (rota === 'nome') {
+    const nome = String(corpo.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!nome) throw new Recusa(400, 'Informe o seu nome.')
+    await db.prepare('UPDATE contas SET nome = ? WHERE id = ?').bind(nome, eu.conta).run()
+    return { conta: publico(await minha()) }
+  }
+
+  if (rota === 'senha') {
+    const c = await minha()
+    await confere(c, corpo.atual)
+    const nova = senhaDe(corpo.nova), sal = sorteio(16)
+    // a senha nova encerra as sessões dos outros aparelhos
+    await db.batch([
+      db.prepare('UPDATE contas SET sal = ?, hash = ?, voltas = ? WHERE id = ?').bind(sal, await derivar(nova, sal, VOLTAS), VOLTAS, c.id),
+      db.prepare('DELETE FROM sessoes WHERE conta = ? AND hash <> ?').bind(c.id, await sha(sessao!)),
+    ])
+    return { ok: true }
+  }
+
+  if (rota === 'excluir') {
+    const c = await minha()
+    await confere(c, corpo.senha)
+    // sai tudo o que a conta guardou no serviço: Portal, cópia na nuvem, sessões e a própria conta
+    await db.batch([
+      db.prepare('DELETE FROM comentarios WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(c.dono),
+      db.prepare('DELETE FROM brilhos WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(c.dono),
+      db.prepare('DELETE FROM trechos WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM comentarios WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM brilhos WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM perfis WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM nuvem_partes WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM nuvem_copias WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM uso WHERE dono = ?').bind(c.dono),
+      db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(c.id),
+      db.prepare('DELETE FROM contas WHERE id = ?').bind(c.id),
+    ])
+    return { ok: true }
+  }
+
+  throw new Recusa(404, 'Pedido desconhecido.')
+}

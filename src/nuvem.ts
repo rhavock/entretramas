@@ -1,12 +1,12 @@
 // Cópia da estante na nuvem. O ZIP do backup é cifrado aqui, no navegador, com uma chave derivada da senha do autor
 // (PBKDF2 + AES-GCM); só os bytes cifrados sobem. A senha não é guardada nem enviada: sem ela, a cópia não abre.
-import { STRELLA } from './extracao'
+import { identidade, STRELLA } from './extracao'
 import { useApp } from './store'
 
 export interface CopiaNuvem { partes: number; tamanho: number; livros: number; sal: string; iv: string; criadoEm: number }
 
-/** A nuvem existe para quem entrou com convite, no site ligado ao serviço. */
-export const nuvemLigada = () => !!STRELLA && !!useApp.getState().sub.convite
+/** A nuvem existe para quem entrou na conta (ou ainda usa só o convite), no site ligado ao serviço. */
+export const nuvemLigada = () => !!STRELLA && Object.keys(identidade()).length > 0
 
 const PARTE = 900_000
 const VOLTAS = 600_000
@@ -14,10 +14,9 @@ const b64 = (v: Uint8Array) => { let s = ''; for (let i = 0; i < v.length; i += 
 const deB64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 
 async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
-  const codigo = useApp.getState().sub.convite?.codigo
-  if (!STRELLA || !codigo) throw new Error('A cópia na nuvem é para quem entrou com convite.')
+  if (!nuvemLigada()) throw new Error('Entre na sua conta para usar a cópia na nuvem.')
   let resp: Response
-  try { resp = await fetch(`${STRELLA}/nuvem/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Convite': codigo }, body: JSON.stringify(corpo) }) }
+  try { resp = await fetch(`${STRELLA}/nuvem/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) }) }
   catch { throw new Error('Não foi possível falar com a nuvem. Verifique a internet e tente de novo.') }
   const j = await resp.json().catch(() => null)
   if (!resp.ok || !j) throw new Error(j?.erro || 'A nuvem não respondeu agora. Tente de novo em instantes.')

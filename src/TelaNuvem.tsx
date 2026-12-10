@@ -28,7 +28,7 @@ export function Nuvem({ livros, restaurar, onClose }: { livros: Livro[]; restaur
       const zip = await gerarBackupTotal(livros)
       const nova = await guardarNaNuvem(zip, senha, livros.length, f => setAndando({ rotulo: 'Enviando a cópia cifrada…', fracao: f }))
       setCopia(nova); setModo(null)
-      setMsg({ texto: 'Estante guardada na nuvem. Para abri-la em outro aparelho, entre com o mesmo convite e use a mesma senha.' })
+      setMsg({ texto: 'Estante guardada na nuvem. Para abri-la em outro aparelho, entre na mesma conta e use esta mesma senha da cópia.' })
     } catch (e) { setMsg({ texto: (e as Error).message, erro: true }) } finally { setAndando(null); setSenha(''); setDeNovo('') }
   }
   async function trazer() {

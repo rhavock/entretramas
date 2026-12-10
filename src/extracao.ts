@@ -21,6 +21,8 @@ export const strellaPronta = () => useApp.getState().config.strellaDesligada ? P
 
 /** Teste fechado: no site publicado, o app só abre para quem tem convite. No computador de desenvolvimento não há porteiro. */
 export const EXIGE_CONVITE = !!STRELLA && !import.meta.env.DEV
+/** Como o navegador se apresenta ao serviço: a sessão da conta ou, para quem ainda não criou conta, o convite. */
+export const identidade = (): Record<string, string> => { const s = useApp.getState().sub; return s.conta ? { 'X-Sessao': s.conta.sessao } : s.convite ? { 'X-Convite': s.convite.codigo } : {} }
 /** Confere um código de convite no serviço. Devolve o nome de quem recebeu o convite. */
 export async function conferirConvite(codigo: string): Promise<string> {
   let resp: Response
@@ -34,7 +36,7 @@ export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
   if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Conta e planos).')
   let resp: Response
   try {
-    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(useApp.getState().sub.convite ? { 'X-Convite': useApp.getState().sub.convite!.codigo } : {}) }, body: JSON.stringify(corpo) })
+    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
   } catch {
     throw new Error('Não foi possível falar com a Strella. Verifique a internet e tente de novo.')
   }

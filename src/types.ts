@@ -338,6 +338,8 @@ export interface Assinatura {
   editaveis: string[] | null
   /** teste fechado: convite conferido pelo serviço; dá acesso completo enquanto não há pagamento */
   convite?: { codigo: string; nome: string }
+  /** conta em que o autor entrou neste navegador; `sessao` é o código que o serviço confere a cada pedido */
+  conta?: { sessao: string; email: string; nome: string; convidado: boolean }
 }
 
 /** Portal do Escritor (prévia local): trechos publicados pelo autor, com comentários e brilhos. */

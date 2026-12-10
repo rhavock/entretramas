@@ -3,6 +3,7 @@
 import { tratar } from './gemini'
 import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
+import { conta, contarIA, quemE } from './conta'
 
 interface Env {
   GEMINI_API_KEY: string
@@ -19,7 +20,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const origem = req.headers.get('Origin') ?? ''
     const permitida = env.ORIGENS.split(',').map(s => s.trim()).includes(origem)
-    const cors = { 'Access-Control-Allow-Origin': permitida ? origem : 'null', 'Access-Control-Allow-Headers': 'Content-Type, X-Convite', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }
+    const cors = { 'Access-Control-Allow-Origin': permitida ? origem : 'null', 'Access-Control-Allow-Headers': 'Content-Type, X-Convite, X-Sessao', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
     if (!permitida) return new Response(null, { status: 403, headers: cors })
 
@@ -43,8 +44,21 @@ export default {
         const nome = nomeDe(corpo?.codigo)
         return nome === undefined ? json(401, { erro: 'Este código de convite não foi reconhecido. Confira se digitou como recebeu.' }) : json(200, { ok: true, nome })
       }
-      const eu = nomeDe(req.headers.get('X-Convite'))
-      if (eu === undefined) return json(401, { erro: 'Esta área é só para convidados do teste fechado. Entre de novo com o seu código de convite.' })
+      // contas: cadastro, entrada, sessão e exclusão
+      if (caminho.startsWith('/conta/')) {
+        if (!env.PORTAL) return json(503, { erro: 'As contas ainda não foram ligadas neste serviço.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O serviço de contas não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
+      // quem pede: a conta em que a pessoa entrou ou, para quem ainda não criou conta, o convite
+      const sessao = env.PORTAL ? await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null) : null
+      const eu = sessao?.dono ?? nomeDe(req.headers.get('X-Convite'))
+      if (eu === undefined) return json(401, { erro: 'Entre na sua conta para usar esta área.' })
+      // convite que já virou conta deixa de valer sozinho: o que é da conta só abre com e-mail e senha
+      if (!sessao && env.PORTAL && (await env.PORTAL.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(eu).first().catch(() => null)))
+        return json(401, { erro: 'Este convite já está ligado a uma conta. Entre com o e-mail e a senha dela, em Conta e planos.' })
       if (naNuvem) {
         if (!env.PORTAL) return json(503, { erro: 'A nuvem ainda não foi ligada neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -59,8 +73,12 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O Portal não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      // a IA atende qualquer conta, mas quem não veio por convite tem um limite de pedidos por dia
+      if (sessao && !sessao.convidado && env.PORTAL) {
+        try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
+      }
     }
-    if (noPortal || naNuvem) return json(404, { erro: 'O Portal e a nuvem só funcionam com convites.' })
+    if (noPortal || naNuvem) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     return tratar(req, caminho, env.GEMINI_API_KEY, cors)
   },

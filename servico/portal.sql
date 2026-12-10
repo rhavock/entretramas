@@ -8,3 +8,9 @@ CREATE INDEX IF NOT EXISTS comentarios_trecho ON comentarios (trecho);
 -- Cópia da estante na nuvem: arquivo cifrado no navegador do autor, guardado em pedaços (uma cópia por convidado)
 CREATE TABLE IF NOT EXISTS nuvem_copias (dono TEXT PRIMARY KEY, envio TEXT NOT NULL, partes INTEGER NOT NULL, tamanho INTEGER NOT NULL, livros INTEGER NOT NULL, sal TEXT NOT NULL, iv TEXT NOT NULL, criadoEm INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS nuvem_partes (dono TEXT NOT NULL, envio TEXT NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (dono, envio, n));
+-- Contas dos autores (e-mail e senha), sessões, freio de tentativas de entrada e contagem diária de pedidos de IA
+CREATE TABLE IF NOT EXISTS contas (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, nome TEXT NOT NULL, dono TEXT NOT NULL UNIQUE, sal TEXT NOT NULL, hash TEXT NOT NULL, voltas INTEGER NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sessoes (hash TEXT PRIMARY KEY, conta TEXT NOT NULL, criadoEm INTEGER NOT NULL, expira INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS sessoes_conta ON sessoes (conta);
+CREATE TABLE IF NOT EXISTS tentativas (chave TEXT PRIMARY KEY, n INTEGER NOT NULL, ate INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS uso (dono TEXT NOT NULL, dia TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (dono, dia));

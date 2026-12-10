@@ -672,3 +672,6 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* índice remissivo: trecho marcado (só no editor) e linhas do índice */
 .texto [contenteditable="true"] span[data-indice] { border-bottom: 1.5px dotted var(--ouro); }
 .texto p[data-indice-linha] { text-indent: -1.4em; padding: .12em 0 .12em 1.4em; text-align: left; hyphens: manual; -webkit-hyphens: manual; }
+
+/* entrar e criar conta */
+.entrada { max-width: 520px; } .entrada .bloco > .dica { margin-top: 14px; }
