@@ -10,6 +10,7 @@ import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
 import { agrupar, comNotas, partesNota } from './notas'
+import { ENTRE_WORD } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
@@ -66,7 +67,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   ]
   livro.capitulos.forEach((cap, k) => {
     const novaPagina = filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
-    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: 360 } }))
+    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: 360 } })] : []))
     else if (novaPagina) filhos.push(new Paragraph({ children: [new PageBreak()] }))
     for (const b of blocos(cap.html)) {
       if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
@@ -77,7 +78,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
         heading: b.tipo === 'h2' ? HeadingLevel.HEADING_2 : b.tipo === 'h3' ? HeadingLevel.HEADING_3 : undefined,
         alignment: ALINHA[b.alinha ?? (titulo ? 'center' : b.ep ? 'right' : b.vs ? 'left' : 'justify')],
         indent: titulo ? undefined : b.vs && b.recuo === null ? { left: Math.round(util * b.esq / 100) + 567, hanging: 567 } : { firstLine: Math.round((b.recuo ?? (centro || b.ep ? 0 : pg.recuo)) * 567), left: b.esq || b.ep ? Math.round(util * (b.esq || 35) / 100) : undefined },
-        spacing: { before: b.antes !== null ? Math.round(b.antes * 20) : undefined, after: b.depois !== null ? Math.round(b.depois * 20) : undefined, ...(b.entre !== null ? { line: Math.round(b.entre / 1.15 * 240), lineRule: LineRuleType.AUTO } : {}) },
+        spacing: { before: b.antes !== null ? Math.round(b.antes * 20) : undefined, after: b.depois !== null ? Math.round(b.depois * 20) : undefined, ...(b.entre !== null ? { line: Math.round(b.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO } : {}) },
         children: corridas(b),
       }))
     }
@@ -88,7 +89,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
     footnotes: rodape,
-    styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / 1.15 * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
+    styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: [{
       properties: {
         // o Word só sabe esconder o número da primeira página da seção
@@ -139,7 +140,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
       : c.peca === 'sumario'
       ? '<h2>Sumário</h2>' + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
       : [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
-    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1>${xml(c.titulo)}</h1>`) + corpo))
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${c.sub?.trim() ? ' class="com-sub"' : ''}>${xml(c.titulo)}</h1>${c.sub?.trim() ? `<p class="sub-cap">${xml(c.sub.trim())}</p>` : ''}`) + corpo))
   })
   // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
   const capa = livro.capa ? await capaJpeg(livro).catch(() => null) : null
@@ -147,7 +148,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
     zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
   }
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
+  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h1.com-sub{margin-bottom:.4em}p.sub-cap{text-align:center;text-indent:0;font-style:italic;margin:0 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => (noSumario(c) || !livro.capitulos.some(noSumario) ? `<li><a href="cap${i + 1}.xhtml">${xml(tituloNoSumario(c))}</a></li>` : '')).join('')}</ol></nav>`))
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">

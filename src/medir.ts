@@ -138,7 +138,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   if (!cap.avulsa) {
     const cabeca = document.createElement('div')
     cabeca.className = 'cabeca-cap'
-    cabeca.style.height = cabecaDe(pg) + 'px'
+    cabeca.style.height = cabecaDe(pg, cap) + 'px'
     cabeca.style.paddingTop = cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) + 'px'
     if (pg.abertura.numero) { const r = document.createElement('div'); r.className = 'rotulo-cap'; r.textContent = rotuloCap(numero); cabeca.append(r) }
     const t = document.createElement('div')
@@ -148,7 +148,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
     o.className = 'ornamento'
     if (emblemaProprio(pg)) { o.className = 'ornamento proprio'; const im = document.createElement('img'); im.src = emblemaProprio(pg); im.alt = ''; im.dataset.emblema = '1'; o.append(im) }
     else if (ORNAMENTOS[pg.abertura.ornamento]) o.append(ornamentoSvg(pg.abertura.ornamento))
-    cabeca.append(t, o)
+    if (cap.sub?.trim()) { const s = document.createElement('div'); s.className = 'sub-cap'; s.textContent = cap.sub.trim(); cabeca.append(t, s, o) } else cabeca.append(t, o)
     folha.append(cabeca)
   }
   const texto = document.createElement('div')
@@ -201,8 +201,8 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
   const termos: { termo: string; pagina: number }[] = []
   for (const cap of livro.capitulos) {
     if (!vivo()) return null
-    const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg) + 90
-    const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg))
+    const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg, cap) + 90
+    const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg, cap))
     // o sumário é medido com as suas linhas de agora; os números não mudam a altura
     // o índice sai com as páginas dos termos marcados antes dele (o que vem depois ainda não tem página)
     const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.peca === 'indice' ? htmlIndice(termos, pg) : cap.html
@@ -254,7 +254,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     try {
       const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
       const r0 = raiz.getBoundingClientRect().top - folha.getBoundingClientRect().top
-      const cabeca = cap.avulsa ? 0 : cabecaDe(pg)
+      const cabeca = cap.avulsa ? 0 : cabecaDe(pg, cap)
       const de = k === 0 ? -cabeca : tops[k], ate = k + 1 < tops.length ? tops[k + 1] : tops[k] + g.util
       const janela = document.createElement('div')
       janela.className = 'previa-janela'

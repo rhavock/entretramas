@@ -11,7 +11,7 @@ import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
-import { cabecaDe, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
@@ -251,11 +251,11 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           {parAberto && (
             <div>
               {campo('recuo', 'Recuo', pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
-              <label title="Espaçamento entre linhas">Entrelinha
+              <label title="Espaçamento entre linhas, com o mesmo número que o Word mostra no arquivo exportado">Entrelinha
           <select value={par.entre ?? ''} onChange={e => layout({ entre: numOuNulo(e.target.value) })}>
-            <option value="">{String(pg.entre).replace('.', ',')}</option>
-            {[1, 1.15, 1.3, 1.5, 1.75, 2].map(v => <option key={v} value={v}>{String(v).replace('.', ',')}</option>)}
-            {par.entre != null && ![1, 1.15, 1.3, 1.5, 1.75, 2].includes(par.entre) && <option value={par.entre}>{String(par.entre).replace('.', ',')}</option>}
+            <option value="">{String(entreNoWord(pg.entre)).replace('.', ',')}</option>
+            {[1, 1.15, 1.5, 1.7, 2].map(v => <option key={v} value={entreDoWord(v)}>{String(v).replace('.', ',')}</option>)}
+            {par.entre != null && ![1, 1.15, 1.5, 1.7, 2].map(entreDoWord).includes(par.entre) && <option value={par.entre}>{String(entreNoWord(par.entre)).replace('.', ',')}</option>}
           </select>
               </label>
               {campo('antes', 'Antes', pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
@@ -331,7 +331,9 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const geo = geoDe(pg)
   const [solta, setSolta] = useState(false) // o autor entrou no capítulo: a folha passa a ter só a altura do texto
   const primeira = med?.pagina ?? 1
-  const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg))
+  const [subAberta, setSubAberta] = useState(false)
+  const comSub = subAberta || !!cap.sub?.trim()
+  const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg, cap))
   const ctx = useRef<Contexto | null>(null)
   ctx.current = {
     geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, capitular: cap.avulsa ? 0 : pg.abertura.capitular,
@@ -348,9 +350,14 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
     <div className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
-        <div className="cabeca-cap" style={{ height: cabecaDe(pg), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
+        <div className="cabeca-cap" style={{ height: cabecaDe(pg) + (comSub ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
           <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+          {comSub
+            ? <input className="sub-cap" value={cap.sub ?? ''} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
+                onChange={e => editarLivro(livro.id, l => { const c = l.capitulos.find(c => c.id === cap.id)!; if (e.target.value) c.sub = e.target.value; else delete c.sub })}
+                onBlur={() => setSubAberta(false)} />
+            : editavel && <button className="mais-sub" onClick={() => setSubAberta(true)} title="Escrever uma linha abaixo do título: o autor do conto ou um subtítulo">+ linha abaixo do título</button>}
           <div className={'ornamento' + (emblemaProprio(pg) ? ' proprio' : '')}>
             {editavel
               ? <button className={'trocar-emblema' + (desenhoEmblema(pg) ? '' : ' vazio')} onClick={aoEmblema} title="Trocar ou tirar o emblema dos capítulos" aria-label="Trocar ou tirar o emblema dos capítulos">{desenhoEmblema(pg) ?? '+ emblema'}</button>
@@ -611,13 +618,21 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     pedidoB.current++; setBusca(null); setAtual(null)
     if (e && a) e.chain().setTextSelection(a).focus(undefined, { scrollIntoView: false }).run()
   }
-  const refBusca = useRef({ abrirBusca, aberta: !!busca })
-  refBusca.current = { abrirBusca, aberta: !!busca }
+  const refBusca = useRef({ abrirBusca, aberta: !!busca, capId: cap?.id })
+  refBusca.current = { abrirBusca, aberta: !!busca, capId: cap?.id }
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
       if (k === 'f' || k === 'h') { e.preventDefault(); refBusca.current.abrirBusca(k === 'h') }
+      // Ctrl+A fora de um campo: seleciona o texto do capítulo aberto, e não a tela inteira do app
+      if (k === 'a') {
+        const alvo = e.target as HTMLElement | null
+        if (alvo?.closest?.('input, textarea, select, .ProseMirror, [contenteditable="true"]')) return
+        const ed = refBusca.current.capId ? editores.current.get(refBusca.current.capId) : undefined
+        e.preventDefault()
+        if (ed && !ed.isDestroyed) ed.chain().focus(undefined, { scrollIntoView: false }).selectAll().run()
+      }
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
@@ -662,7 +677,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const alturaDe = (c: Capitulo, i: number) => {
     const m = medida?.caps[i]
     const n = m?.paginas ?? 1
-    const encaixe = m && !c.avulsa ? Math.max(0, m.inicio - cabecaDe(pg)) : 0 // o capítulo começou no meio de uma página
+    const encaixe = m && !c.avulsa ? Math.max(0, m.inicio - cabecaDe(pg, c)) : 0 // o capítulo começou no meio de uma página
     return alturas.current.get(c.id) ?? n * geo.H + (n - 1) * VAO - encaixe
   }
 

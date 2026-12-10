@@ -3,7 +3,7 @@
 import type { Livro, Pagina, TextoCabecalho } from './types'
 import { useApp } from './store'
 import { useRef } from 'react'
-import { EMB_H, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
+import { EMB_H, entreDoWord, entreNoWord, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
 import { avisar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
@@ -115,7 +115,9 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
           <select value={pg.fonte} onChange={e => mudar({ fonte: e.target.value })}>{fontes.map(f => <option key={f} value={f}>{f}</option>)}</select>
         </label>
         {num('Tamanho (pt)', 'tamanho', 0.5, 6, 30)}
-        {num('Entrelinha', 'entre', 0.05, 0.9, 3)}
+        <label title="Espaçamento entre linhas, com o mesmo número que o Word mostra no arquivo exportado">Entrelinha (como no Word)
+          <input type="number" step={0.05} min={0.8} max={2.6} value={entreNoWord(pg.entre)} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0.8 && v <= 2.6) mudar({ entre: entreDoWord(v) }) }} />
+        </label>
         {num('Recuo da 1ª linha (cm)', 'recuo', 0.25, 0, 5)}
         {num('Espaço antes (pt)', 'antes', 1, 0, 60)}
         {num('Espaço depois (pt)', 'depois', 1, 0, 60)}

@@ -5,7 +5,7 @@ import JSZip from 'jszip'
 import type { Livro } from './types'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
-import { nomeFonte, paginaDe } from './pagina'
+import { ENTRE_WORD, nomeFonte, paginaDe } from './pagina'
 import { partesNota } from './notas'
 import { assinaturaLivro, blocosDe, lerNotas, origemDe, W, type Original } from './docx'
 
@@ -123,7 +123,7 @@ function layout(pPr: Element, el: Element) {
     const sp = posto(pPr, 'spacing', ORDEM_P)
     if (antes !== null) por(sp, 'before', Math.round(antes * 20))
     if (depois !== null) por(sp, 'after', Math.round(depois * 20))
-    if (entre !== null) { por(sp, 'line', Math.round(entre / 1.15 * 240)); por(sp, 'lineRule', 'auto') }
+    if (entre !== null) { por(sp, 'line', Math.round(entre / ENTRE_WORD * 240)); por(sp, 'lineRule', 'auto') }
   }
 }
 
@@ -240,9 +240,10 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
       const igual = orig.titulos[c.o] === c.titulo
       if (livre(c.o)) { ate(c.o); saida.push(igual ? filhos[c.o] : refazer(c.o, c.titulo)) }
       else saida.push(refazer(c.o, c.titulo))
+      if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true }))
     } else if (!els.some(el => origemDe(el) != null)) {
       // capítulo ou página criados aqui (os que vieram do arquivo já trazem as suas quebras e títulos)
-      if (!c.avulsa) saida.push(novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true }))
+      if (!c.avulsa) { saida.push(novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true })); if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true })) }
       else if (saida.length) saida.push(QUEBRA)
     }
 

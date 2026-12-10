@@ -37,7 +37,7 @@ export interface Original {
 /** Assinatura do que a exportação DOCX leva em conta. */
 export function assinaturaLivro(l: Pick<Livro, 'capitulos' | 'pagina'>): string {
   const p = paginaDe(l as Livro)
-  return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
+  return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null, ...(c.sub?.trim() ? [c.sub.trim()] : [])]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
 }
 
 interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number; fonte?: string }

@@ -37,6 +37,8 @@ export interface Imagem {
 export interface Capitulo {
   id: string
   titulo: string
+  /** linha abaixo do título, na abertura do capítulo: o autor do conto, um subtítulo */
+  sub?: string
   html: string
   /** página avulsa (capa, dedicatória, epígrafe…): sem título de capítulo na folha nem nas exportações */
   avulsa?: boolean

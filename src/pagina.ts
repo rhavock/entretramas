@@ -33,7 +33,16 @@ export const emblemaProprio = (pg: Pagina) => (pg.abertura.ornamento === 'propri
 const ornUrl = (id: string) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}"><path d="${ORNAMENTOS[id].d}"/></svg>`)}")`
 
 /** Altura reservada à abertura do capítulo, em px: muda com a posição do título e com a linha "Capítulo N". */
-export const cabecaDe = (pg: Pagina) => CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
+/** altura da linha que pode ir abaixo do título do capítulo (o autor do conto, um subtítulo) */
+export const SUB_H = 26
+/**
+ * A entrelinha é guardada como múltiplo do corpo da letra (é o que a página usa). Na tela ela aparece como no Word,
+ * em que o espaçamento "1,0" já vale 1,15 do corpo: assim o número escolhido aqui é o mesmo que o Word mostra no arquivo exportado.
+ */
+export const ENTRE_WORD = 1.15
+export const entreNoWord = (v: number) => Math.round(v / ENTRE_WORD * 100) / 100
+export const entreDoWord = (v: number) => Math.round(v * ENTRE_WORD * 10000) / 10000
+export const cabecaDe = (pg: Pagina, cap?: { sub?: string }) => (cap?.sub?.trim() ? SUB_H : 0) + CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
 /** "CAPÍTULO 3" com as letras separadas por espaços finos: assim o espaçamento sai igual na tela e no PDF, que desenha palavra por palavra. */
 export const rotuloCap = (n: number) => [...'CAPÍTULO'].join(' ') + '  ' + [...String(n || 1)].join(' ')
 /** Número do capítulo, contando só os capítulos de verdade (páginas avulsas ficam de fora). */

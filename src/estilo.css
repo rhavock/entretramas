@@ -675,3 +675,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 
 /* entrar e criar conta */
 .entrada { max-width: 520px; } .entrada .bloco > .dica { margin-top: 14px; }
+
+/* linha abaixo do título do capítulo (autor do conto, subtítulo) */
+.cabeca-cap { position: relative; }
+.cabeca-cap .sub-cap { display: block; width: 100%; height: 26px; margin: 0; padding: 2px 0 0; border: 0; background: none; box-sizing: border-box; font: italic 400 15px/22px var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cabeca-cap .mais-sub { position: absolute; left: 50%; transform: translateX(-50%); margin-top: -4px; padding: 0 6px; border: 0; background: none; font: 11px var(--ui); color: var(--suave); opacity: 0; cursor: pointer; z-index: 1; }
+.cabeca-cap:hover .mais-sub, .cabeca-cap .mais-sub:focus-visible { opacity: 1; }
