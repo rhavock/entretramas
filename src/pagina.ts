@@ -142,6 +142,11 @@ export const TITULO_PT = 19.5
 export const NUM_PT = 9
 /** a fonte escolhida para o título do capítulo, ou vazio quando vale a fonte de títulos do Entretramas */
 export const fonteTitulo = (pg: Pagina) => (pg.tituloFonte === 'texto' ? pg.fonte : pg.tituloFonte || '')
+/** Estilo do título de um capítulo com formatação própria (na tela, na medição e, por ela, no PDF). */
+export function estiloTitulo(t?: { fonte?: string; tam?: number; b?: boolean; i?: boolean; alinha?: string }): Record<string, string> {
+  if (!t) return {}
+  return { ...(t.fonte ? { fontFamily: familia(t.fonte) } : {}), ...(t.tam ? { fontSize: t.tam + 'pt' } : {}), ...(t.b !== undefined ? { fontWeight: t.b ? '700' : '400' } : {}), ...(t.i !== undefined ? { fontStyle: t.i ? 'italic' : 'normal' } : {}), ...(t.alinha ? { textAlign: t.alinha } : {}) }
+}
 /** Variáveis CSS que a folha (na tela e na medição) usa para se desenhar. */
 export function estiloFolha(pg: Pagina): CSSProperties {
   const g = geoDe(pg)

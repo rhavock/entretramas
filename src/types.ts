@@ -37,6 +37,8 @@ export interface Imagem {
 export interface Capitulo {
   id: string
   titulo: string
+  /** formatação própria do título deste capítulo; o que faltar segue o título padrão da página */
+  tit?: { fonte?: string; tam?: number; b?: boolean; i?: boolean; alinha?: 'left' | 'center' | 'right' }
   /** linha abaixo do título, na abertura do capítulo: o autor do conto, um subtítulo */
   sub?: string
   html: string

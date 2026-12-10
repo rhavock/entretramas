@@ -712,3 +712,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* negrito do título e tamanho do número de página escolhidos na página */
 .cabeca-cap .titulo-cap { font-weight: var(--pg-tit-peso, 600); } .pg-num, .previa-margem { font-size: var(--pg-num-tam, 9pt); }
 .fontes-pdf { margin: .4em 0; } .fontes-pdf button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+/* formatação do título de cada capítulo: a barrinha aparece acima do título enquanto ele está em edição */
+.cabeca-cap.formatando { overflow: visible; }
+.barra-titulo { position: absolute; left: 50%; top: 0; transform: translate(-50%, -100%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 12px); gap: 3px; align-items: center; padding: 4px 6px; background: var(--papel); border: 1px solid var(--borda-forte); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.18); font: 12px var(--ui); }
+.barra-titulo button { padding: 2px 8px; font-size: 12px; border-color: transparent; color: var(--texto); } .barra-titulo button:hover { border-color: var(--borda-forte); } .barra-titulo button.ativo { background: var(--destaque, #7a4b12); color: #fbf4e4; }
+.barra-titulo select { width: auto; padding: 2px 4px; font-size: 12px; color: var(--texto); background: var(--papel); border: 1px solid var(--borda); border-radius: 3px; }
+.cabeca-cap .mais-sub { margin-top: 3px; }

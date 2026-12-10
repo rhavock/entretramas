@@ -80,7 +80,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const pg = paginaDe(livro), g = geoDe(pg)
   // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
   // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
-  const fora = [pg.fonte, fonteTitulo(pg)].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
+  const fora = [pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? '')].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
   let locais: { family: string; style: string; blob(): Promise<Blob> }[] = []
   if (fora.length && 'queryLocalFonts' in window) {
     try { locais = await (window as unknown as { queryLocalFonts(): Promise<typeof locais> }).queryLocalFonts() } catch { /* o autor não deixou: segue com a fonte padrão */ }

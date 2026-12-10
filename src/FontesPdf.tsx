@@ -13,7 +13,7 @@ const ARQUIVOS: Record<string, string> = {
 
 export function FontesPdf({ livro }: { livro: Livro }) {
   const pg = paginaDe(livro)
-  const fora = [...new Set([pg.fonte, fonteTitulo(pg)].filter(f => f && !EMBUTIDAS[f.toLowerCase()]))]
+  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? '')].filter(f => f && !EMBUTIDAS[f.toLowerCase()]))]
   const [tem, setTem] = useState<Record<string, Variante[]>>({})
   const [msg, setMsg] = useState('')
   const campo = useRef<HTMLInputElement>(null), alvo = useRef('')

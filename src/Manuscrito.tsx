@@ -11,7 +11,7 @@ import { palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
-import { cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { Paginacao, repaginar, type Contexto } from './paginar'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
@@ -332,6 +332,15 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const [solta, setSolta] = useState(false) // o autor entrou no capítulo: a folha passa a ter só a altura do texto
   const primeira = med?.pagina ?? 1
   const [subAberta, setSubAberta] = useState(false)
+  const [fmtTit, setFmtTit] = useState(false)
+  /** muda a formatação do título deste capítulo; sem nenhum valor, volta a seguir a página */
+  const formatarTitulo = (p: NonNullable<Capitulo['tit']> | null) => editarLivro(livro.id, l => {
+    const c = l.capitulos.find(c => c.id === cap.id)!
+    const t = p ? { ...c.tit, ...p } : {}
+    for (const k of Object.keys(t) as (keyof typeof t)[]) if (t[k] === undefined || t[k] === '') delete t[k]
+    if (Object.keys(t).length) c.tit = t; else delete c.tit
+  })
+  const tit = cap.tit ?? {}, negritoTit = tit.b ?? pg.tituloNegrito !== false, alinhaTit = tit.alinha ?? 'center'
   const comSub = subAberta || !!cap.sub?.trim()
   const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg, cap))
   const ctx = useRef<Contexto | null>(null)
@@ -350,9 +359,26 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
     <div className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
-        <div className="cabeca-cap" style={{ height: cabecaDe(pg) + (comSub ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
+        <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ height: cabecaDe(pg) + (comSub ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {pg.abertura.numero && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
-          <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+          {fmtTit && editavel && (
+            <div className="barra-titulo" role="toolbar" aria-label="Formatação do título do capítulo" onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'SELECT') e.preventDefault() }}>
+              <select aria-label="Fonte do título" title="Fonte do título deste capítulo" value={tit.fonte ?? ''} onChange={e => formatarTitulo({ fonte: e.target.value || undefined })}>
+                <option value="">Fonte padrão ({fonteTitulo(pg) || 'Cormorant Garamond'})</option>
+                {FONTES.map(f => <option key={f} value={f}>{f}</option>)}
+              </select>
+              <select aria-label="Tamanho do título" title="Tamanho do título deste capítulo, em pontos" value={tit.tam ?? ''} onChange={e => formatarTitulo({ tam: e.target.value ? Number(e.target.value) : undefined })}>
+                <option value="">{String(pg.tituloTamanho ?? TITULO_PT).replace('.', ',')}</option>
+                {CORPOS.filter(c => c >= 8 && c <= 24).map(c => <option key={c} value={c}>{String(c).replace('.', ',')}</option>)}
+              </select>
+              <button className={negritoTit ? 'ativo' : ''} aria-pressed={negritoTit} aria-label="Negrito" title="Negrito" onClick={() => formatarTitulo({ b: !negritoTit })}><b>N</b></button>
+              <button className={tit.i ? 'ativo' : ''} aria-pressed={!!tit.i} aria-label="Itálico" title="Itálico" onClick={() => formatarTitulo({ i: tit.i ? undefined : true })}><i>I</i></button>
+              {(['left', 'center', 'right'] as const).map(a => <button key={a} className={alinhaTit === a ? 'ativo' : ''} aria-pressed={alinhaTit === a} title={a === 'left' ? 'Alinhar à esquerda' : a === 'center' ? 'Centralizar' : 'Alinhar à direita'} onClick={() => formatarTitulo({ alinha: a === 'center' ? undefined : a })}>{a === 'left' ? 'Esq.' : a === 'center' ? 'Centro' : 'Dir.'}</button>)}
+              <button title="Usa esta formatação no título de todos os capítulos do livro" onClick={() => editarLivro(livro.id, l => { for (const c of l.capitulos) if (!c.avulsa) { if (cap.tit) c.tit = { ...cap.tit }; else delete c.tit } })}>Aplicar a todos</button>
+              {cap.tit && <button title="Volta ao título padrão da página" onClick={() => formatarTitulo(null)}>Limpar</button>}
+            </div>
+          )}
+          <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" style={estiloTitulo(cap.tit)} onFocus={() => setFmtTit(true)} onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
           {comSub
             ? <input className="sub-cap" value={cap.sub ?? ''} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
                 onChange={e => editarLivro(livro.id, l => { const c = l.capitulos.find(c => c.id === cap.id)!; if (e.target.value) c.sub = e.target.value; else delete c.sub })}

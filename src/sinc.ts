@@ -86,7 +86,7 @@ function resumo(v: unknown) {
   return s.length.toString(36) + ':' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
 }
 const FORA = new Set(['id', 'capitulos', 'atualizadoEm'])
-const rCap = (c: Capitulo) => resumo([c.titulo, c.sub ?? '', c.html, !!c.avulsa, c.peca ?? '', c.o ?? null])
+const rCap = (c: Capitulo) => resumo([c.titulo, c.sub ?? '', c.html, !!c.avulsa, c.peca ?? '', c.o ?? null, ...(c.tit ? [c.tit] : [])])
 const rCampos = (l: Livro) => { const o: Record<string, string> = {}; for (const [k, v] of Object.entries(l)) if (!FORA.has(k) && v !== undefined) o[k] = resumo(v); return o }
 const baseDe = (l: Livro, rev: number): Base => ({ rev, em: l.atualizadoEm, caps: Object.fromEntries(l.capitulos.map(c => [c.id, rCap(c)])), ordem: l.capitulos.map(c => c.id), campos: rCampos(l) })
 const mesmaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])

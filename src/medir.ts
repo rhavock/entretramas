@@ -2,7 +2,7 @@
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
-import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap } from './pagina'
+import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { paginar, type Margem } from './paginar'
 
 // ---------- peças prontas do livro ----------
@@ -144,6 +144,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
     const t = document.createElement('div')
     t.className = 'titulo-cap'
     t.textContent = cap.titulo
+    Object.assign(t.style, estiloTitulo(cap.tit))
     const o = document.createElement('div')
     o.className = 'ornamento'
     if (emblemaProprio(pg)) { o.className = 'ornamento proprio'; const im = document.createElement('img'); im.src = emblemaProprio(pg); im.alt = ''; im.dataset.emblema = '1'; o.append(im) }

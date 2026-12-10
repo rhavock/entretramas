@@ -67,7 +67,8 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   ]
   livro.capitulos.forEach((cap, k) => {
     const novaPagina = filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
-    if (!cap.avulsa) filhos.push(new Paragraph({ text: cap.titulo, heading: HeadingLevel.HEADING_1, alignment: AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: 360 } })] : []))
+    const ft = cap.tit
+    if (!cap.avulsa) filhos.push(new Paragraph({ ...(ft ? { children: [new TextRun({ text: cap.titulo, font: ft.fonte, size: ft.tam ? Math.round(ft.tam * 2) : undefined, bold: ft.b, italics: ft.i })] } : { text: cap.titulo }), heading: HeadingLevel.HEADING_1, alignment: ft?.alinha === 'left' ? AlignmentType.LEFT : ft?.alinha === 'right' ? AlignmentType.RIGHT : AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: 360 } })] : []))
     else if (novaPagina) filhos.push(new Paragraph({ children: [new PageBreak()] }))
     for (const b of blocos(cap.html)) {
       if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
@@ -145,7 +146,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
       : c.peca === 'sumario'
       ? '<h2>Sumário</h2>' + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
       : [...d.body.childNodes].map(nd => ser.serializeToString(nd)).join('')
-    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${c.sub?.trim() ? ' class="com-sub"' : ''}>${xml(c.titulo)}</h1>${c.sub?.trim() ? `<p class="sub-cap">${xml(c.sub.trim())}</p>` : ''}`) + corpo))
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${c.sub?.trim() ? ' class="com-sub"' : ''}${c.tit ? ` style="${[c.tit.b !== undefined ? `font-weight:${c.tit.b ? 'bold' : 'normal'}` : '', c.tit.i ? 'font-style:italic' : '', c.tit.alinha ? `text-align:${c.tit.alinha}` : ''].filter(Boolean).join(';')}"` : ''}>${xml(c.titulo)}</h1>${c.sub?.trim() ? `<p class="sub-cap">${xml(c.sub.trim())}</p>` : ''}`) + corpo))
   })
   // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
   const capa = livro.capa && comCapa ? await capaJpeg(livro).catch(() => null) : null
