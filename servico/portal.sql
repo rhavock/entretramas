@@ -14,3 +14,8 @@ CREATE TABLE IF NOT EXISTS sessoes (hash TEXT PRIMARY KEY, conta TEXT NOT NULL, 
 CREATE INDEX IF NOT EXISTS sessoes_conta ON sessoes (conta);
 CREATE TABLE IF NOT EXISTS tentativas (chave TEXT PRIMARY KEY, n INTEGER NOT NULL, ate INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS uso (dono TEXT NOT NULL, dia TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (dono, dia));
+
+-- Sincronização entre aparelhos: a chave conferível, os livros (revisão atual) e os pedaços cifrados de cada um
+CREATE TABLE IF NOT EXISTS sinc_chaves (dono TEXT PRIMARY KEY, sal TEXT NOT NULL, iv TEXT NOT NULL, conferir TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sinc_livros (dono TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, envio TEXT NOT NULL, partes INTEGER NOT NULL, iv TEXT NOT NULL, apagado INTEGER NOT NULL DEFAULT 0, atualizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, id));
+CREATE TABLE IF NOT EXISTS sinc_partes (dono TEXT NOT NULL, livro TEXT NOT NULL, envio TEXT NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (dono, livro, envio, n));

@@ -46,6 +46,8 @@ export interface Capitulo {
   o?: number
   /** peça pronta do livro (folha de rosto, sumário, agradecimentos…): uma página avulsa com papel conhecido */
   peca?: Peca
+  /** quando o capítulo foi mexido pela última vez (a sincronização usa para saber qual versão é a mais recente) */
+  em?: number
 }
 
 export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'

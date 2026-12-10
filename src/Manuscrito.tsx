@@ -387,6 +387,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
+  const externo = useApp(s => s.externo)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   const [medida, setMedida] = useState<Medida | null>(null)
@@ -787,7 +788,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             )}
             {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
-              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev}
+              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>

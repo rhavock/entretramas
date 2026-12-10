@@ -9,6 +9,7 @@ import Ambiente from './Ambiente'
 import { Dialogos } from './ui'
 import Entrada from './Entrada'
 import { conferirSessao } from './sessao'
+import { retomarSinc } from './sinc'
 import { LinkPrivacidade } from './Privacidade'
 import { EXIGE_CONVITE } from './extracao'
 import logo from './logo.png'
@@ -36,6 +37,9 @@ export default function App() {
   }, [])
   useEffect(() => { iniciar() }, [iniciar])
   useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
+  // a sincronização é da conta: retoma quando a estante aberta é a dela
+  const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
+  useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
   if (EXIGE_CONVITE && !sub.conta && !sub.convite) return <Entrada />

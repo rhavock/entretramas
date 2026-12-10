@@ -700,3 +700,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 
 /* texto de privacidade */
 .privacidade h4 { margin: 16px 0 4px; } .privacidade p, .privacidade li { font-size: 13.5px; line-height: 1.55; } .privacidade ul { margin: 4px 0; padding-left: 20px; } .versao button.link { font-size: inherit; }
+
+/* sincronização entre aparelhos */
+.sinc { border-bottom: 1px solid var(--borda); margin-bottom: 14px; padding-bottom: 12px; } .sinc h4 { margin-top: 0; }
+.sinc-luz { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #3f8f5f; margin-right: 4px; } .sinc-luz.andando { background: var(--ouro); } .sinc-luz.erro { background: var(--perigo); }

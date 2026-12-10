@@ -21,6 +21,7 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
             <li><strong>Sessões:</strong> um código por aparelho em que você entrou, também embaralhado, válido por até 90 dias.</li>
             <li><strong>Portal do Escritor:</strong> o nome de autor, a apresentação, os trechos que você publicar, os comentários e os brilhos. Ficam visíveis para as outras pessoas com conta.</li>
             <li><strong>Cópia na nuvem:</strong> se você a usar, a estante sobe cifrada com a senha da cópia, que só você conhece. O serviço guarda os dados cifrados, a data, o tamanho e o número de livros; não consegue ler o conteúdo.</li>
+            <li><strong>Sincronização entre aparelhos:</strong> se você a ligar, cada livro sobe cifrado com a senha da sincronização, que só você conhece, sem os arquivos de imagem. O serviço guarda os dados cifrados e um número de revisão por livro; não consegue ler o conteúdo. A chave fica guardada no navegador de cada aparelho em que você ligou, até você desligar ou sair da conta.</li>
             <li><strong>Uso:</strong> a contagem diária de pedidos à Strella e, por alguns minutos, a contagem de senhas erradas para um e-mail, para conter abuso.</li>
           </ul>
 
@@ -32,8 +33,8 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
 
           <h4>O que você pode fazer</h4>
           <ul>
-            <li><strong>Excluir a conta</strong> em Conta e planos: apaga do serviço o cadastro, as sessões, o que você publicou no Portal e a cópia da nuvem. Não pode ser desfeito.</li>
-            <li><strong>Retirar</strong> um trecho do Portal ou <strong>apagar</strong> a cópia da nuvem a qualquer momento.</li>
+            <li><strong>Excluir a conta</strong> em Conta e planos: apaga do serviço o cadastro, as sessões, o que você publicou no Portal, a cópia da nuvem e o que a sincronização guardou. Não pode ser desfeito.</li>
+            <li><strong>Retirar</strong> um trecho do Portal ou <strong>apagar</strong> a cópia da nuvem ou <strong>desligar</strong> a sincronização, apagando o que ela guardou, a qualquer momento.</li>
             <li><strong>Levar seus livros:</strong> o backup da estante e as exportações em DOCX, PDF e EPUB estão sempre disponíveis.</li>
           </ul>
 

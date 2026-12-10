@@ -16,11 +16,15 @@ interface Estado {
   inspiracoes: Inspiracao[]
   /** e-mail da conta dona dos livros abertos agora neste navegador; vazio enquanto não são de nenhuma conta */
   donoLocal?: string
+  /** conta as vezes em que a sincronização trocou um texto por fora do editor, para ele reabrir */
+  externo: number
   salvoEm: number | null
   erro: string | null
   iniciar(): Promise<void>
   criarLivro(dados: Partial<Livro>): string
   inserirLivro(l: Livro): void
+  /** a sincronização troca um livro pelo resultado de juntá-lo com o da nuvem */
+  aplicarSinc(l: Livro, mudouTexto: boolean): void
   excluirLivro(id: string): void
   editarLivro(id: string, fn: (l: Livro) => void): void
   setSub(fn: (s: Assinatura) => Assinatura): void
@@ -31,6 +35,10 @@ interface Estado {
 
 const CORES = ['#16294a', '#1c6f73', '#7a2e3b', '#5b4a8a', '#8a5a1f', '#2f5d3a']
 let timer: ReturnType<typeof setTimeout> | undefined
+/** o último livro editado neste aparelho e quando: a sincronização não troca um texto que está sendo digitado */
+export const ultimaEdicao = { id: '', t: 0 }
+/** avisados quando o autor exclui um livro */
+export const aoExcluirLivro: ((id: string) => void)[] = []
 /** Dia do calendário local, aaaa-mm-dd. */
 export const diaDe = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** livros editados desde a última gravação: o diário de escrita deles é atualizado junto com ela */
@@ -63,6 +71,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false, skin: 'pergaminho', fundo: 'liso' },
   portal: { pseudonimo: '', bio: '', trechos: [] },
   inspiracoes: [],
+  externo: 0,
   salvoEm: null,
   erro: null,
   async iniciar() {
@@ -90,6 +99,10 @@ export const useApp = create<Estado>((setState, getState) => ({
     setState(s => ({ livros: [...s.livros, l] }))
     agendar()
   },
+  aplicarSinc(l, mudouTexto) {
+    setState(s => ({ livros: s.livros.map(x => (x.id === l.id ? l : x)), externo: s.externo + (mudouTexto ? 1 : 0) }))
+    agendar()
+  },
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     livro?.imagens.forEach(i => apagarImagem(i.id))
@@ -97,6 +110,7 @@ export const useApp = create<Estado>((setState, getState) => ({
     void apagarDocx(id)
     void apagarVersoes(id)
     setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
+    aoExcluirLivro.forEach(f => f(id))
     agendar()
   },
   editarLivro(id, fn) {
@@ -106,6 +120,9 @@ export const useApp = create<Estado>((setState, getState) => ({
         const copia = structuredClone(l)
         fn(copia)
         copia.atualizadoEm = Date.now()
+        ultimaEdicao.id = id; ultimaEdicao.t = copia.atualizadoEm
+        // cada capítulo mexido leva a hora da mudança
+        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
         for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
         const hoje = diaDe()
