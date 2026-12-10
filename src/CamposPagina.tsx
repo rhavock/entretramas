@@ -3,7 +3,7 @@
 import type { Livro, Pagina, TextoCabecalho } from './types'
 import { useApp } from './store'
 import { useRef } from 'react'
-import { EMB_H, entreDoWord, entreNoWord, TITULO_PT, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
+import { EMB_H, entreDoWord, entreNoWord, NUM_PT, TITULO_PT, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
 import { avisar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
@@ -137,6 +137,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
           <input type="number" step={0.5} min={8} max={24} value={pg.tituloTamanho ?? TITULO_PT} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 8 && v <= 24) mudar({ tituloTamanho: v === TITULO_PT ? undefined : v }) }} />
         </label>
       </div>
+      <label className="check"><input type="checkbox" checked={pg.tituloNegrito !== false} onChange={e => mudar({ tituloNegrito: e.target.checked ? undefined : false })} /> Título em negrito</label>
       <h4>Quebras de página</h4>
       <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
       <label className="check"><input type="checkbox" checked={pg.impar} disabled={!pg.capNova} onChange={e => mudar({ impar: e.target.checked })} /> Capítulos abrem sempre em página ímpar (à direita); quando preciso, a página anterior fica em branco</label>
@@ -186,6 +187,9 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
             </label>
             <label>Páginas iniciais {pg.num.romanos ? 'em romanos' : 'sem número'}
               <input type="number" min={0} max={50} value={pg.num.ocultas} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ ocultas: Math.round(v) }) }} />
+            </label>
+            <label>Tamanho do número (pt)
+              <input type="number" step={0.5} min={6} max={14} value={pg.num.tamanho ?? NUM_PT} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 6 && v <= 14) mudarNum({ tamanho: v === NUM_PT ? undefined : v }) }} />
             </label>
             <label>Começar a numeração em
               <input type="number" min={0} max={9999} value={pg.num.inicio} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ inicio: Math.round(v) }) }} />

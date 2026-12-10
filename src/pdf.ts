@@ -1,8 +1,9 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
+import { fonteGuardada } from './fontesLocais'
 import { PDFDocument, StandardFonts, grayscale, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { fonteTitulo, geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
+import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
 import { margemDe, medirLivro, montar, naPagina } from './medir'
 
@@ -70,7 +71,7 @@ interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; 
 /** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
 export const avisoFontes = (fontes: string[], grafica: boolean) => !fontes.length ? '' : grafica
   ? `; fontes que não puderam ser embutidas saíram em Literata: ${fontes.join(', ')}`
-  : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} na fonte padrão equivalente do PDF (Times, Helvetica ou Courier). Para a fonte ir de verdade no arquivo, use o Chrome ou o Edge e permita o acesso às fontes quando o navegador perguntar; o DOCX leva sempre o nome exato da fonte`
+  : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} na fonte padrão equivalente do PDF (Times, Helvetica ou Courier). Para a fonte ir de verdade no arquivo, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
 /**
  * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
  * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
@@ -96,6 +97,9 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const corDe = (css: string): Color => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
 
   const local = async (fam: string, b: boolean, i: boolean): Promise<Uint8Array | null> => {
+    // primeiro, o arquivo que o autor apontou e ficou guardado neste aparelho
+    const guardada = await fonteGuardada(fam, b && i ? 'bi' : b ? 'b' : i ? 'i' : 'n').catch(() => null)
+    if (guardada) return guardada
     const doNome = locais.filter(f => f.family.toLowerCase() === fam.toLowerCase())
     const quer = (s: string) => /bold|negrito/i.test(s) === b && /italic|oblique|itálico/i.test(s) === i
     const achada = doNome.find(f => quer(f.style))
@@ -317,7 +321,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const x0 = off + mg.esq * MM, x1 = W - off - mg.dir * MM
     const alto = H - off - (g.sup * PT) / 2, baixo = off + (g.inf * PT) / 2
     if (m?.numero) {
-      const size = 9, larg = fnum.widthOfTextAtSize(m.numero, size)
+      const size = pg.num.tamanho ?? NUM_PT, larg = fnum.widthOfTextAtSize(m.numero, size)
       const x = m.lado === 'esq' ? x0 : m.lado === 'dir' ? x1 - larg : (x0 + x1 - larg) / 2
       p.drawText(m.numero, { x, y: (pg.num.onde === 'rodape' ? baixo : alto) - size * 0.35, size, font: fnum, color: preto })
     }

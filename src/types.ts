@@ -90,6 +90,8 @@ export interface Pagina {
   tituloFonte?: string
   /** tamanho do título do capítulo, em pontos (sem valor, 19,5) */
   tituloTamanho?: number
+  /** false = título do capítulo sem negrito */
+  tituloNegrito?: boolean
   /** espaço antes e depois de cada parágrafo, em pontos */
   antes: number
   depois: number
@@ -133,6 +135,8 @@ export interface Pagina {
     contar: boolean
     /** as páginas iniciais levam algarismos romanos (i, ii, iii…) em vez de ficarem sem número */
     romanos: boolean
+    /** tamanho do número, em pontos (sem valor, 9) */
+    tamanho?: number
   }
 }
 

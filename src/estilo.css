@@ -709,3 +709,6 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .cabeca-cap .titulo-cap { font-family: var(--pg-tit-fonte, var(--titulo)); font-size: var(--pg-tit-tam, 26px); } .cabeca-cap .rotulo-cap, .cabeca-cap .sub-cap { font-family: var(--pg-tit-fonte, var(--titulo)); } .cabeca-cap .sub-cap { font-size: var(--pg-sub-tam, 15px); }
 /* com o título ajustado pelo autor (editais, trabalhos), os subtítulos acompanham o corpo do texto */
 [style*="--pg-sub-tam"] .texto :is(h2, h3) { font-size: var(--pg-sub-tam); }
+/* negrito do título e tamanho do número de página escolhidos na página */
+.cabeca-cap .titulo-cap { font-weight: var(--pg-tit-peso, 600); } .pg-num, .previa-margem { font-size: var(--pg-num-tam, 9pt); }
+.fontes-pdf { margin: .4em 0; } .fontes-pdf button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }

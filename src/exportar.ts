@@ -83,7 +83,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
       }))
     }
   })
-  const numero = () => new Paragraph({ alignment: pg.num.alinha === 'esq' ? AlignmentType.LEFT : pg.num.alinha === 'dir' ? AlignmentType.RIGHT : AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: 18 })] })
+  const numero = () => new Paragraph({ alignment: pg.num.alinha === 'esq' ? AlignmentType.LEFT : pg.num.alinha === 'dir' ? AlignmentType.RIGHT : AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: Math.round((pg.num.tamanho ?? 9) * 2) })] })
   const comNumero = pg.num.ativa
   const vazio = () => new Paragraph({})
   const documento = new Document({
@@ -91,7 +91,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     footnotes: rodape,
     styles: { paragraphStyles: [
       // títulos sempre em preto (o padrão do Word é azul); fonte e tamanho do título do capítulo são os escolhidos na página
-      { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round((pg.tituloTamanho ?? 16) * 2), bold: !!(fonteTitulo(pg) || pg.tituloTamanho) || undefined, color: '000000' } },
+      { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round((pg.tituloTamanho ?? 16) * 2), bold: pg.tituloNegrito === false ? false : !!(fonteTitulo(pg) || pg.tituloTamanho) || undefined, color: '000000' } },
       { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(13, (pg.tituloTamanho ?? 13)) * 2), bold: true, color: '000000' } },
       { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(12, (pg.tituloTamanho ?? 12)) * 2), bold: true, italics: true, color: '000000' } },
     ], default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
@@ -117,7 +117,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-export async function gerarEpub(livro: Livro): Promise<Blob> {
+export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
   zip.file('META-INF/container.xml', `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
@@ -148,7 +148,7 @@ export async function gerarEpub(livro: Livro): Promise<Blob> {
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (c.avulsa ? '' : `${comRotulo ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${c.sub?.trim() ? ' class="com-sub"' : ''}>${xml(c.titulo)}</h1>${c.sub?.trim() ? `<p class="sub-cap">${xml(c.sub.trim())}</p>` : ''}`) + corpo))
   })
   // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
-  const capa = livro.capa ? await capaJpeg(livro).catch(() => null) : null
+  const capa = livro.capa && comCapa ? await capaJpeg(livro).catch(() => null) : null
   if (capa) {
     zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
     zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))

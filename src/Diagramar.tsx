@@ -1,5 +1,6 @@
 // Diagramar livro: destino, modelo editorial, modo automático ou avançado, prévia página a página,
 // versões guardadas, conferência e exportação. Só o layout muda aqui: o texto do manuscrito fica como está.
+import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
 import { uid, useApp } from './store'
@@ -135,7 +136,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
         baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`)
         setMsg(`PDF do miolo gerado com ${r.paginas} páginas${!comCapa && temCapa(livro) ? ', sem a capa' : medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.`)
       } else {
-        const blob = await gerarEpub(livro)
+        const blob = await gerarEpub(comCapa ? livro : await semCapa(livro), comCapa)
         const erros = await validarEpub(blob)
         if (erros.length) { setMsg('O EPUB foi gerado, mas a checagem encontrou problemas e ele não foi baixado: ' + erros.slice(0, 4).join('; ') + '.'); return }
         baixar(blob, `${nome}.epub`)
@@ -215,6 +216,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               {achados.map((a, i) => <li key={i} className={a.nivel}><b>{a.nivel === 'erro' ? 'Erro' : a.nivel === 'aviso' ? 'Aviso' : 'Nota'}</b> {a.texto}</li>)}
             </ul>
           )}
+          {destino !== 'digital' && <FontesPdf livro={livro} />}
           {destino !== 'digital' && (
             <div className="diag-linha">
               <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar PDF do miolo</button>

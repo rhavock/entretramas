@@ -1,3 +1,4 @@
+import { FontesPdf } from './FontesPdf'
 import { semCapa, temCapa } from './diagramacao'
 import { useState } from 'react'
 import type { Livro } from './types'
@@ -31,13 +32,15 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
           <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
           <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
         </div>
+        <FontesPdf livro={livro} />
         <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar o layout, ver a prévia página a página e conferir o miolo antes de exportar, use o botão Diagramar livro de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
         <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(rosto ? livro : await semCapa(livro), sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${!rosto && temCapa(livro) ? ', sem a capa' : ''}${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">
         <h3>E-book (EPUB)</h3>
         <p className="dica">EPUB 3 com sumário, para leitores digitais e envio ao Kindle. O texto é fluido: a paginação fica por conta do aparelho de leitura.</p>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('EPUB', async () => baixar(await gerarEpub(livro), `${nome}.epub`))}>Gerar EPUB</button>
+        <label className="check" title="Desmarque para o e-book sair sem a imagem de capa e sem a folha de rosto. O livro guardado não muda."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Incluir a capa (imagem de capa e folha de rosto)</label>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('EPUB', async () => baixar(await gerarEpub(rosto ? livro : await semCapa(livro), rosto), `${nome}.epub`))}>Gerar EPUB</button>
       </section>
       <section className="bloco">
         <h3>Word (DOCX)</h3>

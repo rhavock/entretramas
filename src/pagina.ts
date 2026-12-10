@@ -138,6 +138,8 @@ export const LETRA_CAPITULAR = /^\p{L}/u
 
 /** tamanho do título do capítulo quando o autor não escolhe outro (26 px na tela) */
 export const TITULO_PT = 19.5
+/** tamanho do número de página quando o autor não escolhe outro */
+export const NUM_PT = 9
 /** a fonte escolhida para o título do capítulo, ou vazio quando vale a fonte de títulos do Entretramas */
 export const fonteTitulo = (pg: Pagina) => (pg.tituloFonte === 'texto' ? pg.fonte : pg.tituloFonte || '')
 /** Variáveis CSS que a folha (na tela e na medição) usa para se desenhar. */
@@ -147,6 +149,7 @@ export function estiloFolha(pg: Pagina): CSSProperties {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
     '--pg-recuo': pg.recuo + 'cm', '--pg-recuo1': pg.recuoTodos ? pg.recuo + 'cm' : '0cm', ...(fonteTitulo(pg) ? { '--pg-tit-fonte': familia(fonteTitulo(pg)) } : {}), ...(pg.tituloTamanho ? { '--pg-tit-tam': pg.tituloTamanho + 'pt' } : {}),
+    ...(pg.tituloNegrito === false ? { '--pg-tit-peso': '400' } : {}), ...(pg.num.tamanho ? { '--pg-num-tam': pg.num.tamanho + 'pt' } : {}),
     // com o título ajustado pelo autor (trabalhos, editais), a linha abaixo dele acompanha o corpo do texto
     ...(fonteTitulo(pg) || pg.tituloTamanho ? { '--pg-sub-tam': Math.min(pg.tamanho, 14) + 'pt' } : {}),
     '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
