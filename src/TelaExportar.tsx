@@ -1,3 +1,4 @@
+import { semCapa, temCapa } from './diagramacao'
 import { useState } from 'react'
 import type { Livro } from './types'
 import { gerarBackup, gerarDocx, gerarEpub } from './exportar'
@@ -26,11 +27,12 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
         <h3>Miolo em PDF para gráfica</h3>
         <div className="duas">
           <p>Página de {String(pg.largura).replace('.', ',')} × {String(pg.altura).replace('.', ',')} mm, fonte {pg.fonte} {String(pg.tamanho).replace('.', ',')} pt.</p>
+          <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Incluir a capa (folha de rosto)</label>
           <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
           <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
         </div>
         <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar o layout, ver a prévia página a página e conferir o miolo antes de exportar, use o botão Diagramar livro de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.` })}>Gerar PDF</button>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(rosto ? livro : await semCapa(livro), sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${!rosto && temCapa(livro) ? ', sem a capa' : ''}${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">
         <h3>E-book (EPUB)</h3>
@@ -40,8 +42,8 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
       <section className="bloco">
         <h3>Word (DOCX)</h3>
         <p className="dica">Sempre disponível, mesmo em modo leitura: o seu texto é seu.{livro.docx ? ` Este livro veio de “${livro.docx}”: sem edições, você recebe o arquivo original, idêntico; com edições, elas são aplicadas sobre ele e o restante fica como estava.` : ''}</p>
-        {!livro.docx && !livro.capitulos[0]?.avulsa && <label className="check" title="A primeira página do arquivo traz o título do livro e o nome do autor. Desmarque quando o edital ou a editora pedir o texto sem capa nem identificação."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Começar com a folha de rosto (título e autor)</label>}
-        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(livro, rosto); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
+        {!livro.docx && <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Incluir a capa (folha de rosto)</label>}
+        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(rosto || livro.docx ? livro : await semCapa(livro), rosto); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
       </section>
       <section className="bloco">
         <h3>Backup local</h3>

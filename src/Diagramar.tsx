@@ -5,7 +5,7 @@ import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } f
 import { uid, useApp } from './store'
 import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
-import { conferir, DESTINOS, MODELOS, paginaDoModelo, soltarRecuos, validarEpub, type Achado } from './diagramacao'
+import { conferir, DESTINOS, MODELOS, paginaDoModelo, semCapa, soltarRecuos, temCapa, validarEpub, type Achado } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
 import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { gerarEpub } from './exportar'
@@ -31,6 +31,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [msg, setMsg] = useState('')
   const [achados, setAchados] = useState<Achado[] | null>(null)
   const [sangria, setSangria] = useState(livro.diagrama?.modelo !== 'edital')
+  const [comCapa, setComCapa] = useState(livro.diagrama?.modelo !== 'edital')
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
@@ -48,7 +49,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chave, pg.capNova, tudo])
   useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino])
-  useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital') }, [modelo])
+  useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital'); setComCapa(modelo !== 'edital') }, [modelo])
 
   const total = medida?.total ?? 1
   const atual = Math.min(p, total)
@@ -130,9 +131,9 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     try {
       const nome = arquivoSeguro(livro.titulo)
       if (tipo === 'pdf') {
-        const r = await gerarPdf(livro, sangria, grafica)
+        const r = await gerarPdf(comCapa ? livro : await semCapa(livro), sangria, grafica)
         baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`)
-        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.`)
+        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${!comCapa && temCapa(livro) ? ', sem a capa' : medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.`)
       } else {
         const blob = await gerarEpub(livro)
         const erros = await validarEpub(blob)
@@ -217,6 +218,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
           {destino !== 'digital' && (
             <div className="diag-linha">
               <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar PDF do miolo</button>
+              <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={comCapa} onChange={e => setComCapa(e.target.checked)} /> Incluir a capa (folha de rosto)</label>
               <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
               <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
             </div>

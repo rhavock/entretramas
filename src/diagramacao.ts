@@ -2,7 +2,7 @@
 import JSZip from 'jszip'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
 import { completar, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
-import { montar, PECAS, type Medida } from './medir'
+import { medirLivro, montar, PECAS, type Medida } from './medir'
 import { EMBUTIDAS } from './pdf'
 
 export const DESTINOS: Record<DestinoMiolo, { nome: string; dica: string }> = {
@@ -221,4 +221,19 @@ export function soltarRecuos(html: string, recuoAntigo: number, tudo: boolean): 
   }
   if (tudo) for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-entre]')) tirar(el, 'entre', 'line-height')
   return mudou ? doc.body.innerHTML : html
+}
+
+/** A capa dentro do miolo: a folha de rosto pronta ou a página avulsa que o autor pôs no começo do livro. */
+const ehCapa = (l: Livro, i: number) => l.capitulos[i].peca === 'rosto' || (i === 0 && !!l.capitulos[i].avulsa && !l.capitulos[i].peca)
+export const temCapa = (l: Livro) => l.capitulos.some((_, i) => ehCapa(l, i))
+/**
+ * Uma cópia do livro sem a capa, só para exportar: o livro guardado não muda. A numeração é acertada para o texto
+ * continuar com os mesmos números (as páginas iniciais sem número diminuem junto).
+ */
+export async function semCapa(livro: Livro): Promise<Livro> {
+  if (!temCapa(livro)) return livro
+  const pg = paginaDe(livro), m = await medirLivro(livro).catch(() => null)
+  let fora = 0
+  livro.capitulos.forEach((_, i) => { if (ehCapa(livro, i)) fora += m?.caps[i]?.paginas ?? 1 })
+  return { ...livro, capitulos: livro.capitulos.filter((_, i) => !ehCapa(livro, i)), pagina: { ...pg, num: { ...pg.num, ocultas: Math.max(0, pg.num.ocultas - fora) } } }
 }
