@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import logo from './logo.png'
 import { criarConta, entrarNaConta, SENHA_MIN } from './sessao'
+import { LinkPrivacidade } from './Privacidade'
+import { Dialogos } from './ui'
 
 /** Formulário de entrar ou criar conta. `convite`, quando vem, é o que já está guardado neste navegador. */
 export function FormConta({ modo, convite, aoTerminar }: { modo: 'entrar' | 'criar'; convite?: string; aoTerminar?(): void }) {
@@ -36,7 +38,7 @@ export function FormConta({ modo, convite, aoTerminar }: { modo: 'entrar' | 'cri
       {criar && deNovo.length > 0 && senha !== deNovo && <p className="dica">As duas senhas ainda não são iguais.</p>}
       {criar && convite === undefined && <label>Código de convite (se você recebeu um)<input value={codigo} autoComplete="off" spellCheck={false} placeholder="opcional" onChange={e => setCodigo(e.target.value)} /></label>}
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
-      {criar && <p className="dica">Guarde bem a senha: ainda não há recuperação por e-mail. O serviço guarda o seu nome, o e-mail e a senha em forma embaralhada, que não pode ser lida. Seus livros continuam só neste aparelho.</p>}
+      {criar && <p className="dica">Guarde bem a senha: ainda não há recuperação por e-mail. O serviço guarda o seu nome, o e-mail e a senha em forma embaralhada, que não pode ser lida. Seus livros continuam só neste aparelho. <LinkPrivacidade>Privacidade</LinkPrivacidade></p>}
       <div className="rodape"><button className="primario" disabled={!pronto || ocupado}>{ocupado ? 'Um instante…' : criar ? 'Criar conta' : 'Entrar'}</button></div>
     </form>
   )
@@ -57,8 +59,10 @@ export default function Entrada() {
               ? <>Ainda não tem conta? <button type="button" className="link" onClick={() => setModo('criar')}>Criar conta</button></>
               : <>Já tem conta? <button type="button" className="link" onClick={() => setModo('entrar')}>Entrar</button></>}</p>
           </div>
+          <p className="dica"><LinkPrivacidade>Privacidade: o que o Entretramas guarda e onde</LinkPrivacidade></p>
         </section>
       </main>
+      <Dialogos />
     </div>
   )
 }

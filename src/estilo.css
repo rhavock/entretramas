@@ -697,3 +697,6 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* fora das cores originais, a logomarca veste a cor principal da oficina */
 [data-skin]:not([data-skin=pergaminho]) .topo .marca { background: var(--vinho); -webkit-mask: url(./logo.png) center / contain no-repeat; mask: url(./logo.png) center / contain no-repeat; }
 [data-skin]:not([data-skin=pergaminho]) .topo .marca img { opacity: 0; }
+
+/* texto de privacidade */
+.privacidade h4 { margin: 16px 0 4px; } .privacidade p, .privacidade li { font-size: 13.5px; line-height: 1.55; } .privacidade ul { margin: 4px 0; padding-left: 20px; } .versao button.link { font-size: inherit; }

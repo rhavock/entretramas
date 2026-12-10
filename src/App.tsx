@@ -9,6 +9,7 @@ import Ambiente from './Ambiente'
 import { Dialogos } from './ui'
 import Entrada from './Entrada'
 import { conferirSessao } from './sessao'
+import { LinkPrivacidade } from './Privacidade'
 import { EXIGE_CONVITE } from './extracao'
 import logo from './logo.png'
 
@@ -72,7 +73,7 @@ export default function App() {
       </main>
       <Dialogos />
       <footer className="versao" title="Versão do Entretramas que está aberta agora">
-        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`}
+        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkPrivacidade>Privacidade</LinkPrivacidade>
       </footer>
     </div>
   )

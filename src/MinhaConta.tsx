@@ -6,6 +6,7 @@ import { EXIGE_CONVITE } from './extracao'
 import { excluirConta, sairDaConta, SENHA_MIN, trocarSenha } from './sessao'
 import { FormConta } from './Entrada'
 import { confirmar, Modal } from './ui'
+import { LinkPrivacidade } from './Privacidade'
 
 export function MinhaConta() {
   const sub = useApp(s => s.sub)
@@ -21,7 +22,7 @@ export function MinhaConta() {
   const tentar = async (fn: () => Promise<unknown>, depois: () => void) => { setOcupado(true); setErro(''); try { await fn(); depois() } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) } }
 
   async function sair() {
-    if (await confirmar('Sair da conta neste navegador? Os livros continuam guardados aqui: quem entrar neste navegador com outra conta também vai vê-los. Se o aparelho não é seu, faça antes uma cópia e exclua os livros.', 'Sair', false)) await sairDaConta()
+    if (await confirmar('Sair da conta neste navegador? Os livros dela ficam guardados aqui e voltam quando você entrar de novo; quem entrar com outra conta não os vê na estante. Eles não são cifrados: se o aparelho não é seu, faça antes uma cópia e exclua os livros.', 'Sair', false)) await sairDaConta()
   }
 
   return (
@@ -36,6 +37,7 @@ export function MinhaConta() {
         <div className="acoes"><button className="primario" onClick={() => abrir('criar')}>Criar minha conta</button><button onClick={() => abrir('entrar')}>Já tenho conta: entrar</button></div>
       </>}
 
+      <p className="dica"><LinkPrivacidade>O que o Entretramas guarda sobre você</LinkPrivacidade></p>
       {janela === 'criar' && <Modal titulo="Criar minha conta" onClose={() => setJanela(null)}><FormConta modo="criar" convite={sub.convite?.codigo ?? ''} aoTerminar={() => setJanela(null)} /></Modal>}
       {janela === 'entrar' && <Modal titulo="Entrar na conta" onClose={() => setJanela(null)}><FormConta modo="entrar" aoTerminar={() => setJanela(null)} /></Modal>}
       {janela === 'senha' && (
@@ -53,7 +55,7 @@ export function MinhaConta() {
       {janela === 'excluir' && (
         <Modal titulo="Excluir a conta" onClose={() => setJanela(null)}>
           <form onSubmit={e => { e.preventDefault(); void tentar(() => excluirConta(atual), () => setJanela(null)) }}>
-            <p>Excluir a conta apaga do serviço o seu cadastro, o que você publicou no Portal e a cópia guardada na nuvem. <strong>Isso não pode ser desfeito.</strong> Os livros guardados neste navegador não são tocados.</p>
+            <p>Excluir a conta apaga do serviço o seu cadastro, o que você publicou no Portal e a cópia guardada na nuvem. <strong>Isso não pode ser desfeito.</strong> Os livros guardados neste navegador não são tocados: ficam na estante e passam para a próxima conta que entrar aqui.</p>
             <label>Confirme com a senha da conta<input type="password" autoFocus autoComplete="current-password" value={atual} onChange={e => setAtual(e.target.value)} /></label>
             {erro && <div className="aviso erro" role="alert">{erro}</div>}
             <div className="rodape"><button type="button" onClick={() => setJanela(null)}>Cancelar</button><button className="perigo" disabled={ocupado || !atual}>Excluir definitivamente</button></div>

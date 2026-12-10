@@ -14,6 +14,8 @@ interface Estado {
   config: Config
   portal: Portal
   inspiracoes: Inspiracao[]
+  /** e-mail da conta dona dos livros abertos agora neste navegador; vazio enquanto não são de nenhuma conta */
+  donoLocal?: string
   salvoEm: number | null
   erro: string | null
   iniciar(): Promise<void>
@@ -42,11 +44,11 @@ function agendar() {
       useApp.setState(s => ({ livros: s.livros.map(l => { const d = l.diario?.[hoje]; if (!sujos.has(l.id) || !d) return l; const n = palavrasLivro(l); return d[1] === n ? l : { ...l, diario: { ...l.diario, [hoje]: [d[0], n] as [number, number] } } }) }))
       sujos.clear()
     }
-    const { livros, sub, config, portal, inspiracoes, pronto } = useApp.getState()
+    const { livros, sub, config, portal, inspiracoes, pronto, donoLocal } = useApp.getState()
     // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
     if (!pronto) return
     try {
-      await set(CHAVE, { livros, sub, config, portal, inspiracoes })
+      await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal })
       useApp.setState({ salvoEm: Date.now(), erro: null })
     } catch (e) {
       useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
@@ -65,7 +67,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   erro: null,
   async iniciar() {
     const salvo = await get(CHAVE)
-    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], pronto: true })
+    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true })
     else {
       setState({ pronto: true })
       agendar()
@@ -131,6 +133,47 @@ export const useApp = create<Estado>((setState, getState) => ({
     agendar()
   },
 }))
+
+// ---------- Estante por conta ----------
+// Os livros abertos são os da conta que entrou. Ao sair, eles vão para uma gaveta própria da conta, neste mesmo
+// navegador, e voltam quando ela entra de novo; outra conta que entre aqui não os vê. Nada é apagado nessas trocas:
+// primeiro grava-se o destino, depois limpa-se a origem, e livros repetidos (mesmo id) são reconhecidos ao juntar.
+const GAVETA = 'entretramas:gaveta:'
+interface Gaveta { livros: Livro[]; portal: Portal; inspiracoes: Inspiracao[] }
+const PORTAL_VAZIO: Portal = { pseudonimo: '', bio: '', trechos: [] }
+const juntar = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter(x => !a.some(y => y.id === x.id))]
+const gravarJa = async () => { clearTimeout(timer); const { livros, sub, config, portal, inspiracoes, donoLocal } = useApp.getState(); await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal }) }
+
+/** A conta `email` entrou: traz os livros dela. Livros abertos que ainda não eram de nenhuma conta passam a ser dela. */
+export async function abrirEstanteDe(email: string) {
+  const s = useApp.getState()
+  if (!s.pronto || s.donoLocal === email) return
+  if (s.donoLocal) await fecharEstante()
+  const base = useApp.getState()
+  const g = await get<Gaveta>(GAVETA + email)
+  useApp.setState({
+    livros: juntar(base.livros, g?.livros),
+    inspiracoes: juntar(base.inspiracoes, g?.inspiracoes),
+    portal: g && !base.portal.trechos.length && !base.portal.pseudonimo ? g.portal : base.portal,
+    donoLocal: email,
+  })
+  await gravarJa()
+  if (g) await del(GAVETA + email)
+}
+/** A conta saiu: os livros abertos vão para a gaveta dela e a estante fica vazia para quem entrar depois. */
+export async function fecharEstante() {
+  const s = useApp.getState()
+  if (!s.pronto || !s.donoLocal) return
+  const ja = await get<Gaveta>(GAVETA + s.donoLocal)
+  await set(GAVETA + s.donoLocal, { livros: juntar(s.livros, ja?.livros), portal: s.portal, inspiracoes: juntar(s.inspiracoes, ja?.inspiracoes) } satisfies Gaveta)
+  useApp.setState({ livros: [], portal: PORTAL_VAZIO, inspiracoes: [], donoLocal: undefined })
+  await gravarJa()
+}
+/** A conta foi excluída: os livros continuam abertos neste navegador, sem dono, até outra conta entrar. */
+export async function soltarEstante() {
+  useApp.setState({ donoLocal: undefined })
+  await gravarJa()
+}
 
 // Imagens ficam em registros próprios do IndexedDB, fora do estado principal.
 const cache = new Map<string, string>()
