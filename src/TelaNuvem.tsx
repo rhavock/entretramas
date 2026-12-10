@@ -117,7 +117,7 @@ function Sincronizacao() {
         <p><span className={'sinc-luz' + (s.erro ? ' erro' : s.andando ? ' andando' : '')} aria-hidden="true" /> {s.erro ? 'Sem sincronizar agora' : s.andando ? 'Sincronizando…' : s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'Ligada neste aparelho'}</p>
         {s.erro && <div className="aviso erro">{s.erro}</div>}
         {s.avisos.map(a => <div key={a} className="aviso">{a}</div>)}
-        <p className="dica">Os livros desta conta se atualizam sozinhos nos aparelhos em que a sincronização está ligada. Há uma cópia só de cada livro: o que muda num aparelho chega aos outros, e o texto que for substituído fica no histórico de versões do capítulo. As imagens e o arquivo original do Word ainda não sincronizam: leve-os pela cópia da estante, abaixo.</p>
+        <p className="dica">Os livros desta conta se atualizam sozinhos nos aparelhos em que a sincronização está ligada. Há uma cópia só de cada livro: o que muda num aparelho chega aos outros, e o texto que for substituído fica no histórico de versões do capítulo. As imagens, a arte da capa e o arquivo original do Word vão junto.</p>
         <div className="rodape">
           <button className="link perigo" onClick={desligarTudo}>Desligar e apagar da nuvem</button>
           <button onClick={desligarAqui}>Desligar neste aparelho</button>

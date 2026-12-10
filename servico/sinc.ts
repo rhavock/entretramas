@@ -6,6 +6,10 @@ import { Recusa, type Banco } from './portal'
 const MAX_PARTE = 1_400_000 // cada pedaço cabe numa linha do D1 (2 MB por valor)
 const MAX_PARTES = 20 // ~28 MB cifrados por livro
 const MAX_LIVROS = 300
+/** imagens e DOCX originais: ~100 MB cifrados por conta */
+const MAX_ARQUIVOS = 100_000_000
+const MAX_N_ARQUIVOS = 3000
+const ARQ = (id: string) => 'arq:' + id // os pedaços dos arquivos ficam na mesma tabela dos livros, com outra chave
 const B64 = /^[A-Za-z0-9+/]+={0,2}$/
 const ID = /^[a-z0-9]{6,40}$/
 const inteiro = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : -1)
@@ -22,7 +26,8 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
       db.prepare('SELECT sal, iv, conferir FROM sinc_chaves WHERE dono = ?').bind(eu).first<{ sal: string; iv: string; conferir: string }>(),
       db.prepare('SELECT id, rev, partes, iv, apagado, atualizadoEm FROM sinc_livros WHERE dono = ?').bind(eu).all<Omit<Livro, 'envio'>>(),
     ])
-    return { chave, livros: livros.results.map(l => ({ ...l, apagado: !!l.apagado })) }
+    const arquivos = await db.prepare('SELECT id, livro, partes, iv FROM sinc_arquivos WHERE dono = ?').bind(eu).all<{ id: string; livro: string; partes: number; iv: string }>()
+    return { chave, livros: livros.results.map(l => ({ ...l, apagado: !!l.apagado })), arquivos: arquivos.results }
   }
 
   if (rota === 'estado') return estado()
@@ -86,7 +91,48 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
     await db.batch([
       db.prepare("UPDATE sinc_livros SET rev = rev + 1, apagado = 1, partes = 0, envio = '', atualizadoEm = ? WHERE dono = ? AND id = ?").bind(agora, eu, id),
       db.prepare('DELETE FROM sinc_partes WHERE dono = ? AND livro = ?').bind(eu, id),
+      db.prepare("DELETE FROM sinc_partes WHERE dono = ? AND livro IN (SELECT 'arq:' || id FROM sinc_arquivos WHERE dono = ? AND livro = ?)").bind(eu, eu, id),
+      db.prepare('DELETE FROM sinc_arquivos WHERE dono = ? AND livro = ?').bind(eu, id),
     ])
+    return { ok: true }
+  }
+
+  // ---- arquivos dos livros (imagens e o DOCX original): cifrados, guardados uma vez, nunca alterados ----
+  if (rota === 'arq-enviar') {
+    const id = String(corpo.id ?? ''), envio = String(corpo.envio ?? ''), n = inteiro(corpo.n), total = inteiro(corpo.total), dados = String(corpo.dados ?? '')
+    if (!ID.test(id) || !/^[a-z0-9]{8,40}$/.test(envio) || total < 1 || n < 0 || n >= total) throw new Recusa(400, 'Pedido de envio mal formado.')
+    if (total > MAX_PARTES) throw new Recusa(413, 'Este arquivo passa do tamanho que a sincronização aceita.')
+    if (!dados || dados.length > MAX_PARTE || !B64.test(dados)) throw new Recusa(400, 'Pedaço do envio mal formado.')
+    if (n === 0) {
+      const uso = await db.prepare('SELECT COALESCE(SUM(tamanho), 0) AS t, COUNT(*) AS n FROM sinc_arquivos WHERE dono = ?').bind(eu).first<{ t: number; n: number }>()
+      if ((uso?.t ?? 0) + total * MAX_PARTE * 0.6 > MAX_ARQUIVOS || (uso?.n ?? 0) >= MAX_N_ARQUIVOS) throw new Recusa(413, 'O espaço da sincronização para imagens acabou (cerca de 100 MB por conta). Os textos continuam sincronizando.')
+      const atual = await db.prepare('SELECT envio FROM sinc_arquivos WHERE dono = ? AND id = ?').bind(eu, id).first<{ envio: string }>()
+      await db.prepare('DELETE FROM sinc_partes WHERE dono = ? AND livro = ? AND envio <> ?').bind(eu, ARQ(id), atual?.envio ?? '').run()
+    }
+    await db.prepare('INSERT OR REPLACE INTO sinc_partes (dono, livro, envio, n, dados) VALUES (?, ?, ?, ?, ?)').bind(eu, ARQ(id), envio, n, dados).run()
+    return { ok: true }
+  }
+  if (rota === 'arq-concluir') {
+    const id = String(corpo.id ?? ''), livro = String(corpo.livro ?? ''), envio = String(corpo.envio ?? ''), total = inteiro(corpo.total), tamanho = inteiro(corpo.tamanho), iv = curto(corpo.iv, 64)
+    if (!ID.test(id) || !ID.test(livro) || !/^[a-z0-9]{8,40}$/.test(envio) || total < 1 || total > MAX_PARTES || tamanho < 1 || !iv) throw new Recusa(400, 'Pedido de conclusão mal formado.')
+    const tenho = await db.prepare('SELECT COUNT(*) AS n FROM sinc_partes WHERE dono = ? AND livro = ? AND envio = ?').bind(eu, ARQ(id), envio).first<{ n: number }>()
+    if ((tenho?.n ?? 0) !== total) throw new Recusa(409, 'O envio não chegou inteiro.')
+    // se outro aparelho já guardou este arquivo, vale o que chegou primeiro
+    const feito = await db.prepare('INSERT INTO sinc_arquivos (dono, id, livro, envio, partes, iv, tamanho, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(dono, id) DO NOTHING RETURNING id').bind(eu, id, livro, envio, total, iv, tamanho, agora).first()
+    if (!feito) await db.prepare('DELETE FROM sinc_partes WHERE dono = ? AND livro = ? AND envio = ?').bind(eu, ARQ(id), envio).run()
+    return { ok: true }
+  }
+  if (rota === 'arq-baixar') {
+    const id = String(corpo.id ?? ''), n = inteiro(corpo.n)
+    const a = ID.test(id) ? await db.prepare('SELECT envio, partes FROM sinc_arquivos WHERE dono = ? AND id = ?').bind(eu, id).first<{ envio: string; partes: number }>() : null
+    const p = a && n >= 0 && n < a.partes ? await db.prepare('SELECT dados FROM sinc_partes WHERE dono = ? AND livro = ? AND envio = ? AND n = ?').bind(eu, ARQ(id), a.envio, n).first<{ dados: string }>() : null
+    if (!p) throw new Recusa(404, 'Este arquivo não foi encontrado na sincronização.')
+    return { dados: p.dados }
+  }
+  // arquivos que nenhum livro usa mais
+  if (rota === 'arq-apagar') {
+    const ids = (Array.isArray(corpo.ids) ? corpo.ids : []).filter((x): x is string => typeof x === 'string' && ID.test(x)).slice(0, 40)
+    if (ids.length) await db.batch(ids.flatMap(id => [db.prepare('DELETE FROM sinc_partes WHERE dono = ? AND livro = ?').bind(eu, ARQ(id)), db.prepare('DELETE FROM sinc_arquivos WHERE dono = ? AND id = ?').bind(eu, id)]))
     return { ok: true }
   }
 
@@ -102,5 +148,6 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
 export const apagarSinc = (db: Banco, dono: string) => [
   db.prepare('DELETE FROM sinc_partes WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM sinc_livros WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM sinc_arquivos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM sinc_chaves WHERE dono = ?').bind(dono),
 ]

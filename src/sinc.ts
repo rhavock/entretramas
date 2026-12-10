@@ -5,18 +5,19 @@
 // Há uma cópia só de cada livro. Quando dois aparelhos mexeram no mesmo livro, as mudanças são juntadas: capítulo a
 // capítulo e campo a campo, fica o que mudou desde a última sincronização; se os dois mudaram o mesmo capítulo, fica o
 // mais recente e o outro texto vai para o histórico de versões. Nenhum texto é descartado sem ficar no histórico.
-import { del, get, set } from 'idb-keyval'
+import { del, get, keys, set } from 'idb-keyval'
 import { create } from 'zustand'
 import { identidade, STRELLA } from './extracao'
 import { guardarVersao } from './historico'
-import { aoExcluirLivro, ultimaEdicao, useApp } from './store'
+import { aoExcluirLivro, carregarDocx, carregarImagem, salvarDocx, salvarImagem, ultimaEdicao, useApp } from './store'
 import type { Capitulo, Livro } from './types'
 
 /** o que este aparelho sabe da última vez em que um livro ficou igual ao da nuvem */
 interface Base { rev: number; em: number; caps: Record<string, string>; ordem: string[]; campos: Record<string, string>; solto?: boolean }
 interface Guardado { chave?: CryptoKey; sal?: string; livros: Record<string, Base>; apagar: string[] }
 interface Remoto { id: string; rev: number; partes: number; iv: string; apagado: boolean }
-interface EstadoRemoto { chave: { sal: string; iv: string; conferir: string } | null; livros: Remoto[] }
+interface ArqRemoto { id: string; livro: string; partes: number; iv: string }
+interface EstadoRemoto { chave: { sal: string; iv: string; conferir: string } | null; livros: Remoto[]; arquivos?: ArqRemoto[] }
 
 interface Painel {
   /** este aparelho tem a chave e está sincronizando */
@@ -62,12 +63,12 @@ async function derivar(senha: string, sal: Uint8Array) {
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sal as BufferSource, iterations: VOLTAS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 const fluxo = async (dados: Uint8Array, t: CompressionStream | DecompressionStream) => { const w = t.writable.getWriter(); void w.write(dados as BufferSource).catch(() => {}); void w.close().catch(() => {}); return new Uint8Array(await new Response(t.readable).arrayBuffer()) }
-async function cifrar(chave: CryptoKey, livro: Livro) {
+async function cifrar(chave: CryptoKey, valor: unknown) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const claro = await fluxo(new TextEncoder().encode(JSON.stringify(livro)), new CompressionStream('gzip'))
+  const claro = await fluxo(new TextEncoder().encode(JSON.stringify(valor)), new CompressionStream('gzip'))
   return { iv: b64(iv), dados: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, chave, claro as BufferSource)) }
 }
-async function abrir(chave: CryptoKey, iv: string, dados: Uint8Array): Promise<Livro> {
+async function abrir<T = Livro>(chave: CryptoKey, iv: string, dados: Uint8Array): Promise<T> {
   let claro: ArrayBuffer
   try { claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(iv) as BufferSource }, chave, dados as BufferSource) }
   catch { throw new Falha('Este aparelho não conseguiu abrir um livro da nuvem com a chave guardada. Desligue e ligue a sincronização de novo, com a senha atual.') }
@@ -166,6 +167,61 @@ async function subir(chave: CryptoKey, livro: Livro, base: number) {
   return r.ok ? r.rev : null
 }
 
+// ---------- arquivos dos livros: imagens (fichas, capa) e o DOCX original ----------
+// Cada arquivo tem um nome que nunca é reaproveitado, então sobe uma vez só e nunca muda.
+const DOCX = (livroId: string) => 'docx' + livroId
+/** os arquivos que um livro usa */
+const arquivosDe = (l: Livro) => new Set([...l.imagens.map(i => i.id), l.capa?.imagemId, ...(l.capaVersoes ?? []).map(v => v.capa.imagemId), l.docx ? DOCX(l.id) : undefined].filter((x): x is string => !!x && /^[a-z0-9]{6,40}$/.test(x)))
+/** arquivos que o serviço recusou nesta sessão (sem espaço, grande demais): não insiste a cada rodada */
+const recusados = new Set<string>()
+
+async function subirArquivo(chave: CryptoKey, id: string, livro: string) {
+  let valor: unknown
+  if (id === DOCX(livro)) { const o = await carregarDocx<{ bytes?: ArrayBuffer }>(livro); if (!o?.bytes) return; valor = { docx: { ...o, bytes: b64(new Uint8Array(o.bytes)) } } }
+  else { const d = await carregarImagem(id); if (!d) return; valor = { img: d } }
+  const { iv, dados } = await cifrar(chave, valor)
+  const total = Math.max(1, Math.ceil(dados.length / PARTE)), envio = sorteio()
+  for (let n = 0; n < total; n++) await pedir('arq-enviar', { id, envio, n, total, dados: b64(dados.subarray(n * PARTE, (n + 1) * PARTE)) })
+  await pedir('arq-concluir', { id, livro, envio, total, tamanho: dados.length, iv })
+}
+async function baixarArquivo(chave: CryptoKey, a: ArqRemoto) {
+  const partes: Uint8Array[] = []
+  for (let n = 0; n < a.partes; n++) partes.push(deB64((await pedir<{ dados: string }>('arq-baixar', { id: a.id, n })).dados))
+  const tudo = new Uint8Array(partes.reduce((s, p) => s + p.length, 0))
+  let pos = 0
+  for (const p of partes) { tudo.set(p, pos); pos += p.length }
+  const v = await abrir<{ img?: string; docx?: { bytes: string } }>(chave, a.iv, tudo)
+  if (v.img) await salvarImagem(a.id, v.img)
+  else if (v.docx) await salvarDocx(a.livro, { ...v.docx, bytes: deB64(v.docx.bytes).buffer })
+}
+/** Depois dos livros: envia os arquivos que a nuvem não tem, traz os que faltam aqui e tira os que nenhum livro usa mais. */
+async function arquivos(chave: CryptoKey, remotos: ArqRemoto[], emDia: Set<string>, avisos: string[]) {
+  const livros = useApp.getState().livros.filter(l => emDia.has(l.id))
+  const tenho = new Set((await keys()).filter((k): k is string => typeof k === 'string'))
+  const aqui = (id: string, livro: string) => tenho.has(id === DOCX(livro) ? 'docx:' + livro : 'img:' + id)
+  const la = new Map(remotos.map(a => [a.id, a]))
+  let cheio = false
+  for (const l of livros) {
+    const usa = arquivosDe(l)
+    for (const id of usa) {
+      if (!estanteDaConta()) return
+      const r = la.get(id)
+      try {
+        if (r && !aqui(id, l.id)) await baixarArquivo(chave, r)
+        else if (!r && aqui(id, l.id) && !recusados.has(id)) await subirArquivo(chave, id, l.id)
+      } catch (e) {
+        const f = e as Falha
+        if (f.status === 413) { recusados.add(id); cheio = cheio || /espaço/.test(f.message) } else if (f.status !== 404) throw e
+      }
+    }
+    // arquivos deste livro que ele deixou de usar (imagem excluída, arte da capa trocada)
+    const sobra = remotos.filter(a => a.livro === l.id && !usa.has(a.id)).map(a => a.id)
+    if (sobra.length) await pedir('arq-apagar', { ids: sobra.slice(0, 40) })
+  }
+  if (cheio) avisos.push('O espaço da sincronização para imagens acabou (cerca de 100 MB por conta). Os textos continuam sincronizando; as imagens que não couberam ficam só neste aparelho.')
+  else if (recusados.size) avisos.push('Há arquivos grandes demais para a sincronização: eles ficam só neste aparelho.')
+}
+
 let rodando: Promise<void> | null = null
 let deNovo = false
 let relogio: ReturnType<typeof setTimeout> | undefined
@@ -196,6 +252,8 @@ async function rodada() {
       return
     }
     const remotos = new Map(est.livros.map(r => [r.id, r]))
+    /** livros que terminam esta rodada iguais aos da nuvem: só deles os arquivos são conferidos */
+    const emDia = new Set<string>()
 
     // livros excluídos aqui: a nuvem guarda só a marca, para os outros aparelhos saberem
     for (const id of [...g.apagar]) {
@@ -244,7 +302,9 @@ async function rodada() {
         if (rev === null) { deNovo = true; continue } // outro aparelho gravou antes: a próxima rodada junta
         g.livros[id] = baseDe(L, rev); await gravar()
       }
+      if (local() && g.livros[id] && !g.livros[id].solto) emDia.add(id)
     }
+    if (!deNovo) await arquivos(g.chave, est.arquivos ?? [], emDia, avisos)
     useSinc.setState({ andando: false, ultima: Date.now(), erro: null, avisos, naNuvem: true })
   } catch (e) {
     const f = e as Falha

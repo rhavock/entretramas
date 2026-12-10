@@ -21,7 +21,7 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
             <li><strong>Sessões:</strong> um código por aparelho em que você entrou, também embaralhado, válido por até 90 dias.</li>
             <li><strong>Portal do Escritor:</strong> o nome de autor, a apresentação, os trechos que você publicar, os comentários e os brilhos. Ficam visíveis para as outras pessoas com conta.</li>
             <li><strong>Cópia na nuvem:</strong> se você a usar, a estante sobe cifrada com a senha da cópia, que só você conhece. O serviço guarda os dados cifrados, a data, o tamanho e o número de livros; não consegue ler o conteúdo.</li>
-            <li><strong>Sincronização entre aparelhos:</strong> se você a ligar, cada livro sobe cifrado com a senha da sincronização, que só você conhece, sem os arquivos de imagem. O serviço guarda os dados cifrados e um número de revisão por livro; não consegue ler o conteúdo. A chave fica guardada no navegador de cada aparelho em que você ligou, até você desligar ou sair da conta.</li>
+            <li><strong>Sincronização entre aparelhos:</strong> se você a ligar, cada livro sobe cifrado com a senha da sincronização, que só você conhece, junto com as imagens e o arquivo original do Word. O serviço guarda os dados cifrados e um número de revisão por livro; não consegue ler o conteúdo. A chave fica guardada no navegador de cada aparelho em que você ligou, até você desligar ou sair da conta.</li>
             <li><strong>Uso:</strong> a contagem diária de pedidos à Strella e, por alguns minutos, a contagem de senhas erradas para um e-mail, para conter abuso.</li>
           </ul>
 
