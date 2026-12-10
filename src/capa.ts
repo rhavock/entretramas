@@ -345,7 +345,8 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
 const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Não foi possível abrir a imagem da capa.')); i.src = src })
 
 /** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. As observações do desenho entram em `notas`. */
-export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false, notas?: Nota[]): Promise<HTMLCanvasElement> {
+/** Carrega as fontes e a arte e junta tudo o que o desenho precisa. */
+async function cenaDe(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', notas?: Nota[]): Promise<Cena> {
   const capa = capaDe(livro)
   await Promise.all(capa.textos.filter(t => t.fonte).flatMap(t => [document.fonts.load(fonteDe(t.fonte!, 20, t.negrito ? 700 : 400, t.italico))])).catch(() => {})
   await Promise.all([400, 500, 600, 700].flatMap(p => [document.fonts.load(fonteDe(capa.fonte, 20, p)), document.fonts.load(fonteDe(capa.fonte, 20, p, true)), document.fonts.load(fonteDe('Literata', 20, p)), document.fonts.load(fonteDe('Literata', 20, p, true))])).catch(() => {})
@@ -354,13 +355,18 @@ export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'abe
   // a frente de uma arte de capa aberta depende da lombada: precisa das páginas do miolo
   let aberta: Medidas | undefined
   if (arte && capa.artePronta === 'tudo' && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
+  return { livro, capa, m, arte, notas, aberta }
+}
+
+export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false, notas?: Nota[]): Promise<HTMLCanvasElement> {
+  const cena = await cenaDe(livro, m, modo, notas)
   const s = modo === 'aberta' ? m.sangria : 0
   const cv = document.createElement('canvas')
   cv.width = Math.round((modo === 'aberta' ? larguraAberta(m) : m.larg) * pxMm)
   cv.height = Math.round((m.alt + s * 2) * pxMm)
   const g = cv.getContext('2d')!
   g.scale(pxMm, pxMm)
-  pintar(g, { livro, capa, m, arte, notas, aberta }, modo, guias)
+  pintar(g, cena, modo, guias)
   return cv
 }
 
@@ -403,6 +409,21 @@ export async function capaPdf(livro: Livro, paginas: number, destino: keyof type
   const bytes = await pdf.save({ useObjectStreams: false })
   if (bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36 // o PDF/X-4 é PDF 1.6
   return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
+}
+
+/**
+ * Capa aberta em SVG vetorial, com a sangria e sem marcas: os textos saem como texto e as formas como formas,
+ * editáveis em programas de desenho; a arte enviada pelo autor entra como imagem. Sai do mesmo desenho da prévia.
+ */
+export async function capaSvg(livro: Livro, paginas: number): Promise<{ blob: Blob; m: Medidas; largura: number; altura: number; textos: number; formas: number; imagens: number; fontes: string[] }> {
+  const m = medidasDe(livro, paginas, DESTINOS.grafica.sangria)
+  const cena = await cenaDe(livro, m, 'aberta')
+  const { DesenhoSvg, fontesEmbutidas } = await import('./capaSvg')
+  const d = new DesenhoSvg()
+  pintar(d as unknown as CanvasRenderingContext2D, cena, 'aberta')
+  const largura = larguraAberta(m), altura = m.alt + m.sangria * 2
+  const svg = d.documento(largura, altura, `${livro.titulo} — capa`, await fontesEmbutidas(d.fontes))
+  return { blob: new Blob([svg], { type: 'image/svg+xml' }), m, largura, altura, textos: d.textos, formas: d.formas, imagens: d.imagens, fontes: [...new Set([...d.fontes].map(f => f.split('|')[0]))] }
 }
 
 /**
