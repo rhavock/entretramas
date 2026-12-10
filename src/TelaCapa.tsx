@@ -40,6 +40,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   const { editarLivro, portal, sub, setSub, config } = useApp()
   const c = capaDe(livro), pg = paginaDe(livro)
   const [miolo, setMiolo] = useState<number | null>(null)
+  const [pdfx, setPdfx] = useState(false)
   const [vista, setVista] = useState<'frente' | 'aberta' | 'loja'>('aberta')
   const [previa, setPrevia] = useState('')
   const [notas, setNotas] = useState<Nota[]>([])
@@ -464,7 +465,8 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
         </section>
 
         <div className="capa-saidas">
-          <button className="primario" disabled={!editavel || impede('grafica')} title={impede('grafica') ? 'Resolva os impedimentos da conferência para gráfica' : undefined} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica'); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${u(r.largura)} × ${u(r.altura)} com ${c.formato === 'dura' ? 'a virada' : 'a sangria'}, lombada de ${u(r.m.lombada)}, 300 dpi, com marcas de corte e dobra.` })}>PDF para gráfica</button>
+          <button className="primario" disabled={!editavel || impede('grafica')} title={impede('grafica') ? 'Resolva os impedimentos da conferência para gráfica' : undefined} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica', pdfx); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${u(r.largura)} × ${u(r.altura)} com ${c.formato === 'dura' ? 'a virada' : 'a sangria'}, lombada de ${u(r.m.lombada)}, 300 dpi, com marcas de corte e dobra${pdfx ? ', preparada no padrão PDF/X-4 para papel revestido' : ''}.` })}>PDF para gráfica</button>
+          <label className="check" title="Prepara o PDF para gráfica no padrão PDF/X-4: perfil de impressão para papel revestido (couché, cartão), caixas de corte e de sangria e a arte marcada como sRGB. Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={pdfx} onChange={e => setPdfx(e.target.checked)} /> Padrão PDF/X-4</label>
           <button disabled={!editavel || impede('kdp')} title={impede('kdp') ? 'Resolva os impedimentos da conferência para a Amazon KDP' : undefined} onClick={() => rodar('a capa para o KDP', async () => { const r = await capaPdf(livro, paginas, 'kdp'); baixar(r.blob, `${nome}_capa_kdp.pdf`); return `Capa para o KDP gerada: ${u(r.largura)} × ${u(r.altura)}, lombada de ${u(r.m.lombada)}.` })}>PDF para Amazon KDP</button>
           <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa do e-book', async () => { baixar(await capaJpeg(livro), `${nome}_capa.jpg`); return 'Capa digital gerada (JPEG, 1.600 px de largura).' })}>Capa digital (JPEG)</button>
           <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa em PNG', async () => { baixar(await capaPng(livro), `${nome}_capa.png`); return 'Capa digital gerada (PNG, 2.560 px no lado maior).' })}>Capa digital (PNG)</button>

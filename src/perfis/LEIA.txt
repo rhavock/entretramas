@@ -5,5 +5,9 @@ Licença (texto gravado no próprio perfil): "This profile is made available by 
 permission of Heidelberger Druckmaschinen AG, and may be used, embedded, exchanged, and shared without restriction.
 It may not be altered or sold without written permission of ECI European Color Initiative."
 
+PSO_Coated_NPscreen_ISO12647_eci.icc
+Perfil ICC "PSO Coated NPscreen ISO12647 (ECI)", condição FOGRA43L (offset em papel revestido, retícula não periódica).
+Mesma origem e mesma licença do perfil acima; arquivo sem alterações. Usado na capa.
+
 Os perfis mais novos da ECI (PSO Uncoated v3 / FOGRA52, PSO Coated v3 / FOGRA51) e o ISO Coated v2 (FOGRA39) não foram
 incluídos: o texto de licença deles não permite, ou não deixa claro que permite, a redistribuição pelo site.

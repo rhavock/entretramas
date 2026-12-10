@@ -5,10 +5,16 @@
 // - identificação PDF/X-4 nos metadados (XMP), datas, "Trapped" e identificador do arquivo.
 // O texto preto sai em cinza puro (só a tinta preta), o que é decidido em pdf.ts.
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString, type PDFPage } from 'pdf-lib'
-import perfilUrl from './perfis/PSO_Uncoated_ISO12647_eci.icc?url'
+import naoRevestido from './perfis/PSO_Uncoated_ISO12647_eci.icc?url'
+import revestido from './perfis/PSO_Coated_NPscreen_ISO12647_eci.icc?url'
 
 /** A condição de impressão declarada no arquivo. O perfil é distribuído pela ECI (eci.org), sem alterações. */
-export const CONDICAO = { id: 'FOGRA47', nome: 'PSO Uncoated ISO12647 (ECI)', descricao: 'Offset em papel não revestido (offset, pólen), ISO 12647-2:2004/Amd 1, FOGRA47L' }
+export const CONDICOES = {
+  /** miolo: papel offset ou pólen */
+  naoRevestido: { id: 'FOGRA47', nome: 'PSO Uncoated ISO12647 (ECI)', descricao: 'Offset em papel não revestido (offset, pólen), ISO 12647-2:2004/Amd 1, FOGRA47L', url: naoRevestido },
+  /** capa: cartão ou couché */
+  revestido: { id: 'FOGRA43', nome: 'PSO Coated NPscreen ISO12647 (ECI)', descricao: 'Offset em papel revestido (couché, cartão), retícula não periódica, ISO 12647-2:2004/Amd 1, FOGRA43L', url: revestido },
+}
 
 const s15 = (v: number) => Math.round(v * 65536)
 /** Um perfil sRGB mínimo (matriz e curva), montado aqui para não depender de arquivo de terceiros. */
@@ -50,10 +56,12 @@ const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('')
 
 /**
- * Completa o documento para o PDF/X-4. `corte` é a distância, em pontos, da borda da página até a linha de corte
+ * Completa o documento para o PDF/X-4. `corte` é a distância, em pontos, da borda da página até a linha de corte;
+ * `sangria`, a distância da borda até onde a arte começa (zero quando a arte ocupa a página toda);
  * (a sangria); zero quando a página já está no tamanho final.
  */
-export async function prepararPdfX(pdf: PDFDocument, paginas: PDFPage[], o: { titulo: string; autor?: string; corte: number }) {
+export async function prepararPdfX(pdf: PDFDocument, paginas: PDFPage[], o: { titulo: string; autor?: string; corte: number; sangria?: number; condicao?: keyof typeof CONDICOES }) {
+  const CONDICAO = CONDICOES[o.condicao ?? 'naoRevestido'], perfilUrl = CONDICAO.url, borda = o.sangria ?? 0
   const ctx = pdf.context
   const icc = new Uint8Array(await (await fetch(perfilUrl)).arrayBuffer())
   if (icc.length < 1000 || new TextDecoder().decode(icc.subarray(36, 40)) !== 'acsp') throw new Error('O perfil de impressão não pôde ser carregado. Verifique a internet e tente de novo.')
@@ -73,7 +81,7 @@ export async function prepararPdfX(pdf: PDFDocument, paginas: PDFPage[], o: { ti
   const espacoRGB = ctx.register(ctx.obj([PDFName.of('ICCBased'), srgb]))
   for (const p of paginas) {
     const { width, height } = p.getSize()
-    p.setBleedBox(0, 0, width, height)
+    p.setBleedBox(borda, borda, width - borda * 2, height - borda * 2)
     p.setTrimBox(o.corte, o.corte, width - o.corte * 2, height - o.corte * 2)
     const rec = p.node.Resources()!
     let cs = rec.lookupMaybe(PDFName.of('ColorSpace'), PDFDict)

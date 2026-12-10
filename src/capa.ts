@@ -1,6 +1,6 @@
 // Capa do livro: um único desenho (em milímetros) serve à prévia na tela, à capa do e-book,
 // à miniatura da estante e à capa aberta para gráfica (contracapa + lombada + capa, com sangria).
-import { PDFDocument, rgb } from 'pdf-lib'
+import { PDFDocument, grayscale, rgb } from 'pdf-lib'
 import type { Capa, Livro } from './types'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
@@ -370,7 +370,7 @@ export const DESTINOS = {
 }
 
 /** Capa aberta em PDF, a 300 dpi, no tamanho exato: 2 × largura + lombada + sangrias. */
-export async function capaPdf(livro: Livro, paginas: number, destino: keyof typeof DESTINOS): Promise<{ blob: Blob; m: Medidas; largura: number; altura: number }> {
+export async function capaPdf(livro: Livro, paginas: number, destino: keyof typeof DESTINOS, pdfx = false): Promise<{ blob: Blob; m: Medidas; largura: number; altura: number }> {
   const d = DESTINOS[destino], m = medidasDe(livro, paginas, d.sangria)
   const cv = await renderizar(livro, m, 'aberta', 300 / 25.4)
   const MM = 72 / 25.4, folga = d.marcas ? 8 : 0 // espaço em volta para as marcas de corte
@@ -380,14 +380,20 @@ export async function capaPdf(livro: Livro, paginas: number, destino: keyof type
   const p = pdf.addPage([(larg + folga * 2) * MM, (alt + folga * 2) * MM])
   p.drawImage(await pdf.embedJpg(await (await paraBlob(cv, 0.95)).arrayBuffer()), { x: folga * MM, y: folga * MM, width: larg * MM, height: alt * MM })
   if (d.marcas) {
-    const preto = rgb(0, 0, 0), c = 5 * MM, o = (folga + m.sangria) * MM, Wp = (larg + folga * 2) * MM, Hp = (alt + folga * 2) * MM
+    const preto = pdfx ? grayscale(0) : rgb(0, 0, 0), c = 5 * MM, o = (folga + m.sangria) * MM, Wp = (larg + folga * 2) * MM, Hp = (alt + folga * 2) * MM
     const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
     // cantos (corte), as duas dobras da lombada e as das orelhas
     const dobras = [m.orelha + m.larg, m.orelha + m.larg + m.lombada, ...(m.orelha ? [m.orelha, m.orelha + m.larg * 2 + m.lombada] : [])]
     for (const x of [o, Wp - o, ...dobras.map(d => o + d * MM)]) { marca(x, 0, x, c); marca(x, Hp, x, Hp - c) }
     for (const y of [o, Hp - o]) { marca(0, y, c, y); marca(Wp, y, Wp - c, y) }
   }
-  return { blob: new Blob([(await pdf.save()) as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
+  if (!pdfx) return { blob: new Blob([(await pdf.save()) as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
+  // padrão PDF/X-4: condição de impressão em papel revestido, caixas de corte e de sangria, a arte lida como sRGB
+  const { prepararPdfX } = await import('./pdfx')
+  await prepararPdfX(pdf, [p], { titulo: `${livro.titulo} — capa`, autor: livro.autor, corte: (folga + m.sangria) * MM, sangria: folga * MM, condicao: 'revestido' })
+  const bytes = await pdf.save({ useObjectStreams: false })
+  if (bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36 // o PDF/X-4 é PDF 1.6
+  return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
 }
 
 /** Frente, contracapa, lombada e orelhas em arquivos PNG separados (300 dpi, sem sangria nem guias), dentro de um ZIP. */
