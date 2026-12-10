@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Capa as TCapa, Livro, TextoCapa, VersaoCapa } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
-import { capaDe, capaJpeg, capaPartes, capaPdf, capaPng, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
+import { capaDe, capaJpeg, capaPartes, capaPdf, capaPng, capaTiff, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
@@ -468,12 +468,13 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           <button className="primario" disabled={!editavel || impede('grafica')} title={impede('grafica') ? 'Resolva os impedimentos da conferência para gráfica' : undefined} onClick={() => rodar('a capa para gráfica', async () => { const r = await capaPdf(livro, paginas, 'grafica', pdfx); baixar(r.blob, `${nome}_capa_grafica.pdf`); return `Capa para gráfica gerada: ${u(r.largura)} × ${u(r.altura)} com ${c.formato === 'dura' ? 'a virada' : 'a sangria'}, lombada de ${u(r.m.lombada)}, 300 dpi, com marcas de corte e dobra${pdfx ? ', preparada no padrão PDF/X-4 para papel revestido' : ''}.` })}>PDF para gráfica</button>
           <label className="check" title="Prepara o PDF para gráfica no padrão PDF/X-4: perfil de impressão para papel revestido (couché, cartão), caixas de corte e de sangria e a arte marcada como sRGB. Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={pdfx} onChange={e => setPdfx(e.target.checked)} /> Padrão PDF/X-4</label>
           <button disabled={!editavel || impede('kdp')} title={impede('kdp') ? 'Resolva os impedimentos da conferência para a Amazon KDP' : undefined} onClick={() => rodar('a capa para o KDP', async () => { const r = await capaPdf(livro, paginas, 'kdp'); baixar(r.blob, `${nome}_capa_kdp.pdf`); return `Capa para o KDP gerada: ${u(r.largura)} × ${u(r.altura)}, lombada de ${u(r.m.lombada)}.` })}>PDF para Amazon KDP</button>
+          <button disabled={!editavel || impede('grafica')} title="Capa aberta em imagem TIFF de 300 dpi, com a sangria e sem marcas de corte, para a gráfica ou o capista que não quer PDF" onClick={() => rodar('a capa em TIFF', async () => { const r = await capaTiff(livro, paginas); baixar(r.blob, `${nome}_capa_aberta.tif`); return `Capa aberta gerada em TIFF: ${u(r.largura)} × ${u(r.altura)} com ${c.formato === 'dura' ? 'a virada' : 'a sangria'}, ${r.px[0]} × ${r.px[1]} px a 300 dpi, RGB, sem marcas.` })}>TIFF para gráfica</button>
           <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa do e-book', async () => { baixar(await capaJpeg(livro), `${nome}_capa.jpg`); return 'Capa digital gerada (JPEG, 1.600 px de largura).' })}>Capa digital (JPEG)</button>
           <button disabled={!editavel || impede('digital')} onClick={() => rodar('a capa em PNG', async () => { baixar(await capaPng(livro), `${nome}_capa.png`); return 'Capa digital gerada (PNG, 2.560 px no lado maior).' })}>Capa digital (PNG)</button>
           <button disabled={!editavel || impede('grafica')} title="Capa, contracapa, lombada e orelhas em arquivos separados, sem sangria nem guias" onClick={() => rodar('as partes da capa', async () => { baixar(await capaPartes(livro, paginas), `${nome}_capa_partes.zip`); return 'Partes da capa geradas: um PNG de 300 dpi para cada face, em um ZIP.' })}>Partes separadas (ZIP)</button>
         </div>
         <p className="dica">
-          {DESTINOS.grafica.nome}. {DESTINOS.kdp.nome}. Os arquivos saem em RGB, sem as guias coloridas da prévia; se a gráfica exigir CMYK ou PDF/X, a conversão é feita por ela ou pelo capista.
+          {DESTINOS.grafica.nome}. {DESTINOS.kdp.nome}. Os arquivos saem em RGB, sem as guias coloridas da prévia; o PDF para gráfica pode ser preparado no padrão PDF/X-4, e a conversão para CMYK, se exigida, é feita pela gráfica ou pelo capista. Formas que encostam na borda de fora seguem até o fim da sangria.
           {vImpressa && vImpressa !== atual && ' Atenção: os botões exportam a capa que está na tela, que é diferente da oficial impressa. Para exportar a oficial, abra-a em Versões.'}
           {' '}A capa também entra no EPUB e aparece na estante.
         </p>

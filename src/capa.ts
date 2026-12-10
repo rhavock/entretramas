@@ -136,14 +136,16 @@ export interface Nota { onde: string; texto: string; correcao: string }
 interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; notas?: Nota[]; /** medidas da capa aberta, para recortar a frente de uma arte que cobre tudo */ aberta?: Medidas }
 
 /** Textos livres do autor em uma face: centrados no ponto escolhido, uma linha por quebra. */
-function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number) {
+function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number, sang = { esq: 0, dir: 0, v: 0 }) {
   // as camadas são desenhadas na ordem da lista: a última fica por cima
   for (const t of c.textos) {
     if (t.face !== face || (!t.forma && !t.texto.trim())) continue
     const px = x + W * t.x / 100, py = y + H * t.y / 100
     g.save()
-    // nada passa da face: uma forma grande não invade a lombada
-    g.beginPath(); g.rect(x, y, W, H); g.clip()
+    // nada passa da face: uma forma grande não invade a lombada. Nas bordas de fora, a forma segue até o fim da sangria,
+    // para não sobrar um filete da cor do fundo se o corte da gráfica desviar
+    const fora = t.forma ? sang : { esq: 0, dir: 0, v: 0 }
+    g.beginPath(); g.rect(x - fora.esq, y - fora.v, W + fora.esq + fora.dir, H + fora.v * 2); g.clip()
     g.translate(px, py)
     if (t.giro) g.rotate(t.giro * Math.PI / 180)
     g.globalAlpha = Math.min(1, Math.max(0.05, (t.opacidade ?? 100) / 100))
@@ -154,7 +156,14 @@ function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'fr
     if (t.forma) {
       const w = W * (t.larg ?? 40) / 100, h = H * (t.alt ?? 10) / 100
       g.beginPath()
-      if (t.forma === 'elipse') g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); else g.rect(-w / 2, -h / 2, w, h)
+      if (t.forma === 'elipse') g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
+      else {
+        // o retângulo reto que encosta em uma borda de fora é esticado até o fim da sangria
+        const reto = !t.giro, e = 0.3
+        const x1 = -w / 2 - (reto && px - w / 2 <= x + e ? sang.esq : 0), x2 = w / 2 + (reto && px + w / 2 >= x + W - e ? sang.dir : 0)
+        const y1 = -h / 2 - (reto && py - h / 2 <= y + e ? sang.v : 0), y2 = h / 2 + (reto && py + h / 2 >= y + H - e ? sang.v : 0)
+        g.rect(x1, y1, x2 - x1, y2 - y1)
+      }
       g.fill()
       if (borda) { g.shadowColor = 'transparent'; g.stroke() }
       g.restore()
@@ -310,10 +319,10 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
     arteEm(g, arte, ax, 0, aw, alto, [ax, 0, aw, alto], pronta === 'nao' ? c.escurecer : 0)
   }
   frente(g, cena, xf, s, W, H)
-  livres(g, cena, 'frente', xf, s, W, H)
+  livres(g, cena, 'frente', xf, s, W, H, { esq: 0, dir: O ? 0 : s, v: s })
   if (aberta) {
     verso(g, cena, xv, s, W, H)
-    livres(g, cena, 'contracapa', xv, s, W, H)
+    livres(g, cena, 'contracapa', xv, s, W, H, { esq: O ? 0 : s, dir: 0, v: s })
     lombada(g, cena, xl, s, L, H)
     if (O) { orelha(g, cena, c.orelhaTras, 'Orelha de trás', s, s, O, H); orelha(g, cena, c.orelhaFrente, 'Orelha da frente', xf + W, s, O, H) }
     if (guias) {
@@ -394,6 +403,37 @@ export async function capaPdf(livro: Livro, paginas: number, destino: keyof type
   const bytes = await pdf.save({ useObjectStreams: false })
   if (bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36 // o PDF/X-4 é PDF 1.6
   return { blob: new Blob([bytes as BlobPart], { type: 'application/pdf' }), m, largura: larg, altura: alt }
+}
+
+/**
+ * Capa aberta em TIFF, a 300 dpi, com a sangria e sem marcas: o formato de imagem que gráficas e capistas pedem
+ * quando não querem PDF. RGB de 8 bits, sem compressão (abre em qualquer programa), com a resolução gravada.
+ */
+export async function capaTiff(livro: Livro, paginas: number): Promise<{ blob: Blob; m: Medidas; largura: number; altura: number; px: [number, number] }> {
+  const m = medidasDe(livro, paginas, DESTINOS.grafica.sangria)
+  const cv = await renderizar(livro, m, 'aberta', 300 / 25.4)
+  const w = cv.width, h = cv.height, rgba = cv.getContext('2d')!.getImageData(0, 0, w, h).data
+  const CAB = 8, N = 12, ifd = CAB, extras = ifd + 2 + N * 12 + 4, dados = extras + 6 + 8 + 8
+  const buf = new Uint8Array(dados + w * h * 3), v = new DataView(buf.buffer)
+  v.setUint16(0, 0x4949); v.setUint16(2, 42, true); v.setUint32(4, ifd, true)
+  v.setUint16(ifd, N, true)
+  let o = ifd + 2
+  const campo = (tag: number, tipo: 3 | 4 | 5, n: number, valor: number) => { v.setUint16(o, tag, true); v.setUint16(o + 2, tipo, true); v.setUint32(o + 4, n, true); if (tipo === 3 && n === 1) v.setUint16(o + 8, valor, true); else v.setUint32(o + 8, valor, true); o += 12 }
+  campo(256, 4, 1, w); campo(257, 4, 1, h)
+  campo(258, 3, 3, extras) // 8 bits por canal
+  campo(259, 3, 1, 1) // sem compressão
+  campo(262, 3, 1, 2) // RGB
+  campo(273, 4, 1, dados)
+  campo(277, 3, 1, 3)
+  campo(278, 4, 1, h)
+  campo(279, 4, 1, w * h * 3)
+  campo(282, 5, 1, extras + 6); campo(283, 5, 1, extras + 14)
+  campo(296, 3, 1, 2) // polegadas
+  v.setUint32(o, 0, true)
+  for (let i = 0; i < 3; i++) v.setUint16(extras + i * 2, 8, true)
+  for (const p of [extras + 6, extras + 14]) { v.setUint32(p, 300, true); v.setUint32(p + 4, 1, true) }
+  for (let i = 0, j = dados; i < rgba.length; i += 4) { buf[j++] = rgba[i]; buf[j++] = rgba[i + 1]; buf[j++] = rgba[i + 2] }
+  return { blob: new Blob([buf as BlobPart], { type: 'image/tiff' }), m, largura: larguraAberta(m), altura: m.alt + m.sangria * 2, px: [w, h] }
 }
 
 /** Frente, contracapa, lombada e orelhas em arquivos PNG separados (300 dpi, sem sangria nem guias), dentro de um ZIP. */
