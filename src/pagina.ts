@@ -147,6 +147,8 @@ export function estiloFolha(pg: Pagina): CSSProperties {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
     '--pg-recuo': pg.recuo + 'cm', '--pg-recuo1': pg.recuoTodos ? pg.recuo + 'cm' : '0cm', ...(fonteTitulo(pg) ? { '--pg-tit-fonte': familia(fonteTitulo(pg)) } : {}), ...(pg.tituloTamanho ? { '--pg-tit-tam': pg.tituloTamanho + 'pt' } : {}),
+    // com o título ajustado pelo autor (trabalhos, editais), a linha abaixo dele acompanha o corpo do texto
+    ...(fonteTitulo(pg) || pg.tituloTamanho ? { '--pg-sub-tam': Math.min(pg.tamanho, 14) + 'pt' } : {}),
     '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
     ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),

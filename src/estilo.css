@@ -706,4 +706,4 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .sinc-luz { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #3f8f5f; margin-right: 4px; } .sinc-luz.andando { background: var(--ouro); } .sinc-luz.erro { background: var(--perigo); }
 
 /* título do capítulo com a fonte e o tamanho escolhidos na página */
-.cabeca-cap .titulo-cap { font-family: var(--pg-tit-fonte, var(--titulo)); font-size: var(--pg-tit-tam, 26px); } .cabeca-cap .rotulo-cap, .cabeca-cap .sub-cap { font-family: var(--pg-tit-fonte, var(--titulo)); }
+.cabeca-cap .titulo-cap { font-family: var(--pg-tit-fonte, var(--titulo)); font-size: var(--pg-tit-tam, 26px); } .cabeca-cap .rotulo-cap, .cabeca-cap .sub-cap { font-family: var(--pg-tit-fonte, var(--titulo)); } .cabeca-cap .sub-cap { font-size: var(--pg-sub-tam, 15px); }
