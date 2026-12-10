@@ -5,3 +5,6 @@ CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, tit
 CREATE TABLE IF NOT EXISTS comentarios (id TEXT PRIMARY KEY, trecho TEXT NOT NULL, dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS brilhos (trecho TEXT NOT NULL, dono TEXT NOT NULL, PRIMARY KEY (trecho, dono));
 CREATE INDEX IF NOT EXISTS comentarios_trecho ON comentarios (trecho);
+-- Cópia da estante na nuvem: arquivo cifrado no navegador do autor, guardado em pedaços (uma cópia por convidado)
+CREATE TABLE IF NOT EXISTS nuvem_copias (dono TEXT PRIMARY KEY, envio TEXT NOT NULL, partes INTEGER NOT NULL, tamanho INTEGER NOT NULL, livros INTEGER NOT NULL, sal TEXT NOT NULL, iv TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS nuvem_partes (dono TEXT NOT NULL, envio TEXT NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (dono, envio, n));

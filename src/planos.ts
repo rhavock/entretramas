@@ -16,7 +16,7 @@ export const COMPARATIVO: [string, string, string][] = [
   ['Painel narrativo e linha do tempo', 'Sim', 'Sim'],
   ['Diagramação física, Kindle, capa, PDF e EPUB', 'Sim', 'Sim'],
   ['Backup local', 'Sim', 'Sim'],
-  ['Backup em nuvem e sincronização', 'Não', 'Sim'],
+  ['Cópia da estante na nuvem, cifrada com a sua senha', 'Não', 'Sim'],
   ['Revisão e inconsistências com IA', 'Básica', 'Avançada'],
   ['Geração de imagens', '10/mês', '50/mês'],
   ['Mapas, skins e recursos complementares', 'Seleção básica', 'Todos'],

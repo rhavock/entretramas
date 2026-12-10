@@ -11,7 +11,7 @@ const MAX_TRECHOS = 60 // por pessoa
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 
-class Recusa extends Error { constructor(public status: number, msg: string) { super(msg) } }
+export class Recusa extends Error { constructor(public status: number, msg: string) { super(msg) } }
 
 async function ler(db: Banco, eu: string) {
   const [perfis, trechos, comentarios, brilhos] = await Promise.all([

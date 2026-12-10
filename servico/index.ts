@@ -2,6 +2,7 @@
 // e devolve o resultado. A chave (GEMINI_API_KEY) é um segredo do Worker; o navegador do autor nunca a vê.
 import { tratar } from './gemini'
 import { portal, ehRecusa, type Banco } from './portal'
+import { nuvem } from './nuvem'
 
 interface Env {
   GEMINI_API_KEY: string
@@ -25,8 +26,9 @@ export default {
     // freio de abuso: poucos pedidos por minuto para cada endereço
     const caminho = new URL(req.url).pathname
     const noPortal = caminho.startsWith('/portal/') // o Portal não gasta IA e já exige convite: fica fora do freio
+    const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naNuvem && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -43,6 +45,13 @@ export default {
       }
       const eu = nomeDe(req.headers.get('X-Convite'))
       if (eu === undefined) return json(401, { erro: 'Esta área é só para convidados do teste fechado. Entre de novo com o seu código de convite.' })
+      if (naNuvem) {
+        if (!env.PORTAL) return json(503, { erro: 'A nuvem ainda não foi ligada neste serviço.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await nuvem(env.PORTAL, caminho.slice(7), eu, corpo)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A nuvem não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       if (noPortal) {
         if (!env.PORTAL) return json(503, { erro: 'O Portal ainda não foi ligado neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -51,7 +60,7 @@ export default {
         }
       }
     }
-    if (noPortal) return json(404, { erro: 'O Portal só funciona com convites.' })
+    if (noPortal || naNuvem) return json(404, { erro: 'O Portal e a nuvem só funcionam com convites.' })
 
     return tratar(req, caminho, env.GEMINI_API_KEY, cors)
   },

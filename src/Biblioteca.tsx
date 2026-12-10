@@ -5,6 +5,8 @@ import { acesso, PLANOS, podeCriarLivro, podeEditar } from './planos'
 import { abrirBackupTotal, gerarBackupTotal, lerBackup } from './exportar'
 import { importarDocx } from './docx'
 import { baixar, Modal } from './ui'
+import { Nuvem } from './TelaNuvem'
+import { nuvemLigada } from './nuvem'
 import { diaDe, useApp as estado } from './store'
 import { capaMiniatura } from './capa'
 import type { Livro } from './types'
@@ -42,6 +44,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const [excluir, setExcluir] = useState<string | null>(null)
   const docx = useRef<HTMLInputElement>(null)
   const backup = useRef<HTMLInputElement>(null)
+  const [nuvem, setNuvem] = useState(false)
   const ac = acesso(sub)
 
   const exigirVaga = (fn: () => void) => () => (podeCriarLivro(sub, livros) ? fn() : setLimite(true))
@@ -61,12 +64,15 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     if (!f) return
     try {
       if (!/\.zip$/i.test(f.name)) { inserirLivro(await lerBackup(f)); return setMsg('Backup restaurado.') }
-      // backup da estante inteira: restaura livro a livro, até onde o plano comporta
-      const arquivos = await abrirBackupTotal(f)
-      let n = 0
-      for (const a of arquivos) { if (!podeCriarLivro(estado.getState().sub, estado.getState().livros)) break; inserirLivro(await lerBackup(a)); n++ }
-      setMsg(`${n} de ${arquivos.length} ${arquivos.length === 1 ? 'livro restaurado' : 'livros restaurados'}.${n < arquivos.length ? ' Os demais não couberam no limite de livros do seu plano.' : ''}`)
+      setMsg(await restaurarEstante(f))
     } catch (e) { setMsg((e as Error).message) }
+  }
+  /** Backup da estante inteira (ZIP): restaura livro a livro, até onde o plano comporta. Os livros entram como novos. */
+  async function restaurarEstante(f: File) {
+    const arquivos = await abrirBackupTotal(f)
+    let n = 0
+    for (const a of arquivos) { if (!podeCriarLivro(estado.getState().sub, estado.getState().livros)) break; inserirLivro(await lerBackup(a)); n++ }
+    return `${n} de ${arquivos.length} ${arquivos.length === 1 ? 'livro restaurado' : 'livros restaurados'}.${n < arquivos.length ? ' Os demais não couberam no limite de livros do seu plano.' : ''}`
   }
 
   const alvo = livros.find(l => l.id === excluir)
@@ -82,6 +88,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
           <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
           {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
+          {nuvemLigada() && <button title="Guarda a estante na nuvem, cifrada com a sua senha, e a traz para outro aparelho" onClick={() => setNuvem(true)}>Nuvem</button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
           <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
         </div>
@@ -137,6 +144,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <div className="rodape"><button onClick={() => setLimite(false)}>Agora não</button><button className="primario" onClick={() => ir({ nome: 'conta' })}>Ver planos</button></div>
         </Modal>
       )}
+      {nuvem && <Nuvem livros={livros} restaurar={restaurarEstante} onClose={() => setNuvem(false)} />}
       {alvo && (
         <Modal titulo="Excluir livro" onClose={() => setExcluir(null)}>
           <p>Excluir <strong>{alvo.titulo}</strong> com todos os capítulos, fichas e imagens? Isso não pode ser desfeito. Se quiser guardar uma cópia, faça antes o backup na aba Exportar.</p>
