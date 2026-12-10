@@ -136,17 +136,22 @@ const capitularCss = (pg: Pagina): Record<string, string> => {
 /** Letra que pode virar capitular: a primeira do texto, se for mesmo uma letra (um travessão de diálogo não vira). */
 export const LETRA_CAPITULAR = /^\p{L}/u
 
+/** tamanho do título do capítulo quando o autor não escolhe outro (26 px na tela) */
+export const TITULO_PT = 19.5
+/** a fonte escolhida para o título do capítulo, ou vazio quando vale a fonte de títulos do Entretramas */
+export const fonteTitulo = (pg: Pagina) => (pg.tituloFonte === 'texto' ? pg.fonte : pg.tituloFonte || '')
 /** Variáveis CSS que a folha (na tela e na medição) usa para se desenhar. */
 export function estiloFolha(pg: Pagina): CSSProperties {
   const g = geoDe(pg)
   return {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
-    '--pg-recuo': pg.recuo + 'cm', '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
+    '--pg-recuo': pg.recuo + 'cm', '--pg-recuo1': pg.recuoTodos ? pg.recuo + 'cm' : '0cm', ...(fonteTitulo(pg) ? { '--pg-tit-fonte': familia(fonteTitulo(pg)) } : {}), ...(pg.tituloTamanho ? { '--pg-tit-tam': pg.tituloTamanho + 'pt' } : {}),
+    '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
     ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),
   } as CSSProperties
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho].join('|')

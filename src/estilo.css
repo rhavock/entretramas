@@ -126,7 +126,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .cabeca-cap .ornamento { margin: 4px 0 0; height: 18px; text-align: center; color: var(--tinta); line-height: 1; } .cabeca-cap .ornamento svg { display: inline-block; vertical-align: top; }
 .texto .ProseMirror { outline: none; font-family: var(--pg-fonte); font-size: var(--pg-tam); line-height: var(--pg-entre); font-weight: 400; color: #1d1814; white-space: break-spaces; overflow-wrap: break-word; tab-size: var(--pg-tab, 1.27cm); -moz-tab-size: var(--pg-tab, 1.27cm); font-variant-ligatures: none; }
 .texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: var(--pg-hifen, manual); -webkit-hyphens: var(--pg-hifen, manual); }
-.texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child, .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
+.texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child { text-indent: var(--pg-recuo1, 0); } .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
 .texto h2, .texto h3 { margin: 0; font-family: inherit; font-weight: 700; line-height: 1.25; text-align: center; color: inherit; }
 .texto h2 { font-size: 1.45em; padding: 1.1em 0 .5em; } .texto h3 { font-size: 1.2em; padding: .9em 0 .4em; }
 .texto hr { border: 0; height: auto; margin: 0; padding: .9em 0; text-align: center; line-height: 1; color: inherit; } .texto hr::after { content: var(--pg-sep-txt, '* * *'); display: inline-block; min-width: var(--pg-sep-w, 0); height: var(--pg-sep-h, auto); background: var(--pg-sep-img, none) center / contain no-repeat; vertical-align: top; }
@@ -704,3 +704,6 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* sincronização entre aparelhos */
 .sinc { border-bottom: 1px solid var(--borda); margin-bottom: 14px; padding-bottom: 12px; } .sinc h4 { margin-top: 0; }
 .sinc-luz { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #3f8f5f; margin-right: 4px; } .sinc-luz.andando { background: var(--ouro); } .sinc-luz.erro { background: var(--perigo); }
+
+/* título do capítulo com a fonte e o tamanho escolhidos na página */
+.cabeca-cap .titulo-cap { font-family: var(--pg-tit-fonte, var(--titulo)); font-size: var(--pg-tit-tam, 26px); } .cabeca-cap .rotulo-cap, .cabeca-cap .sub-cap { font-family: var(--pg-tit-fonte, var(--titulo)); }

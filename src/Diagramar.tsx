@@ -7,7 +7,7 @@ import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, validarEpub, type Achado } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
-import { gerarPdf, SANGRIA_MM } from './pdf'
+import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { gerarEpub } from './exportar'
 import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
 
@@ -126,7 +126,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
       if (tipo === 'pdf') {
         const r = await gerarPdf(livro, sangria, grafica)
         baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`)
-        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' + (r.substituidas.length ? `; fontes que não vão embutidas saíram em Literata: ${r.substituidas.join(', ')}` : '') : ''}.`)
+        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.`)
       } else {
         const blob = await gerarEpub(livro)
         const erros = await validarEpub(blob)

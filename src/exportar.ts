@@ -10,7 +10,7 @@ import { arquivoSeguro } from './ui'
 import { noSumario, tituloNoSumario } from './medir'
 import { corHex } from './formato'
 import { agrupar, comNotas, partesNota } from './notas'
-import { ENTRE_WORD } from './pagina'
+import { ENTRE_WORD, fonteTitulo, TITULO_PT } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
 interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
@@ -45,7 +45,7 @@ function blocos(html: string): Bloco[] {
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 /** DOCX do livro. Livro importado: parte do arquivo original (idêntico se nada mudou). Livro escrito aqui: documento novo. */
-export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: boolean }> {
+export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blob; intacto: boolean }> {
   const sobre = await docxSobreOriginal(livro)
   if (sobre) return sobre
   const pg = paginaDe(livro)
@@ -61,7 +61,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
     return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
-  const filhos: Paragraph[] = livro.capitulos[0]?.avulsa ? [] : [
+  const filhos: Paragraph[] = livro.capitulos[0]?.avulsa || !rosto ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
   ]
@@ -89,7 +89,7 @@ export async function gerarDocx(livro: Livro): Promise<{ blob: Blob; intacto: bo
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
     footnotes: rodape,
-    styles: { default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
+    styles: { ...(fonteTitulo(pg) || pg.tituloTamanho ? { paragraphStyles: [{ id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || 'Cormorant Garamond', size: Math.round((pg.tituloTamanho ?? TITULO_PT) * 2), bold: true, color: '000000' } }] } : {}), default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: [{
       properties: {
         // o Word só sabe esconder o número da primeira página da seção

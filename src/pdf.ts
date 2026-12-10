@@ -2,7 +2,7 @@
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { PDFDocument, StandardFonts, grayscale, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
+import { fonteTitulo, geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
 import { margemDe, medirLivro, montar, naPagina } from './medir'
 
@@ -67,12 +67,23 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
 interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: Color }
 
+/** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
+export const avisoFontes = (fontes: string[], grafica: boolean) => !fontes.length ? '' : grafica
+  ? `; fontes que não puderam ser embutidas saíram em Literata: ${fontes.join(', ')}`
+  : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} na fonte padrão equivalente do PDF (Times, Helvetica ou Courier). Para a fonte ir de verdade no arquivo, use o Chrome ou o Edge e permita o acesso às fontes quando o navegador perguntar; o DOCX leva sempre o nome exato da fonte`
 /**
  * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
  * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
  */
 export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
   const pg = paginaDe(livro), g = geoDe(pg)
+  // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
+  // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
+  const fora = [pg.fonte, fonteTitulo(pg)].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
+  let locais: { family: string; style: string; blob(): Promise<Blob> }[] = []
+  if (fora.length && 'queryLocalFonts' in window) {
+    try { locais = await (window as unknown as { queryLocalFonts(): Promise<typeof locais> }).queryLocalFonts() } catch { /* o autor não deixou: segue com a fonte padrão */ }
+  }
   const medida = await medirLivro(livro)
   if (!medida) throw new Error('medição interrompida')
   const off = sangria ? SANGRIA_MM * MM : 0
@@ -83,6 +94,25 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const preto: Color = grafica ? grayscale(0) : rgb(0, 0, 0)
   // só o que o autor coloriu leva cor; o resto (texto, títulos) sai preto puro, como sempre saiu
   const corDe = (css: string): Color => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
+
+  const local = async (fam: string, b: boolean, i: boolean): Promise<Uint8Array | null> => {
+    const doNome = locais.filter(f => f.family.toLowerCase() === fam.toLowerCase())
+    const quer = (s: string) => /bold|negrito/i.test(s) === b && /italic|oblique|itálico/i.test(s) === i
+    const achada = doNome.find(f => quer(f.style))
+    if (!achada) return null
+    try {
+      const bytes = new Uint8Array(await (await achada.blob()).arrayBuffer()), v = new DataView(bytes.buffer)
+      const assin = v.getUint32(0)
+      // só arquivos de uma fonte (TrueType ou OpenType); coleções ficam de fora
+      if (assin !== 0x00010000 && assin !== 0x4f54544f && assin !== 0x74727565) return null
+      // respeita a licença gravada na fonte: se ela proíbe embutir, não vai
+      for (let t = 0, n = v.getUint16(4); t < n; t++) {
+        const o = 12 + t * 16
+        if (v.getUint32(o) === 0x4f532f32 && (v.getUint16(v.getUint32(o + 8) + 8) & 0x0002)) return null
+      }
+      return bytes
+    } catch { return null }
+  }
 
   // fontes, carregadas só quando alguma palavra as usa
   const fontes = new Map<string, Promise<{ f: PDFFont; tem: Set<number> }>>()
@@ -95,19 +125,21 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const v: Variante = b && i ? 'bi' : b ? 'b' : i ? 'i' : 'n'
     const nome = fam.toLowerCase()
     const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
-    if (!EMBUTIDAS[nome]) substituidas.add(fam)
     // para gráfica, toda fonte precisa ir dentro do arquivo: a que não temos embutida sai em Literata
     const embutida = EMBUTIDAS[nome] ? nome : grafica ? 'literata' : ''
-    const chave = (embutida || generica) + '|' + v
+    const chave = (EMBUTIDAS[nome] ? nome : 'pc:' + nome) + '|' + v
     let p = fontes.get(chave)
     if (!p) {
       p = (async () => {
         let f: PDFFont
-        const url = EMBUTIDAS[embutida]?.[v]
-        if (url) {
+        const doPc = EMBUTIDAS[nome] ? null : await local(fam, b, i)
+        const url = doPc ? undefined : EMBUTIDAS[embutida]?.[v]
+        if (doPc || url) {
           if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
-          f = await pdf.embedFont(await woffParaSfnt(await (await fetch(url)).arrayBuffer()), { features: SEM_LIGADURAS })
-        } else f = await pdf.embedFont(PADRAO[generica][v])
+          try { f = await pdf.embedFont(doPc ?? await woffParaSfnt(await (await fetch(url!)).arrayBuffer()), { features: SEM_LIGADURAS }) }
+          catch (e) { if (!doPc) throw e; substituidas.add(fam); f = await pdf.embedFont(grafica ? await woffParaSfnt(await (await fetch(EMBUTIDAS.literata[v])).arrayBuffer()) : PADRAO[generica][v], grafica ? { features: SEM_LIGADURAS } : undefined) }
+          if (!doPc && !EMBUTIDAS[nome]) substituidas.add(fam)
+        } else { substituidas.add(fam); f = await pdf.embedFont(PADRAO[generica][v]) }
         return { f, tem: new Set(f.getCharacterSet()) }
       })()
       fontes.set(chave, p)

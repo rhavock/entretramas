@@ -84,6 +84,12 @@ export interface Pagina {
   entre: number
   /** recuo da primeira linha, em centímetros */
   recuo: number
+  /** o recuo vale também para o primeiro parágrafo do capítulo e para o que vem depois de um subtítulo (o comum em trabalhos e editais) */
+  recuoTodos?: boolean
+  /** fonte do título do capítulo: vazio = a fonte de títulos do Entretramas; 'texto' = a mesma do texto; ou o nome de uma fonte */
+  tituloFonte?: string
+  /** tamanho do título do capítulo, em pontos (sem valor, 19,5) */
+  tituloTamanho?: number
   /** espaço antes e depois de cada parágrafo, em pontos */
   antes: number
   depois: number

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Livro } from './types'
 import { gerarBackup, gerarDocx, gerarEpub } from './exportar'
-import { gerarPdf, SANGRIA_MM } from './pdf'
+import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
 
@@ -9,6 +9,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
   const pg = paginaDe(livro)
   const [sangria, setSangria] = useState(true)
   const [grafica, setGrafica] = useState(false)
+  const [rosto, setRosto] = useState(true)
   const [msg, setMsg] = useState('')
   const nome = arquivoSeguro(livro.titulo)
 
@@ -29,7 +30,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
           <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
         </div>
         <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar o layout, ver a prévia página a página e conferir o miolo antes de exportar, use o botão Diagramar livro de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' + (r.substituidas.length ? `. Fontes que não vão embutidas saíram em Literata: ${r.substituidas.join(', ')}` : '') : ''}.` })}>Gerar PDF</button>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">
         <h3>E-book (EPUB)</h3>
@@ -39,7 +40,8 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
       <section className="bloco">
         <h3>Word (DOCX)</h3>
         <p className="dica">Sempre disponível, mesmo em modo leitura: o seu texto é seu.{livro.docx ? ` Este livro veio de “${livro.docx}”: sem edições, você recebe o arquivo original, idêntico; com edições, elas são aplicadas sobre ele e o restante fica como estava.` : ''}</p>
-        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(livro); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
+        {!livro.docx && !livro.capitulos[0]?.avulsa && <label className="check" title="A primeira página do arquivo traz o título do livro e o nome do autor. Desmarque quando o edital ou a editora pedir o texto sem capa nem identificação."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Começar com a folha de rosto (título e autor)</label>}
+        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(livro, rosto); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
       </section>
       <section className="bloco">
         <h3>Backup local</h3>

@@ -3,7 +3,7 @@
 import type { Livro, Pagina, TextoCabecalho } from './types'
 import { useApp } from './store'
 import { useRef } from 'react'
-import { EMB_H, entreDoWord, entreNoWord, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
+import { EMB_H, entreDoWord, entreNoWord, TITULO_PT, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
 import { avisar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
@@ -123,6 +123,20 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
         {num('Espaço depois (pt)', 'depois', 1, 0, 60)}
       </div>
       <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
+      <label className="check" title="Em livros, o primeiro parágrafo do capítulo costuma abrir sem recuo. Em trabalhos e editais, pede-se o recuo em todos."><input type="checkbox" checked={!!pg.recuoTodos} onChange={e => mudar({ recuoTodos: e.target.checked })} /> Recuar também o primeiro parágrafo do capítulo e o que vem depois de um subtítulo</label>
+      <h4>Título do capítulo</h4>
+      <div className="grade">
+        <label className="largo">Fonte
+          <select value={pg.tituloFonte ?? ''} onChange={e => mudar({ tituloFonte: e.target.value || undefined })}>
+            <option value="">Padrão (Cormorant Garamond)</option>
+            <option value="texto">A mesma do texto</option>
+            {fontes.map(f => <option key={f} value={f}>{f}</option>)}
+          </select>
+        </label>
+        <label>Tamanho (pt)
+          <input type="number" step={0.5} min={8} max={24} value={pg.tituloTamanho ?? TITULO_PT} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 8 && v <= 24) mudar({ tituloTamanho: v === TITULO_PT ? undefined : v }) }} />
+        </label>
+      </div>
       <h4>Quebras de página</h4>
       <label className="check"><input type="checkbox" checked={pg.capNova} onChange={e => mudar({ capNova: e.target.checked })} /> Cada capítulo começa em uma página nova</label>
       <label className="check"><input type="checkbox" checked={pg.impar} disabled={!pg.capNova} onChange={e => mudar({ impar: e.target.checked })} /> Capítulos abrem sempre em página ímpar (à direita); quando preciso, a página anterior fica em branco</label>
