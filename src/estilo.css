@@ -681,3 +681,19 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .cabeca-cap .sub-cap { display: block; width: 100%; height: 26px; margin: 0; padding: 2px 0 0; border: 0; background: none; box-sizing: border-box; font: italic 400 15px/22px var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cabeca-cap .mais-sub { position: absolute; left: 50%; transform: translateX(-50%); margin-top: -4px; padding: 0 6px; border: 0; background: none; font: 11px var(--ui); color: var(--suave); opacity: 0; cursor: pointer; z-index: 1; }
 .cabeca-cap:hover .mais-sub, .cabeca-cap .mais-sub:focus-visible { opacity: 1; }
+
+/* mais cores da oficina */
+[data-skin=bordo] { --vinho: #6e2a34; --vinho-escuro: #561f28; --ouro: #a8843f; --ouro-claro: #d9bf8a; --fundo: #f5efe3; --mesa: #ebe3d3; --cartao: #fffaf0; --borda: #e0d5c1; --borda-forte: #cdbfa5; --suave: #675a4c; --tinta: #2a211c; --texto: #2a211c; }
+[data-skin=oceano] { --vinho: #0f5b66; --vinho-escuro: #0a4049; --ouro: #c08a3e; --ouro-claro: #e6cfa0; --fundo: #eaf3f3; --mesa: #d9e8e8; --cartao: #f5fafa; --borda: #cbdcdc; --borda-forte: #a9c2c3; --suave: #4d6365; --tinta: #16292c; --texto: #16292c; --vidro-base: 247, 252, 252; }
+[data-skin=lavanda] { --vinho: #5b3f8c; --vinho-escuro: #432c6b; --ouro: #a58a5a; --ouro-claro: #dccfb0; --fundo: #f1eef7; --mesa: #e4dff0; --cartao: #faf8fd; --borda: #d7d0e6; --borda-forte: #bcb1d3; --suave: #5f5672; --tinta: #2a2338; --texto: #2a2338; --vidro-base: 252, 250, 255; }
+[data-skin=terracota] { --vinho: #a2482b; --vinho-escuro: #7c341d; --ouro: #b58a3c; --ouro-claro: #e5cd98; --fundo: #f8efe6; --mesa: #eedfd0; --cartao: #fef8f1; --borda: #e6d3c0; --borda-forte: #d1b79e; --suave: #6e5a4a; --tinta: #33221a; --texto: #33221a; --vidro-base: 255, 251, 246; }
+[data-skin=ambar] { --vinho: #8a5a12; --vinho-escuro: #68430b; --ouro: #3f6b5a; --ouro-claro: #b9d3c8; --fundo: #f8f2e2; --mesa: #eee5cd; --cartao: #fffaec; --borda: #e4d8b8; --borda-forte: #cfc096; --suave: #6b5d40; --tinta: #2f2613; --texto: #2f2613; --vidro-base: 255, 252, 242; }
+[data-skin=grafite] { --vinho: #3a3f45; --vinho-escuro: #25292e; --ouro: #8c8f94; --ouro-claro: #cfd2d6; --fundo: #f1f1f0; --mesa: #e4e4e2; --cartao: #fafaf9; --borda: #d6d6d3; --borda-forte: #b9b9b5; --suave: #595b5d; --tinta: #1f2124; --texto: #1f2124; --vidro-base: 252, 252, 251; }
+[data-skin=nevoa] { --vidro-base: 250, 252, 254; } [data-skin=rosa] { --vidro-base: 255, 250, 249; }
+/* transparência dos painéis: escolhida em Ambiente (--transp vai de 0, opaco, a .9) */
+:root, [data-skin] { --vidro: rgba(var(--vidro-base, 255, 253, 247), calc(1 - var(--transp, .44))); --vidro-forte: rgba(var(--vidro-base, 255, 253, 247), calc(1 - var(--transp, .44) * .45)); }
+.transp-pontas { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--suave); margin: -2px 0 4px; } .ambiente-caixa .transp-pontas button { border: 0; padding: 0; font-size: 11px; }
+.ambiente-caixa { max-height: calc(100vh - 90px); overflow-y: auto; }
+/* fora das cores originais, a logomarca veste a cor principal da oficina */
+[data-skin]:not([data-skin=pergaminho]) .topo .marca { background: var(--vinho); -webkit-mask: url(./logo.png) center / contain no-repeat; mask: url(./logo.png) center / contain no-repeat; }
+[data-skin]:not([data-skin=pergaminho]) .topo .marca img { opacity: 0; }

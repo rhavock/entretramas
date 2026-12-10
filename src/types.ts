@@ -373,6 +373,8 @@ export interface Config {
   revisaoAutorizada: boolean
   /** aparência: cores da oficina e papel de parede */
   skin: string
+  /** transparência dos painéis da oficina, em % (0 = opaco); sem valor, vale o padrão */
+  transparencia?: number
   /** o autor desligou a Strella: nada é enviado a serviços de IA */
   strellaDesligada?: boolean
   fundo: string

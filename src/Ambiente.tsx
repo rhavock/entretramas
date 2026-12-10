@@ -7,7 +7,15 @@ export const SKINS = [
   { id: 'nevoa', nome: 'Névoa', basica: true, cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'] },
   { id: 'bosque', nome: 'Bosque', basica: false, cores: ['#eef1e6', '#3d5a34', '#8a8f3f'] },
   { id: 'rosa', nome: 'Rosa antigo', basica: false, cores: ['#f6ecea', '#8a3d56', '#b08968'] },
+  { id: 'bordo', nome: 'Bordô', basica: false, cores: ['#f5efe3', '#6e2a34', '#a8843f'] },
+  { id: 'oceano', nome: 'Oceano', basica: false, cores: ['#eaf3f3', '#0f5b66', '#c08a3e'] },
+  { id: 'lavanda', nome: 'Lavanda', basica: false, cores: ['#f1eef7', '#5b3f8c', '#a58a5a'] },
+  { id: 'terracota', nome: 'Terracota', basica: false, cores: ['#f8efe6', '#a2482b', '#b58a3c'] },
+  { id: 'ambar', nome: 'Âmbar', basica: false, cores: ['#f8f2e2', '#8a5a12', '#3f6b5a'] },
+  { id: 'grafite', nome: 'Grafite', basica: false, cores: ['#f1f1f0', '#3a3f45', '#8c8f94'] },
 ]
+/** transparência dos painéis, em %: 0 é opaco; o padrão é o vidro de sempre */
+export const TRANSP_PADRAO = 44
 export const FUNDOS = [{ id: 'liso', nome: 'Liso', basica: true }, { id: 'linho', nome: 'Linho', basica: true }, { id: 'pontos', nome: 'Pontilhado', basica: false }, { id: 'pautado', nome: 'Pautado', basica: false }]
 
 // ---------- Rádio Ecos: sons de ambiente feitos na hora pelo navegador, sem baixar nem enviar nada ----------
@@ -92,7 +100,9 @@ export default function Ambiente() {
   const som = useRef<ReturnType<typeof tocar> | null>(null)
   const caixa = useRef<HTMLDivElement>(null)
 
+  const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
   useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.fundo = fundo }, [skin, fundo])
+  useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
   useEffect(() => {
     if (!aberto) return
     const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
@@ -116,6 +126,8 @@ export default function Ambiente() {
         <div className="ambiente-caixa" role="dialog" aria-label="Ambiente">
           <h4>Cores da oficina</h4>
           <div className="skins">{SKINS.map(s => <button key={s.id} disabled={!tudo && !s.basica} title={!tudo && !s.basica ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}><i style={{ background: `linear-gradient(135deg, ${s.cores[0]} 50%, ${s.cores[1]} 50%, ${s.cores[1]} 80%, ${s.cores[2]} 80%)` }} />{s.nome}</button>)}</div>
+          <label>Transparência dos painéis<input type="range" min={0} max={90} step={2} value={transp} aria-valuetext={transp + '%'} onChange={e => setConfig({ transparencia: +e.target.value })} /></label>
+          <div className="transp-pontas"><span>opaco</span>{transp !== TRANSP_PADRAO && <button className="link" onClick={() => setConfig({ transparencia: TRANSP_PADRAO })}>voltar ao padrão</button>}<span>bem transparente</span></div>
           <h4>Papel de parede</h4>
           <div className="opcoes">{FUNDOS.map(f => <button key={f.id} disabled={!tudo && !f.basica} title={!tudo && !f.basica ? 'Disponível no Premium' : undefined} className={fundo === f.id ? 'ativo' : ''} aria-pressed={fundo === f.id} onClick={() => setConfig({ fundo: f.id })}>{f.nome}</button>)}</div>
           <h4>Rádio Ecos</h4>
