@@ -199,3 +199,26 @@ export async function validarEpub(blob: Blob): Promise<string[]> {
 }
 
 export const NOME_PECA = (p: Peca) => PECAS[p].nome
+
+/**
+ * Tira dos parágrafos o recuo e a entrelinha gravados à mão (pelo Tab no começo do parágrafo, pela barra ou pelo Word
+ * de origem), para voltarem a seguir a página. Com `tudo`, tira qualquer valor; sem ele, só o recuo igual ao da página
+ * antiga, que é o "recuo padrão" congelado. O texto não muda: só esses dois atributos.
+ */
+export function soltarRecuos(html: string, recuoAntigo: number, tudo: boolean): string {
+  if (!/data-(recuo|entre)=/.test(html)) return html
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  let mudou = false
+  const tirar = (el: HTMLElement, dado: string, css: string) => {
+    el.removeAttribute('data-' + dado); el.style.removeProperty(css)
+    if (!el.getAttribute('style')?.trim()) el.removeAttribute('style')
+    mudou = true
+  }
+  for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-recuo]')) {
+    const v = Number(el.getAttribute('data-recuo'))
+    if (el.hasAttribute('data-verso') || el.hasAttribute('data-epigrafe') || el.hasAttribute('data-nota-fim')) continue
+    if (v > 0 && (tudo || Math.abs(v - recuoAntigo) < 0.011)) tirar(el, 'recuo', 'text-indent')
+  }
+  if (tudo) for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-entre]')) tirar(el, 'entre', 'line-height')
+  return mudou ? doc.body.innerHTML : html
+}

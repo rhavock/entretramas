@@ -5,7 +5,7 @@ import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } f
 import { uid, useApp } from './store'
 import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
-import { conferir, DESTINOS, MODELOS, paginaDoModelo, validarEpub, type Achado } from './diagramacao'
+import { conferir, DESTINOS, MODELOS, paginaDoModelo, soltarRecuos, validarEpub, type Achado } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
 import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { gerarEpub } from './exportar'
@@ -83,8 +83,13 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   async function diagramarAuto() {
     setOcupado('Diagramando…'); setMsg('')
     try {
+      const recuoAntigo = paginaDe(livro).recuo
       mudarPagina(paginaDoModelo(livro, modelo), l => {
         l.diagrama = { destino, modelo, modo: 'auto' }
+        // recuos gravados parágrafo a parágrafo voltam a seguir a página (no edital, todos; nos outros modelos, só o padrão antigo)
+        // no edital sem folha de rosto, a folha de rosto pronta sai, desde que o autor não a tenha editado
+        if (modelo === 'edital' && !pecas.includes('rosto')) { const so = (h: string) => (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim(); const pronto = so(textoPeca(l, 'rosto')); l.capitulos = l.capitulos.filter(c => !(c.peca === 'rosto' && so(c.html) === pronto)) }
+        for (const c of l.capitulos) if (!c.avulsa) { const h = soltarRecuos(c.html, recuoAntigo, modelo === 'edital'); if (h !== c.html) c.html = h }
         for (const peca of pecas) if (!l.capitulos.some(c => c.peca === peca) && !(peca === 'rosto' && l.capitulos[0]?.avulsa && !l.capitulos[0].peca))
           l.capitulos.splice(lugarDaPeca(l, peca), 0, { id: uid(), titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
       })
