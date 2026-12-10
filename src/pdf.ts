@@ -1,6 +1,6 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, StandardFonts, grayscale, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { geoDe, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
@@ -65,9 +65,13 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 // As ligaduras (fi, fl, ff…) ficam desligadas: o PDF só guarda a largura das letras que têm código próprio, e a letra
 // ligada saía com uma largura errada, abrindo um vão no meio da palavra ("fi m", "crucifi cado"). A folha na tela faz o mesmo.
 const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
-interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: ReturnType<typeof rgb> }
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: Color }
 
-export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
+/**
+ * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
+ * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
+ */
+export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
   const pg = paginaDe(livro), g = geoDe(pg)
   const medida = await medirLivro(livro)
   if (!medida) throw new Error('medição interrompida')
@@ -76,9 +80,9 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
   const pdf = await PDFDocument.create()
   pdf.setTitle(livro.titulo)
   if (livro.autor) pdf.setAuthor(livro.autor)
-  const preto = rgb(0, 0, 0)
+  const preto: Color = grafica ? grayscale(0) : rgb(0, 0, 0)
   // só o que o autor coloriu leva cor; o resto (texto, títulos) sai preto puro, como sempre saiu
-  const corDe = (css: string) => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
+  const corDe = (css: string): Color => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
 
   // fontes, carregadas só quando alguma palavra as usa
   const fontes = new Map<string, Promise<{ f: PDFFont; tem: Set<number> }>>()
@@ -92,12 +96,14 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
     const nome = fam.toLowerCase()
     const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
     if (!EMBUTIDAS[nome]) substituidas.add(fam)
-    const chave = (EMBUTIDAS[nome] ? nome : generica) + '|' + v
+    // para gráfica, toda fonte precisa ir dentro do arquivo: a que não temos embutida sai em Literata
+    const embutida = EMBUTIDAS[nome] ? nome : grafica ? 'literata' : ''
+    const chave = (embutida || generica) + '|' + v
     let p = fontes.get(chave)
     if (!p) {
       p = (async () => {
         let f: PDFFont
-        const url = EMBUTIDAS[nome]?.[v]
+        const url = EMBUTIDAS[embutida]?.[v]
         if (url) {
           if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
           f = await pdf.embedFont(await woffParaSfnt(await (await fetch(url)).arrayBuffer()), { features: SEM_LIGADURAS })
@@ -295,5 +301,12 @@ export async function gerarPdf(livro: Livro, sangria: boolean): Promise<{ bytes:
       for (const yy of [off, H - off]) { marca(0, yy, c, yy); marca(W, yy, W - c, yy) }
     }
   })
-  return { bytes: await pdf.save(), paginas: pdf.getPageCount(), substituidas: [...substituidas] }
+  if (grafica) {
+    const { prepararPdfX } = await import('./pdfx')
+    await prepararPdfX(pdf, paginas, { titulo: livro.titulo, autor: livro.autor, corte: off })
+  }
+  const bytes = await pdf.save(grafica ? { useObjectStreams: false } : undefined)
+  // o PDF/X-4 é PDF 1.6; a biblioteca sempre escreve 1.7 no cabeçalho, e o arquivo não usa nada além do 1.6
+  if (grafica && bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36
+  return { bytes, paginas: pdf.getPageCount(), substituidas: [...substituidas] }
 }

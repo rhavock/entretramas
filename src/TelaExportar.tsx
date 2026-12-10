@@ -8,6 +8,7 @@ import { arquivoSeguro, baixar } from './ui'
 export default function Exportar({ livro, editavel }: { livro: Livro; editavel: boolean }) {
   const pg = paginaDe(livro)
   const [sangria, setSangria] = useState(true)
+  const [grafica, setGrafica] = useState(false)
   const [msg, setMsg] = useState('')
   const nome = arquivoSeguro(livro.titulo)
 
@@ -25,9 +26,10 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
         <div className="duas">
           <p>Página de {String(pg.largura).replace('.', ',')} × {String(pg.altura).replace('.', ',')} mm, fonte {pg.fonte} {String(pg.tamanho).replace('.', ',')} pt.</p>
           <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
+          <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
         </div>
         <p className="dica">O PDF sai com as mesmas páginas, margens, quebras e numeração da prévia do Manuscrito; para mudar o layout, ver a prévia página a página e conferir o miolo antes de exportar, use o botão Diagramar livro de lá. Confira as exigências da sua gráfica ou do KDP antes de enviar o arquivo.</p>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`); return `PDF gerado com ${r.paginas} páginas.` })}>Gerar PDF</button>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('PDF', async () => { const r = await gerarPdf(livro, sangria, grafica); baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`); return `PDF gerado com ${r.paginas} páginas${grafica ? ', preparado no padrão PDF/X-4 para papel não revestido' + (r.substituidas.length ? `. Fontes que não vão embutidas saíram em Literata: ${r.substituidas.join(', ')}` : '') : ''}.` })}>Gerar PDF</button>
       </section>
       <section className="bloco">
         <h3>E-book (EPUB)</h3>

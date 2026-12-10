@@ -31,6 +31,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [msg, setMsg] = useState('')
   const [achados, setAchados] = useState<Achado[] | null>(null)
   const [sangria, setSangria] = useState(true)
+  const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
   const desfazer = useRef<Pagina[]>([])
@@ -123,9 +124,9 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     try {
       const nome = arquivoSeguro(livro.titulo)
       if (tipo === 'pdf') {
-        const r = await gerarPdf(livro, sangria)
-        baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo.pdf`)
-        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}.`)
+        const r = await gerarPdf(livro, sangria, grafica)
+        baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`)
+        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' + (r.substituidas.length ? `; fontes que não vão embutidas saíram em Literata: ${r.substituidas.join(', ')}` : '') : ''}.`)
       } else {
         const blob = await gerarEpub(livro)
         const erros = await validarEpub(blob)
@@ -211,6 +212,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             <div className="diag-linha">
               <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar PDF do miolo</button>
               <label className="check"><input type="checkbox" checked={sangria} onChange={e => setSangria(e.target.checked)} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
+              <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
             </div>
           )}
           {destino !== 'impresso' && <div className="diag-linha"><button className="primario" disabled={!!ocupado} onClick={() => exportar('epub')}>Exportar EPUB</button><span className="dica">O arquivo é conferido antes de baixar.</span></div>}

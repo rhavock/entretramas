@@ -1,0 +1,9 @@
+PSO_Uncoated_ISO12647_eci.icc
+Perfil ICC "PSO Uncoated ISO12647 (ECI)", condição de impressão FOGRA47L (offset em papel não revestido).
+Origem: ECI European Color Initiative, pacote "ECI_Offset_2009" (https://www.eci.org, Downloads). Arquivo sem alterações.
+Licença (texto gravado no próprio perfil): "This profile is made available by ECI European Color Initiative, with
+permission of Heidelberger Druckmaschinen AG, and may be used, embedded, exchanged, and shared without restriction.
+It may not be altered or sold without written permission of ECI European Color Initiative."
+
+Os perfis mais novos da ECI (PSO Uncoated v3 / FOGRA52, PSO Coated v3 / FOGRA51) e o ISO Coated v2 (FOGRA39) não foram
+incluídos: o texto de licença deles não permite, ou não deixa claro que permite, a redistribuição pelo site.
