@@ -381,6 +381,8 @@ export interface Assinatura {
   editaveis: string[] | null
   /** créditos de imagem ganhos como recompensa: somam à cota e não vencem */
   bonusImagens?: number
+  /** créditos de imagem como o serviço os conta para esta conta; quando existem, valem no lugar da contagem deste navegador */
+  creditosConta?: { limite: number; usados: number; bonus: number; saldo: number; renova: number }
   /** desconto do pódio na próxima mensalidade (contratação simulada); `ate` é a renovação em que ele vale, para quem já tem plano */
   desconto?: { pct: number; mes: string; ate?: number }
   /** teste fechado: convite conferido pelo serviço; dá acesso completo enquanto não há pagamento */

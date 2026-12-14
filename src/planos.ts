@@ -18,6 +18,7 @@ export const completo = (_a: Assinatura) => true
 const periodo = (a: Assinatura, agora: number) => Math.floor((agora - a.testeInicio) / (30 * DIA))
 /** A cota do período mais os créditos ganhos como recompensa, que só são gastos quando a cota acaba. */
 export function creditos(a: Assinatura, agora = Date.now()) {
+  if (a.conta && a.creditosConta) return { ...a.creditosConta }
   const chave = periodo(a, agora), usados = a.usoMes.chave === chave ? a.usoMes.usados : 0, bonus = a.bonusImagens ?? 0
   return { limite: IMAGENS_MES + bonus, usados, saldo: Math.max(0, IMAGENS_MES - usados) + bonus, bonus, renova: a.testeInicio + (chave + 1) * 30 * DIA }
 }

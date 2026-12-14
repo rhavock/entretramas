@@ -1,6 +1,6 @@
 import type { Config } from './types'
 import { TRACOS } from './analise'
-import { pedir, strellaPronta } from './extracao'
+import { guardarCreditos, pedir, strellaPronta } from './extracao'
 
 export const ESTILOS = ['Realista', 'Cinematográfico', 'Quadrinhos', 'Fantasia', 'Anime', 'Esboço artístico']
 export const EXPRESSOES = ['Neutra', 'Sorriso', 'Raiva', 'Tristeza', 'Surpresa']
@@ -45,7 +45,7 @@ export function montarPromptItem(tipo: 'lugar' | 'objeto', visual: string, estil
 }
 
 /** Gera a imagem a partir do texto já montado. `demo` desenha a ilustração local quando não há serviço de IA. */
-export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean }> {
+export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string, /** imagem anterior (data URL) usada como referência visual; só a Strella a recebe */ referencia?: string): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean; /** o serviço já descontou o crédito na conta */ contado?: boolean }> {
   const motor = await motorDe(cfg)
   if (motor === 'demo') {
     if (!demo) throw new Error(cfg.strellaDesligada ? 'A Strella está desligada nas preferências (Minha conta).' : 'A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.')
@@ -53,15 +53,17 @@ export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: (
     return { dataUrl: demo(), ilustracao: true, gratis: true }
   }
   if (motor === 'strella') {
-    const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao' }>('/imagem', { prompt, alto })
-    if (r.tipo === 'imagem') return { dataUrl: r.dataUrl, ilustracao: false }
+    const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; creditos?: Parameters<typeof guardarCreditos>[0] }>('/imagem', { prompt, alto, ...(referencia ? { referencia: await reduzida(referencia) } : {}) })
+    guardarCreditos(r.creditos)
+    const contado = !!r.creditos
+    if (r.tipo === 'imagem') return { dataUrl: r.dataUrl, ilustracao: false, contado }
     // ilustração vetorial: vira PNG aqui, para ser guardada e exportada como as outras imagens
     const img = await carregar(r.dataUrl)
     const c = document.createElement('canvas')
     c.width = 1024
     c.height = alto ? 1536 : 1024
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-    return { dataUrl: c.toDataURL('image/png'), ilustracao: true }
+    return { dataUrl: c.toDataURL('image/png'), ilustracao: true, contado }
   }
   const chave = lerChave()
   if (!chave) throw new Error('Informe a chave de API do serviço externo em Conta › Strella.')
@@ -80,6 +82,15 @@ export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: (
   if (item?.b64_json) return { dataUrl: 'data:image/png;base64,' + item.b64_json, ilustracao: false }
   if (item?.url) return { dataUrl: await paraDataUrl(await (await fetch(item.url)).blob()), ilustracao: false }
   throw new Error('O serviço respondeu sem imagem.')
+}
+
+/** A referência viaja pequena (no máximo 768 px, em JPEG): basta para a IA reconhecer o rosto e as cores. */
+async function reduzida(dataUrl: string) {
+  const img = await carregar(dataUrl), k = Math.min(1, 768 / Math.max(img.width, img.height)), c = document.createElement('canvas')
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k)
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.85)
 }
 
 const paraDataUrl = (b: Blob) => new Promise<string>((ok, erro) => {

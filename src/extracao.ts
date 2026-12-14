@@ -27,7 +27,8 @@ export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
   if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Minha conta).')
   let resp: Response
   try {
-    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
+    // todo pedido de IA sai daqui depois de o autor autorizar o envio na tela; o serviço recusa o que chega sem essa marca
+    resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify({ ...(corpo as object), autorizo: true }) })
   } catch {
     throw new Error('Não foi possível falar com a Strella. Verifique a internet e tente de novo.')
   }
@@ -35,6 +36,31 @@ export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
   if (!resp.ok) throw new Error(j?.erro || 'A Strella está indisponível no momento. Tente de novo em instantes.')
   return j as T
 }
+
+type Creditos = NonNullable<ReturnType<typeof useApp.getState>['sub']['creditosConta']>
+async function uso(rota: string, corpo: unknown = {}): Promise<{ desligada: boolean; creditos: Creditos } | null> {
+  if (!STRELLA || !useApp.getState().sub.conta) return null
+  try {
+    const resp = await fetch(`${STRELLA}/uso/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
+    return resp.ok ? await resp.json() : null
+  } catch { return null }
+}
+/** Guarda o saldo de imagens que o serviço informou. */
+export const guardarCreditos = (c?: Creditos | null) => { if (c && typeof c.saldo === 'number') useApp.getState().setSub(s => ({ ...s, creditosConta: c })) }
+/**
+ * Ao entrar: traz da conta o saldo de imagens e o interruptor da Strella. Desligada vence dos dois lados (aqui ou na conta);
+ * ligar de novo só acontece quando o autor liga, em Minha conta.
+ */
+export async function trazerUso() {
+  const r = await uso('estado')
+  if (!r) return
+  guardarCreditos(r.creditos)
+  const aqui = !!useApp.getState().config.strellaDesligada
+  if (r.desligada && !aqui) useApp.getState().setConfig({ strellaDesligada: true })
+  else if (aqui && !r.desligada) await uso('desligar', { desligada: true })
+}
+/** O autor ligou ou desligou a Strella: a conta guarda a escolha, e o serviço passa a recusar os pedidos quando desligada. */
+export const gravarDesligada = (desligada: boolean) => uso('desligar', { desligada })
 
 export async function extrairNuvem(livro: Livro): Promise<Extracao> {
   try {

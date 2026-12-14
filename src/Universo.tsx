@@ -295,8 +295,10 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
     try {
       // usar a mesma semente da referência mantém a identidade visual no gerador de demonstração
       const seed = ref?.seed !== undefined ? ref.seed : Math.floor(Math.random() * 1e9)
-      const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined)
-      if (!r.gratis) setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou; a ilustração de demonstração não gasta
+      // a imagem de referência vai junto para a Strella, para a nova versão manter o mesmo rosto
+      const base = ref ? await carregarImagem(ref.id).catch(() => undefined) : undefined
+      const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined, base)
+      if (!r.gratis && !r.contado) setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou; a ilustração de demonstração não gasta
       setPrevia({ ...r, seed, prompt })
     } catch (e) {
       setErro((e as Error).message + ' Nenhum crédito foi descontado.')
@@ -324,6 +326,18 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
     onClose()
   }
 
+  /** A nova versão toma o lugar da imagem de referência: mesma posição na galeria, mesmos vínculos, e continua retrato se já era. */
+  async function substituir() {
+    if (!previa || !ref) return
+    if (!(await confirmar('A imagem de referência será trocada pela nova versão. A anterior deixa de existir neste livro.', 'Substituir'))) return
+    await salvarImagem(ref.id, previa.dataUrl)
+    editarLivro(livro.id, l => {
+      const i = l.imagens.find(x => x.id === ref.id)
+      if (i) Object.assign(i, { origem: 'gerada', estilo: op.estilo, enquadramento: op.enquadramento, expressao: op.expressao, prompt: previa.prompt, seed: previa.seed, criadaEm: Date.now() })
+    })
+    onClose()
+  }
+
   return (
     <Modal titulo={`Gerar imagem · ${ficha.nome}`} onClose={onClose} largo>
       {previa ? (
@@ -336,6 +350,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             <div className="coluna">
               <button className="primario" onClick={() => salvar(false)}>Salvar na galeria</button>
               <button onClick={() => salvar(true)}>{personagem ? 'Salvar como retrato oficial' : 'Salvar como imagem de perfil'}</button>
+              {ref && <button onClick={substituir} title="A nova versão toma o lugar da imagem de referência na galeria">Substituir a imagem de referência</button>}
               <button onClick={() => setPrevia(null)}>Descartar e ajustar</button>
             </div>
           </div>
@@ -367,6 +382,8 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             {personagem && <label>Vestimenta<input value={op.vestimenta} onChange={e => setOp({ ...op, vestimenta: e.target.value })} placeholder="Ex.: capa de viagem verde" /></label>}
             <label>Contexto<input value={op.contexto} onChange={e => setOp({ ...op, contexto: e.target.value })} placeholder="Ex.: taverna à noite" /></label>
             {refs.length > 0 && <label>Imagem de referência<select value={refId} onChange={e => setRefId(e.target.value)}><option value="">Nenhuma</option>{refs.map((i, n) => <option key={i.id} value={i.id}>{i.fase || `Imagem ${n + 1}`} ({i.origem})</option>)}</select></label>}
+            {ref && motor === 'strella' && <p className="dica">A imagem de referência escolhida é enviada à Strella junto com a descrição, para a nova versão manter a aparência. Ela não é guardada pelo serviço.</p>}
+            {ref && motor === 'externo' && <p className="dica">O serviço externo recebe só a descrição: a imagem de referência não é enviada a ele.</p>}
             <h4>3. Vincule à história (opcional)</h4>
             <label>Fase narrativa<input value={fase} onChange={e => setFase(e.target.value)} placeholder="Ex.: epílogo, envelhecido" /></label>
             <div className="duas">

@@ -102,7 +102,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
     setIa({ ...ia, ocupado: true, erro: '' })
     try {
       const r = await gerar(config, pedidoIa, true)
-      setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou
+      if (!r.gratis && !r.contado) setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou; com conta, quem desconta é o serviço
       setIa(a => a && { ...a, previa: r.dataUrl, ilustracao: r.ilustracao, ocupado: false })
     } catch (e) { setIa(a => a && { ...a, ocupado: false, erro: (e as Error).message + ' Nenhum crédito foi descontado.' }) } finally { emVoo.current = false }
   }

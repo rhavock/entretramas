@@ -1,6 +1,6 @@
 // Conta do autor no serviço: criar, entrar, sair, trocar a senha e excluir. A senha só passa por aqui a caminho do
 // serviço; neste navegador fica guardado apenas o código da sessão, que não entra em backups nem na cópia da nuvem.
-import { STRELLA } from './extracao'
+import { STRELLA, trazerUso } from './extracao'
 import { desligarSincAqui, esquecerSinc } from './sinc'
 import { abrirEstanteDe, fecharEstante, soltarEstante, useApp } from './store'
 import type { Assinatura } from './types'
@@ -23,6 +23,7 @@ const guardar = async (sessao: string, c: ContaServico) => {
   // a estante da conta abre antes de a tela mudar, para não aparecerem livros que não são dela
   await abrirEstanteDe(c.email)
   useApp.getState().setSub((s: Assinatura) => ({ ...s, conta: { sessao, email: c.email, nome: c.nome, convidado: c.convidado, ...(c.admin ? { admin: true } : {}) } }))
+  void trazerUso()
 }
 /** Tira a conta deste navegador. Os livros dela vão antes para a gaveta da conta (ou ficam soltos, se a conta deixou de existir). */
 const esquecer = async (contaExcluida = false) => {
@@ -30,7 +31,7 @@ const esquecer = async (contaExcluida = false) => {
   const email = useApp.getState().sub.conta?.email
   if (email) await (contaExcluida ? esquecerSinc(email) : desligarSincAqui(email)).catch(() => {})
   await (contaExcluida ? soltarEstante() : fecharEstante())
-  useApp.getState().setSub(s => { const { conta: _c, convite: _v, ...resto } = s; return resto })
+  useApp.getState().setSub(s => { const { conta: _c, convite: _v, creditosConta: _k, ...resto } = s; return resto })
 }
 
 export async function criarConta(d: { nome: string; email: string; senha: string; convite?: string }) {

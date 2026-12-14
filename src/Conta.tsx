@@ -1,4 +1,5 @@
 // Minha conta: os dados de quem entrou, os créditos de imagem e as preferências da Strella.
+import { gravarDesligada } from './extracao'
 import { useState } from 'react'
 import { useApp } from './store'
 import { creditos, data, IMAGENS_MES } from './planos'
@@ -23,7 +24,7 @@ export default function Conta() {
 
       <div className="bloco">
         <h3>Strella · inteligência artificial</h3>
-        <label className="check"><input type="checkbox" checked={!config.strellaDesligada} onChange={e => setConfig({ strellaDesligada: !e.target.checked })} /> <span>Strella ligada. Desligada, nada é enviado a serviços de IA: o universo é montado pela varredura que roda neste aparelho, a revisão com IA fica indisponível e as imagens saem em modo de demonstração.</span></label>
+        <label className="check"><input type="checkbox" checked={!config.strellaDesligada} onChange={e => { setConfig({ strellaDesligada: !e.target.checked }); void gravarDesligada(!e.target.checked) }} /> <span>Strella ligada. Desligada, nada é enviado a serviços de IA: o universo é montado pela varredura que roda neste aparelho, a revisão com IA fica indisponível e as imagens saem em modo de demonstração.</span></label>
       </div>
 
       <div className="bloco">
