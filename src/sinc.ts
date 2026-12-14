@@ -227,6 +227,8 @@ async function arquivos(chave: CryptoKey, remotos: ArqRemoto[], emDia: Set<strin
 }
 
 let rodando: Promise<void> | null = null
+/** a troca de imagens e arquivos em andamento: corre à parte, para não segurar os textos dos livros */
+let arquivando: Promise<void> | null = null
 let deNovo = false
 let relogio: ReturnType<typeof setTimeout> | undefined
 /** Pede uma sincronização daqui a pouco (pedidos seguidos viram um só). */
@@ -239,7 +241,7 @@ export function sincronizar(): Promise<void> {
   return rodando
 }
 
-async function rodada() {
+async function rodada(esperarArquivos = false) {
   const eu = conta()
   if (!STRELLA || !eu || !estanteDaConta()) return
   const g = await ler(eu.email)
@@ -309,7 +311,15 @@ async function rodada() {
       }
       if (local() && g.livros[id] && !g.livros[id].solto) emDia.add(id)
     }
-    if (!deNovo) await arquivos(g.chave, est.arquivos ?? [], emDia, avisos)
+    // imagens e arquivos podem levar minutos: seguem à parte, e os livros continuam indo e vindo enquanto isso
+    if (!deNovo && !arquivando) {
+      const chave = g.chave
+      arquivando = arquivos(chave, est.arquivos ?? [], emDia, avisos)
+        .then(() => { if (avisos.length) useSinc.setState({ avisos }) })
+        .catch(e => { const f = e as Falha; if (f.status !== 401) useSinc.setState({ erro: f.message || 'A sincronização dos arquivos falhou agora; ela tenta de novo sozinha.' }) })
+        .finally(() => { arquivando = null })
+    }
+    if (esperarArquivos && arquivando) await arquivando
     useSinc.setState({ andando: false, ultima: Date.now(), erro: null, avisos, naNuvem: true, ...(deNovo ? {} : { pendente: false }) })
   } catch (e) {
     const f = e as Falha
@@ -345,7 +355,8 @@ async function passar(email: string) {
   useSinc.setState({ ligada: true })
   if (rodando) await rodando.catch(() => {})
   // repete enquanto algum livro ficou para a rodada seguinte (o autor digitando, outro aparelho gravando)
-  for (let i = 0; i < 4; i++) { deNovo = false; await rodada(); if (!deNovo) break; await new Promise(r => setTimeout(r, 1600)) }
+  if (arquivando) await arquivando
+  for (let i = 0; i < 4; i++) { deNovo = false; await rodada(true); if (!deNovo) break; await new Promise(r => setTimeout(r, 1600)) }
   if (deNovo || useSinc.getState().erro) throw new Falha('Não deu para preparar a nuvem agora. Ela tenta de novo sozinha.')
   if (conta()?.email !== email) return
   await adotar(email, await pedir<Abertura>('migrar'))
@@ -384,7 +395,7 @@ export const esquecerSinc = (email: string) => { useSinc.setState({ ligada: fals
 
 // ---------- motor ----------
 let armado = false
-/** Liga o motor uma vez: sincroniza ao abrir, quando a janela volta, a cada meio minuto e pouco depois de cada edição. */
+/** Liga o motor uma vez: sincroniza ao abrir, quando a janela volta, a cada doze segundos e pouco depois de cada edição. */
 export function armarSinc() {
   if (armado || !STRELLA) return
   armado = true
@@ -398,7 +409,7 @@ export function armarSinc() {
   document.addEventListener('visibilitychange', voltar)
   window.addEventListener('focus', voltar)
   window.addEventListener('online', voltar)
-  setInterval(() => { if (document.visibilityState === 'visible' && useSinc.getState().ligada && navigator.onLine) void sincronizar() }, 30_000)
+  setInterval(() => { if (document.visibilityState === 'visible' && useSinc.getState().ligada && navigator.onLine) void sincronizar() }, 12_000)
 }
 /** A conta entrou (ou o app abriu): pega a chave da conta, se este aparelho ainda não a tem, e sincroniza. */
 export async function retomarSinc() {
