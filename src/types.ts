@@ -214,6 +214,18 @@ export interface Mapa {
   textos: { id: string; x: number; y: number; texto: string; tam: number; agua: boolean }[]
 }
 
+export interface MarcaPagina {
+  /** tamanho final, em mm */
+  larg: number
+  alt: number
+  /** frase do verso: uma citação do livro, uma chamada */
+  frase: string
+  /** linha do pé do verso: site, rede social, onde comprar */
+  rodape: string
+  /** usar a arte da capa na frente */
+  arte: boolean
+}
+
 export interface Capa {
   /** desenho da frente; 'branco' não escreve nada: o autor monta com textos livres */
   modelo: 'classica' | 'faixa' | 'moderna' | 'branco'
@@ -333,6 +345,8 @@ export interface Livro {
   imagens: Imagem[]
   pagina?: Pagina
   capa?: Capa
+  /** marca-página do livro, desenhado com as cores, a fonte e a arte da capa */
+  marcaPagina?: MarcaPagina
   capaVersoes?: VersaoCapa[]
   /** versão oficial por formato de publicação */
   capaOficial?: { impressa?: string; digital?: string }

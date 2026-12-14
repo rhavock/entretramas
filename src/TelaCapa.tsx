@@ -8,6 +8,7 @@ import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
 import { gerar, motorDe, ESTILOS, type Motor } from './imagens'
 import { consumirCredito, creditos } from './planos'
 import Livro3D from './Livro3D'
+import MarcaPaginaTela from './MarcaPagina'
 
 const NOMES_PALETAS = ['Azul-marinho e ouro', 'Preto e vermelho', 'Vinho e dourado', 'Creme e vinho', 'Verde-petróleo e âmbar', 'Verde-musgo e ouro']
 const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: casas })
@@ -46,6 +47,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   const [notas, setNotas] = useState<Nota[]>([])
   const [msg, setMsg] = useState('')
   const [em3d, setEm3d] = useState(false)
+  const [marca, setMarca] = useState(false)
   const [arte, setArte] = useState<{ w: number; h: number; bytes: number } | null>(null)
   const [nomeVersao, setNomeVersao] = useState('')
   const arquivo = useRef<HTMLInputElement>(null)
@@ -416,6 +418,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
             <button className={vista === 'frente' ? 'ativo' : ''} aria-pressed={vista === 'frente'} onClick={() => setVista('frente')}>Só a capa</button>
             <button className={vista === 'loja' ? 'ativo' : ''} aria-pressed={vista === 'loja'} onClick={() => setVista('loja')} title="Como a capa aparece pequena, nas lojas e no leitor digital">Miniatura</button>
             <button disabled={!paginas} onClick={() => setEm3d(true)} title="Ver o livro fechado, com capa, lombada e contracapa">Ver em 3D</button>
+            <button onClick={() => setMarca(true)} title="Criar um marca-página com as cores, a fonte e a arte desta capa">Marca-página</button>
           </div>
           {vista === 'aberta' && <span className="dica"><i className="guia corte" /> {c.formato === 'dura' ? 'borda do cartão' : 'corte'} <i className="guia dobra" /> dobras <i className="guia segura" /> área segura · a faixa de fora é a {c.formato === 'dura' ? 'virada' : 'sangria'}</span>}
         </div>
@@ -428,6 +431,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
           ) : <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta, com as guias de corte, dobra e área segura' : 'Prévia da capa'} />}
         {msg && <div className="aviso" role="status">{msg}</div>}
         {em3d && <Livro3D livro={livro} paginas={paginas} onClose={() => setEm3d(false)} />}
+        {marca && <MarcaPaginaTela livro={livro} editavel={editavel} onClose={() => setMarca(false)} />}
         {ia && (
           <Modal titulo="Gerar a arte da capa com a Strella" onClose={() => !ia.ocupado && setIa(null)} largo>
             {ia.previa ? (

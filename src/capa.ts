@@ -84,7 +84,7 @@ export function isbnValido(isbn: string) {
 
 // ---------- texto ----------
 
-function quebrar(g: CanvasRenderingContext2D, texto: string, largura: number) {
+export function quebrar(g: CanvasRenderingContext2D, texto: string, largura: number) {
   const linhas: string[] = []
   for (const par of texto.split('\n')) {
     let atual = ''
@@ -96,10 +96,10 @@ function quebrar(g: CanvasRenderingContext2D, texto: string, largura: number) {
   }
   return linhas
 }
-const fonteDe = (familia: string, tam: number, peso: number | string = 400, italico = false) => `${italico ? 'italic ' : ''}${peso} ${tam}px "${familia}", Georgia, serif`
+export const fonteDe = (familia: string, tam: number, peso: number | string = 400, italico = false) => `${italico ? 'italic ' : ''}${peso} ${tam}px "${familia}", Georgia, serif`
 
 /** Escreve um bloco e devolve o y do fim. Com `caber`, reduz o corpo até o texto ocupar no máximo aquelas linhas. */
-function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: number; larg: number; tam: number; familia: string; peso?: number | string; italico?: boolean; alinha?: CanvasTextAlign; entre?: number; caber?: number; cor: string; caixa?: boolean; espaco?: number; altMax?: number; min?: number; aoEncolher?(): void }) {
+export function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: number; larg: number; tam: number; familia: string; peso?: number | string; italico?: boolean; alinha?: CanvasTextAlign; entre?: number; caber?: number; cor: string; caixa?: boolean; espaco?: number; altMax?: number; min?: number; aoEncolher?(): void }) {
   if (!texto.trim()) return o.y
   const t = o.caixa ? texto.toUpperCase() : texto
   let tam = o.tam, linhas: string[] = []
@@ -123,7 +123,7 @@ function bloco(g: CanvasRenderingContext2D, texto: string, o: { x: number; y: nu
   return o.y + linhas.length * passo
 }
 
-function cobrir(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+export function cobrir(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
   const k = Math.max(w / img.width, h / img.height)
   const sw = w / k, sh = h / k
   g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h)
@@ -342,7 +342,7 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
   }
 }
 
-const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Não foi possível abrir a imagem da capa.')); i.src = src })
+export const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Não foi possível abrir a imagem da capa.')); i.src = src })
 
 /** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. As observações do desenho entram em `notas`. */
 /** Carrega as fontes e a arte e junta tudo o que o desenho precisa. */
