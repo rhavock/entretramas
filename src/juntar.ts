@@ -26,6 +26,7 @@ export function juntar(l: Livro, destinoId: string, origemId: string) {
   const pessoa = d.tipo === 'personagem'
   l.relacoes.forEach(r => { if (r.a === o.id) r.a = d.id; if (r.b === o.id) r.b = d.id })
   l.relacoes = l.relacoes.filter((r, i) => pessoa && r.a !== r.b && l.relacoes.findIndex(x => x.rotulo === r.rotulo && ((x.a === r.a && x.b === r.b) || (x.a === r.b && x.b === r.a))) === i || (!pessoa && r.a !== d.id && r.b !== d.id))
+  l.cenas.forEach(c => { if (c.pov === o.id) c.pov = d.id; if (c.lugarId === o.id) c.lugarId = d.id })
   l.cenas.forEach(c => { c.personagens = [...new Set(c.personagens.map(p => (p === o.id ? d.id : p)))].filter(p => pessoa || p !== d.id) })
   l.mapas?.forEach(m => m.simbolos.forEach(s => { if (s.fichaId === o.id) s.fichaId = d.id }))
   l.fichas = l.fichas.filter(f => f.id !== o.id)

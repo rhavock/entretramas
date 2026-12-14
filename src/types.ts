@@ -150,7 +150,18 @@ export interface Cena {
   quando: string
   capituloId?: string
   personagens: string[]
+  /** roteiro: em que pé a cena está */
+  estado?: EstadoCena
+  /** roteiro: personagem pelo olhar de quem a cena é contada (id da ficha) */
+  pov?: string
+  /** roteiro: onde acontece (id da ficha de lugar) */
+  lugarId?: string
+  /** roteiro: o que o personagem quer, o que atrapalha e como a cena termina */
+  objetivo?: string
+  conflito?: string
+  desfecho?: string
 }
+export type EstadoCena = 'ideia' | 'planejada' | 'escrita' | 'revisada'
 
 export type CategoriaVinculo = 'familiar' | 'romantica' | 'profissional' | 'conflito' | 'amizade' | 'misteriosa' | 'indefinida'
 

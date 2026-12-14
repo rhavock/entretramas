@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Cena, Livro } from './types'
 import { uid, useApp } from './store'
-import { arquivoSeguro, baixar, confirmar, Retrato } from './ui'
+import { confirmar, Retrato } from './ui'
+import Roteiro from './Roteiro'
 
 const VISOES = ['Mural', 'Roteiro', 'Linha do tempo'] as const
 
@@ -50,32 +51,7 @@ export default function Enredo({ livro, editavel }: { livro: Livro; editavel: bo
         </div>
       )}
 
-      {visao === 'Roteiro' && (() => {
-        // o roteiro segue a ordem dos capítulos do livro; dentro de cada um, a ordem dos cartões
-        const grupos = [...livro.capitulos.filter(k => !k.avulsa).map(k => ({ titulo: k.titulo, cenas: livro.cenas.filter(c => c.capituloId === k.id) })), { titulo: 'Sem capítulo', cenas: livro.cenas.filter(c => !livro.capitulos.some(k => k.id === c.capituloId && !k.avulsa)) }].filter(g => g.cenas.length)
-        const elenco = (c: Cena) => c.personagens.map(id => personagens.find(p => p.id === id)?.nome).filter(Boolean).join(', ')
-        const NL = String.fromCharCode(10)
-        const texto = () => [`ROTEIRO — ${livro.titulo}`, '', ...grupos.flatMap(g => [g.titulo.toUpperCase(), ...g.cenas.flatMap((c, i) => [`  ${i + 1}. ${c.titulo}${c.tipo === 'virada' ? ' [virada]' : ''}${c.quando ? ` (${c.quando})` : ''}`, ...(c.resumo ? c.resumo.split(NL).map(x => '     ' + x) : []), ...(elenco(c) ? [`     Com: ${elenco(c)}`] : [])]), ''])].join(NL)
-        return (
-          <div className="roteiro">
-            {!grupos.length ? <p className="dica">O roteiro é montado a partir dos cartões do mural, agrupados pelo capítulo de cada um.</p> : <div className="acoes"><button onClick={() => baixar(new Blob([texto()], { type: 'text/plain;charset=utf-8' }), `${arquivoSeguro(livro.titulo)}_roteiro.txt`)}>Baixar roteiro (.txt)</button></div>}
-            {grupos.map(g => (
-              <section key={g.titulo}>
-                <h3>{g.titulo}</h3>
-                <ol>
-                  {g.cenas.map(c => (
-                    <li key={c.id}>
-                      <strong>{c.titulo}</strong>{c.tipo === 'virada' && <span className="etiqueta criativa">Virada</span>}{c.quando && <small> · {c.quando}</small>}
-                      {c.resumo && <p>{c.resumo}</p>}
-                      {elenco(c) && <p className="dica">Com: {elenco(c)}</p>}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ))}
-          </div>
-        )
-      })()}
+      {visao === 'Roteiro' && <Roteiro livro={livro} editavel={editavel} />}
 
       {visao === 'Linha do tempo' && (
         <ol className="tempo">
