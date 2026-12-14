@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useApp } from './store'
 import type { Livro } from './types'
 import { CICLO, contagem, ESPECIAIS, nomeConquista, PALAVRAS_PAGINA, PENAS, penScore, proxima, type TipoPena } from './penasRegras'
-import { carregarPenas, finalizarLivro, palavrasDoLivro, tocarConquista, usePenas, validarLivro, type Resultado } from './penas'
+import { carregarPenas, finalizarLivro, palavrasDoLivro, pedirRanking, tocarConquista, usePenas, validarLivro, type Ranking, type Resultado } from './penas'
 import { avisar, confirmar, Progresso } from './ui'
 import { data } from './planos'
 import { strellaPronta } from './extracao'
@@ -149,12 +149,14 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
         )}
       </div>
 
+      <BlocoRanking nomeSugerido={conta.nome.split(' ')[0]} marca={estado?.palavras ?? 0} />
+
       <div className="bloco">
         <h3>Conquistas especiais</h3>
         <ul className="especiais">
           {ESPECIAIS.map(e => {
             const em = datas.get(e.id)
-            return <li key={e.id} className={em ? 'feita' : ''}><Pena tam={30} apagada={!em} /><div><strong>{e.nome}</strong><span>{e.como}</span><small>{em ? `Conquistada em ${data(em)}` : e.depois ? 'Chega junto com o ranking de escritores.' : 'Ainda não conquistada'}</small></div></li>
+            return <li key={e.id} className={em ? 'feita' : ''}><Pena tam={30} apagada={!em} /><div><strong>{e.nome}</strong><span>{e.como}</span><small>{em ? `Conquistada em ${data(em)}` : 'Ainda não conquistada'}</small></div></li>
           })}
         </ul>
       </div>
@@ -172,4 +174,43 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
 
 function TabelaPenas() {
   return <div className="penas">{PENAS.map(p => <div key={p.tipo} className="pena-cartao"><Pena tipo={p.tipo} /><div><strong>{p.nome}</strong><span>{num(p.paginas)} páginas validadas · {num(p.pontos)} pontos</span></div></div>)}</div>
+}
+
+const PERIODOS: [Ranking['periodo'], string, string][] = [['mes', 'Mensal', 'páginas validadas neste mês'], ['ano', 'Anual', 'páginas validadas neste ano'], ['historico', 'Histórico', 'páginas validadas desde o cadastro']]
+/** Ranking de escritores: mensal, anual e histórico. Só aparece nele quem escolhe participar. `marca` muda quando há páginas novas. */
+function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: number }) {
+  const [periodo, setPeriodo] = useState<Ranking['periodo']>('mes')
+  const [r, setR] = useState<Ranking | null>(null)
+  const [nome, setNome] = useState('')
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const pedir = async (acao?: { participar: string } | 'sair') => {
+    setErro(''); setOcupado(true)
+    try { const x = await pedirRanking(periodo, acao); setR(x); setNome(n => x.nome || n) } catch (e) { setErro((e as Error).message) }
+    setOcupado(false)
+  }
+  useEffect(() => { void pedir() }, [periodo, marca]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rotulo = PERIODOS.find(p => p[0] === periodo)![2]
+  const podio = r ? [r.lista[1], r.lista[0], r.lista[2]] : []
+  return (
+    <div className="bloco ranking">
+      <h3>Ranking de escritores</h3>
+      <div className="abas-ranking" role="tablist">{PERIODOS.map(([id, n]) => <button key={id} role="tab" aria-selected={periodo === id} className={periodo === id ? 'ativo' : ''} onClick={() => setPeriodo(id)}>{n}</button>)}</div>
+      {erro && <div className="aviso erro">{erro}</div>}
+      {r && (r.lista.length === 0
+        ? <p className="dica">Ainda não há escritores no ranking deste período. Conta quem escolheu participar e tem pelo menos uma página validada nele.</p>
+        : <>
+          <div className="podio">{podio.map((x, i) => x && <div key={x.pos} className={'degrau d' + x.pos + (x.eu ? ' eu' : '')} style={{ order: i }}><b>{x.pos}º {x.nome}</b><span>{num(x.paginas)} {x.paginas === 1 ? 'página' : 'páginas'}</span></div>)}</div>
+          {r.lista.length > 3 && <ol className="lista-ranking" start={4}>{r.lista.slice(3).map(x => <li key={x.pos} className={x.eu ? 'eu' : ''}><span>{x.pos}º</span><strong>{x.nome}</strong><em>{num(x.paginas)} páginas</em></li>)}</ol>}
+          <p className="dica">Contam as {rotulo}. Em empate, fica à frente quem chegou primeiro ao total. {r.participantes} {r.participantes === 1 ? 'escritor participa' : 'escritores participam'}.</p>
+        </>)}
+      {r && (r.participo
+        ? <p className="minha-posicao">{r.posicao ? <>Você está em <strong>{r.posicao}º lugar</strong>, como <strong>{r.nome}</strong>, com {num(r.minhasPaginas)} {r.minhasPaginas === 1 ? 'página' : 'páginas'}.</> : <>Você participa como <strong>{r.nome}</strong>, mas ainda não tem página validada neste período.</>} <button className="link" disabled={ocupado} onClick={() => pedir('sair')}>Sair do ranking</button></p>
+        : <form className="entrar-ranking" onSubmit={e => { e.preventDefault(); void pedir({ participar: nome || nomeSugerido }) }}>
+            <p>A participação é opcional. Se você entrar, os outros escritores veem o nome abaixo e o seu número de páginas validadas; nada mais. Suas conquistas continuam valendo se preferir ficar de fora, e você pode sair quando quiser.</p>
+            <label>Nome no ranking <input value={nome} placeholder={nomeSugerido} maxLength={40} onChange={e => setNome(e.target.value)} /></label>
+            <button className="primario" disabled={ocupado}>Participar do ranking</button>
+          </form>)}
+    </div>
+  )
 }

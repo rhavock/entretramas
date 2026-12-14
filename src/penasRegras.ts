@@ -12,14 +12,14 @@ export const PENAS: { tipo: TipoPena; nome: string; paginas: number; pontos: num
 /** A cada ciclo de 300 páginas (o da pena de Diamante), as quatro penas podem ser conquistadas de novo. */
 export const CICLO = 300
 
-export const ESPECIAIS: { id: string; nome: string; como: string; depois?: boolean }[] = [
+export const ESPECIAIS: { id: string; nome: string; como: string }[] = [
   { id: 'primeiro-traco', nome: 'O Primeiro Traço', como: 'Escrever e validar a primeira página.' },
   { id: 'ultima-palavra', nome: 'A Última Palavra', como: 'Finalizar o primeiro manuscrito.' },
   { id: 'incansavel', nome: 'Escritor Incansável', como: 'Validar páginas novas em sete dias seguidos.' },
   { id: 'alem', nome: 'Além de Uma História', como: 'Finalizar três manuscritos.' },
   { id: 'mestre', nome: 'Mestre da Pena', como: 'Alcançar mil páginas validadas.' },
   { id: 'entre-estrelas', nome: 'Entre Estrelas', como: 'Realizar a primeira análise com a Strella.' },
-  { id: 'topo', nome: 'No Topo da Escrita', como: 'Conquistar o primeiro lugar no ranking mensal.', depois: true },
+  { id: 'topo', nome: 'No Topo da Escrita', como: 'Terminar um mês em primeiro lugar no ranking mensal.' },
 ]
 
 export const paginasDe = (palavras: number) => Math.floor(palavras / PALAVRAS_PAGINA)

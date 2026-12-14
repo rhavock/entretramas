@@ -739,3 +739,9 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 @keyframes sobe-conquista { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .aviso-conquista { animation: none; } }
 @media (max-width: 720px) { .conquistas .placar { grid-template-columns: repeat(3, 1fr); } .conquistas .rumo { grid-column: 1 / -1; } }
+.abas-ranking { display: flex; gap: 6px; margin-bottom: 12px; } .abas-ranking button.ativo { background: var(--tinta); color: var(--papel); }
+.podio { display: flex; gap: 12px; align-items: flex-end; justify-content: center; margin: 8px 0 12px; } .podio .degrau { flex: 1 1 0; max-width: 220px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; color: #1f2430; }
+.podio .d1 { background: #dfae33; min-height: 96px; } .podio .d2 { background: #bcc5d1; min-height: 72px; } .podio .d3 { background: #c07a3a; min-height: 54px; } .podio .degrau.eu { outline: 2px solid var(--tinta); outline-offset: 2px; } .podio span { font-size: 13px; }
+.lista-ranking { list-style: none; margin: 0 0 8px; padding: 0; } .lista-ranking li { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--borda); } .lista-ranking span { min-width: 34px; color: var(--suave); } .lista-ranking em { margin-left: auto; font-style: normal; color: var(--suave); } .lista-ranking li.eu strong { text-decoration: underline; }
+.entrar-ranking { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding-top: 10px; border-top: 1px solid var(--borda); } .entrar-ranking p { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--suave); } .entrar-ranking label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.minha-posicao { padding-top: 10px; border-top: 1px solid var(--borda); }

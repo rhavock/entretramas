@@ -29,3 +29,7 @@ CREATE TABLE IF NOT EXISTS penas_caps (dono TEXT NOT NULL, livro TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS penas_livros (dono TEXT NOT NULL, livro TEXT NOT NULL, finalizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, livro));
 CREATE TABLE IF NOT EXISTS penas_dias (dono TEXT NOT NULL, dia TEXT NOT NULL, PRIMARY KEY (dono, dia));
 CREATE TABLE IF NOT EXISTS penas_conquistas (dono TEXT NOT NULL, id TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, id));
+-- Ranking de escritores: palavras validadas por período ('2026-12', '2026' ou 'tudo') e quem escolheu aparecer, com o nome público
+CREATE TABLE IF NOT EXISTS penas_periodos (dono TEXT NOT NULL, periodo TEXT NOT NULL, palavras INTEGER NOT NULL, atingiuEm INTEGER NOT NULL, PRIMARY KEY (dono, periodo));
+CREATE INDEX IF NOT EXISTS penas_periodos_periodo ON penas_periodos (periodo, palavras);
+CREATE TABLE IF NOT EXISTS penas_ranking (dono TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL);

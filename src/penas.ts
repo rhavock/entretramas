@@ -23,6 +23,16 @@ async function pedir(rota: string, corpo: unknown = {}): Promise<Resposta> {
   return j as Resposta
 }
 
+export interface Ranking { periodo: 'mes' | 'ano' | 'historico'; participo: boolean; nome: string; participantes: number; posicao: number; minhasPaginas: number; lista: { pos: number; nome: string; paginas: number; eu: boolean }[] }
+/** Consulta o ranking; com `acao`, entra (com o nome público) ou sai dele antes de consultar. */
+export async function pedirRanking(periodo: Ranking['periodo'], acao?: { participar: string } | 'sair'): Promise<Ranking> {
+  let resp: Response
+  try { resp = await fetch(`${STRELLA}/penas/${acao === 'sair' ? 'sair' : acao ? 'participar' : 'ranking'}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify({ periodo, ...(acao && acao !== 'sair' ? { nome: acao.participar } : {}) }) }) } catch { throw new Error('Não foi possível falar com o serviço. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j?.ranking) throw new Error(j?.erro || 'O ranking não respondeu agora. Tente de novo em instantes.')
+  return j.ranking as Ranking
+}
+
 export async function carregarPenas() {
   try { await pedir('ver') } catch (e) { usePenas.setState({ erro: (e as Error).message }) }
 }

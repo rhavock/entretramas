@@ -44,6 +44,37 @@ export function recusaLocal(bruto: string, palavras: string[]): string {
 }
 
 interface Resumo { palavras: number; analises: number }
+export type Periodo = 'mes' | 'ano' | 'historico'
+const chavePeriodo = (p: Periodo, t = Date.now()) => p === 'mes' ? hoje(t).slice(0, 7) : p === 'ano' ? hoje(t).slice(0, 4) : 'tudo'
+const NO_RANKING = 20
+
+/** O ranking de um período: só quem escolheu participar aparece. Empate de páginas: fica à frente quem chegou primeiro. */
+async function ranking(db: Banco, dono: string, periodo: Periodo) {
+  const chave = chavePeriodo(periodo)
+  const [eu, lista, meu, total] = await Promise.all([
+    db.prepare('SELECT nome FROM penas_ranking WHERE dono = ?').bind(dono).first<{ nome: string }>(),
+    db.prepare(`SELECT p.dono AS dono, r.nome AS nome, p.palavras AS palavras FROM penas_periodos p JOIN penas_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.palavras >= ${PALAVRAS_PAGINA} ORDER BY p.palavras / ${PALAVRAS_PAGINA} DESC, p.atingiuEm ASC, p.dono LIMIT ${NO_RANKING}`).bind(chave).all<{ dono: string; nome: string; palavras: number }>(),
+    db.prepare('SELECT palavras, atingiuEm FROM penas_periodos WHERE dono = ? AND periodo = ?').bind(dono, chave).first<{ palavras: number; atingiuEm: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM penas_periodos p JOIN penas_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.palavras >= ${PALAVRAS_PAGINA}`).bind(chave).first<{ n: number }>(),
+  ])
+  let posicao = 0
+  if (eu && meu && meu.palavras >= PALAVRAS_PAGINA) {
+    const pg = paginasDe(meu.palavras)
+    const frente = await db.prepare(`SELECT COUNT(*) AS n FROM penas_periodos p JOIN penas_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.dono <> ? AND (p.palavras / ${PALAVRAS_PAGINA} > ? OR (p.palavras / ${PALAVRAS_PAGINA} = ? AND (p.atingiuEm < ? OR (p.atingiuEm = ? AND p.dono < ?))))`).bind(chave, dono, pg, pg, meu.atingiuEm, meu.atingiuEm, dono).first<{ n: number }>()
+    posicao = (frente?.n ?? 0) + 1
+  }
+  return {
+    periodo, participo: !!eu, nome: eu?.nome ?? '', participantes: total?.n ?? 0, posicao, minhasPaginas: paginasDe(meu?.palavras ?? 0),
+    lista: lista.results.map((l, i) => ({ pos: i + 1, nome: l.nome, paginas: paginasDe(l.palavras), eu: l.dono === dono })),
+  }
+}
+/** Terminou algum mês já fechado em primeiro lugar, entre os participantes? */
+async function foiTopo(db: Banco, dono: string) {
+  const l = await db.prepare(`SELECT 1 AS x FROM penas_periodos p JOIN penas_ranking eu ON eu.dono = p.dono WHERE p.dono = ? AND length(p.periodo) = 7 AND p.periodo < ? AND p.palavras >= ${PALAVRAS_PAGINA}
+    AND NOT EXISTS (SELECT 1 FROM penas_periodos q JOIN penas_ranking r ON r.dono = q.dono WHERE q.periodo = p.periodo AND q.dono <> p.dono AND (q.palavras / ${PALAVRAS_PAGINA} > p.palavras / ${PALAVRAS_PAGINA} OR (q.palavras / ${PALAVRAS_PAGINA} = p.palavras / ${PALAVRAS_PAGINA} AND q.atingiuEm < p.atingiuEm))) LIMIT 1`).bind(dono, chavePeriodo('mes')).first()
+  return !!l
+}
+
 const emPartes = <T,>(v: T[], n: number) => Array.from({ length: Math.ceil(v.length / n) }, (_, i) => v.slice(i * n, i * n + n))
 
 async function estado(db: Banco, dono: string) {
@@ -76,6 +107,7 @@ async function conceder(db: Banco, dono: string) {
     ...(finalizados >= 3 ? ['alem'] : []),
   ].filter(id => id.includes(':') || ESPECIAIS.some(x => x.id === id))
   const tem = new Set(e.conquistas.map(c => c.id))
+  if (!tem.has('topo') && (await foiTopo(db, dono))) merece.push('topo')
   const novas = merece.filter(id => !tem.has(id))
   if (!novas.length) return { estado: e, novas }
   const agora = Date.now()
@@ -94,6 +126,17 @@ export async function marcarAnalise(db: Banco, dono: string) {
  */
 export async function penas(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>, chave: string | undefined, contar: () => Promise<void>) {
   if (rota === 'ver') return conceder(db, eu)
+
+  if (rota === 'ranking' || rota === 'participar' || rota === 'sair') {
+    if (rota === 'participar') {
+      const nome = String(corpo.nome ?? '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+      if (nome.length < 2) throw new Recusa(400, 'Escolha o nome que vai aparecer no ranking (pelo menos 2 letras).')
+      await db.prepare('INSERT INTO penas_ranking (dono, nome, desde) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET nome = excluded.nome').bind(eu, nome, Date.now()).run()
+    }
+    if (rota === 'sair') await db.prepare('DELETE FROM penas_ranking WHERE dono = ?').bind(eu).run()
+    const periodo = corpo.periodo === 'ano' || corpo.periodo === 'historico' ? corpo.periodo : 'mes'
+    return { ranking: await ranking(db, eu, periodo) }
+  }
 
   if (rota === 'finalizar') {
     const livro = idDe(corpo.livro)
@@ -167,6 +210,8 @@ export async function penas(db: Banco, rota: string, eu: string, corpo: Record<s
       ...(contadas ? [
         db.prepare('INSERT INTO penas_resumo (dono, palavras, analises, atualizadoEm) VALUES (?, ?, 0, ?) ON CONFLICT(dono) DO UPDATE SET palavras = palavras + excluded.palavras, atualizadoEm = excluded.atualizadoEm').bind(eu, contadas, agora),
         db.prepare('INSERT OR IGNORE INTO penas_dias (dono, dia) VALUES (?, ?)').bind(eu, hoje(agora)),
+        // ranking: o mês, o ano e o total; a hora só muda quando o número de páginas sobe (é ela que desempata)
+        ...(['mes', 'ano', 'historico'] as const).map(p => db.prepare(`INSERT INTO penas_periodos (dono, periodo, palavras, atingiuEm) VALUES (?, ?, ?, ?) ON CONFLICT(dono, periodo) DO UPDATE SET atingiuEm = CASE WHEN (palavras + excluded.palavras) / ${PALAVRAS_PAGINA} > palavras / ${PALAVRAS_PAGINA} THEN excluded.atingiuEm ELSE atingiuEm END, palavras = palavras + excluded.palavras`).bind(eu, chavePeriodo(p, agora), contadas, agora)),
       ] : []),
     ]
     if (gravar.length) await db.batch(gravar)
@@ -183,4 +228,4 @@ export async function penas(db: Banco, rota: string, eu: string, corpo: Record<s
 }
 
 /** As instruções que apagam as penas de uma conta (na exclusão da conta). */
-export const apagarPenas = (db: Banco, dono: string) => ['penas_resumo', 'penas_trechos', 'penas_caps', 'penas_livros', 'penas_dias', 'penas_conquistas'].map(t => db.prepare(`DELETE FROM ${t} WHERE dono = ?`).bind(dono))
+export const apagarPenas = (db: Banco, dono: string) => ['penas_resumo', 'penas_trechos', 'penas_caps', 'penas_livros', 'penas_dias', 'penas_conquistas', 'penas_periodos', 'penas_ranking'].map(t => db.prepare(`DELETE FROM ${t} WHERE dono = ?`).bind(dono))
