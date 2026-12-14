@@ -839,3 +839,15 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .situacao { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--ouro) 22%, transparent); } .situacao.usado { background: color-mix(in srgb, #3f8f5f 26%, transparent); } .situacao.cancelado { background: color-mix(in srgb, var(--perigo) 20%, transparent); }
 .admin .antigos { margin-top: 14px; } .admin .antigos ul { margin: 6px 0 0; padding-left: 18px; }
 @media (max-width: 700px) { .placar-admin { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Penas recorrentes e conquistas especiais ---------- */
+.pena-grande { min-height: 0; } .pena-grande > span.vezes { position: absolute; top: 10px; right: 16px; font: 600 40px/1 var(--titulo); color: var(--tinta); text-shadow: 0 2px 10px rgba(0,0,0,.25); } .pena-grande.bloqueada .vezes { opacity: .55; }
+.pena-grande .pena-arte { max-height: 120px; margin: 0; } .pena-grande .trilho { flex: 1; } .pena-grande .rumo-linha { margin-top: 6px; } .pena-grande .estado-pena { margin-top: -2px; }
+.bloco-especiais { border-style: double; border-width: 3px; border-color: var(--borda-forte); } .bloco-especiais h3 { display: flex; align-items: baseline; gap: 10px; }
+.contador-especiais { font: 600 13px var(--ui); padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ouro) 24%, transparent); color: var(--texto); white-space: nowrap; }
+.conquistas .especiais li { display: block; padding: 0; } .conquistas .especiais li.aberta { grid-column: 1 / -1; }
+.conquistas .especiais .especial, .conquistas .especiais .especial:hover:not(:disabled) { display: flex; gap: 14px; align-items: center; width: 100%; padding: 12px 14px; border: 0; background: none; text-align: left; color: inherit; border-radius: 10px; }
+.conquistas .especiais .especial > div { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; } .conquistas .especiais .especial small { display: flex; align-items: center; gap: 6px; color: var(--suave); font-size: 12px; } .conquistas .especiais .especial .trilho { height: 6px; }
+.conquistas .especiais li.trancada .icone-especial { opacity: .55; } .conquistas .especiais li.rumo { border-color: color-mix(in srgb, #2fa86a 60%, transparent); }
+.detalhe-especial { padding: 0 14px 12px 14px; font-size: 14px; } .detalhe-especial p { margin: 4px 0; }
+.aviso-conquista.especial { padding: 20px 22px; gap: 18px; max-width: min(520px, calc(100vw - 40px)); border: 2px solid #e5c15a; box-shadow: 0 0 0 4px rgba(229,193,90,.18), 0 24px 60px -18px rgba(0,0,0,.7); } .aviso-conquista.especial .icone-especial { color: #e5c15a; width: 56px; height: 56px; } .aviso-conquista.especial strong { font-size: 22px; }

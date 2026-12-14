@@ -10,9 +10,9 @@ export interface Recompensa { mes: string; lugar: number; desconto: number; cred
 interface Resposta { estado: EstadoPenas; novas: string[]; contadas?: number; repetidas?: number; recusadas?: number; recusas?: { cap: string; trecho: string; motivo: string }[] }
 export interface Resultado { contadas: number; repetidas: number; recusadas: number; recusas: { capitulo: string; trecho: string; motivo: string }[] }
 
-interface Loja { estado: EstadoPenas | null; erro: string; fila: string[]; tirar(): void }
+interface Loja { estado: EstadoPenas | null; erro: string; fila: string[]; tirar(n?: number): void }
 /** O que o serviço disse por último e as conquistas novas que ainda vão aparecer na tela. */
-export const usePenas = create<Loja>(set => ({ estado: null, erro: '', fila: [], tirar: () => set(s => ({ fila: s.fila.slice(1) })) }))
+export const usePenas = create<Loja>(set => ({ estado: null, erro: '', fila: [], tirar: (n = 1) => set(s => ({ fila: s.fila.slice(n) })) }))
 
 async function pedir(rota: string, corpo: unknown = {}): Promise<Resposta> {
   if (!useApp.getState().sub.conta) throw new Error('Entre na sua conta para acumular penas.')

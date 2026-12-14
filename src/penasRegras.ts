@@ -9,26 +9,25 @@ export const PENAS: { tipo: TipoPena; nome: string; paginas: number; pontos: num
   { tipo: 'ouro', nome: 'Pena de Ouro', paginas: 100, pontos: 1000, cor: '#d9a520' },
   { tipo: 'diamante', nome: 'Pena de Diamante', paginas: 300, pontos: 3000, cor: '#59b6d6' },
 ]
-/** A cada ciclo de 300 páginas (o da pena de Diamante), as quatro penas podem ser conquistadas de novo. */
-export const CICLO = 300
-
 export const ESPECIAIS: { id: string; nome: string; como: string }[] = [
   { id: 'primeiro-traco', nome: 'O Primeiro Traço', como: 'Escrever e validar a primeira página.' },
   { id: 'ultima-palavra', nome: 'A Última Palavra', como: 'Finalizar o primeiro manuscrito.' },
-  { id: 'incansavel', nome: 'Escritor Incansável', como: 'Validar páginas novas em sete dias seguidos.' },
-  { id: 'alem', nome: 'Além de Uma História', como: 'Finalizar três manuscritos.' },
-  { id: 'mestre', nome: 'Mestre da Pena', como: 'Alcançar mil páginas validadas.' },
+  { id: 'incansavel', nome: 'Escritor Incansável', como: 'Validar pelo menos uma página nova em cada um de sete dias seguidos.' },
+  { id: 'alem', nome: 'Além de Uma História', como: 'Finalizar três manuscritos diferentes.' },
+  { id: 'mestre', nome: 'Mestre da Pena', como: 'Alcançar 1.000 páginas validadas: um marco de carreira.' },
   { id: 'entre-estrelas', nome: 'Entre Estrelas', como: 'Realizar a primeira análise com a Strella.' },
   { id: 'topo', nome: 'No Topo da Escrita', como: 'Terminar um mês em primeiro lugar no ranking mensal.' },
 ]
 
 export const paginasDe = (palavras: number) => Math.floor(palavras / PALAVRAS_PAGINA)
-/** Quantas penas de cada tipo um total de páginas rende. */
+/**
+ * Penas recorrentes: cada tipo é ganho de novo a cada intervalo de páginas (bronze a cada 10, prata a cada 40...),
+ * para sempre. As quatro contagens andam em paralelo, sem reinício: quantidade = páginas ÷ intervalo.
+ */
 export function contagem(paginas: number): Record<TipoPena, number> {
-  const ciclos = Math.floor(paginas / CICLO), resto = paginas % CICLO
-  return Object.fromEntries(PENAS.map(p => [p.tipo, ciclos + (p.paginas < CICLO && resto >= p.paginas ? 1 : 0)])) as Record<TipoPena, number>
+  return Object.fromEntries(PENAS.map(p => [p.tipo, Math.floor(paginas / p.paginas)])) as Record<TipoPena, number>
 }
-/** Identificadores das penas que um total de páginas rende: "ouro:2" é a segunda pena de Ouro. */
+/** Identificadores das penas que um total de páginas rende: "ouro:2" é a segunda pena de Ouro (200 páginas). */
 export function penasAte(paginas: number): string[] {
   const c = contagem(paginas)
   return PENAS.flatMap(p => Array.from({ length: c[p.tipo] }, (_, i) => `${p.tipo}:${i + 1}`))
@@ -37,22 +36,33 @@ export function penScore(paginas: number) {
   const c = contagem(paginas)
   return PENAS.reduce((s, p) => s + c[p.tipo] * p.pontos, 0)
 }
-/** A próxima pena a conquistar e quantas páginas faltam para ela. */
+/** Onde a conta está rumo à próxima pena de um tipo: quantas já tem, páginas feitas no intervalo e quantas faltam. */
+export function progresso(paginas: number, p: { paginas: number }) {
+  const feitas = paginas % p.paginas
+  return { n: Math.floor(paginas / p.paginas), feitas, faltam: p.paginas - feitas }
+}
+/** A próxima pena a chegar (a de marco mais próximo; no empate, a de maior valor). */
 export function proxima(paginas: number) {
-  const resto = paginas % CICLO, c = contagem(paginas)
-  const p = PENAS.find(p => p.paginas > resto)!
-  return { pena: p, feitas: resto, faltam: p.paginas - resto, inedita: c[p.tipo] === 0 }
+  const pena = PENAS.reduce((m, p) => (progresso(paginas, p).faltam <= progresso(paginas, m).faltam ? p : m))
+  return { pena, ...progresso(paginas, pena) }
+}
+/** Progresso das conquistas especiais que dá para medir; as outras são só feitas ou não. */
+export function progressoEspecial(id: string, e: { paginas: number; seguidos: number; finalizados: number }): { feito: number; de: number } | null {
+  if (id === 'incansavel') return { feito: Math.min(7, e.seguidos), de: 7 }
+  if (id === 'alem') return { feito: Math.min(3, e.finalizados), de: 3 }
+  if (id === 'mestre') return { feito: Math.min(1000, e.paginas), de: 1000 }
+  return null
 }
 /** Nome de uma conquista a partir do identificador guardado. */
 export function nomeConquista(id: string): { nome: string; detalhe: string; pontos: number; tipo?: TipoPena } {
   const [tipo, n] = id.split(':')
   const p = PENAS.find(p => p.tipo === tipo)
-  if (p) { const k = Number(n) || 1; return { nome: p.nome, detalhe: `Você alcançou ${((k - 1) * CICLO + p.paginas).toLocaleString('pt-BR')} páginas validadas!`, pontos: p.pontos, tipo: p.tipo } }
+  if (p) { const k = Number(n) || 1; return { nome: k > 1 ? `${k}ª ${p.nome}` : p.nome, detalhe: `Você alcançou ${(k * p.paginas).toLocaleString('pt-BR')} páginas validadas!`, pontos: p.pontos, tipo: p.tipo } }
   const e = ESPECIAIS.find(e => e.id === id)
   return { nome: e?.nome ?? id, detalhe: e?.como ?? '', pontos: 0 }
 }
 
-/** Recompensas do pódio mensal: desconto na próxima mensalidade e créditos de imagem. Valores sugeridos, ajustáveis aqui. */
+/** Recompensas do pódio mensal: créditos de imagem (o campo de desconto ficou do tempo dos planos e não é mais usado). */
 export const RECOMPENSAS: { lugar: number; desconto: number; creditos: number }[] = [
   { lugar: 1, desconto: 50, creditos: 5 },
   { lugar: 2, desconto: 30, creditos: 3 },

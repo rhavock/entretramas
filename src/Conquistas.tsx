@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type React from 'react'
 import { useApp } from './store'
 import type { Livro } from './types'
-import { CICLO, contagem, ESPECIAIS, nomeConquista, nomeMes, PALAVRAS_PAGINA, PENAS, penScore, proxima, RECOMPENSAS, type TipoPena } from './penasRegras'
+import { contagem, ESPECIAIS, nomeConquista, nomeMes, PALAVRAS_PAGINA, PENAS, penScore, progresso, progressoEspecial, proxima, RECOMPENSAS, type TipoPena } from './penasRegras'
 import { carregarPenas, finalizarLivro, palavrasDoLivro, pedirRanking, resgatar, tocarConquista, usePenas, validarLivro, type Ranking, type Resultado } from './penas'
 import { avisar, confirmar, Progresso } from './ui'
 import { data } from './planos'
@@ -23,32 +23,55 @@ export function Pena({ tipo, tam = 44, apagada }: { tipo?: TipoPena; tam?: numbe
   )
 }
 
-/** O aviso de conquista desbloqueada: aparece sobre qualquer tela, um por vez. */
+/**
+ * O aviso de conquista, sobre qualquer tela. As penas ganhas de uma vez saem num aviso só, breve; cada conquista
+ * especial tem o seu, maior e mais demorado. Quem silenciou os avisos de penas continua vendo os das especiais.
+ */
 export function AvisoConquista() {
-  const id = usePenas(s => s.fila[0]), tirar = usePenas(s => s.tirar)
-  const som = useApp(s => s.config.somConquistas !== false)
+  const fila = usePenas(s => s.fila), tirar = usePenas(s => s.tirar)
+  const som = useApp(s => s.config.somConquistas !== false), avisaPenas = useApp(s => s.config.avisosPenas !== false)
+  const ehPena = (id: string) => id.includes(':')
+  // o grupo da vez: todas as penas do começo da fila, ou uma conquista especial
+  const grupo = fila.length ? (ehPena(fila[0]) ? fila.slice(0, fila.findIndex(x => !ehPena(x)) === -1 ? fila.length : fila.findIndex(x => !ehPena(x))) : [fila[0]]) : []
+  const chave = grupo.join(','), especial = grupo.length === 1 && !ehPena(grupo[0])
+  const mudo = grupo.length > 0 && !especial && !avisaPenas
   useEffect(() => {
-    if (!id) return
+    if (!chave) return
+    if (mudo) { tirar(grupo.length); return }
     if (som) tocarConquista()
-    const t = setTimeout(tirar, 6000)
+    const t = setTimeout(() => tirar(grupo.length), especial ? 9000 : 5000)
     return () => clearTimeout(t)
-  }, [id, som, tirar])
-  if (!id) return null
-  const c = nomeConquista(id)
+  }, [chave, mudo]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!grupo.length || mudo) return null
+  if (especial) {
+    const c = nomeConquista(grupo[0])
+    return (
+      <div className="aviso-conquista especial" role="status" aria-live="polite">
+        <IconeEspecial id={grupo[0]} />
+        <div><small>Conquista especial desbloqueada</small><strong>{c.nome}</strong><span>{c.detalhe}</span></div>
+        <button className="link" onClick={() => tirar(1)} aria-label="Fechar o aviso">Fechar</button>
+      </div>
+    )
+  }
+  const porTipo = PENAS.map(p => ({ p, n: grupo.filter(id => id.startsWith(p.tipo + ':')).length })).filter(x => x.n)
+  const maior = porTipo[porTipo.length - 1].p, pontos = porTipo.reduce((s, x) => s + x.n * x.p.pontos, 0)
+  const lista = porTipo.map(x => `${x.n} ${x.p.nome.replace('Pena', x.n > 1 ? 'Penas' : 'Pena')}`)
   return (
     <div className="aviso-conquista" role="status" aria-live="polite">
-      <Pena tipo={c.tipo} tam={56} />
+      <Pena tipo={maior.tipo} tam={48} />
       <div>
-        <small>Conquista desbloqueada</small>
-        <strong>{c.nome}</strong>
-        <span>{c.detalhe}{c.pontos > 0 && ` +${num(c.pontos)} PenScore`}</span>
+        <small>{grupo.length > 1 ? `${grupo.length} penas novas` : 'Pena nova'}</small>
+        <strong>{grupo.length === 1 ? nomeConquista(grupo[0]).nome : lista.length > 1 ? lista.slice(0, -1).join(', ') + ' e ' + lista[lista.length - 1] : lista[0]}</strong>
+        <span>+{num(pontos)} PenScore</span>
       </div>
-      <button className="link" onClick={tirar} aria-label="Fechar o aviso">Fechar</button>
+      <button className="link" onClick={() => tirar(grupo.length)} aria-label="Fechar o aviso">Fechar</button>
     </div>
   )
 }
 
 export default function Conquistas({ irConta }: { irConta(): void }) {
+  const [filtro, setFiltro] = useState<'todas' | 'feita' | 'rumo'>('todas')
+  const [aberta, setAberta] = useState<string | null>(null)
   const conta = useApp(s => s.sub.conta), livros = useApp(s => s.livros), config = useApp(s => s.config), setConfig = useApp(s => s.setConfig)
   const { estado, erro } = usePenas()
   const [andando, setAndando] = useState<{ id: string; fracao: number } | null>(null)
@@ -85,9 +108,12 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
   }
 
   const paginas = estado?.paginas ?? 0
-  const c = contagem(paginas), prox = proxima(paginas)
+  const c = contagem(paginas), prox = proxima(paginas), totalPenas = PENAS.reduce((t, p) => t + c[p.tipo], 0)
   const datas = new Map(estado?.conquistas.map(x => [x.id, x.em]))
   const doLivro = new Map(estado?.livros.map(x => [x.livro, x]))
+  const medida = { paginas, seguidos: estado?.seguidos ?? 0, finalizados: estado?.livros.filter(l => l.finalizadoEm).length ?? 0 }
+  const especiais = ESPECIAIS.map(e => { const em = datas.get(e.id), pr = progressoEspecial(e.id, medida); return { ...e, em, pr, situacao: em ? 'feita' as const : pr && pr.feito > 0 ? 'rumo' as const : 'trancada' as const } })
+  const feitas = especiais.filter(e => e.em).length
   return (
     <section className="pagina conquistas larga">
       <h1>Minhas conquistas</h1>
@@ -97,37 +123,56 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
         <div><small>Páginas validadas</small><strong>{num(paginas)}</strong></div>
         <div><small>Dias seguidos</small><strong>{estado?.seguidos ?? 0}</strong></div>
         <div className="rumo">
-          <b>Próxima conquista{prox.inedita ? ' inédita' : ''}: <span style={{ color: prox.pena.cor }}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
-          <div className="rumo-linha"><div className="trilho" role="progressbar" aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%` }} /></div><em>{Math.floor((prox.feitas / prox.pena.paginas) * 100)}%</em></div>
-          <small>{num(prox.feitas)} / {num(prox.pena.paginas)} páginas{paginas >= CICLO ? ' neste ciclo' : ''} · {prox.faltam === 1 ? 'Falta 1' : `Faltam ${num(prox.faltam)}`} · uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora)</small>
+          <b>Próxima pena: <span style={{ color: prox.pena.cor }}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
+          <div className="rumo-linha"><div className="trilho" role="progressbar" aria-label={`Rumo à próxima ${prox.pena.nome}`} aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%` }} /></div><em>{Math.floor((prox.feitas / prox.pena.paginas) * 100)}%</em></div>
+          <small>{num(prox.feitas)} / {num(prox.pena.paginas)} páginas · {prox.faltam === 1 ? 'Falta 1' : `Faltam ${num(prox.faltam)}`} · uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora)</small>
         </div>
       </div>
 
       <div className="penas-grandes">
         {PENAS.map(p => {
-          const n = c[p.tipo], rumo = prox.pena.tipo === p.tipo, quando = datas.get(`${p.tipo}:${n}`)
+          const pr = progresso(paginas, p), rumo = prox.pena.tipo === p.tipo, quando = datas.get(`${p.tipo}:${pr.n}`)
           return (
-            <div key={p.tipo} className={'pena-grande ' + p.tipo + (n ? ' feita' : rumo ? ' rumo' : ' bloqueada')} style={{ '--cor': p.cor } as React.CSSProperties}>
-              <span className="estado-pena"><Marca tipo={n ? 'feita' : rumo ? 'rumo' : 'trancada'} />{n ? `Conquistada${n > 1 ? ` × ${n}` : ''}` : rumo ? 'Em progresso' : 'Bloqueada'}</span>
-              <PenaArte tipo={p.tipo} apagada={!n && !rumo} />
+            <div key={p.tipo} className={'pena-grande ' + p.tipo + (rumo ? ' rumo' : pr.n ? ' feita' : ' bloqueada')} style={{ '--cor': p.cor } as React.CSSProperties}>
+              <span className="vezes" aria-hidden="true">×{num(pr.n)}</span>
+              <PenaArte tipo={p.tipo} apagada={!pr.n && !rumo} />
+              <span className="estado-pena"><Marca tipo={pr.n ? 'feita' : rumo ? 'rumo' : 'trancada'} />{pr.n === 1 ? '1 conquistada' : `${num(pr.n)} conquistadas`}{rumo && ' · a próxima a chegar'}</span>
               <strong>{p.nome}</strong>
-              <span>{num(p.paginas)} páginas · {num(p.pontos)} pts</span>
-              {rumo ? <div className="rumo-linha"><div className="trilho"><i style={{ width: `${(prox.feitas / p.paginas) * 100}%` }} /></div><em>{num(prox.feitas)} / {num(p.paginas)}</em></div> : <small>{n && quando ? `em ${data(quando)}` : '\u00a0'}</small>}
+              <span>A cada {num(p.paginas)} páginas · {num(p.pontos)} pts</span>
+              <div className="rumo-linha"><div className="trilho" role="progressbar" aria-label={`Rumo à próxima ${p.nome}`} aria-valuemin={0} aria-valuemax={p.paginas} aria-valuenow={pr.feitas}><i style={{ width: `${(pr.feitas / p.paginas) * 100}%` }} /></div></div>
+              <small>{num(pr.feitas)} / {num(p.paginas)} · {pr.faltam === 1 ? 'Falta 1' : `Faltam ${num(pr.faltam)}`}{quando ? ` · última em ${data(quando)}` : ''}</small>
             </div>
           )
         })}
       </div>
-      <p className="dica nota-penas">As páginas somam entre todos os seus manuscritos: contos e romances contam do mesmo jeito. A cada {CICLO} páginas começa um novo ciclo, e as quatro penas podem ser conquistadas de novo.</p>
+      <p className="dica nota-penas"><strong>{totalPenas === 1 ? '1 pena conquistada' : `${num(totalPenas)} penas conquistadas`}</strong> · As penas medem quanto você escreveu: cada tipo é ganho de novo a cada intervalo de páginas, sem limite e sem reinício. As páginas somam entre todos os seus manuscritos; contos e romances contam do mesmo jeito.</p>
 
       <div className="duas-colunas">
-        <div className="bloco">
-          <h3>Conquistas especiais</h3>
+        <div className="bloco bloco-especiais">
+          <div className="secao-topo">
+            <h3>Conquistas especiais <span className="contador-especiais">{feitas} de {ESPECIAIS.length}</span></h3>
+            <div className="chips" role="group" aria-label="Filtrar conquistas especiais">{([['todas', 'Todas'], ['feita', 'Conquistadas'], ['rumo', 'Em progresso']] as const).map(([id, n]) => <button key={id} className={filtro === id ? 'ativo' : ''} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{n}</button>)}</div>
+          </div>
+          <p className="dica">As conquistas especiais marcam o que você realizou como escritor. Cada uma é desbloqueada uma vez só, fica para sempre e não soma PenScore.</p>
           <ul className="especiais">
-            {ESPECIAIS.map(e => {
-              const em = datas.get(e.id)
-              return <li key={e.id} className={em ? 'feita' : ''}><IconeEspecial id={e.id} /><div><strong>{e.nome}</strong><span>{e.como}</span><small>{em ? `Conquistada em ${data(em)}` : 'Ainda não conquistada'}</small></div><Marca tipo={em ? 'feita' : 'trancada'} /></li>
-            })}
+            {especiais.filter(e => filtro === 'todas' || e.situacao === filtro).map(e => (
+              <li key={e.id} className={e.situacao + (aberta === e.id ? ' aberta' : '')}>
+                <button className="especial" aria-expanded={aberta === e.id} onClick={() => setAberta(aberta === e.id ? null : e.id)}>
+                  <IconeEspecial id={e.id} />
+                  <div>
+                    <strong>{e.nome}</strong>
+                    <small><Marca tipo={e.situacao} />{e.em ? `Conquistada em ${data(e.em)}` : e.situacao === 'rumo' ? `Em progresso · ${num(e.pr!.feito)}/${num(e.pr!.de)}` : 'Bloqueada'}</small>
+                    {!e.em && e.pr && <div className="trilho" role="progressbar" aria-label={`Progresso de ${e.nome}`} aria-valuemin={0} aria-valuemax={e.pr.de} aria-valuenow={e.pr.feito}><i style={{ width: `${(e.pr.feito / e.pr.de) * 100}%` }} /></div>}
+                  </div>
+                </button>
+                {aberta === e.id && <div className="detalhe-especial">
+                  <p><b>Como conquistar:</b> {e.como}</p>
+                  {e.pr && !e.em && <p><b>Seu progresso:</b> {num(e.pr.feito)} de {num(e.pr.de)} {e.id === 'incansavel' ? 'dias seguidos' : e.id === 'alem' ? 'manuscritos finalizados' : 'páginas validadas'}.</p>}
+                  <p>{e.em ? `Desbloqueada em ${data(e.em)}. Ela continua sua, aconteça o que acontecer depois.` : 'Ainda não desbloqueada.'}</p>
+                </div>}
+              </li>))}
           </ul>
+          {!especiais.some(e => filtro === 'todas' || e.situacao === filtro) && <p className="dica">{filtro === 'feita' ? 'Você ainda não desbloqueou nenhuma conquista especial. A primeira vem com a primeira página validada.' : 'Nenhuma conquista em progresso agora.'}</p>}
         </div>
         <div className="coluna-penas">
       <BlocoRanking nomeSugerido={conta.nome.split(' ')[0]} marca={estado?.palavras ?? 0} />
@@ -180,9 +225,11 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
       {estado && estado.conquistas.length > 0 && (
         <div className="bloco">
           <h3>Histórico</h3>
-          <ul className="historico-penas">{estado.conquistas.map(x => { const n = nomeConquista(x.id); return <li key={x.id}><span>{data(x.em)}</span><strong>{n.nome}</strong>{n.pontos > 0 && <em>+{num(n.pontos)} PenScore</em>}</li> })}</ul>
+          <ul className="historico-penas">{estado.conquistas.slice(0, 40).map(x => { const n = nomeConquista(x.id); return <li key={x.id}><span>{data(x.em)}</span><strong>{n.nome}</strong>{n.pontos > 0 ? <em>+{num(n.pontos)} PenScore</em> : <em>conquista especial</em>}</li> })}</ul>
+          {estado.conquistas.length > 40 && <p className="dica">Aparecem as 40 mais recentes, de {num(estado.conquistas.length)}.</p>}
         </div>
       )}
+      <label className="som-conquista"><input type="checkbox" checked={config.avisosPenas !== false} onChange={e => setConfig({ avisosPenas: e.target.checked })} /> Mostrar um aviso a cada pena nova (as conquistas especiais sempre avisam)</label>
       <label className="som-conquista"><input type="checkbox" checked={config.somConquistas !== false} onChange={e => setConfig({ somConquistas: e.target.checked })} /> Tocar um som ao desbloquear uma conquista</label>
     </section>
   )
