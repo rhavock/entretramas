@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
 import type { Livro } from './types'
 import { CICLO, contagem, ESPECIAIS, nomeConquista, PALAVRAS_PAGINA, PENAS, penScore, proxima, type TipoPena } from './penasRegras'
@@ -211,6 +211,51 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
             <label>Nome no ranking <input value={nome} placeholder={nomeSugerido} maxLength={40} onChange={e => setNome(e.target.value)} /></label>
             <button className="primario" disabled={ocupado}>Participar do ranking</button>
           </form>)}
+    </div>
+  )
+}
+
+/** Faixa da Biblioteca: o PenScore e quanto falta para a próxima pena. Só aparece para quem entrou na conta. */
+export function ResumoPenas({ abrir }: { abrir(): void }) {
+  const conta = useApp(s => s.sub.conta), estado = usePenas(s => s.estado)
+  useEffect(() => { if (conta && !usePenas.getState().estado) void carregarPenas() }, [conta])
+  if (!conta || !estado) return null
+  const prox = proxima(estado.paginas), ultima = [...PENAS].reverse().find(p => contagem(estado.paginas)[p.tipo] > 0)
+  return (
+    <button className="resumo-penas" onClick={abrir} title="Abrir Minhas conquistas">
+      <Pena tipo={ultima?.tipo} tam={34} apagada={!ultima} />
+      <span><strong>PenScore {num(penScore(estado.paginas))}</strong> · {num(estado.paginas)} {estado.paginas === 1 ? 'página validada' : 'páginas validadas'}</span>
+      <span className="rumo-curto"><i className="trilho"><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%`, background: prox.pena.cor }} /></i>{prox.faltam === 1 ? 'Falta 1 página' : `Faltam ${num(prox.faltam)} páginas`} para a {prox.pena.nome}</span>
+    </button>
+  )
+}
+
+/** No fim do Montar universo com a Strella: valida as páginas do livro para as penas, sem o autor ter de ir a outra tela. */
+export function ValidarAposUniverso({ livro }: { livro: Livro }) {
+  const conta = useApp(s => s.sub.conta), autorizada = useApp(s => !!s.config.penasAutorizada), setConfig = useApp(s => s.setConfig)
+  const [fase, setFase] = useState<'espera' | 'andando' | 'feito' | 'erro'>('espera')
+  const [fracao, setFracao] = useState(0)
+  const [texto, setTexto] = useState('')
+  const partiu = useRef(false)
+  async function rodar() {
+    if (partiu.current) return
+    partiu.current = true
+    setConfig({ penasAutorizada: true })
+    setFase('andando')
+    try {
+      const r = await validarLivro(livro, setFracao)
+      setTexto((r.contadas ? `${num(r.contadas)} palavras novas validadas para as suas penas.` : 'Nenhuma palavra nova para as penas: este texto já estava contado.') + (r.recusadas ? ` ${num(r.recusadas)} palavras não foram contadas; para ver os motivos ou pedir nova análise, use "Validar páginas" na aba Conquistas.` : ''))
+      setFase('feito')
+    } catch (e) { setTexto((e as Error).message); setFase('erro'); partiu.current = false }
+  }
+  useEffect(() => { if (conta && autorizada) void rodar() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!conta) return null
+  return (
+    <div className="penas-universo" role="status">
+      <Pena tam={28} />
+      {fase === 'andando' ? <Progresso rotulo="Validando as páginas para as penas" fracao={fracao} estimativa={30} />
+        : fase === 'feito' ? <span>{texto}</span>
+        : <span>{fase === 'erro' ? texto + ' ' : 'Quer contar as páginas deste livro para as suas penas? O texto já foi lido pela Strella; a validação o envia de novo, só para conferir se é texto de verdade, e não o guarda. '}<button className="link" onClick={rodar}>{fase === 'erro' ? 'Tentar de novo' : 'Validar as páginas'}</button></span>}
     </div>
   )
 }

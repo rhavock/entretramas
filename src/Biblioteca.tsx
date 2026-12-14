@@ -11,6 +11,7 @@ import { diaDe, useApp as estado } from './store'
 import { capaMiniatura } from './capa'
 import type { Livro } from './types'
 import type { Tela } from './App'
+import { ResumoPenas } from './Conquistas'
 
 const miniaturas = new Map<string, string>()
 /** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
@@ -93,6 +94,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
         </div>
       </div>
+      <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
       {msg && <div className="aviso">{msg}</div>}
 
       {!livros.length && <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>}

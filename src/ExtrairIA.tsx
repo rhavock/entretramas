@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ValidarAposUniverso } from './Conquistas'
 import type { Livro } from './types'
 import { palavrasLivro, useApp } from './store'
 import { aplicar, camposDaIA, extrairLocal, extrairNuvem, modelosLocais, strellaPronta, type Extracao } from './extracao'
@@ -99,6 +100,7 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
         <>
           <p><strong>{feito.resumo.fichas + feito.resumo.completadas + feito.resumo.relacoes + feito.resumo.cenas === 0 ? 'Nada novo para acrescentar ao universo.' : <>Universo montado e salvo{feito.motor !== 'varredura' && ' pela Strella'}.</>}</strong> {feito.resumo.fichas} {feito.resumo.fichas === 1 ? 'ficha criada' : 'fichas criadas'}, {feito.resumo.completadas} {feito.resumo.completadas === 1 ? 'ficha existente completada' : 'fichas existentes completadas'}, {feito.resumo.relacoes} {feito.resumo.relacoes === 1 ? 'vínculo sugerido no Painel' : 'vínculos sugeridos no Painel'} e {feito.resumo.cenas} {feito.resumo.cenas === 1 ? 'cena' : 'cenas'} no enredo.{feito.resumo.juntadas > 0 && ` ${feito.resumo.juntadas} ${feito.resumo.juntadas === 1 ? 'ficha repetida foi juntada' : 'fichas repetidas foram juntadas'} a outra.`}</p>
           {feito.aviso && <div className="aviso">{feito.aviso}</div>}
+          {feito.motor === 'nuvem' && <ValidarAposUniverso livro={atual()} />}
           {feito.ex.personagens.length > 0 && <p className="dica"><strong>Personagens ({feito.ex.personagens.length}):</strong> {nomes(feito.ex.personagens)}</p>}
           {feito.ex.lugares.length > 0 && <p className="dica"><strong>Lugares ({feito.ex.lugares.length}):</strong> {nomes(feito.ex.lugares)}</p>}
           {feito.ex.objetos.length > 0 && <p className="dica"><strong>Objetos ({feito.ex.objetos.length}):</strong> {nomes(feito.ex.objetos)}</p>}
