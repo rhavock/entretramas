@@ -13,6 +13,8 @@ import Exportar from './TelaExportar'
 import Norte from './Norte'
 import ExtrairIA from './ExtrairIA'
 import type { Tela } from './App'
+import { HistoricoParte } from './TelaHistorico'
+import type { Parte } from './historico'
 
 const ABAS = ['Manuscrito', 'Universo', 'Enredo', 'Painel', 'Mapas', 'Capa', 'Norte', 'Exportar'] as const
 type Aba = (typeof ABAS)[number]
@@ -37,6 +39,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
   if (!livro) return <section className="pagina"><p>Livro não encontrado.</p></section>
   // modo leitura: ligado e desligado pelo autor, livro a livro
   const editavel = !livro.somenteLeitura
+  const [histParte, setHistParte] = useState<Parte | null>(null)
 
   return (
     <section className={'oficina' + (foco ? ' foco' : '')}>
@@ -48,6 +51,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
             {ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-current={a === aba ? 'page' : undefined} title={DICAS[a]} onClick={() => setAba(a)}>{a}</button>)}
           </div>
           {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, vínculos e cenas do manuscrito">✦ Montar universo</button>}
+          {(aba === 'Universo' || aba === 'Enredo' || aba === 'Capa') && <button className="trava" title={`Ver como ${aba === 'Capa' ? 'a Capa' : 'o ' + aba} estava antes das últimas mudanças e voltar, se quiser`} onClick={() => setHistParte(aba.toLowerCase() as Parte)}>Histórico</button>}
           <button className={'trava' + (editavel ? '' : ' ativo')} aria-pressed={!editavel} title={editavel ? 'Travar o livro para ler e consultar sem alterar nada por engano' : 'Voltar a editar este livro'} onClick={() => editarLivro(id, l => { l.somenteLeitura = l.somenteLeitura ? undefined : true })}>{editavel ? 'Modo leitura' : 'Voltar a editar'}</button>
           <span className="salvo">{!editavel ? 'Somente leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
           {editavel && <RitmoCurto barra />}
@@ -64,6 +68,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
       {aba === 'Mapas' && <Mapas livro={livro} editavel={editavel} abrirFicha={f => { setFichaInicial(f); setAba('Universo') }} />}
       {aba === 'Norte' && <Norte livro={livro} editavel={editavel} />}
       {aba === 'Capa' && <Capa livro={livro} editavel={editavel} />}
+      {histParte && <HistoricoParte livro={livro} parte={histParte} editavel={editavel} onClose={() => setHistParte(null)} />}
       {ia && editavel && <ExtrairIA livro={livro} onClose={() => setIa(false)} />}
       {aba === 'Exportar' && <Exportar livro={livro} editavel={editavel} />}
     </section>

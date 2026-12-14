@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Capitulo, Livro } from './types'
 import { palavras, uid, useApp } from './store'
-import { desmarcarExcluido, guardarVersao, lerVersoes, type Versao } from './historico'
+import { aplicarParte, desmarcarExcluido, fotoDe, guardarParte, guardarVersao, lerPartes, lerVersoes, resumoDe, type Parte, type Versao, type VersaoParte } from './historico'
 import { textoDe } from './analise'
 import { Modal } from './ui'
 import { completo } from './planos'
@@ -60,6 +60,51 @@ export default function Historico({ livro, cap, editavel, aoMudar, onClose }: { 
                     ? <button className="primario" disabled={!editavel} onClick={() => restaurar(sel)} title="O texto de agora é guardado no histórico antes da troca">Restaurar esta versão</button>
                     : <button className="primario" disabled={!editavel} onClick={() => recuperar(sel)}>Recuperar este capítulo</button>}
                 </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+const NOME_PARTE: Record<Parte, string> = { universo: 'Universo', enredo: 'Enredo', capa: 'Capa' }
+
+/** Histórico do Universo, do Enredo ou da Capa: como a parte estava antes de cada mudança, com a opção de voltar. */
+export function HistoricoParte({ livro, parte, editavel, onClose }: { livro: Livro; parte: Parte; editavel: boolean; onClose(): void }) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const [versoes, setVersoes] = useState<VersaoParte[] | null>(null)
+  const [sel, setSel] = useState<VersaoParte | null>(null)
+  useEffect(() => { void lerPartes(livro.id).then(v => setVersoes(v.filter(x => x.parte === parte).reverse())) }, [livro.id, parte])
+  const quando = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+  /** O que a versão guardada tem, em linhas que o autor reconhece. */
+  const linhas = (v: VersaoParte): string[] => {
+    const d = JSON.parse(v.dados) as unknown[]
+    if (v.parte === 'universo') return ((d[0] ?? []) as { nome: string; tipo: string }[]).map(f => `${f.nome || 'Sem nome'} (${f.tipo})`)
+    if (v.parte === 'enredo') return ((d[0] ?? []) as { titulo: string }[]).map((c, i) => `${i + 1}. ${c.titulo || 'Cena sem título'}`)
+    const c = d[0] as Record<string, unknown> | null
+    return c ? Object.entries({ Modelo: c.modelo, Subtítulo: c.subtitulo, Sinopse: c.sinopse, Editora: c.editora, Fonte: c.fonte, Fundo: c.fundo, Tinta: c.tinta, Destaque: c.destaque, Formato: c.formato, 'Textos livres': Array.isArray(c.textos) ? c.textos.length : 0, Arte: c.imagemId ? 'com imagem' : 'sem imagem' }).filter(([, x]) => x !== undefined && x !== '').map(([k, x]) => `${k}: ${String(x).slice(0, 120)}`) : ['A capa ainda não tinha sido montada.']
+  }
+  async function restaurar(v: VersaoParte) {
+    await guardarParte(livro.id, parte, fotoDe(livro, parte), resumoDe(livro, parte)) // o estado de agora também fica guardado
+    editarLivro(livro.id, l => aplicarParte(l, v))
+    onClose()
+  }
+  return (
+    <Modal titulo={`Histórico · ${NOME_PARTE[parte]}`} onClose={onClose} largo>
+      {!versoes ? <p className="dica">Abrindo o histórico…</p> : (
+        <div className="historico">
+          <div className="lista">
+            <h4>Versões anteriores</h4>
+            {!versoes.length && <p className="dica">Ainda não há versões anteriores. Elas passam a ser guardadas quando você muda algo nesta aba.</p>}
+            {versoes.map(v => <button key={v.id} className={sel?.id === v.id ? 'ativo' : ''} onClick={() => setSel(v)}><strong>{quando(v.em)}</strong><span>{v.resumo}</span></button>)}
+          </div>
+          <div className="previa">
+            {!sel ? <p className="dica">Escolha uma versão para ver o que ela tinha. O histórico fica guardado só neste navegador: guarda a aba como estava antes de cada mudança (no máximo uma versão a cada dez minutos, as 12 últimas). As imagens não entram: só a ligação com elas.</p> : (
+              <>
+                <div className="texto">{linhas(sel).join('\n') || 'Vazio.'}</div>
+                <div className="rodape"><button className="primario" disabled={!editavel} onClick={() => restaurar(sel)} title="O estado de agora é guardado no histórico antes da troca">Restaurar esta versão</button></div>
               </>
             )}
           </div>

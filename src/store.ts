@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { del, get, set } from 'idb-keyval'
 import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
-import { apagarVersoes, guardarVersao } from './historico'
+import { apagarVersoes, guardarVersao, vigiarPartes } from './historico'
 
 const CHAVE = 'entretramas:estado'
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -155,6 +155,8 @@ export const useApp = create<Estado>((setState, getState) => ({
         for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
         for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
+        // e o mesmo para o Universo, o Enredo e a Capa
+        vigiarPartes(l, copia)
         const hoje = diaDe()
         if (!copia.diario?.[hoje]) { const n = palavrasLivro(l); copia.diario = { ...copia.diario, [hoje]: [n, n] } }
         sujos.add(id)
