@@ -32,7 +32,8 @@ export const gravarChave = (k: string) => (k ? sessionStorage.setItem(CHAVE_SESS
 
 export type Motor = 'strella' | 'externo' | 'demo'
 /** Quem vai desenhar: o serviço da Strella (IA), um serviço externo com chave do autor, ou a demonstração local. */
-export const motorDe = async (cfg: Config): Promise<Motor> => (cfg.provedor === 'externo' ? 'externo' : (await strellaPronta()) ? 'strella' : 'demo')
+// Com a Strella desligada nas preferências, nenhum serviço de IA é chamado: nem o da Strella, nem o externo.
+export const motorDe = async (cfg: Config): Promise<Motor> => (cfg.strellaDesligada ? 'demo' : cfg.provedor === 'externo' ? 'externo' : (await strellaPronta()) ? 'strella' : 'demo')
 
 /** Descrição de um lugar ou objeto para o gerador. Aqui o nome vai junto: "Opala preto" é a própria descrição. */
 export function montarPromptItem(tipo: 'lugar' | 'objeto', visual: string, estilo: string, contexto: string) {
@@ -44,12 +45,12 @@ export function montarPromptItem(tipo: 'lugar' | 'objeto', visual: string, estil
 }
 
 /** Gera a imagem a partir do texto já montado. `demo` desenha a ilustração local quando não há serviço de IA. */
-export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string): Promise<{ dataUrl: string; ilustracao: boolean }> {
+export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean }> {
   const motor = await motorDe(cfg)
   if (motor === 'demo') {
-    if (!demo) throw new Error('A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.')
+    if (!demo) throw new Error(cfg.strellaDesligada ? 'A Strella está desligada nas preferências (Minha conta).' : 'A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.')
     await new Promise(r => setTimeout(r, 500))
-    return { dataUrl: demo(), ilustracao: true }
+    return { dataUrl: demo(), ilustracao: true, gratis: true }
   }
   if (motor === 'strella') {
     const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao' }>('/imagem', { prompt, alto })

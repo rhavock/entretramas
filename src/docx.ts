@@ -5,7 +5,7 @@ import JSZip from 'jszip'
 import type { Capitulo, Livro, Pagina } from './types'
 import { uid } from './store'
 import { assinar, canonizar } from './formato'
-import { paginaDe } from './pagina'
+import { PAGINA_PADRAO, paginaDe } from './pagina'
 
 export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -40,7 +40,7 @@ export function assinaturaLivro(l: Pick<Livro, 'capitulos' | 'pagina'>): string 
   return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null, ...(c.sub?.trim() ? [c.sub.trim()] : [])]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
 }
 
-interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number; fonte?: string }
+interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number; fonte?: string; /** cor do texto, em hexadecimal sem # */ cor?: string }
 interface Estilo extends Formato {
   nivel?: number; titulo?: boolean; jc?: string; esq?: number; dir?: number; primeira?: number
   antes?: number; depois?: number; linha?: number; regra?: string
@@ -56,6 +56,8 @@ function formatoDe(rPr: Element | null): Formato {
   const fontes = um(rPr, 'rFonts')
   const nome = attr(fontes, 'ascii') ?? attr(fontes, 'hAnsi')
   if (nome) f.fonte = nome
+  const cor = (attr(um(rPr, 'color')) ?? '').toUpperCase()
+  if (/^[0-9A-F]{6}$/.test(cor)) f.cor = cor
   return f
 }
 
@@ -86,11 +88,14 @@ function lerEstilos(xml: Document | null) {
   const bruto = new Map<string, { base: string | null; e: Estilo }>()
   let padrao: Estilo = {}, normal: string | null = null
   const titulos: Record<number, string> = {}
+  /** estilos de caractere (Ênfase, Forte…): o trecho que os usa herda o itálico, o negrito e a cor deles */
+  const letras = new Map<string, { base: string | null; f: Formato }>()
   if (xml) {
     const dd = um(xml.documentElement, 'docDefaults')
     padrao = { ...paragrafoDe(um(um(dd, 'pPrDefault'), 'pPr')), ...formatoDe(um(um(dd, 'rPrDefault'), 'rPr')) }
     for (const s of xml.getElementsByTagNameNS(W, 'style')) {
       const id = attr(s, 'styleId')
+      if (id && attr(s, 'type') === 'character') letras.set(id, { base: attr(um(s, 'basedOn')), f: formatoDe(um(s, 'rPr')) })
       if (!id || attr(s, 'type') !== 'paragraph') continue
       if (['1', 'true', 'on'].includes(attr(s, 'default') ?? '')) normal = id
       const nome = (attr(um(s, 'name')) ?? '').toLowerCase()
@@ -111,10 +116,11 @@ function lerEstilos(xml: Document | null) {
     pronto.set(id, r)
     return r
   }
-  return { estilo: (id: string | null): Estilo => ({ ...padrao, ...(id ?? normal ? resolver((id ?? normal)!) : {}) }), titulos }
+  const letra = (id: string | null, fundo = 0): Formato => { const s = id ? letras.get(id) : null; return s ? { ...(s.base && fundo < 12 ? letra(s.base, fundo + 1) : {}), ...s.f } : {} }
+  return { estilo: (id: string | null): Estilo => ({ ...padrao, ...(id ?? normal ? resolver((id ?? normal)!) : {}) }), titulos, letra }
 }
 
-interface Trecho { t: string; b: boolean; i: boolean; u: boolean; sz: number; fonte: string; br?: boolean; /** nota de rodapé ou de fim: o texto dela e a referência no arquivo ("f3", "e2") */ nota?: string; ref?: string }
+interface Trecho { t: string; b: boolean; i: boolean; u: boolean; sz: number; fonte: string; cor?: string; br?: boolean; /** nota de rodapé ou de fim: o texto dela e a referência no arquivo ("f3", "e2") */ nota?: string; ref?: string }
 interface Bloco {
   o: number
   trechos: Trecho[]
@@ -169,8 +175,11 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
   let temTexto = false
 
   const run = (r: Element) => {
-    const f = { ...base, ...formatoDe(um(r, 'rPr')) }
-    const marca = { b: !!f.b && !e.nivel, i: !!f.i, u: !!f.u, sz: f.sz ?? 0, fonte: f.fonte ?? '' }
+    // a cor só vale quando está no trecho ou no estilo de caractere: a do estilo do parágrafo (títulos azuis do Word) fica de fora
+    const rPr = um(r, 'rPr'), doTrecho = { ...L.est.letra(attr(um(rPr, 'rStyle'))), ...formatoDe(rPr) }
+    const f = { ...base, ...doTrecho }
+    const cor = doTrecho.cor && doTrecho.cor !== '000000' ? doTrecho.cor : ''
+    const marca = { b: !!f.b && !e.nivel, i: !!f.i, u: !!f.u, sz: f.sz ?? 0, fonte: f.fonte ?? '', ...(cor ? { cor } : {}) }
     for (const c of r.children) {
       switch (c.localName) {
         case 't': {
@@ -298,6 +307,20 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   const mm = (t: number) => arred(t / 1440 * 25.4, 1)
   const pagina: Partial<Pagina> = { largura: mm(wTw), altura: mm(hTw), sup: mm(tw(pgMar, 'top', 1440)), inf: mm(tw(pgMar, 'bottom', 1440)), esq: mm(mE), dir: mm(mD) }
   const larg = Math.max(2000, wTw - mE - mD)
+  // numeração do Word: onde está o campo de número de página (cabeçalho ou rodapé) e como está alinhado; sem o campo, o livro entra sem numeração
+  const achados: { onde: 'cabecalho' | 'rodape'; alinha: 'esq' | 'centro' | 'dir' }[] = []
+  for (const r of rels?.getElementsByTagName('Relationship') ?? []) {
+    const m = /\/(header|footer)$/.exec(r.getAttribute('Type') ?? '')
+    const parte = m && (await ler('word/' + (r.getAttribute('Target') ?? '')).catch(() => null))
+    if (!m || !parte) continue
+    for (const p of parte.getElementsByTagNameNS(W, 'p')) {
+      const campos = [...p.getElementsByTagNameNS(W, 'instrText')].map(i => i.textContent ?? '').concat([...p.getElementsByTagNameNS(W, 'fldSimple')].map(f => attr(f, 'instr') ?? ''))
+      if (!campos.some(c => /(^|\s)PAGE(\s|$)/.test(c))) continue
+      const jc = est.estilo(attr(um(um(p, 'pPr'), 'pStyle'))).jc, proprio = attr(um(um(p, 'pPr'), 'jc')) ?? jc ?? 'left'
+      achados.push({ onde: m[1] === 'header' ? 'cabecalho' : 'rodape', alinha: proprio === 'center' ? 'centro' : proprio === 'right' || proprio === 'end' ? 'dir' : 'esq' })
+    }
+  }
+  const numeracao = achados.find(a => a.onde === 'rodape') ?? achados[0]
 
   const L: Leitura = { est, midia, imagens: 0, notas: lerNotas(await ler('word/endnotes.xml'), 'e', lerNotas(await ler('word/footnotes.xml'), 'f')) }
   const blocos: Bloco[] = []
@@ -322,17 +345,18 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   pagina.antes = antesCorpo
   pagina.depois = depoisCorpo
   pagina.recuo = 0
+  pagina.num = { ...PAGINA_PADRAO.num, ...(numeracao ? { ativa: true, onde: numeracao.onde, alinha: numeracao.alinha } : { ativa: false }) }
 
   const emLinha = (b: Bloco) => {
     let html = ''
-    const chaveT = (t: Trecho) => [t.b, t.i, t.u, t.sz, t.fonte].join()
+    const chaveT = (t: Trecho) => [t.b, t.i, t.u, t.sz, t.fonte, t.cor ?? ''].join()
     for (let k = 0; k < b.trechos.length;) {
       const a = b.trechos[k]
       // a nota vira o marcador do editor e guarda de qual nota do arquivo veio
       if (a.nota !== undefined) { html += `<sup data-nota="${escAttr(a.nota)}" data-ref="${escAttr(a.ref ?? '')}"></sup>`; k++; continue }
       let dentro = ''
       for (; k < b.trechos.length && b.trechos[k].nota === undefined && chaveT(b.trechos[k]) === chaveT(a); k++) dentro += b.trechos[k].br ? '<br>' : esc(b.trechos[k].t)
-      const estilo = (a.fonte && a.fonte !== fonteCorpo ? `font-family: ${a.fonte.replace(/[;"<>]/g, '')}; ` : '') + (a.sz && a.sz !== szCorpo ? `font-size: ${a.sz / 2}pt; ` : '')
+      const estilo = (a.fonte && a.fonte !== fonteCorpo ? `font-family: ${a.fonte.replace(/[;"<>]/g, '')}; ` : '') + (a.sz && a.sz !== szCorpo ? `font-size: ${a.sz / 2}pt; ` : '') + (a.cor ? `color: rgb(${parseInt(a.cor.slice(0, 2), 16)}, ${parseInt(a.cor.slice(2, 4), 16)}, ${parseInt(a.cor.slice(4), 16)}); ` : '') /* no formato em que o editor grava a cor, para o texto não mudar ao abrir */
       if (estilo) dentro = `<span style="${escAttr(estilo.trim())}">${dentro}</span>`
       html += (a.b ? '<strong>' : '') + (a.i ? '<em>' : '') + (a.u ? '<u>' : '') + dentro + (a.u ? '</u>' : '') + (a.i ? '</em>' : '') + (a.b ? '</strong>' : '')
     }

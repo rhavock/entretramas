@@ -268,7 +268,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
   const [autorizo, setAutorizo] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
-  const [previa, setPrevia] = useState<{ dataUrl: string; seed: number; prompt: string; ilustracao: boolean } | null>(null)
+  const [previa, setPrevia] = useState<{ dataUrl: string; seed: number; prompt: string; ilustracao: boolean; gratis?: boolean } | null>(null)
   const [motor, setMotor] = useState<Motor | null>(null)
   useEffect(() => { void motorDe(config).then(setMotor) }, [config.provedor])
   const personagem = ficha.tipo === 'personagem'
@@ -296,7 +296,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
       // usar a mesma semente da referência mantém a identidade visual no gerador de demonstração
       const seed = ref?.seed !== undefined ? ref.seed : Math.floor(Math.random() * 1e9)
       const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined)
-      setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou
+      if (!r.gratis) setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou; a ilustração de demonstração não gasta
       setPrevia({ ...r, seed, prompt })
     } catch (e) {
       setErro((e as Error).message + ' Nenhum crédito foi descontado.')
@@ -330,7 +330,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
         <div className="previa">
           <img src={previa.dataUrl} alt={`Prévia de ${ficha.nome}`} />
           <div>
-            <p><strong>Prévia gerada.</strong> 1 crédito foi usado. Saldo: {cr.saldo}.</p>
+            <p><strong>Prévia gerada.</strong> {previa.gratis ? 'É a ilustração de demonstração: nenhum crédito foi usado.' : '1 crédito foi usado.'} Saldo: {cr.saldo}.</p>
             {previa.ilustracao && motor === 'strella' && <p className="dica">Esta é uma ilustração desenhada pela Strella. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
             <p className="dica">A imagem é uma referência de apoio: não altera a ficha nem o manuscrito. Semelhança entre versões é um objetivo, não uma garantia.</p>
             <div className="coluna">
