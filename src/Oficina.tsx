@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from './store'
 import { EstadoNuvem } from './TelaNuvem'
+import { RitmoCurto } from './Ritmo'
 import { sincDisponivel } from './sinc'
 import Manuscrito from './Manuscrito'
 import Universo from './Universo'
@@ -47,6 +48,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
           </div>
           {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, vínculos e cenas do manuscrito">✦ Montar universo</button>}
           <span className="salvo">{!editavel ? 'Modo leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
+          {editavel && <RitmoCurto barra />}
           {sincDisponivel() && <EstadoNuvem />}
         </div>
       )}

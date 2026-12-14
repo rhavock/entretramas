@@ -7,6 +7,7 @@ import { carregarPenas, finalizarLivro, palavrasDoLivro, pedirRanking, resgatar,
 import { avisar, confirmar, Progresso } from './ui'
 import { data } from './planos'
 import { strellaPronta } from './extracao'
+import { BlocoRitmo } from './Ritmo'
 
 const num = (n: number) => n.toLocaleString('pt-BR')
 
@@ -72,6 +73,7 @@ export function AvisoConquista() {
 export default function Conquistas({ irConta }: { irConta(): void }) {
   const [filtro, setFiltro] = useState<'todas' | 'feita' | 'rumo'>('todas')
   const [aberta, setAberta] = useState<string | null>(null)
+  const abrirNorte = (id: string) => { location.hash = `#/livro/${encodeURIComponent(id)}/norte` }
   const conta = useApp(s => s.sub.conta), livros = useApp(s => s.livros), config = useApp(s => s.config), setConfig = useApp(s => s.setConfig)
   const { estado, erro } = usePenas()
   const [andando, setAndando] = useState<{ id: string; fracao: number } | null>(null)
@@ -128,6 +130,8 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
           <small>{num(prox.feitas)} / {num(prox.pena.paginas)} páginas · {prox.faltam === 1 ? 'Falta 1' : `Faltam ${num(prox.faltam)}`} · uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora)</small>
         </div>
       </div>
+
+      <BlocoRitmo abrirLivro={abrirNorte} />
 
       <div className="penas-grandes">
         {PENAS.map(p => {

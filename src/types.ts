@@ -391,6 +391,8 @@ export interface Config {
   penasAutorizada?: boolean
   /** toca um som ao desbloquear uma conquista (ligado, se não disser) */
   somConquistas?: boolean
+  /** meta de palavras por dia, somando todos os livros */
+  metaDia?: number
   /** desligado, as penas não abrem aviso na tela (as conquistas especiais sempre avisam) */
   avisosPenas?: boolean
   /** o autor já autorizou o envio de capítulos à Strella para revisão */
