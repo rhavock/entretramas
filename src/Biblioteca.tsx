@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { palavrasLivro, salvarDocx, useApp } from './store'
+import { DIAS_LIXEIRA, palavrasLivro, salvarDocx, useApp } from './store'
+import { data } from './planos'
 import { PAGINA_PADRAO } from './pagina'
 import { abrirBackupTotal, gerarBackupTotal, lerBackup } from './exportar'
 import { importarDocx } from './docx'
@@ -34,7 +35,10 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
 }
 
 export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
-  const { livros, sub, criarLivro, inserirLivro, excluirLivro, inspiracoes, setInspiracoes } = useApp()
+  const { livros, sub, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes } = useApp()
+  const donoLocal = useApp(s => s.donoLocal), lixeira = useApp(s => s.lixeira).filter(x => x.dono === donoLocal)
+  const [verLixeira, setVerLixeira] = useState(false)
+  const [apagar, setApagar] = useState<string | null>(null)
   const [insp, setInsp] = useState({ texto: '', fonte: '' })
   // uma inspiração por dia, em rodízio
   const doDia = inspiracoes.length ? inspiracoes[Math.floor(Date.now() / 86_400_000) % inspiracoes.length] : null
@@ -85,6 +89,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
           <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
           <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
+          {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
           {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
           {nuvemLigada() && <button className="botao-nuvem" title="Seus livros ficam guardados na nuvem da conta e se atualizam sozinhos" onClick={() => setNuvem(true)}><EstadoNuvem /></button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
@@ -139,8 +144,20 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       {nuvem && <Nuvem livros={livros} restaurar={restaurarEstante} onClose={() => setNuvem(false)} />}
       {alvo && (
         <Modal titulo="Excluir livro" onClose={() => setExcluir(null)}>
-          <p>Excluir <strong>{alvo.titulo}</strong> com todos os capítulos, fichas e imagens? Isso não pode ser desfeito. Se quiser guardar uma cópia, faça antes o backup na aba Exportar.</p>
-          <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { excluirLivro(alvo.id); setExcluir(null) }}>Excluir definitivamente</button></div>
+          <p>Mandar <strong>{alvo.titulo}</strong> para a lixeira, com todos os capítulos, fichas e imagens? Ele fica guardado neste aparelho por {DIAS_LIXEIRA} dias e pode ser restaurado nesse prazo. Na nuvem e nos outros aparelhos ele deixa de aparecer.</p>
+          <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { excluirLivro(alvo.id); setExcluir(null) }}>Mandar para a lixeira</button></div>
+        </Modal>
+      )}
+      {verLixeira && (
+        <Modal titulo="Lixeira" onClose={() => { setVerLixeira(false); setApagar(null) }}>
+          <p className="dica">Livros excluídos ficam guardados neste aparelho por {DIAS_LIXEIRA} dias. Restaurar devolve o livro à estante, com texto, fichas, imagens e histórico, e ele volta para a nuvem da conta.</p>
+          {lixeira.length === 0 ? <p>A lixeira está vazia.</p> : <ul className="lixeira">{lixeira.map(x => { const resta = Math.max(0, DIAS_LIXEIRA - Math.floor((Date.now() - x.em) / 86_400_000)); return (
+            <li key={x.livro.id}>
+              <div><strong>{x.livro.titulo}</strong><span>{palavrasLivro(x.livro).toLocaleString('pt-BR')} palavras · {x.livro.capitulos.length} cap. · excluído em {data(x.em)} · {resta <= 1 ? 'último dia' : `some em ${resta} dias`}</span></div>
+              {apagar === x.livro.id
+                ? <span className="confirma">Apagar de vez? Não tem volta. <button className="perigo" onClick={() => { apagarDaLixeira(x.livro.id); setApagar(null) }}>Apagar</button><button onClick={() => setApagar(null)}>Cancelar</button></span>
+                : <span className="acoes"><button className="primario" onClick={() => restaurarLivro(x.livro.id)}>Restaurar</button><button className="link perigo" onClick={() => setApagar(x.livro.id)}>Apagar de vez</button></span>}
+            </li>) })}</ul>}
         </Modal>
       )}
     </section>

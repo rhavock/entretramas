@@ -9,11 +9,11 @@ import { del, get, keys, set } from 'idb-keyval'
 import { create } from 'zustand'
 import { identidade, STRELLA } from './extracao'
 import { guardarVersao } from './historico'
-import { aoExcluirLivro, carregarDocx, carregarImagem, salvarDocx, salvarImagem, ultimaEdicao, useApp } from './store'
+import { aoExcluirLivro, aoRestaurarLivro, carregarDocx, carregarImagem, salvarDocx, salvarImagem, ultimaEdicao, useApp } from './store'
 import type { Capitulo, Livro } from './types'
 
 /** o que este aparelho sabe da última vez em que um livro ficou igual ao da nuvem */
-interface Base { rev: number; em: number; caps: Record<string, string>; ordem: string[]; campos: Record<string, string>; solto?: boolean }
+interface Base { rev: number; em: number; caps: Record<string, string>; ordem: string[]; campos: Record<string, string>; solto?: boolean; /** voltou da lixeira: sobe de novo, por cima da marca de excluído */ reviver?: boolean }
 interface Guardado { chave?: CryptoKey; sal?: string; livros: Record<string, Base>; apagar: string[] }
 interface Remoto { id: string; rev: number; partes: number; iv: string; apagado: boolean }
 interface ArqRemoto { id: string; livro: string; partes: number; iv: string }
@@ -273,15 +273,30 @@ async function rodada(esperarArquivos = false) {
     for (const id of new Set([...remotos.keys(), ...useApp.getState().livros.map(l => l.id)])) {
       if (!estanteDaConta() || conta()?.email !== eu.email) return
       const r = remotos.get(id)
-      let base = g.livros[id]
+      let base: Base | undefined = g.livros[id]
       const local = () => useApp.getState().livros.find(l => l.id === id)
+      // voltou da lixeira neste aparelho: sobe de novo por cima da marca de excluído
+      if (base?.reviver) {
+        const L = local()
+        if (L && (!r || r.apagado)) {
+          const rev = await subir(g.chave, L, r ? r.rev : 0)
+          if (rev === null) { deNovo = true; continue }
+          g.livros[id] = baseDe(L, rev); await gravar(); emDia.add(id)
+          continue
+        }
+        base = undefined; delete g.livros[id]
+      }
       if (r?.apagado) {
         // excluído em outro aparelho: aqui o livro fica, fora da sincronização (nunca se apaga manuscrito sozinho)
         if (local()) { if (!base?.solto) { g.livros[id] = { ...(base ?? baseDe(local()!, r.rev)), solto: true }; await gravar() } avisos.push(`“${local()!.titulo}” foi excluído em outro aparelho. Ele continua neste, fora da sincronização.`) }
         else if (base) { delete g.livros[id]; await gravar() }
         continue
       }
-      if (base?.solto) { if (local()) avisos.push(`“${local()!.titulo}” foi excluído em outro aparelho. Ele continua neste, fora da sincronização.`); continue }
+      if (base?.solto) {
+        // o livro foi restaurado da lixeira em outro aparelho: volta a sincronizar, juntando com o que há aqui
+        if (r && !r.apagado) { base = undefined; delete g.livros[id] }
+        else { if (local()) avisos.push(`“${local()!.titulo}” foi excluído em outro aparelho. Ele continua neste, fora da sincronização.`); continue }
+      }
 
       // 1. a nuvem tem revisão que este aparelho não viu: traz e junta
       if (r && r.rev > (base?.rev ?? 0)) {
@@ -403,6 +418,11 @@ export function armarSinc() {
     const eu = conta()
     if (!eu || !estanteDaConta()) return
     void ler(eu.email).then(g => { if (g.chave && g.livros[id] && !g.apagar.includes(id)) { g.apagar.push(id); return set(CHAVE(eu.email), g).then(() => agendarSinc(1000)) } })
+  })
+  aoRestaurarLivro.push(id => {
+    const eu = conta()
+    if (!eu || !estanteDaConta()) return
+    void ler(eu.email).then(g => { if (!g.chave) return; g.apagar = g.apagar.filter(x => x !== id); g.livros[id] = { rev: 0, em: -1, caps: {}, ordem: [], campos: {}, reviver: true }; return set(CHAVE(eu.email), g).then(() => agendarSinc(800)) })
   })
   useApp.subscribe((s, p) => { if (s.livros !== p.livros && useSinc.getState().ligada) { if (!useSinc.getState().andando) useSinc.setState({ pendente: true }); agendarSinc() } })
   const voltar = () => { if (document.visibilityState !== 'visible') return; if (useSinc.getState().ligada) agendarSinc(400); else if (conta() && estanteDaConta() && !useSinc.getState().antiga) void retomarSinc() }

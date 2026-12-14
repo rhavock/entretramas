@@ -14,6 +14,8 @@ interface Estado {
   config: Config
   portal: Portal
   inspiracoes: Inspiracao[]
+  /** livros excluídos, guardados neste aparelho por 30 dias: dá para restaurar */
+  lixeira: NaLixeira[]
   /** e-mail da conta dona dos livros abertos agora neste navegador; vazio enquanto não são de nenhuma conta */
   donoLocal?: string
   /** conta as vezes em que a sincronização trocou um texto por fora do editor, para ele reabrir */
@@ -25,7 +27,11 @@ interface Estado {
   inserirLivro(l: Livro): void
   /** a sincronização troca um livro pelo resultado de juntá-lo com o da nuvem */
   aplicarSinc(l: Livro, mudouTexto: boolean): void
+  /** manda o livro para a lixeira deste aparelho */
   excluirLivro(id: string): void
+  restaurarLivro(id: string): void
+  /** apaga de vez um livro da lixeira, com imagens, arquivo original e histórico */
+  apagarDaLixeira(id: string): void
   editarLivro(id: string, fn: (l: Livro) => void): void
   setSub(fn: (s: Assinatura) => Assinatura): void
   setConfig(c: Partial<Config>): void
@@ -39,6 +45,17 @@ let timer: ReturnType<typeof setTimeout> | undefined
 export const ultimaEdicao = { id: '', t: 0 }
 /** avisados quando o autor exclui um livro */
 export const aoExcluirLivro: ((id: string) => void)[] = []
+/** avisados quando um livro volta da lixeira */
+export const aoRestaurarLivro: ((id: string) => void)[] = []
+export interface NaLixeira { livro: Livro; em: number; dono?: string }
+export const DIAS_LIXEIRA = 30
+/** tira de vez o que um livro guardava fora do estado: imagens, arquivo original e histórico de versões */
+function limparRestos(livro: Livro) {
+  livro.imagens.forEach(i => apagarImagem(i.id))
+  for (const id of new Set([livro.capa?.imagemId, ...(livro.capaVersoes ?? []).map(v => v.capa.imagemId)])) if (id) void apagarImagem(id)
+  void apagarDocx(livro.id)
+  void apagarVersoes(livro.id)
+}
 /** Dia do calendário local, aaaa-mm-dd. */
 export const diaDe = (t = Date.now()) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** livros editados desde a última gravação: o diário de escrita deles é atualizado junto com ela */
@@ -52,11 +69,11 @@ function agendar() {
       useApp.setState(s => ({ livros: s.livros.map(l => { const d = l.diario?.[hoje]; if (!sujos.has(l.id) || !d) return l; const n = palavrasLivro(l); return d[1] === n ? l : { ...l, diario: { ...l.diario, [hoje]: [d[0], n] as [number, number] } } }) }))
       sujos.clear()
     }
-    const { livros, sub, config, portal, inspiracoes, pronto, donoLocal } = useApp.getState()
+    const { livros, sub, config, portal, inspiracoes, pronto, donoLocal, lixeira } = useApp.getState()
     // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
     if (!pronto) return
     try {
-      await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal })
+      await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal, lixeira })
       useApp.setState({ salvoEm: Date.now(), erro: null })
     } catch (e) {
       useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
@@ -71,12 +88,13 @@ export const useApp = create<Estado>((setState, getState) => ({
   config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false, skin: 'pergaminho', fundo: 'liso' },
   portal: { pseudonimo: '', bio: '', trechos: [] },
   inspiracoes: [],
+  lixeira: [],
   externo: 0,
   salvoEm: null,
   erro: null,
   async iniciar() {
     const salvo = await get(CHAVE)
-    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true })
+    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true, lixeira: (() => { const todos: NaLixeira[] = salvo.lixeira ?? [], limite = Date.now() - DIAS_LIXEIRA * 86_400_000; todos.filter(x => x.em < limite).forEach(x => limparRestos(x.livro)); return todos.filter(x => x.em >= limite) })() })
     else {
       setState({ pronto: true })
       agendar()
@@ -105,12 +123,24 @@ export const useApp = create<Estado>((setState, getState) => ({
   },
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
-    livro?.imagens.forEach(i => apagarImagem(i.id))
-    for (const id of new Set([livro?.capa?.imagemId, ...(livro?.capaVersoes ?? []).map(v => v.capa.imagemId)])) if (id) void apagarImagem(id)
-    void apagarDocx(id)
-    void apagarVersoes(id)
-    setState(s => ({ livros: s.livros.filter(l => l.id !== id) }))
+    if (!livro) return
+    // nada é apagado agora: o livro, as imagens, o arquivo original e o histórico ficam até a lixeira ser esvaziada
+    setState(s => ({ livros: s.livros.filter(l => l.id !== id), lixeira: [{ livro, em: Date.now(), dono: s.donoLocal }, ...s.lixeira.filter(x => x.livro.id !== id)] }))
     aoExcluirLivro.forEach(f => f(id))
+    agendar()
+  },
+  restaurarLivro(id) {
+    const item = getState().lixeira.find(x => x.livro.id === id)
+    if (!item) return
+    setState(s => ({ lixeira: s.lixeira.filter(x => x.livro.id !== id), livros: s.livros.some(l => l.id === id) ? s.livros : [...s.livros, { ...item.livro, atualizadoEm: Date.now() }] }))
+    aoRestaurarLivro.forEach(f => f(id))
+    agendar()
+  },
+  apagarDaLixeira(id) {
+    const item = getState().lixeira.find(x => x.livro.id === id)
+    if (!item) return
+    limparRestos(item.livro)
+    setState(s => ({ lixeira: s.lixeira.filter(x => x.livro.id !== id) }))
     agendar()
   },
   editarLivro(id, fn) {
@@ -159,7 +189,7 @@ const GAVETA = 'entretramas:gaveta:'
 interface Gaveta { livros: Livro[]; portal: Portal; inspiracoes: Inspiracao[] }
 const PORTAL_VAZIO: Portal = { pseudonimo: '', bio: '', trechos: [] }
 const juntar = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter(x => !a.some(y => y.id === x.id))]
-const gravarJa = async () => { clearTimeout(timer); const { livros, sub, config, portal, inspiracoes, donoLocal } = useApp.getState(); await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal }) }
+const gravarJa = async () => { clearTimeout(timer); const { livros, sub, config, portal, inspiracoes, donoLocal, lixeira } = useApp.getState(); await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal, lixeira }) }
 
 /** A conta `email` entrou: traz os livros dela. Livros abertos que ainda não eram de nenhuma conta passam a ser dela. */
 export async function abrirEstanteDe(email: string) {
