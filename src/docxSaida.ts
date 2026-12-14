@@ -10,6 +10,22 @@ import { ENTRE_WORD, nomeFonte, paginaDe } from './pagina'
 import { partesNota } from './notas'
 import { assinaturaLivro, blocosDe, importarDocx, lerNotas, origemDe, W, type Original } from './docx'
 
+/** Tamanho em que cada imagem do texto entra no Word, em pixels de tela (96 por polegada), sem passar da área útil da página. */
+export async function tamanhosImg(livro: Livro): Promise<Map<string, { w: number; h: number }>> {
+  const pg = paginaDe(livro), px = (mm: number) => mm / 25.4 * 96
+  const maxW = px(pg.largura - pg.esq - pg.dir), maxH = px(pg.altura - pg.sup - pg.inf) * 0.92
+  const mapa = new Map<string, { w: number; h: number }>()
+  for (const c of livro.capitulos) for (const im of new DOMParser().parseFromString(c.html, 'text/html').querySelectorAll('img')) {
+    const src = im.getAttribute('src') ?? ''
+    if (!src.startsWith('data:image/') || mapa.has(src)) continue
+    const nat = await new Promise<{ w: number; h: number } | null>(ok => { const i = new Image(); i.onload = () => ok({ w: i.naturalWidth, h: i.naturalHeight }); i.onerror = () => ok(null); i.src = src })
+    if (!nat || !nat.w || !nat.h) continue
+    const pedida = Number(im.getAttribute('width')) || nat.w, k = Math.min(1, maxW / pedida, maxH / (pedida * nat.h / nat.w))
+    mapa.set(src, { w: Math.round(pedida * k), h: Math.round(pedida * k * nat.h / nat.w) })
+  }
+  return mapa
+}
+
 /** notas do arquivo de origem (referência → texto), lidas a cada exportação */
 let notasDoArquivo = new Map<string, string>()
 /** word/footnotes.xml aberto para receber as notas novas ou alteradas; null quando o arquivo não comporta */
@@ -234,6 +250,17 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     return serie.serializeToString(p)
   }
 
+  // imagens inseridas aqui: entram no arquivo como figura do Word, com o arquivo da imagem, a ligação e o tipo declarados
+  const tamanhos = await tamanhosImg(livro), figuras: { nome: string; dados: string; rid: string; ext: string }[] = []
+  const figura = (el: Element): string | null => {
+    const src = el.getAttribute('src') ?? '', m = src.match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(src)
+    if (!m || !t || !ligas || !tipos) return null
+    let f = figuras.find(x => x.dados === m[2])
+    if (!f) { const ext = m[1].toLowerCase().replace('jpeg', 'jpg'); f = { nome: `entretramas${figuras.length + 1}.${ext}`, dados: m[2], rid: `rIdFigEntretramas${figuras.length + 1}`, ext }; figuras.push(f) }
+    const cx = t.w * 9525, cy = t.h * 9525, id = 90000 + saida.length, alt = (el.getAttribute('alt') ?? '').replace(/[<>&"]/g, '')
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Figura ${id}" descr="${alt}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${f.nome}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${f.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+  }
+
   const presentes = new Set<number>()
   const caps = livro.capitulos.map(c => ({ c, els: blocosDe(c.html) }))
   for (const { c, els } of caps) { if (c.o != null) presentes.add(c.o); for (const el of els) if (el.tagName !== 'HR') { const o = origemDe(el); if (o != null) presentes.add(o) } }
@@ -267,7 +294,14 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
         return
       }
       if (/^(UL|OL|BLOCKQUOTE)$/.test(el.tagName)) { [...el.children].forEach(f => (f.tagName === 'LI' ? [...f.children].forEach(bloco) : bloco(f))); return }
-      if (el.tagName === 'IMG' || el.hasAttribute('data-tabela')) { if (livre(o)) { ate(o); saida.push(filhos[o]) } return }
+      if (el.tagName === 'IMG' || el.hasAttribute('data-tabela')) {
+        if (livre(o)) { ate(o); saida.push(filhos[o]) }
+        // imagem ou tabela do arquivo que o autor mudou de lugar ou repetiu: volta como era, na posição nova
+        else if (o != null && filhos[o] && !passivo(o)) { usados.add(o); saida.push(filhos[o]) }
+        // imagem inserida aqui
+        else if (el.tagName === 'IMG') { const f = figura(el); if (f) saida.push(f) }
+        return
+      }
       const assin = assinar(el.outerHTML), igual = o != null && (orig.ativos[o] === assin || ativosTab[o] === assin)
       const refeito = () => (o != null && ehP(o) ? refazer(o, el) : novo(el, { estilo: el.tagName === 'H2' ? orig.estilosTitulo[2] : el.tagName === 'H3' ? orig.estilosTitulo[3] : undefined }))
       if (livre(o)) { ate(o); saida.push(igual ? filhos[o] : refeito()) }
@@ -297,6 +331,14 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     }
   }
   rod = null
+  if (figuras.length) {
+    for (const f of figuras) zip.file('word/media/' + f.nome, f.dados, { base64: true })
+    const IMG = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image'
+    zip.file('word/_rels/document.xml.rels', (await zip.file('word/_rels/document.xml.rels')!.async('string')).replace('</Relationships>', figuras.map(f => `<Relationship Id="${f.rid}" Type="${IMG}" Target="media/${f.nome}"/>`).join('') + '</Relationships>'))
+    let ct = await zip.file('[Content_Types].xml')!.async('string')
+    for (const ext of new Set(figuras.map(f => f.ext))) if (!new RegExp(`Extension="${ext}"`, 'i').test(ct)) ct = ct.replace(/(<Types[^>]*>)/, `$1<Default Extension="${ext}" ContentType="image/${ext === 'jpg' ? 'jpeg' : ext}"/>`)
+    zip.file('[Content_Types].xml', ct)
+  }
   zip.file('word/document.xml', abre + saida.join('') + fecha)
   return { blob: await zip.generateAsync({ type: 'blob', mimeType: tipo, compression: 'DEFLATE' }), intacto: false }
 }

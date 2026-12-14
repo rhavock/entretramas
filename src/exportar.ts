@@ -1,9 +1,9 @@
-import { AlignmentType, Document, Footer, FootnoteReferenceRun, Header, HeadingLevel, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, TextRun } from 'docx'
+import { AlignmentType, Document, Footer, FootnoteReferenceRun, Header, HeadingLevel, ImageRun, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, Table, TableCell, TableRow, TextRun, WidthType } from 'docx'
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
 import { nomeFonte, numeroCap, paginaDe } from './pagina'
-import { docxSobreOriginal } from './docxSaida'
+import { docxSobreOriginal, tamanhosImg } from './docxSaida'
 import type { Original } from './docx'
 import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
@@ -13,7 +13,7 @@ import { agrupar, comNotas, partesNota } from './notas'
 import { ENTRE_WORD, fonteTitulo } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
-interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg'; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
+interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg' | 'img' | 'tab'; src?: string; alt?: string; linhas?: { t: string; cab: boolean }[][]; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -29,6 +29,13 @@ function blocos(html: string): Bloco[] {
   }
   const dado = (el: Element, a: string) => { const v = el.getAttribute('data-' + a); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }
   const visitar = (el: Element) => {
+    const nulo = { trechos: [], alinha: null, recuo: null, antes: null, depois: null, entre: null, esq: 0 }
+    if (el.tagName === 'IMG') { out.push({ tipo: 'img', src: el.getAttribute('src') ?? '', alt: el.getAttribute('alt') ?? '', ...nulo }); return }
+    if (el.hasAttribute('data-tabela')) {
+      const linhas = [...el.querySelectorAll('tr')].map(tr => [...tr.children].filter(c => /^(TD|TH)$/.test(c.tagName)).map(c => ({ t: (c as HTMLElement).innerText ?? c.textContent ?? '', cab: c.tagName === 'TH' })))
+      if (linhas.some(l => l.length)) out.push({ tipo: 'tab', linhas, ...nulo })
+      return
+    }
     if (/^(UL|OL|LI|BLOCKQUOTE|DIV)$/.test(el.tagName)) { [...el.children].forEach(visitar); return }
     if (el.tagName === 'HR') { out.push({ tipo: el.hasAttribute('data-quebra') ? 'pg' : 'hr', trechos: [], alinha: null, recuo: null, antes: null, depois: null, entre: null, esq: 0 }); return }
     if (!/^(P|H\d)$/.test(el.tagName)) return
@@ -61,7 +68,8 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     return t.t.split(/(\t)/).filter(Boolean).map(parte => new TextRun(parte === '\t' ? { ...estilo, children: [new Tab()] } : { ...estilo, text: parte }))
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
-  const filhos: Paragraph[] = livro.capitulos[0]?.avulsa || !rosto ? [] : [
+  const tamanhos = await tamanhosImg(livro)
+  const filhos: (Paragraph | Table)[] = livro.capitulos[0]?.avulsa || !rosto ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
   ]
@@ -73,6 +81,17 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     for (const b of blocos(cap.html)) {
       if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
       if (b.tipo === 'hr') { filhos.push(new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })); continue }
+      if (b.tipo === 'img') {
+        const m = (b.src ?? '').match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(b.src ?? '')
+        if (m && t) filhos.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: m[1].toLowerCase() === 'png' ? 'png' : m[1].toLowerCase() === 'gif' ? 'gif' : 'jpg', data: Uint8Array.from(atob(m[2]), ch => ch.charCodeAt(0)), transformation: { width: t.w, height: t.h }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] }))
+        continue
+      }
+      if (b.tipo === 'tab') {
+        const colunas = Math.max(...b.linhas!.map(l => l.length))
+        filhos.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: b.linhas!.filter(l => l.length).map(l => new TableRow({ children: Array.from({ length: colunas }, (_, i) => new TableCell({ children: (l[i]?.t ?? '').split('\n').map(t => new Paragraph({ indent: { firstLine: 0 }, alignment: AlignmentType.LEFT, children: [new TextRun({ text: t.trim(), bold: l[i]?.cab || undefined })] })) })) })) }))
+        filhos.push(new Paragraph({}))
+        continue
+      }
       const titulo = b.tipo !== 'p'
       const centro = b.alinha === 'center' || b.alinha === 'right'
       filhos.push(new Paragraph({
