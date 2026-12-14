@@ -471,7 +471,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 /* cabeçalho: uma barra de vidro flutuante, com a logomarca */
 .app { background: none; }
 .topo { position: relative; z-index: 30; margin: 12px 16px 0; padding: 8px 20px; gap: 22px; border-radius: 18px; color: var(--texto);
-  background: var(--vidro-forte); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); border-bottom: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); }
+  background: var(--vidro-forte); backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); border-bottom: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); }
 .topo button { color: color-mix(in srgb, var(--texto) 72%, transparent); }
 .topo button:hover:not(:disabled) { color: var(--vinho); background: none; }
 .topo .marca { display: flex; align-items: center; padding: 0; } .topo .marca img { height: 40px; width: auto; display: block; }
@@ -487,21 +487,21 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .versao { background: none; border-top: 0; padding: 4px 30px 6px; }
 
 /* janelas */
-.veu { background: rgba(24, 34, 28, .38); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
-.modal { border-radius: 18px; border: 1px solid var(--vidro-borda); border-top: 1px solid var(--vidro-borda); background: rgba(255, 253, 247, .93); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 30px 70px -20px rgba(20, 30, 24, .55); overflow: hidden; }
+.veu { background: rgba(24, 34, 28, .38); backdrop-filter: blur(7px); }
+.modal { border-radius: 18px; border: 1px solid var(--vidro-borda); border-top: 1px solid var(--vidro-borda); background: rgba(255, 253, 247, .93); backdrop-filter: var(--desfoque); box-shadow: 0 1px 0 rgba(255,255,255,.7) inset, 0 30px 70px -20px rgba(20, 30, 24, .55); overflow: hidden; }
 .modal header { border-bottom: 1px solid color-mix(in srgb, var(--ouro) 35%, transparent); margin-bottom: 8px; }
 
 /* oficina: barra do livro e painéis laterais em vidro; a mesa de trabalho é uma bandeja */
-.barra-livro { margin: 10px 16px 0; padding: 6px 16px; border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); position: relative; z-index: 4; }
+.barra-livro { margin: 10px 16px 0; padding: 6px 16px; border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); position: relative; z-index: 4; }
 .abas button { border-radius: 999px; border: 0; padding: 7px 13px; }
 .abas button:hover:not(:disabled) { background: rgba(255,255,255,.6); }
 .abas button.ativo, .abas button.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--vinho) 12%, transparent); color: var(--vinho); border: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vinho) 35%, transparent); }
 .manuscrito, .universo { gap: 12px; padding: 12px 16px 10px; }
-.capitulos, .lateral { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.capitulos, .lateral { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
 .capitulos li { border-left: 0; border-radius: var(--raio-p); } .capitulos li.ativo { background: color-mix(in srgb, var(--vinho) 11%, rgba(255,255,255,.5)); box-shadow: inset 3px 0 0 var(--vinho); }
 .capitulos li:hover:not(.ativo) { background: rgba(255,255,255,.45); } .capitulos .nome:hover:not(:disabled) { background: none; border: 0; }
 .mesa { border-radius: var(--raio); border: 1px solid var(--vidro-borda); box-shadow: 0 0 0 1px rgba(28,42,34,.05), 0 12px 30px -18px rgba(28,42,34,.4); }
-.barra-topo { background: color-mix(in srgb, var(--mesa) 82%, transparent); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); border-bottom-color: rgba(255,255,255,.6); box-shadow: 0 8px 14px -12px rgba(28,42,34,.4); }
+.barra-topo { background: color-mix(in srgb, var(--mesa) 82%, transparent); backdrop-filter: var(--desfoque); border-bottom-color: rgba(255,255,255,.6); box-shadow: 0 8px 14px -12px rgba(28,42,34,.4); }
 .status button { border-radius: 999px; background: rgba(255,255,255,.4); } .status button.primario { background: var(--vinho); } .status button.ativo { background: var(--vinho); }
 .status .paginas input, .barra-formato select, .barra-formato input { border-radius: 6px; }
 .barra-formato button { border-radius: 6px; } .barra-formato button.ativo { color: #fbf7ea; }
@@ -510,7 +510,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .folha, .pagina-branca { border-radius: 2px; }
 
 /* blocos, cartões e listas das outras telas */
-.bloco, .cartao { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.bloco, .cartao { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
 .cartao { border-top: 1px solid var(--vidro-borda); position: relative; overflow: hidden; } .cartao::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--vinho); opacity: .8; }
 .cartao.virada::before { background: var(--ouro); }
 .cabecalho { border-bottom-color: color-mix(in srgb, var(--ouro) 45%, transparent); }
@@ -800,7 +800,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .conquistas .trilho { height: 11px; background: color-mix(in srgb, var(--texto) 14%, transparent); } .conquistas .trilho i { background: linear-gradient(90deg, #2fa86a, #57d08d); }
 .penas-grandes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 16px 0 6px; }
 .pena-grande { position: relative; display: flex; flex-direction: column; gap: 2px; min-height: 250px; padding: 14px 18px 16px; border-radius: var(--raio); overflow: hidden; border: 1px solid color-mix(in srgb, var(--cor) 55%, transparent);
-  background: radial-gradient(130% 95% at 55% 30%, color-mix(in srgb, var(--cor) 42%, transparent), transparent 72%), var(--vidro-forte); box-shadow: var(--vidro-sombra); backdrop-filter: var(--desfoque); -webkit-backdrop-filter: var(--desfoque); }
+  background: radial-gradient(130% 95% at 55% 30%, color-mix(in srgb, var(--cor) 42%, transparent), transparent 72%), var(--vidro-forte); box-shadow: var(--vidro-sombra); backdrop-filter: var(--desfoque); }
 .pena-grande.rumo { border-width: 2px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--cor) 40%, transparent), 0 14px 34px -14px var(--cor); } .pena-grande.bloqueada { opacity: .8; }
 .pena-grande .estado-pena { display: flex; gap: 8px; align-items: center; font-size: 12px; } .pena-grande .pena-arte { flex: 1; width: 100%; min-height: 110px; max-height: 150px; margin: -6px 0 2px; filter: drop-shadow(0 8px 14px rgba(0,0,0,.35)); } .pena-arte.apagada { filter: grayscale(.55) brightness(.85); opacity: .75; }
 .pena-grande strong { font: 600 26px/1.1 var(--titulo); color: var(--tinta); } .pena-grande > span:not(.estado-pena) { font-size: 15px; } .pena-grande small { color: var(--suave); font-size: 12px; } .pena-grande .rumo-linha em { min-width: 0; font-size: 13px; font-weight: 400; }
