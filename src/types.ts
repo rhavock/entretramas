@@ -349,6 +349,8 @@ export interface Livro {
   capa?: Capa
   /** marca-página do livro, desenhado com as cores, a fonte e a arte da capa */
   marcaPagina?: MarcaPagina
+  /** modo leitura: o autor travou o livro para ler e consultar sem mudar nada por engano */
+  somenteLeitura?: boolean
   capaVersoes?: VersaoCapa[]
   /** versão oficial por formato de publicação */
   capaOficial?: { impressa?: string; digital?: string }

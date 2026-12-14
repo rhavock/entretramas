@@ -952,3 +952,7 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .marca-previa figure { margin: 0; text-align: center; } .marca-previa img { display: block; height: min(58vh, 520px); width: auto; border-radius: 2px; box-shadow: 0 8px 24px rgba(20,14,10,.4); }
 .marca-previa figcaption { margin-top: 8px; font-size: 12px; color: var(--suave); }
 @media (max-width: 760px) { .marca-tela { grid-template-columns: 1fr; } .marca-previa img { height: 44vh; } }
+
+/* ---------- Modo leitura ---------- */
+.trava { border: 1px solid var(--borda); background: none; border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--suave); white-space: nowrap; }
+.trava:hover { color: var(--texto); border-color: var(--borda-forte); } .trava.ativo { background: color-mix(in srgb, var(--ouro) 26%, transparent); color: var(--texto); border-color: var(--ouro); }

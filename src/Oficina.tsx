@@ -35,7 +35,8 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
   const [ia, setIa] = useState(!!extrair)
   const [fichaInicial, setFichaInicial] = useState<string | undefined>()
   if (!livro) return <section className="pagina"><p>Livro não encontrado.</p></section>
-  const editavel = true
+  // modo leitura: ligado e desligado pelo autor, livro a livro
+  const editavel = !livro.somenteLeitura
 
   return (
     <section className={'oficina' + (foco ? ' foco' : '')}>
@@ -47,13 +48,14 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
             {ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-current={a === aba ? 'page' : undefined} title={DICAS[a]} onClick={() => setAba(a)}>{a}</button>)}
           </div>
           {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, vínculos e cenas do manuscrito">✦ Montar universo</button>}
-          <span className="salvo">{!editavel ? 'Modo leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
+          <button className={'trava' + (editavel ? '' : ' ativo')} aria-pressed={!editavel} title={editavel ? 'Travar o livro para ler e consultar sem alterar nada por engano' : 'Voltar a editar este livro'} onClick={() => editarLivro(id, l => { l.somenteLeitura = l.somenteLeitura ? undefined : true })}>{editavel ? 'Modo leitura' : 'Voltar a editar'}</button>
+          <span className="salvo">{!editavel ? 'Somente leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
           {editavel && <RitmoCurto barra />}
           {sincDisponivel() && <EstadoNuvem />}
         </div>
       )}
       {!editavel && !foco && (
-        <div className="aviso">Este livro está em modo leitura: o texto, as fichas e as imagens continuam disponíveis, e a exportação em DOCX segue liberada. <button className="link" onClick={() => ir({ nome: 'conta' })}>Ver planos</button></div>
+        <div className="aviso">Este livro está em modo leitura: dá para ler, consultar as fichas e exportar, mas nada é alterado. <button className="link" onClick={() => editarLivro(id, l => { l.somenteLeitura = undefined })}>Voltar a editar</button></div>
       )}
       {aba === 'Manuscrito' && <Manuscrito livro={livro} editavel={editavel} foco={foco} setFoco={setFoco} capInicial={capInicial} trechoInicial={trechoInicial} abrirFicha={f => { setFichaInicial(f); setFoco(false); setAba('Universo') }} />}
       {aba === 'Universo' && <Universo livro={livro} editavel={editavel} inicial={fichaInicial} />}
