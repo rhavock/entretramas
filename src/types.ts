@@ -162,6 +162,8 @@ export interface Cena {
   objetivo?: string
   conflito?: string
   desfecho?: string
+  /** cartões conectados: as cenas a que esta leva (causa e consequência), pelo id */
+  leva?: string[]
 }
 export type EstadoCena = 'ideia' | 'planejada' | 'escrita' | 'revisada'
 

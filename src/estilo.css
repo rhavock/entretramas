@@ -956,3 +956,14 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 /* ---------- Modo leitura ---------- */
 .trava { border: 1px solid var(--borda); background: none; border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--suave); white-space: nowrap; }
 .trava:hover { color: var(--texto); border-color: var(--borda-forte); } .trava.ativo { background: color-mix(in srgb, var(--ouro) 26%, transparent); color: var(--texto); border-color: var(--ouro); }
+
+/* ---------- Enredo: cartões conectados ---------- */
+.mural { position: relative; }
+.mural-setas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
+.mural-setas path { fill: none; stroke: var(--ouro); stroke-width: 2; opacity: .55; transition: opacity .15s, stroke-width .15s; } .mural-setas path.viva { opacity: 1; stroke-width: 3; }
+.mural-setas marker path { fill: var(--ouro); stroke: none; opacity: 1; }
+.cartao.em-foco { outline: 2px solid var(--ouro); outline-offset: 2px; }
+.cartao .ligas { display: flex; flex-direction: column; gap: 4px; font-size: 12px; } .cartao .ligas p { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.cartao .ligas p > span:first-child { color: var(--suave); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+.cartao .ligas .liga { display: inline-flex; align-items: baseline; gap: 2px; } .cartao .ligas .liga > button:last-child { border: 0; background: none; padding: 0 3px; color: var(--suave); }
+.cartao .ligas select { font-size: 12px; }
