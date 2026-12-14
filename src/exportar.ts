@@ -73,8 +73,13 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
   ]
+  /** onde termina a parte inicial (as páginas avulsas do começo): índice em `filhos` do primeiro capítulo */
+  let corte = 0
   livro.capitulos.forEach((cap, k) => {
-    const novaPagina = filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
+    const abreTexto = !cap.avulsa && !corte && k > 0 && livro.capitulos.slice(0, k).every(c => c.avulsa)
+    if (abreTexto) corte = filhos.length
+    // a seção nova já começa em outra página: o título que a abre não pede mais uma quebra
+    const novaPagina = !(abreTexto && pg.num.ativa && pg.num.ocultas > 0) && filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
     const ft = cap.tit
     if (!cap.avulsa) filhos.push(new Paragraph({ ...(ft ? { children: [new TextRun({ text: cap.titulo, font: ft.fonte, size: ft.tam ? Math.round(ft.tam * 2) : undefined, bold: ft.b, italics: ft.i })] } : { text: cap.titulo }), heading: HeadingLevel.HEADING_1, alignment: ft?.alinha === 'left' ? AlignmentType.LEFT : ft?.alinha === 'right' ? AlignmentType.RIGHT : AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: 360 } })] : []))
     else if (novaPagina) filhos.push(new Paragraph({ children: [new PageBreak()] }))
@@ -106,6 +111,18 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   const numero = () => new Paragraph({ alignment: pg.num.alinha === 'esq' ? AlignmentType.LEFT : pg.num.alinha === 'dir' ? AlignmentType.RIGHT : AlignmentType.CENTER, children: [new TextRun({ children: [PageNumber.CURRENT], size: Math.round((pg.num.tamanho ?? 9) * 2) })] })
   const comNumero = pg.num.ativa
   const vazio = () => new Paragraph({})
+  const pagina = { size: { width: tw(pg.largura), height: tw(pg.altura) }, margin: { top: tw(pg.sup), bottom: tw(pg.inf), left: tw(pg.esq), right: tw(pg.dir) } }
+  const partes = (c: Paragraph) => ({ headers: comNumero && pg.num.onde === 'cabecalho' ? { default: new Header({ children: [c] }), first: new Header({ children: [vazio()] }) } : undefined, footers: comNumero && pg.num.onde === 'rodape' ? { default: new Footer({ children: [c] }), first: new Footer({ children: [vazio()] }) } : undefined })
+  // As páginas iniciais (capa, dedicatória…) formam uma seção própria, sem número ou em romanos, e o texto começa outra,
+  // com a numeração no valor escolhido. Sem páginas iniciais separadas, o Word só sabe esconder o número da primeira página.
+  const iniciais = corte > 0 && comNumero && pg.num.ocultas > 0
+  const secoes = iniciais ? [
+    { properties: { page: { ...pagina, pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } } }, ...(pg.num.romanos ? partes(numero()) : {}), children: filhos.slice(0, corte) },
+    { properties: { page: { ...pagina, pageNumbers: { start: Math.max(1, pg.num.inicio + (pg.num.contar ? pg.num.ocultas : 0)), formatType: NumberFormat.DECIMAL } } }, ...partes(numero()), children: filhos.slice(corte) },
+  ] : [{
+    properties: { titlePage: comNumero && pg.num.ocultas > 0, page: { ...pagina, pageNumbers: { start: Math.max(0, pg.num.inicio - (pg.num.contar ? 0 : pg.num.ocultas)), formatType: NumberFormat.DECIMAL } } },
+    ...partes(numero()), children: filhos,
+  }]
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
     footnotes: rodape,
@@ -115,20 +132,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
       { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(13, (pg.tituloTamanho ?? 13)) * 2), bold: true, color: '000000' } },
       { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(12, (pg.tituloTamanho ?? 12)) * 2), bold: true, italics: true, color: '000000' } },
     ], default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
-    sections: [{
-      properties: {
-        // o Word só sabe esconder o número da primeira página da seção
-        titlePage: comNumero && pg.num.ocultas > 0,
-        page: {
-          size: { width: tw(pg.largura), height: tw(pg.altura) },
-          margin: { top: tw(pg.sup), bottom: tw(pg.inf), left: tw(pg.esq), right: tw(pg.dir) },
-          pageNumbers: { start: Math.max(0, pg.num.inicio - (pg.num.contar ? 0 : pg.num.ocultas)), formatType: NumberFormat.DECIMAL },
-        },
-      },
-      headers: comNumero && pg.num.onde === 'cabecalho' ? { default: new Header({ children: [numero()] }), first: new Header({ children: [vazio()] }) } : undefined,
-      footers: comNumero && pg.num.onde === 'rodape' ? { default: new Footer({ children: [numero()] }), first: new Footer({ children: [vazio()] }) } : undefined,
-      children: filhos,
-    }],
+    sections: secoes,
   })
   return { blob: new Blob([await Packer.toBlob(documento)], { type: TIPO_DOCX }), intacto: false }
 }

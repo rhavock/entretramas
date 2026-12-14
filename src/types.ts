@@ -137,6 +137,8 @@ export interface Pagina {
     contar: boolean
     /** as páginas iniciais levam algarismos romanos (i, ii, iii…) em vez de ficarem sem número */
     romanos: boolean
+    /** outras páginas do arquivo que ficam sem número, escolhidas pelo autor: "5, 9-12" */
+    semNumero?: string
     /** tamanho do número, em pontos (sem valor, 9) */
     tamanho?: number
   }

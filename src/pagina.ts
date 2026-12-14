@@ -87,10 +87,27 @@ export const geoDe = (pg: Pagina): Geo => {
   return { ...g, util: g.H - g.sup - g.inf }
 }
 
+const lidas = new Map<string, Set<number>>()
+/** Lê uma lista de páginas como "5, 9-12" (a contagem é a do arquivo: a primeira folha é a 1). */
+export function paginasDe(texto: string): Set<number> {
+  let s = lidas.get(texto)
+  if (s) return s
+  s = new Set<number>()
+  for (const parte of texto.split(/[,;\s]+/)) {
+    const m = /^(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(parte.trim())
+    if (!m) continue
+    const a = Number(m[1]), b = Number(m[2] ?? m[1])
+    for (let p = Math.min(a, b); p <= Math.max(a, b) && s.size < 2000; p++) s.add(p)
+  }
+  lidas.set(texto, s)
+  return s
+}
+
 /** Número impresso na página física p (a primeira é 1); vazio quando ela não leva número. */
 export function numeroDe(p: number, pg: Pagina): string {
   if (!pg.num.ativa) return ''
   if (p <= pg.num.ocultas) return pg.num.romanos ? romano(p) : ''
+  if (pg.num.semNumero && paginasDe(pg.num.semNumero).has(p)) return ''
   return String(pg.num.inicio + p - 1 - (pg.num.contar ? 0 : pg.num.ocultas))
 }
 /** Algarismos romanos minúsculos, como nas páginas iniciais dos livros. */

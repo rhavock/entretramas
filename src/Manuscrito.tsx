@@ -484,7 +484,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     let vivo = true
     const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 500)
     return () => { vivo = false; clearTimeout(t) }
-  }, [livro.capitulos, chavePg, pg.capNova, pg.num.ocultas, pg.num.inicio, pg.num.contar, pg.num.romanos, pg.num.ativa])
+  }, [livro.capitulos, chavePg, pg.capNova, pg.num.ocultas, pg.num.inicio, pg.num.contar, pg.num.romanos, pg.num.ativa, pg.num.semNumero])
 
   // o sumário automático fica guardado no livro como foi medido, para as exportações que leem o texto direto
   useEffect(() => {

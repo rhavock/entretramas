@@ -188,6 +188,9 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
             <label>Páginas iniciais {pg.num.romanos ? 'em romanos' : 'sem número'}
               <input type="number" min={0} max={50} value={pg.num.ocultas} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0) mudarNum({ ocultas: Math.round(v) }) }} />
             </label>
+            <label title="Páginas do arquivo, contando a primeira folha como 1. Exemplo: 5, 9-12">Outras páginas sem número
+              <input value={pg.num.semNumero ?? ''} placeholder="ex.: 5, 9-12" maxLength={120} onChange={e => mudarNum({ semNumero: e.target.value.replace(/[^\d,;\s–-]/g, '') || undefined })} />
+            </label>
             <label>Tamanho do número (pt)
               <input type="number" step={0.5} min={6} max={14} value={pg.num.tamanho ?? NUM_PT} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 6 && v <= 14) mudarNum({ tamanho: v === NUM_PT ? undefined : v }) }} />
             </label>
