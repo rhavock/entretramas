@@ -1,4 +1,4 @@
-// Bloco "Sua conta" de Conta e planos: quem entrou vê os dados, sai, troca a senha ou exclui a conta;
+// Bloco "Sua conta" de Minha conta: quem entrou vê os dados, sai, troca a senha ou exclui a conta;
 // quem está dentro só com o convite é chamado a criar a conta.
 import { useState } from 'react'
 import { useApp } from './store'
@@ -22,7 +22,7 @@ export function MinhaConta() {
   const tentar = async (fn: () => Promise<unknown>, depois: () => void) => { setOcupado(true); setErro(''); try { await fn(); depois() } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) } }
 
   async function sair() {
-    if (await confirmar('Sair da conta neste navegador? Os livros dela ficam guardados aqui e voltam quando você entrar de novo; quem entrar com outra conta não os vê na estante. Eles não são cifrados: se o aparelho não é seu, faça antes uma cópia e exclua os livros.', 'Sair', false)) await sairDaConta()
+    if (await confirmar('Sair da conta neste navegador? Os livros dela continuam na nuvem da conta e também ficam guardados aqui; quem entrar com outra conta não os vê na estante. Eles não são cifrados: se o aparelho não é seu, faça antes uma cópia e exclua os livros.', 'Sair', false)) await sairDaConta()
   }
 
   return (
@@ -47,7 +47,7 @@ export function MinhaConta() {
             <label>Senha nova (mínimo de {SENHA_MIN} caracteres)<input type="password" autoComplete="new-password" value={nova} onChange={e => setNova(e.target.value)} /></label>
             <label>Repita a senha nova<input type="password" autoComplete="new-password" value={deNovo} onChange={e => setDeNovo(e.target.value)} /></label>
             {erro && <div className="aviso erro" role="alert">{erro}</div>}
-            <p className="dica">Esta é a senha da conta. A senha da cópia na nuvem é outra e não muda aqui.</p>
+            <p className="dica">Esta é a senha da conta. A senha da cópia extra da estante, se você criou uma, é outra e não muda aqui.</p>
             <div className="rodape"><button type="button" onClick={() => setJanela(null)}>Cancelar</button><button className="primario" disabled={ocupado || !atual || nova.length < SENHA_MIN || nova !== deNovo}>Trocar a senha</button></div>
           </form>
         </Modal>
@@ -55,7 +55,7 @@ export function MinhaConta() {
       {janela === 'excluir' && (
         <Modal titulo="Excluir a conta" onClose={() => setJanela(null)}>
           <form onSubmit={e => { e.preventDefault(); void tentar(() => excluirConta(atual), () => setJanela(null)) }}>
-            <p>Excluir a conta apaga do serviço o seu cadastro, o que você publicou no Portal e a cópia guardada na nuvem. <strong>Isso não pode ser desfeito.</strong> Os livros guardados neste navegador não são tocados: ficam na estante e passam para a próxima conta que entrar aqui.</p>
+            <p>Excluir a conta apaga do serviço o seu cadastro, o que você publicou no Portal, os livros guardados na nuvem, as penas e a cópia extra da estante. <strong>Isso não pode ser desfeito.</strong> Os livros guardados neste navegador não são tocados: ficam na estante e passam para a próxima conta que entrar aqui.</p>
             <label>Confirme com a senha da conta<input type="password" autoFocus autoComplete="current-password" value={atual} onChange={e => setAtual(e.target.value)} /></label>
             {erro && <div className="aviso erro" role="alert">{erro}</div>}
             <div className="rodape"><button type="button" onClick={() => setJanela(null)}>Cancelar</button><button className="perigo" disabled={ocupado || !atual}>Excluir definitivamente</button></div>

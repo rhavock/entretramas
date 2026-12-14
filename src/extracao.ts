@@ -21,19 +21,10 @@ export const strellaPronta = () => useApp.getState().config.strellaDesligada ? P
 
 /** Teste fechado: no site publicado, o app só abre para quem tem convite. No computador de desenvolvimento não há porteiro. */
 export const EXIGE_CONVITE = !!STRELLA && !import.meta.env.DEV
-/** Como o navegador se apresenta ao serviço: a sessão da conta ou, para quem ainda não criou conta, o convite. */
-export const identidade = (): Record<string, string> => { const s = useApp.getState().sub; return s.conta ? { 'X-Sessao': s.conta.sessao } : s.convite ? { 'X-Convite': s.convite.codigo } : {} }
-/** Confere um código de convite no serviço. Devolve o nome de quem recebeu o convite. */
-export async function conferirConvite(codigo: string): Promise<string> {
-  let resp: Response
-  try { resp = await fetch(STRELLA + '/convite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) }) } catch { throw new Error('Não foi possível conferir o convite. Verifique a internet e tente de novo.') }
-  const j = await resp.json().catch(() => null)
-  if (!resp.ok || !j?.ok) throw new Error(j?.erro || 'Não foi possível conferir o convite agora. Tente de novo em instantes.')
-  return String(j.nome ?? '')
-}
-
+/** Como o navegador se apresenta ao serviço: a sessão da conta em que a pessoa entrou. */
+export const identidade = (): Record<string, string> => { const s = useApp.getState().sub; return s.conta ? { 'X-Sessao': s.conta.sessao } : {} }
 export async function pedir<T>(rota: string, corpo: unknown): Promise<T> {
-  if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Conta e planos).')
+  if (useApp.getState().config.strellaDesligada) throw new Error('A Strella está desligada nas preferências (Minha conta).')
   let resp: Response
   try {
     resp = await fetch(STRELLA + rota, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from './store'
-import { podeEditar } from './planos'
+import { EstadoNuvem } from './TelaNuvem'
+import { sincDisponivel } from './sinc'
 import Manuscrito from './Manuscrito'
 import Universo from './Universo'
 import Enredo from './Enredo'
@@ -33,7 +34,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
   const [ia, setIa] = useState(!!extrair)
   const [fichaInicial, setFichaInicial] = useState<string | undefined>()
   if (!livro) return <section className="pagina"><p>Livro não encontrado.</p></section>
-  const editavel = podeEditar(sub, livros, id)
+  const editavel = true
 
   return (
     <section className={'oficina' + (foco ? ' foco' : '')}>
@@ -46,6 +47,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
           </div>
           {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, vínculos e cenas do manuscrito">✦ Montar universo</button>}
           <span className="salvo">{!editavel ? 'Modo leitura' : salvoEm ? `Salvo às ${new Date(salvoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Salvamento automático'}</span>
+          {sincDisponivel() && <EstadoNuvem />}
         </div>
       )}
       {!editavel && !foco && (

@@ -6,7 +6,7 @@ import { abrirEstanteDe, fecharEstante, soltarEstante, useApp } from './store'
 import type { Assinatura } from './types'
 
 export const SENHA_MIN = 8
-interface ContaServico { email: string; nome: string; convidado: boolean; rotulo: string; criadoEm: number }
+interface ContaServico { email: string; nome: string; convidado: boolean; rotulo: string; criadoEm: number; admin?: boolean }
 
 async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
   const sessao = useApp.getState().sub.conta?.sessao
@@ -18,11 +18,11 @@ async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Prom
   return j as T
 }
 
-/** Guarda a conta neste navegador. Para quem não veio por convite, o teste gratuito conta da criação da conta, em qualquer aparelho. */
+/** Guarda a conta neste navegador. */
 const guardar = async (sessao: string, c: ContaServico) => {
   // a estante da conta abre antes de a tela mudar, para não aparecerem livros que não são dela
   await abrirEstanteDe(c.email)
-  useApp.getState().setSub((s: Assinatura) => ({ ...s, ...(c.convidado ? {} : { testeInicio: c.criadoEm }), conta: { sessao, email: c.email, nome: c.nome, convidado: c.convidado } }))
+  useApp.getState().setSub((s: Assinatura) => ({ ...s, conta: { sessao, email: c.email, nome: c.nome, convidado: c.convidado, ...(c.admin ? { admin: true } : {}) } }))
 }
 /** Tira a conta deste navegador. Os livros dela vão antes para a gaveta da conta (ou ficam soltos, se a conta deixou de existir). */
 const esquecer = async (contaExcluida = false) => {

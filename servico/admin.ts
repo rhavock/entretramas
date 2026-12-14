@@ -1,0 +1,68 @@
+// Convites e painel de administração. O cadastro só acontece com um convite: cada código vale para uma conta.
+// Os códigos criados no painel ficam no banco; os do começo do teste fechado continuam no segredo CONVITES do serviço.
+// Só as contas cujo e-mail está no segredo ADMINS abrem o painel.
+import { Recusa, type Banco } from './portal'
+
+const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sem 0/O, 1/I/L: códigos fáceis de ditar
+const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
+export const limparCodigo = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 60)
+export const ehAdmin = (admins: string | undefined, email: string) => !!email && (admins ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean).includes(email.toLowerCase())
+
+/** Um código ainda pode virar conta? Serve à tela de cadastro, antes de a pessoa preencher o resto. */
+export async function conviteLivre(db: Banco, legado: (c: unknown) => string | undefined, codigo: unknown) {
+  const c = limparCodigo(codigo)
+  if (!c) return false
+  const rotulo = legado(c)
+  if (rotulo !== undefined) return !(await db.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(rotulo).first())
+  return !!(await db.prepare('SELECT 1 AS x FROM convites WHERE codigo = ? AND usadoEm = 0 AND revogadoEm = 0').bind(c).first())
+}
+
+/** Trata um pedido do painel. `eu` é o e-mail de quem pede, já conferido como administrador. */
+export async function admin(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>, legado: Record<string, string>) {
+  const agora = Date.now()
+  const ver = async () => {
+    const [convites, contas] = await Promise.all([
+      db.prepare('SELECT c.codigo, c.rotulo, c.nota, c.criadoPor, c.criadoEm, c.revogadoEm, c.usadoEm, a.nome AS nome, a.email AS email FROM convites c LEFT JOIN contas a ON a.id = c.conta ORDER BY c.criadoEm DESC, c.codigo').all<Record<string, unknown>>(),
+      db.prepare(`SELECT c.nome, c.email, c.dono, c.criadoEm,
+        (SELECT MAX(s.criadoEm) FROM sessoes s WHERE s.conta = c.id) AS entrada,
+        (SELECT COUNT(*) FROM sinc_livros l WHERE l.dono = c.dono AND l.apagado = 0) AS livros,
+        (SELECT MAX(l.atualizadoEm) FROM sinc_livros l WHERE l.dono = c.dono) AS nuvem,
+        (SELECT p.palavras FROM penas_resumo p WHERE p.dono = c.dono) AS palavras
+        FROM contas c ORDER BY c.criadoEm DESC`).all<{ nome: string; email: string; dono: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }>(),
+    ])
+    const porDono = new Map(contas.results.map(c => [c.dono, c]))
+    return {
+      convites: convites.results,
+      // convites antigos: o código não sai do serviço; aparece só o rótulo e quem o usou
+      antigos: Object.values(legado).map(rotulo => { const c = porDono.get(rotulo); return { rotulo, nome: c?.nome ?? null, email: c?.email ?? null, usadoEm: c?.criadoEm ?? 0 } }),
+      contas: contas.results.map(c => ({ ...c, origem: c.dono.startsWith('conta:') ? 'sem convite (cadastro antigo)' : c.dono })),
+    }
+  }
+
+  if (rota === 'ver') return ver()
+
+  if (rota === 'criar') {
+    const nota = String(corpo.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    const quantos = Math.min(20, Math.max(1, Number.isInteger(corpo.quantos) ? (corpo.quantos as number) : 1))
+    const total = await db.prepare('SELECT COUNT(*) AS n FROM convites').first<{ n: number }>()
+    if ((total?.n ?? 0) + quantos > 5000) throw new Recusa(413, 'Há convites demais guardados. Fale com quem cuida do serviço.')
+    await db.batch(Array.from({ length: quantos }, (_, i) =>
+      db.prepare('INSERT INTO convites (codigo, rotulo, nota, criadoPor, criadoEm) VALUES (?, ?, ?, ?, ?)').bind(sortear(12), 'Convite ' + sortear(6), quantos > 1 && nota ? `${nota} (${i + 1})` : nota, eu, agora)))
+    return ver()
+  }
+
+  if (rota === 'revogar' || rota === 'reativar') {
+    const codigo = limparCodigo(corpo.codigo)
+    const feito = await db.prepare('UPDATE convites SET revogadoEm = ? WHERE codigo = ? AND usadoEm = 0 RETURNING codigo').bind(rota === 'revogar' ? agora : 0, codigo).first()
+    if (!feito) throw new Recusa(409, 'Este convite já virou conta (ou não existe): não dá para cancelá-lo.')
+    return ver()
+  }
+
+  if (rota === 'nota') {
+    const nota = String(corpo.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    await db.prepare('UPDATE convites SET nota = ? WHERE codigo = ?').bind(nota, limparCodigo(corpo.codigo)).run()
+    return ver()
+  }
+
+  throw new Recusa(404, 'Pedido desconhecido.')
+}

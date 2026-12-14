@@ -166,14 +166,14 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
 
       <div className="bloco recompensas">
         <h3>Recompensas do pódio mensal</h3>
-        <ul className="tabela-podio">{RECOMPENSAS.map(x => <li key={x.lugar}><strong>{x.lugar}º lugar</strong><span>{x.desconto}% de desconto na próxima mensalidade e {x.creditos} créditos de imagem</span></li>)}</ul>
-        <p className="dica">Vale para os três primeiros do ranking mensal, quando o mês fecha. Os créditos de imagem entram na hora do resgate, neste aparelho, e não vencem. O desconto fica registrado na sua assinatura; como a contratação ainda é simulada, nenhuma cobrança é feita. Os valores podem ser ajustados.</p>
+        <ul className="tabela-podio">{RECOMPENSAS.map(x => <li key={x.lugar}><strong>{x.lugar}º lugar</strong><span>{x.creditos} créditos de imagem</span></li>)}</ul>
+        <p className="dica">Vale para os três primeiros do ranking mensal, quando o mês fecha. Os créditos de imagem entram na hora do resgate, neste aparelho, e não vencem. Os valores podem ser ajustados.</p>
         {(estado?.recompensas ?? []).length === 0
           ? <p>Você ainda não tem recompensas. Elas aparecem aqui depois que um mês termina com você no pódio.</p>
           : <ul className="minhas-recompensas">{estado!.recompensas!.map(x => (
               <li key={x.mes}>
-                <div><strong>{x.lugar}º lugar em {nomeMes(x.mes)}</strong><small>{x.paginas ? `${num(x.paginas)} páginas validadas no mês · ` : ''}{x.desconto}% de desconto e {x.creditos} créditos de imagem</small></div>
-                {x.resgatadaEm ? <span className="resgatada">Resgatada em {data(x.resgatadaEm)}</span> : <button className="primario" disabled={resgatando} onClick={async () => { setFalha(''); setResgatando(true); try { const r = await resgatar(x.mes); if (r) void avisar(`Recompensa resgatada: ${r.creditos} créditos de imagem já estão na sua conta, e o desconto de ${r.desconto}% ficou registrado em Conta e planos.`) } catch (e) { setFalha((e as Error).message) } setResgatando(false) }}>Resgatar</button>}
+                <div><strong>{x.lugar}º lugar em {nomeMes(x.mes)}</strong><small>{x.paginas ? `${num(x.paginas)} páginas validadas no mês · ` : ''}{x.creditos} créditos de imagem</small></div>
+                {x.resgatadaEm ? <span className="resgatada">Resgatada em {data(x.resgatadaEm)}</span> : <button className="primario" disabled={resgatando} onClick={async () => { setFalha(''); setResgatando(true); try { const r = await resgatar(x.mes); if (r) void avisar(`Recompensa resgatada: ${r.creditos} créditos de imagem já estão na sua conta.`) } catch (e) { setFalha((e as Error).message) } setResgatando(false) }}>Resgatar</button>}
               </li>))}</ul>}
       </div>
 

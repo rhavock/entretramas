@@ -826,3 +826,16 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 [data-skin=esmeralda] .etiqueta.manuscrito { background: rgba(120,190,120,.2); color: #bfe3b3; } [data-skin=esmeralda] .etiqueta.autor { background: rgba(140,150,230,.22); color: #cfd3ff; } [data-skin=esmeralda] .etiqueta.criativa { background: rgba(230,130,170,.2); color: #ffc9dc; } [data-skin=esmeralda] .etiqueta.ausente { background: rgba(230,160,80,.2); color: #ffd4a3; }
 [data-skin=esmeralda] .cartao.virada { background: rgba(201,162,74,.12); }
 [data-skin=esmeralda] .progresso { background: rgba(255,255,255,.12); }
+
+/* ---------- Nuvem automática e painel de administração ---------- */
+.estado-nuvem { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--suave); white-space: nowrap; } .botao-nuvem .estado-nuvem { font-size: inherit; color: inherit; } .barra-livro .estado-nuvem { margin-left: 10px; }
+.topo .selo.aberto { border-color: var(--ouro); }
+.placar-admin { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; text-align: center; } .placar-admin strong { display: block; font: 600 34px/1.1 var(--titulo); color: var(--vinho); } .placar-admin small { color: var(--suave); }
+[data-skin=esmeralda] .placar-admin strong { color: var(--ouro); }
+.novo-convite { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; } .novo-convite label:first-child { flex: 1 1 280px; } .novo-convite label:nth-child(2) { width: 90px; }
+.admin .rolagem { overflow-x: auto; } .tabela-admin { width: 100%; border-collapse: collapse; font-size: 14px; } .tabela-admin th { text-align: left; font: 600 11px var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--suave); padding: 8px 10px; border-bottom: 1px solid var(--borda-forte); white-space: nowrap; }
+.tabela-admin td { padding: 9px 10px; border-bottom: 1px solid var(--borda); vertical-align: top; } .tabela-admin td small { display: block; color: var(--suave); font-size: 12px; } .tabela-admin code { font-size: 14px; letter-spacing: .04em; white-space: nowrap; } .tabela-admin .vazio { color: var(--suave); font-style: italic; }
+.tabela-admin tr.cancelado code { text-decoration: line-through; opacity: .6; } .tabela-admin .acoes-linha { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; } .tabela-admin .acoes-linha button { padding: 4px 10px; font-size: 13px; }
+.situacao { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--ouro) 22%, transparent); } .situacao.usado { background: color-mix(in srgb, #3f8f5f 26%, transparent); } .situacao.cancelado { background: color-mix(in srgb, var(--perigo) 20%, transparent); }
+.admin .antigos { margin-top: 14px; } .admin .antigos ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 700px) { .placar-admin { grid-template-columns: repeat(2, 1fr); } }

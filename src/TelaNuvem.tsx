@@ -1,9 +1,9 @@
-// Janela da cópia na nuvem: guardar a estante (cifrada com a senha do autor), trazê-la para este aparelho ou apagá-la.
+// Janela da nuvem: o estado da nuvem da conta (automática) e a cópia extra da estante, cifrada com uma senha do autor.
 import { useEffect, useState } from 'react'
 import { apagarDaNuvem, estadoNuvem, guardarNaNuvem, trazerDaNuvem, type CopiaNuvem } from './nuvem'
 import { gerarBackupTotal } from './exportar'
 import { confirmar, Modal, Progresso } from './ui'
-import { desligarSincAqui, desligarSincTudo, estadoSinc, ligarSinc, SENHA_SINC_MIN, sincDisponivel, sincronizar, useSinc } from './sinc'
+import { abrirSincAntiga, recomecarNuvem, retomarSinc, sincDisponivel, sincronizar, useSinc } from './sinc'
 import type { Livro } from './types'
 
 const mb = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1).replace('.', ',')} MB`)
@@ -53,7 +53,7 @@ export function Nuvem({ livros, restaurar, onClose }: { livros: Livro[]; restaur
   return (
     <Modal titulo="Nuvem" onClose={andando ? () => {} : onClose}>
       {sincDisponivel() && <Sincronizacao />}
-      <h4>Cópia da estante</h4>
+      <h4>Cópia extra, com senha só sua</h4>
       {copia === undefined ? <p className="dica">Consultando a nuvem…</p>
         : copia ? <p>Há uma cópia guardada em <strong>{quando(copia.criadoEm)}</strong>, com {copia.livros} {copia.livros === 1 ? 'livro' : 'livros'} ({mb(copia.tamanho)}).</p>
           : <p>Você ainda não tem cópia na nuvem.</p>}
@@ -86,59 +86,49 @@ export function Nuvem({ livros, restaurar, onClose }: { livros: Livro[]; restaur
 
 const hora = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
 
-/** Sincronização entre aparelhos: ligar com a senha, ver o estado e desligar. */
+/** Como a nuvem está agora, em poucas palavras. */
+export function rotuloNuvem(s: ReturnType<typeof useSinc.getState>) {
+  if (s.antiga) return { texto: 'Nuvem: falta um passo', tom: 'erro' }
+  if (!s.ligada) return s.erro ? { texto: 'Sem conexão com a nuvem', tom: 'erro' } : { texto: 'Conectando à nuvem…', tom: 'andando' }
+  if (s.erro) return { texto: 'Guardado neste aparelho; a nuvem volta já', tom: 'erro' }
+  if (s.andando || s.pendente) return { texto: 'Salvando na nuvem…', tom: 'andando' }
+  return { texto: s.ultima ? `Salvo na nuvem às ${hora(s.ultima)}` : 'Ligado à nuvem', tom: '' }
+}
+/** A luz e o texto do estado da nuvem, para a estante e a oficina. */
+export function EstadoNuvem() {
+  const r = rotuloNuvem(useSinc())
+  return <span className="estado-nuvem"><span className={'sinc-luz ' + r.tom} aria-hidden="true" /> {r.texto}</span>
+}
+
+/** A nuvem da conta: os livros sobem e se atualizam sozinhos. Aqui se vê o estado e se resolve o que pedir atenção. */
 function Sincronizacao() {
   const s = useSinc()
-  const [aberto, setAberto] = useState(false)
   const [senha, setSenha] = useState('')
-  const [deNovo, setDeNovo] = useState('')
-  const [ligando, setLigando] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
-  useEffect(() => { estadoSinc().catch(e => setErro((e as Error).message)) }, [])
-  const nova = s.naNuvem === false
-  const ok = senha.length >= SENHA_SINC_MIN && (!nova || senha === deNovo)
-
-  async function ligar() {
-    setErro(''); setLigando(true)
-    try { await ligarSinc(senha); setAberto(false) } catch (e) { setErro((e as Error).message) } finally { setLigando(false); setSenha(''); setDeNovo('') }
-  }
-  async function desligarAqui() {
-    if (await confirmar('Parar de sincronizar neste aparelho? Os livros continuam aqui e na nuvem. Para voltar, ligue de novo com a senha da sincronização.', 'Desligar aqui', false)) await desligarSincAqui()
-  }
-  async function desligarTudo() {
-    if (!(await confirmar('Desligar a sincronização em todos os aparelhos e apagar da nuvem o que ela guardou? Os livros que estão em cada aparelho continuam neles. Isso não pode ser desfeito.', 'Desligar e apagar'))) return
-    try { await desligarSincTudo() } catch (e) { setErro((e as Error).message) }
+  const r = rotuloNuvem(s)
+  const tentar = async (fn: () => Promise<unknown>) => { setErro(''); setOcupado(true); try { await fn() } catch (e) { setErro((e as Error).message) } finally { setOcupado(false); setSenha('') } }
+  async function recomecar() {
+    if (await confirmar('Recomeçar a nuvem com os livros deste aparelho? O que estava guardado na nuvem com a senha antiga da sincronização será apagado, porque sem a senha não dá para abri-lo. Os livros deste aparelho não são tocados. Isso não pode ser desfeito.', 'Recomeçar a nuvem')) void tentar(recomecarNuvem)
   }
 
   return (
     <section className="sinc">
-      <h4>Sincronização entre aparelhos</h4>
-      {s.ligada ? <>
-        <p><span className={'sinc-luz' + (s.erro ? ' erro' : s.andando ? ' andando' : '')} aria-hidden="true" /> {s.erro ? 'Sem sincronizar agora' : s.andando ? 'Sincronizando…' : s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'Ligada neste aparelho'}</p>
-        {s.erro && <div className="aviso erro">{s.erro}</div>}
-        {s.avisos.map(a => <div key={a} className="aviso">{a}</div>)}
-        <p className="dica">Os livros desta conta se atualizam sozinhos nos aparelhos em que a sincronização está ligada. Há uma cópia só de cada livro: o que muda num aparelho chega aos outros, e o texto que for substituído fica no histórico de versões do capítulo. As imagens, a arte da capa e o arquivo original do Word vão junto.</p>
-        <div className="rodape">
-          <button className="link perigo" onClick={desligarTudo}>Desligar e apagar da nuvem</button>
-          <button onClick={desligarAqui}>Desligar neste aparelho</button>
-          <button className="primario" disabled={s.andando} onClick={() => void sincronizar()}>Sincronizar agora</button>
-        </div>
+      <h4>Nuvem da conta</h4>
+      <p><span className={'sinc-luz ' + r.tom} aria-hidden="true" /> {r.texto}</p>
+      {s.erro && <div className="aviso erro">{s.erro}</div>}
+      {erro && <div className="aviso erro">{erro}</div>}
+      {s.avisos.map(a => <div key={a} className="aviso">{a}</div>)}
+      {s.antiga ? <>
+        <p>Esta conta sincronizava com uma <strong>senha da sincronização</strong>. Agora a nuvem é automática e não pede mais essa senha, mas este aparelho precisa dela uma última vez para trazer os livros que já estavam guardados.</p>
+        {ocupado ? <Progresso rotulo="Trazendo os livros e preparando a nuvem…" /> : (
+          <form onSubmit={e => { e.preventDefault(); if (senha) void tentar(() => abrirSincAntiga(senha)) }}>
+            <label>Senha antiga da sincronização<input type="password" autoFocus autoComplete="current-password" value={senha} onChange={e => setSenha(e.target.value)} /></label>
+            <div className="rodape"><button type="button" className="link perigo" onClick={recomecar}>Não lembro: recomeçar com os livros deste aparelho</button><button type="submit" className="primario" disabled={!senha}>Trazer meus livros</button></div>
+          </form>)}
       </> : <>
-        {s.avisos.map(a => <div key={a} className="aviso">{a}</div>)}
-        <p className="dica">{s.naNuvem ? 'Esta conta já sincroniza em outro aparelho. Ligue aqui com a mesma senha da sincronização para os livros se atualizarem sozinhos.' : 'Mantém os livros desta conta atualizados em todos os seus aparelhos. Eles sobem cifrados com uma senha só sua, que você digita uma vez em cada aparelho.'}</p>
-        {erro && <div className="aviso erro">{erro}</div>}
-        {ligando && <Progresso rotulo="Preparando a chave e sincronizando…" />}
-        {!ligando && !aberto && <div className="rodape"><button className="primario" disabled={s.naNuvem === undefined} onClick={() => { setAberto(true); setErro('') }}>{s.naNuvem ? 'Ligar neste aparelho' : 'Ligar a sincronização'}</button></div>}
-        {!ligando && aberto && (
-          <form onSubmit={e => { e.preventDefault(); if (ok) void ligar() }}>
-            <label>{nova ? `Crie a senha da sincronização (mínimo de ${SENHA_SINC_MIN} caracteres)` : 'Senha da sincronização'}
-              <input type="password" autoFocus autoComplete={nova ? 'new-password' : 'current-password'} value={senha} onChange={e => setSenha(e.target.value)} /></label>
-            {nova && <label>Repita a senha
-              <input type="password" autoComplete="new-password" value={deNovo} onChange={e => setDeNovo(e.target.value)} /></label>}
-            {nova && <p className="dica"><strong>Guarde bem esta senha:</strong> sem ela, um aparelho novo não consegue abrir os livros da nuvem, e ninguém consegue recuperá-la. Os livros de cada aparelho não dependem dela.</p>}
-            <div className="rodape"><button type="button" onClick={() => setAberto(false)}>Cancelar</button><button type="submit" className="primario" disabled={!ok}>Ligar</button></div>
-          </form>
-        )}
+        <p className="dica">Todo livro que você cria ou importa fica guardado na nuvem da sua conta e se atualiza sozinho, como num editor on-line: entre na conta em outro aparelho e os livros estarão lá. Sem internet você continua escrevendo; as mudanças sobem quando a conexão voltar. Se dois aparelhos mexerem no mesmo capítulo, fica o mais recente e o outro texto vai para o histórico de versões. As imagens, a arte da capa e o arquivo original do Word vão junto.</p>
+        <div className="rodape"><button className="primario" disabled={s.andando} onClick={() => void (s.ligada ? sincronizar() : retomarSinc())}>{s.ligada ? 'Sincronizar agora' : 'Tentar de novo'}</button></div>
       </>}
     </section>
   )

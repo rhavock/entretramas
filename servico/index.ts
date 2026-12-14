@@ -4,6 +4,7 @@ import { tratar } from './gemini'
 import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
 import { conta, contarIA, quemE } from './conta'
+import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
 import { penas, marcarAnalise } from './penas'
 import { Falha } from './gemini'
@@ -14,6 +15,8 @@ interface Env {
   ORIGENS: string
   /** Convites do teste fechado: JSON { "CODIGO": "nome de quem recebeu" }. Segredo do Worker; sem ele, o serviço fica aberto aos sites autorizados. */
   CONVITES?: string
+  /** E-mails das contas que abrem o painel de administração, separados por vírgula. Segredo do Worker. */
+  ADMINS?: string
   /** Banco do Portal do Escritor (D1). */
   PORTAL?: Banco
   LIMITE?: { limit(o: { key: string }): Promise<{ success: boolean }> }
@@ -31,42 +34,45 @@ export default {
     const caminho = new URL(req.url).pathname
     const noPortal = caminho.startsWith('/portal/') // o Portal não gasta IA e já exige convite: fica fora do freio
     const naSinc = caminho.startsWith('/sinc/') // a sincronização também: só quem entrou, com tamanho limitado por livro
+    const noAdmin = caminho.startsWith('/admin/') // o painel só abre para administradores
     const nasPenas = caminho.startsWith('/penas/') // as penas também: só quem entrou na conta, com limite próprio de validações por dia
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && !noAdmin && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
     const json = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
-    if (env.CONVITES && req.method === 'POST') {
+    if (env.PORTAL && req.method === 'POST') {
       let convites: Record<string, string> = {}
-      try { convites = JSON.parse(env.CONVITES) } catch { return json(500, { erro: 'A lista de convites do serviço está mal formada.' }) }
-      const limpar = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-      const nomeDe = (c: unknown) => { const alvo = limpar(c); return alvo ? Object.entries(convites).find(([k]) => limpar(k) === alvo)?.[1] : undefined }
+      try { convites = JSON.parse(env.CONVITES || '{}') } catch { return json(500, { erro: 'A lista de convites do serviço está mal formada.' }) }
+      const nomeDe = (c: unknown) => { const alvo = limparCodigo(c); return alvo ? Object.entries(convites).find(([k]) => limparCodigo(k) === alvo)?.[1] : undefined }
+      // a tela de cadastro confere o código antes de pedir o resto
       if (caminho === '/convite') {
         const corpo = (await req.json().catch(() => null)) as { codigo?: string } | null
-        const nome = nomeDe(corpo?.codigo)
-        return nome === undefined ? json(401, { erro: 'Este código de convite não foi reconhecido. Confira se digitou como recebeu.' }) : json(200, { ok: true, nome })
+        const livre = await conviteLivre(env.PORTAL, nomeDe, corpo?.codigo).catch(() => false)
+        return livre ? json(200, { ok: true }) : json(401, { erro: 'Este código de convite não vale: não foi reconhecido, já foi usado ou foi cancelado. Confira se digitou como recebeu.' })
       }
       // contas: cadastro, entrada, sessão e exclusão
       if (caminho.startsWith('/conta/')) {
-        if (!env.PORTAL) return json(503, { erro: 'As contas ainda não foram ligadas neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe)) } catch (e) {
+        try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe, env.ADMINS)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O serviço de contas não respondeu agora. Tente de novo em instantes.' })
         }
       }
-      // quem pede: a conta em que a pessoa entrou ou, para quem ainda não criou conta, o convite
-      const sessao = env.PORTAL ? await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null) : null
-      const eu = sessao?.dono ?? nomeDe(req.headers.get('X-Convite'))
-      if (eu === undefined) return json(401, { erro: 'Entre na sua conta para usar esta área.' })
-      // convite que já virou conta deixa de valer sozinho: o que é da conta só abre com e-mail e senha
-      if (!sessao && env.PORTAL && (await env.PORTAL.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(eu).first().catch(() => null)))
-        return json(401, { erro: 'Este convite já está ligado a uma conta. Entre com o e-mail e a senha dela, em Conta e planos.' })
+      // daqui em diante, só quem entrou na conta
+      const sessao = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
+      if (!sessao) return json(401, { erro: 'Entre na sua conta para usar esta área.' })
+      const eu = sessao.dono
+      if (caminho.startsWith('/admin/')) {
+        if (!ehAdmin(env.ADMINS, sessao.email)) return json(403, { erro: 'Esta área é só da administração.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await admin(env.PORTAL, caminho.slice(7), sessao.email, corpo, convites)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O painel não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       if (nasPenas) {
         if (!env.PORTAL) return json(503, { erro: 'As penas ainda não foram ligadas neste serviço.' })
-        if (!sessao) return json(401, { erro: 'Entre na sua conta para acumular penas.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
         const banco = env.PORTAL
         try { return json(200, await penas(banco, caminho.slice(7), sessao.dono, corpo, env.GEMINI_API_KEY, async () => { if (!sessao.convidado) await contarIA(banco, sessao.dono) })) } catch (e) {
@@ -96,15 +102,15 @@ export default {
         }
       }
       // a IA atende qualquer conta, mas quem não veio por convite tem um limite de pedidos por dia
-      if (sessao && !sessao.convidado && env.PORTAL) {
+      if (!sessao.convidado) {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noPortal || naNuvem || naSinc || nasPenas) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noPortal || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta
-    if (resp.ok && req.method === 'POST' && (caminho === '/extrair' || caminho === '/revisar') && env.PORTAL && env.CONVITES) {
+    if (resp.ok && req.method === 'POST' && (caminho === '/extrair' || caminho === '/revisar') && env.PORTAL) {
       const s = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
       if (s) await marcarAnalise(env.PORTAL, s.dono).catch(() => {})
     }

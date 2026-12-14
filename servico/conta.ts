@@ -5,6 +5,7 @@
 import { apagarSinc } from './sinc'
 import { apagarPenas } from './penas'
 import { Recusa, type Banco } from './portal'
+import { ehAdmin, limparCodigo } from './admin'
 
 /** o máximo que a plataforma do serviço aceita para PBKDF2 */
 const VOLTAS = 100_000
@@ -29,12 +30,12 @@ async function derivar(senha: string, sal: string, voltas: number) {
 const iguais = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0 }
 
 interface Conta { id: string; email: string; nome: string; dono: string; sal: string; hash: string; voltas: number; criadoEm: number }
-export interface Quem { conta: string; dono: string; convidado: boolean }
+export interface Quem { conta: string; dono: string; email: string; convidado: boolean }
 
 const emailDe = (v: unknown) => { const e = String(v ?? '').trim().toLowerCase(); return e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : '' }
 const senhaDe = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (s.length < SENHA_MIN) throw new Recusa(400, `A senha precisa de pelo menos ${SENHA_MIN} caracteres.`); if (s.length > 200) throw new Recusa(400, 'A senha é longa demais.'); return s }
 const convidado = (dono: string) => !dono.startsWith('conta:')
-const publico = (c: Conta) => ({ email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm })
+const publicoDe = (c: Conta, admin: boolean) => ({ email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm, ...(admin ? { admin: true } : {}) })
 
 async function abrirSessao(db: Banco, conta: string) {
   const sessao = sorteio(32), agora = Date.now()
@@ -48,8 +49,8 @@ async function abrirSessao(db: Banco, conta: string) {
 /** De quem é esta sessão? Devolve null quando ela não existe ou venceu. */
 export async function quemE(db: Banco, sessao: string | null): Promise<Quem | null> {
   if (!sessao || !/^[0-9a-f]{64}$/.test(sessao)) return null
-  const l = await db.prepare('SELECT c.id AS id, c.dono AS dono FROM sessoes s JOIN contas c ON c.id = s.conta WHERE s.hash = ? AND s.expira > ?').bind(await sha(sessao), Date.now()).first<{ id: string; dono: string }>()
-  return l ? { conta: l.id, dono: l.dono, convidado: convidado(l.dono) } : null
+  const l = await db.prepare('SELECT c.id AS id, c.dono AS dono, c.email AS email FROM sessoes s JOIN contas c ON c.id = s.conta WHERE s.hash = ? AND s.expira > ?').bind(await sha(sessao), Date.now()).first<{ id: string; dono: string; email: string }>()
+  return l ? { conta: l.id, dono: l.dono, email: l.email, convidado: convidado(l.dono) } : null
 }
 
 /** Conta um pedido de IA no dia de uma conta sem convite; recusa quando passa do limite. */
@@ -63,7 +64,8 @@ export async function contarIA(db: Banco, dono: string) {
  * Trata um pedido de conta. `sessao` é o código enviado pelo navegador (se houver); `rotuloDe` confere um convite e
  * devolve o rótulo dele.
  */
-export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined) {
+export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined, admins?: string) {
+  const publico = (c: Conta) => publicoDe(c, ehAdmin(admins, c.email))
   const agora = Date.now()
 
   if (rota === 'criar') {
@@ -73,13 +75,18 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     const senha = senhaDe(corpo.senha)
     if (await db.prepare('SELECT 1 AS x FROM contas WHERE email = ?').bind(email).first()) throw new Recusa(409, 'Já existe uma conta com este e-mail. Use "Entrar".')
     const id = crypto.randomUUID()
-    // convite informado: a conta herda o rótulo dele, se nenhuma outra conta já o tiver
-    let dono = 'conta:' + id
-    if (String(corpo.convite ?? '').trim()) {
-      const rotulo = rotuloDe(corpo.convite)
-      if (rotulo === undefined) throw new Recusa(401, 'Este código de convite não foi reconhecido. Confira se digitou como recebeu, ou deixe o campo vazio.')
-      if (await db.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(rotulo).first()) throw new Recusa(409, 'Este convite já está ligado a outra conta. Deixe o campo vazio para criar a conta sem ele.')
-      dono = rotulo
+    // o cadastro é só por convite, e cada convite vale para uma conta: ela herda o rótulo dele como dono
+    const codigo = limparCodigo(corpo.convite)
+    if (!codigo) throw new Recusa(401, 'O cadastro é só por convite. Informe o código que você recebeu.')
+    let dono: string
+    const antigo = rotuloDe(codigo)
+    if (antigo !== undefined) {
+      if (await db.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(antigo).first()) throw new Recusa(409, 'Este convite já foi usado por outra conta. Se a conta é sua, use "Entrar".')
+      dono = antigo
+    } else {
+      const c = await db.prepare('UPDATE convites SET usadoEm = ?, conta = ? WHERE codigo = ? AND usadoEm = 0 AND revogadoEm = 0 RETURNING rotulo').bind(agora, id, codigo).first<{ rotulo: string }>()
+      if (!c) throw new Recusa(401, 'Este código de convite não vale: não foi reconhecido, já foi usado ou foi cancelado. Confira se digitou como recebeu.')
+      dono = c.rotulo
     }
     const sal = sorteio(16)
     await db.prepare('INSERT INTO contas (id, email, nome, dono, sal, hash, voltas, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, email, nome, dono, sal, await derivar(senha, sal, VOLTAS), VOLTAS, agora).run()

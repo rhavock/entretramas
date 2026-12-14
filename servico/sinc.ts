@@ -32,6 +32,28 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
 
   if (rota === 'estado') return estado()
 
+  // a chave dos livros é guardada pelo serviço: quem entra na conta a recebe e sincroniza sem segunda senha.
+  // Contas que sincronizavam com senha própria (sal sem a marca) passam para a chave do serviço em "migrar".
+  const segredo = () => db.prepare('SELECT chave FROM sinc_segredos WHERE dono = ?').bind(eu).first<{ chave: string }>()
+  const criar = () => {
+    const b = crypto.getRandomValues(new Uint8Array(32)); let t = ''; for (const x of b) t += String.fromCharCode(x)
+    return [
+      db.prepare('INSERT INTO sinc_segredos (dono, chave, criadoEm) VALUES (?, ?, ?) ON CONFLICT(dono) DO NOTHING').bind(eu, btoa(t), agora),
+      db.prepare("INSERT INTO sinc_chaves (dono, sal, iv, conferir, criadoEm) VALUES (?, ?, '-', '-', ?) ON CONFLICT(dono) DO NOTHING").bind(eu, 'servico:' + crypto.randomUUID(), agora),
+    ]
+  }
+  if (rota === 'abrir' || rota === 'migrar') {
+    let c = await db.prepare('SELECT sal FROM sinc_chaves WHERE dono = ?').bind(eu).first<{ sal: string }>()
+    if (c && !c.sal.startsWith('servico:')) {
+      if (rota === 'abrir') return { antiga: true, sal: c.sal }
+      await db.batch([...apagarSinc(db, eu), ...criar()])
+    } else if (!c) await db.batch(criar())
+    c = await db.prepare('SELECT sal FROM sinc_chaves WHERE dono = ?').bind(eu).first<{ sal: string }>()
+    const s = await segredo()
+    if (!c || !s) throw new Recusa(500, 'A nuvem não conseguiu preparar a chave desta conta. Tente de novo.')
+    return { chave: s.chave, sal: c.sal }
+  }
+
   // a primeira vez: guarda o sal da senha e um texto cifrado que os outros aparelhos usam para conferir a senha
   if (rota === 'chave') {
     const sal = curto(corpo.sal, 64), iv = curto(corpo.iv, 64), conferir = curto(corpo.conferir, 400)
@@ -150,4 +172,5 @@ export const apagarSinc = (db: Banco, dono: string) => [
   db.prepare('DELETE FROM sinc_livros WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM sinc_arquivos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM sinc_chaves WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM sinc_segredos WHERE dono = ?').bind(dono),
 ]

@@ -1,6 +1,6 @@
-// Sincronização entre aparelhos da mesma conta. Cada livro (sem os arquivos de imagem) sobe cifrado com uma chave
-// derivada da senha da sincronização, que o autor digita uma vez em cada aparelho; o navegador guarda a chave de um
-// jeito que não permite copiá-la. O serviço só vê bytes cifrados e um número de revisão por livro.
+// Nuvem da conta: todo livro criado ou importado sobe sozinho e se atualiza em todos os aparelhos em que a pessoa
+// entrou, sem segunda senha. Os livros trafegam e ficam guardados cifrados, mas a chave é guardada pelo serviço e
+// entregue a quem entra na conta: quem administra o serviço tem como abrir o conteúdo (como num editor on-line).
 //
 // Há uma cópia só de cada livro. Quando dois aparelhos mexeram no mesmo livro, as mudanças são juntadas: capítulo a
 // capítulo e campo a campo, fica o que mudou desde a última sincronização; se os dois mudaram o mesmo capítulo, fica o
@@ -28,13 +28,17 @@ interface Painel {
   ultima: number | null
   erro: string | null
   avisos: string[]
+  /** há mudanças deste aparelho que ainda não subiram */
+  pendente?: boolean
+  /** a conta sincronizava com senha própria e este aparelho não tem a chave antiga: precisa da senha uma última vez */
+  antiga?: boolean
 }
 export const useSinc = create<Painel>(() => ({ ligada: false, andando: false, ultima: null, erro: null, avisos: [] }))
 
 const PARTE = 900_000
 const VOLTAS = 600_000
 const PROVA = 'entretramas-sinc'
-export const SENHA_SINC_MIN = 8
+
 const b64 = (v: Uint8Array) => { let s = ''; for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
 const deB64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
 const sorteio = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')
@@ -71,7 +75,7 @@ async function cifrar(chave: CryptoKey, valor: unknown) {
 async function abrir<T = Livro>(chave: CryptoKey, iv: string, dados: Uint8Array): Promise<T> {
   let claro: ArrayBuffer
   try { claro = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(iv) as BufferSource }, chave, dados as BufferSource) }
-  catch { throw new Falha('Este aparelho não conseguiu abrir um livro da nuvem com a chave guardada. Desligue e ligue a sincronização de novo, com a senha atual.') }
+  catch { throw new Falha('Este aparelho não conseguiu abrir um livro da nuvem com a chave guardada. Saia da conta e entre de novo para renovar a chave.') }
   return JSON.parse(new TextDecoder().decode(await fluxo(new Uint8Array(claro), new DecompressionStream('gzip'))))
 }
 
@@ -245,10 +249,11 @@ async function rodada() {
   useSinc.setState({ ligada: true, andando: true })
   try {
     const est = await pedir<EstadoRemoto>('estado')
-    // a sincronização foi desligada (ou religada com outra senha) em outro aparelho: este para e avisa
+    // a chave da conta mudou (a nuvem foi refeita em outro aparelho): este pega a chave nova e recomeça
     if (!est.chave || est.chave.sal !== g.sal) {
       await set(CHAVE(eu.email), { livros: {}, apagar: [] } satisfies Guardado)
-      useSinc.setState({ ligada: false, naNuvem: !!est.chave, andando: false, erro: null, avisos: [est.chave ? 'A sincronização foi religada em outro aparelho com outra senha. Ligue de novo aqui, com a senha nova.' : 'A sincronização foi desligada em outro aparelho. Os livros deste aparelho continuam aqui.'] })
+      useSinc.setState({ ligada: false, andando: false })
+      void prepararSinc().then(() => { if (useSinc.getState().ligada) agendarSinc(500) }).catch(() => {})
       return
     }
     const remotos = new Map(est.livros.map(r => [r.id, r]))
@@ -305,7 +310,7 @@ async function rodada() {
       if (local() && g.livros[id] && !g.livros[id].solto) emDia.add(id)
     }
     if (!deNovo) await arquivos(g.chave, est.arquivos ?? [], emDia, avisos)
-    useSinc.setState({ andando: false, ultima: Date.now(), erro: null, avisos, naNuvem: true })
+    useSinc.setState({ andando: false, ultima: Date.now(), erro: null, avisos, naNuvem: true, ...(deNovo ? {} : { pendente: false }) })
   } catch (e) {
     const f = e as Falha
     // sessão vencida ou conta trocada: não é erro da sincronização
@@ -313,39 +318,57 @@ async function rodada() {
   }
 }
 
-// ---------- ligar e desligar ----------
-/** Consulta se a conta já tem sincronização e se este aparelho já tem a chave. */
-export async function estadoSinc() {
-  const eu = conta()
-  if (!eu) return
-  const g = await ler(eu.email)
-  useSinc.setState({ ligada: !!g.chave })
-  const est = await pedir<EstadoRemoto>('estado')
-  useSinc.setState({ naNuvem: !!est.chave })
+// ---------- a chave da conta ----------
+const doServico = (sal?: string) => !!sal?.startsWith('servico:')
+const importar = (chave: string) => crypto.subtle.importKey('raw', deB64(chave) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
+interface Abertura { chave?: string; sal: string; antiga?: boolean }
+const adotar = async (email: string, r: Abertura) => {
+  await set(CHAVE(email), { chave: await importar(r.chave!), sal: r.sal, livros: {}, apagar: [] } satisfies Guardado)
+  useSinc.setState({ ligada: true, antiga: false, naNuvem: true, erro: null })
 }
 
-/** Liga a sincronização neste aparelho. Na primeira vez da conta, a senha é criada; depois, é conferida. */
-export async function ligarSinc(senha: string) {
+/** Garante que este aparelho tem a chave que o serviço guarda para a conta. Quem entra na conta já sai sincronizando. */
+export async function prepararSinc() {
   const eu = conta()
-  if (!eu || !estanteDaConta()) throw new Error('Entre na sua conta para ligar a sincronização.')
-  let est = await pedir<EstadoRemoto>('estado')
-  let chave: CryptoKey
-  if (!est.chave) {
-    const sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
-    chave = await derivar(senha, sal)
-    const conferir = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, chave, new TextEncoder().encode(PROVA)))
-    try { est = await pedir<EstadoRemoto>('chave', { sal: b64(sal), iv: b64(iv), conferir: b64(conferir) }) }
-    catch (e) { if ((e as Falha).status !== 409) throw e; est = await pedir<EstadoRemoto>('estado') }
-  }
-  if (!est.chave) throw new Error('A sincronização não respondeu agora. Tente de novo.')
-  chave = await derivar(senha, deB64(est.chave.sal))
-  try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(est.chave.iv) as BufferSource }, chave, deB64(est.chave.conferir) as BufferSource) }
-  catch { throw new Error('A senha não confere com a que foi usada ao ligar a sincronização em outro aparelho.') }
+  if (!eu || !STRELLA || !estanteDaConta()) return
   const g = await ler(eu.email)
-  // chave nova (outra senha): o que este aparelho sabia das revisões deixa de valer
-  await set(CHAVE(eu.email), { chave, sal: est.chave.sal, livros: g.sal === est.chave.sal ? g.livros : {}, apagar: g.sal === est.chave.sal ? g.apagar : [] } satisfies Guardado)
-  useSinc.setState({ ligada: true, naNuvem: true, erro: null, avisos: [] })
-  await sincronizar()
+  if (g.chave && doServico(g.sal)) { useSinc.setState({ ligada: true, antiga: false }); return }
+  const r = await pedir<Abertura>('abrir')
+  if (conta()?.email !== eu.email) return
+  if (!r.antiga) return adotar(eu.email, r)
+  // a conta sincronizava com senha própria: com a chave antiga à mão, este aparelho faz a passagem sozinho
+  if (g.chave && g.sal === r.sal) return passar(eu.email)
+  useSinc.setState({ ligada: false, antiga: true })
+}
+/** Passa a conta da senha própria para a chave do serviço: junta tudo neste aparelho e a nuvem recomeça a partir dele. */
+async function passar(email: string) {
+  useSinc.setState({ ligada: true })
+  if (rodando) await rodando.catch(() => {})
+  // repete enquanto algum livro ficou para a rodada seguinte (o autor digitando, outro aparelho gravando)
+  for (let i = 0; i < 4; i++) { deNovo = false; await rodada(); if (!deNovo) break; await new Promise(r => setTimeout(r, 1600)) }
+  if (deNovo || useSinc.getState().erro) throw new Falha('Não deu para preparar a nuvem agora. Ela tenta de novo sozinha.')
+  if (conta()?.email !== email) return
+  await adotar(email, await pedir<Abertura>('migrar'))
+}
+/** Para quem não tem a chave antiga neste aparelho: a senha da sincronização, uma última vez, traz os livros da nuvem. */
+export async function abrirSincAntiga(senha: string) {
+  const eu = conta()
+  if (!eu || !estanteDaConta()) throw new Error('Entre na sua conta para abrir a nuvem.')
+  const est = await pedir<EstadoRemoto>('estado')
+  if (!est.chave || doServico(est.chave.sal)) { await prepararSinc(); return }
+  const chave = await derivar(senha, deB64(est.chave.sal))
+  try { await crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(est.chave.iv) as BufferSource }, chave, deB64(est.chave.conferir) as BufferSource) }
+  catch { throw new Error('A senha não confere com a que foi usada ao ligar a sincronização.') }
+  await set(CHAVE(eu.email), { chave, sal: est.chave.sal, livros: {}, apagar: [] } satisfies Guardado)
+  await passar(eu.email)
+  agendarSinc(300)
+}
+/** Sem a senha antiga: o que estava cifrado com ela na nuvem é apagado e a nuvem recomeça com os livros deste aparelho. */
+export async function recomecarNuvem() {
+  const eu = conta()
+  if (!eu || !estanteDaConta()) return
+  await adotar(eu.email, await pedir<Abertura>('migrar'))
+  agendarSinc(300)
 }
 
 /** Tira a chave deste aparelho: ele para de sincronizar. Os livros ficam aqui e na nuvem. */
@@ -356,16 +379,8 @@ export async function desligarSincAqui(email = conta()?.email) {
   await set(CHAVE(email), g)
   useSinc.setState({ ligada: false, andando: false, erro: null, avisos: [] })
 }
-/** Apaga da nuvem tudo o que a sincronização guardou e desliga em todos os aparelhos. Os livros dos aparelhos ficam. */
-export async function desligarSincTudo() {
-  const eu = conta()
-  if (!eu) return
-  await pedir('desligar')
-  await del(CHAVE(eu.email))
-  useSinc.setState({ ligada: false, naNuvem: false, andando: false, erro: null, avisos: [], ultima: null })
-}
 /** A conta foi excluída: some também o que este aparelho guardava da sincronização dela. */
-export const esquecerSinc = (email: string) => { useSinc.setState({ ligada: false, naNuvem: undefined, andando: false, erro: null, avisos: [], ultima: null }); return del(CHAVE(email)) }
+export const esquecerSinc = (email: string) => { useSinc.setState({ ligada: false, naNuvem: undefined, andando: false, erro: null, avisos: [], ultima: null, pendente: false, antiga: false }); return del(CHAVE(email)) }
 
 // ---------- motor ----------
 let armado = false
@@ -378,18 +393,23 @@ export function armarSinc() {
     if (!eu || !estanteDaConta()) return
     void ler(eu.email).then(g => { if (g.chave && g.livros[id] && !g.apagar.includes(id)) { g.apagar.push(id); return set(CHAVE(eu.email), g).then(() => agendarSinc(1000)) } })
   })
-  useApp.subscribe((s, p) => { if (s.livros !== p.livros && useSinc.getState().ligada) agendarSinc() })
-  const voltar = () => { if (document.visibilityState === 'visible' && useSinc.getState().ligada) agendarSinc(400) }
+  useApp.subscribe((s, p) => { if (s.livros !== p.livros && useSinc.getState().ligada) { if (!useSinc.getState().andando) useSinc.setState({ pendente: true }); agendarSinc() } })
+  const voltar = () => { if (document.visibilityState !== 'visible') return; if (useSinc.getState().ligada) agendarSinc(400); else if (conta() && estanteDaConta() && !useSinc.getState().antiga) void retomarSinc() }
   document.addEventListener('visibilitychange', voltar)
   window.addEventListener('focus', voltar)
   window.addEventListener('online', voltar)
   setInterval(() => { if (document.visibilityState === 'visible' && useSinc.getState().ligada && navigator.onLine) void sincronizar() }, 30_000)
 }
-/** A conta entrou (ou o app abriu): vê se este aparelho tem a chave dela e, tendo, sincroniza. */
+/** A conta entrou (ou o app abriu): pega a chave da conta, se este aparelho ainda não a tem, e sincroniza. */
 export async function retomarSinc() {
   const eu = conta()
-  useSinc.setState({ ligada: false, naNuvem: undefined, erro: null, avisos: [], ultima: null })
+  useSinc.setState({ ligada: false, naNuvem: undefined, erro: null, avisos: [], ultima: null, pendente: false, antiga: false })
   if (!eu || !STRELLA) return
   armarSinc()
-  if ((await ler(eu.email)).chave) { useSinc.setState({ ligada: true }); agendarSinc(600) }
+  try { await prepararSinc() } catch (e) {
+    // sem internet: com a chave já guardada, o aparelho segue e sincroniza quando a conexão voltar
+    const tem = !!(await ler(eu.email)).chave
+    useSinc.setState({ ligada: tem, erro: (e as Falha).status === 401 ? null : (e as Error).message })
+  }
+  if (useSinc.getState().ligada) agendarSinc(600)
 }

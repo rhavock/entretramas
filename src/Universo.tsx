@@ -4,7 +4,7 @@ import type { Ficha, Imagem, Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
 import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
 import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, montarPrompt, montarPromptItem, motorDe, type Motor, type Opcoes } from './imagens'
-import { acesso, consumirCredito, creditos, data } from './planos'
+import { consumirCredito, creditos, data } from './planos'
 import { arquivoSeguro, baixar, confirmar, Modal, Progresso, Retrato, useImagem } from './ui'
 import { chavePar, juntar, suspeitas } from './juntar'
 
@@ -278,7 +278,6 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
   const emVoo = useRef(false)
 
   const cr = creditos(sub)
-  const ac = acesso(sub)
   const externo = motor === 'externo' || motor === 'strella'
   const prompt = personagem ? montarPrompt(tracos, op) : montarPromptItem(ficha.tipo as 'lugar' | 'objeto', visual, op.estilo, op.contexto)
   const alto = personagem && op.enquadramento === 'Corpo inteiro'
@@ -378,7 +377,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
           <div className="envio">
             <h4>4. Revise e gere</h4>
             <p className="prompt">{prompt}</p>
-            <p>Custo: <strong>1 crédito</strong> · Saldo: <strong>{cr.saldo} de {cr.limite}</strong>{ac.tipo === 'teste' ? ' (teste gratuito)' : cr.renova ? ` · renova em ${data(cr.renova)}` : ''}</p>
+            <p>Custo: <strong>1 crédito</strong> · Saldo: <strong>{cr.saldo} de {cr.limite}</strong>{` · renova em ${data(cr.renova)}`}</p>
             {externo ? (
               <label className="check autorizacao">
                 <input type="checkbox" checked={autorizo} onChange={e => setAutorizo(e.target.checked)} />

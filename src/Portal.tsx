@@ -26,7 +26,7 @@ const SELOS: { nome: string; como: string; tem(meus: Publicado[]): boolean }[] =
 
 /** O Portal de verdade: trechos, comentários e brilhos ficam no serviço e são vistos pelos convidados do teste fechado. */
 function useServico(ligado: boolean) {
-  const codigo = useApp(s => s.sub.conta?.sessao ?? s.sub.convite?.codigo)
+  const codigo = useApp(s => s.sub.conta?.sessao)
   const [visao, setVisao] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -58,7 +58,7 @@ function useServico(ligado: boolean) {
 // pelos outros convidados). Sem serviço (no computador de desenvolvimento), vale a prévia local: nada sai do navegador.
 export default function Portal() {
   const { livros, portal, setPortal, sub } = useApp()
-  const noAr = EXIGE_CONVITE && !!(sub.conta || sub.convite)
+  const noAr = EXIGE_CONVITE && !!sub.conta
   const servico = useServico(noAr)
   const [novo, setNovo] = useState(false)
   const [aberto, setAberto] = useState<string | null>(null)
@@ -99,7 +99,7 @@ export default function Portal() {
         <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo(true)}>Publicar um trecho</button></div>
       </div>
       {noAr
-        ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o manuscrito continua guardado neste navegador.</p>
+        ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o resto do manuscrito não é publicado.</p>
         : <div className="aviso"><strong>Prévia local.</strong> Este endereço não está ligado ao serviço do Portal: o que você publica aqui fica guardado só neste navegador e ninguém mais vê. Use para experimentar como funciona.</div>}
       {noAr && servico.erro && <div className="aviso erro" role="alert">{servico.erro} <button className="link" onClick={() => void servico.pedir('ler')}>Tentar de novo</button></div>}
       {!visao ? (!servico.erro && <p className="dica" role="status">Abrindo o Portal…</p>) : <>

@@ -36,3 +36,8 @@ CREATE TABLE IF NOT EXISTS penas_ranking (dono TEXT PRIMARY KEY, nome TEXT NOT N
 -- Pódio de cada mês fechado (lugar 0 = mês já conferido) e a recompensa de cada lugar, com a data do resgate
 CREATE TABLE IF NOT EXISTS penas_podios (mes TEXT NOT NULL, lugar INTEGER NOT NULL, dono TEXT NOT NULL, paginas INTEGER NOT NULL, PRIMARY KEY (mes, lugar));
 CREATE TABLE IF NOT EXISTS penas_recompensas (dono TEXT NOT NULL, mes TEXT NOT NULL, lugar INTEGER NOT NULL, desconto INTEGER NOT NULL, creditos INTEGER NOT NULL, resgatadaEm INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dono, mes));
+
+-- convites criados no painel de administração: cada código vira uma conta só
+CREATE TABLE IF NOT EXISTS convites (codigo TEXT PRIMARY KEY, rotulo TEXT NOT NULL UNIQUE, nota TEXT NOT NULL DEFAULT '', criadoPor TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, revogadoEm INTEGER NOT NULL DEFAULT 0, usadoEm INTEGER NOT NULL DEFAULT 0, conta TEXT NOT NULL DEFAULT '');
+-- chave dos livros na nuvem, guardada pelo serviço: a sincronização não pede segunda senha
+CREATE TABLE IF NOT EXISTS sinc_segredos (dono TEXT PRIMARY KEY, chave TEXT NOT NULL, criadoEm INTEGER NOT NULL);
