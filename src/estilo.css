@@ -895,3 +895,7 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .lixeira li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; }
 .lixeira li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; } .lixeira li > div span { color: var(--suave); font-size: 12px; }
 .lixeira .acoes, .lixeira .confirma { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+
+/* Diagramar nas skins escuras: os cartões de destino e de modelo seguem a skin, sem o fundo branco */
+[data-tom=escuro] .diag-opcoes button { background: color-mix(in srgb, var(--texto) 5%, transparent); }
+[data-tom=escuro] .diag-opcoes button.ativo { background: color-mix(in srgb, var(--ouro) 22%, transparent); border-color: var(--ouro); box-shadow: inset 0 0 0 1px var(--ouro); }
