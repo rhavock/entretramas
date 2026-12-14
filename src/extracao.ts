@@ -3,7 +3,7 @@ import type { Ficha, Livro } from './types'
 import { textoDe } from './analise'
 import { categoriaDoRotulo } from './vinculos'
 import { uid, useApp } from './store'
-import { Esquema, SISTEMA, type Extracao } from './esquema'
+import { Esquema, Revisao, SISTEMA, SISTEMA_REVISAO, type Extracao } from './esquema'
 import { juntarCertas } from './juntar'
 
 export type { Extracao }
@@ -191,6 +191,22 @@ export async function extrairLocal(livro: Livro, modelo: string, aoAvancar?: (fe
   }
   aoAvancar?.(lista.length, lista.length)
   return mesclar(partes)
+}
+
+/** Revisa um trecho com um modelo do Ollama deste computador: o texto não sai daqui. Devolve o mesmo formato da revisão da Strella. */
+export async function revisarLocal(modelo: string, texto: string): Promise<unknown> {
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    let resp: Response
+    try {
+      resp = await fetch(OLLAMA + '/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: modelo, stream: false, think: false, format: z.toJSONSchema(Revisao), options: { temperature: 0.1, num_ctx: CONTEXTO }, messages: [{ role: 'system', content: SISTEMA_REVISAO }, { role: 'user', content: `<capitulo>\n${texto}\n</capitulo>\n\nRevise este capítulo.` }] }),
+      })
+    } catch { throw new Error('A conexão com o Ollama caiu durante a revisão. Confira se ele continua aberto.') }
+    if (!resp.ok) throw new Error(`O Ollama recusou o pedido (erro ${resp.status}). Confira se o modelo “${modelo}” está instalado.`)
+    try { const lido = Revisao.safeParse(JSON.parse((await resp.json())?.message?.content ?? '')); if (lido.success) return lido.data } catch { /* fora do formato: tenta mais uma vez */ }
+  }
+  throw new Error('O modelo local não devolveu uma revisão válida. Modelos maiores costumam seguir melhor o formato.')
 }
 
 export interface Selecao { personagens: boolean[]; lugares: boolean[]; objetos: boolean[]; relacoes: boolean; cenas: boolean }
