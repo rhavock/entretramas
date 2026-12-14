@@ -2,12 +2,13 @@
 // com edições, reescreve só os parágrafos alterados dentro da estrutura original
 // (estilos, cabeçalhos, rodapés, seções, imagens e tabelas continuam como vieram).
 import JSZip from 'jszip'
-import type { Livro } from './types'
+import type { Livro, Pagina } from './types'
+import { tabsEmRecuo } from './busca'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
 import { ENTRE_WORD, nomeFonte, paginaDe } from './pagina'
 import { partesNota } from './notas'
-import { assinaturaLivro, blocosDe, lerNotas, origemDe, W, type Original } from './docx'
+import { assinaturaLivro, blocosDe, importarDocx, lerNotas, origemDe, W, type Original } from './docx'
 
 /** notas do arquivo de origem (referência → texto), lidas a cada exportação */
 let notasDoArquivo = new Map<string, string>()
@@ -152,6 +153,16 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
   if (!orig) return null
   const tipo = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   if (assinaturaLivro(livro) === orig.assinatura) return { blob: new Blob([orig.bytes], { type: tipo }), intacto: true }
+  // Ao abrir o livro, o Tab do começo dos parágrafos vira recuo. Isso não é edição do autor: refaz-se a mesma troca
+  // sobre o arquivo original e, se o livro for igual ao resultado, ele continua intacto e sai byte a byte.
+  const ativosTab: Record<number, string> = {}
+  try {
+    const puro = await importarDocx(new Blob([orig.bytes]), orig.nome), recuo = paginaDe(livro).recuo
+    const caps = puro.capitulos.map(c => (c.html.includes('\t') ? { ...c, html: tabsEmRecuo(c.html, recuo) } : c))
+    if (assinaturaLivro({ capitulos: caps, pagina: puro.pagina as Pagina }) === assinaturaLivro(livro)) return { blob: new Blob([orig.bytes], { type: tipo }), intacto: true }
+    // com edições de verdade: os parágrafos que só passaram por essa troca continuam valendo como não editados
+    for (const c of caps) for (const el of blocosDe(c.html)) { const o = origemDe(el); if (o != null && el.tagName !== 'HR') ativosTab[o] = assinar(el.outerHTML) }
+  } catch { /* sem a comparação, vale a regra de sempre: o que mudou é reescrito */ }
 
   const zip = await JSZip.loadAsync(orig.bytes)
   const xmlDe = async (c: string) => { const f = zip.file(c); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null }
@@ -257,7 +268,7 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
       }
       if (/^(UL|OL|BLOCKQUOTE)$/.test(el.tagName)) { [...el.children].forEach(f => (f.tagName === 'LI' ? [...f.children].forEach(bloco) : bloco(f))); return }
       if (el.tagName === 'IMG' || el.hasAttribute('data-tabela')) { if (livre(o)) { ate(o); saida.push(filhos[o]) } return }
-      const igual = o != null && orig.ativos[o] === assinar(el.outerHTML)
+      const assin = assinar(el.outerHTML), igual = o != null && (orig.ativos[o] === assin || ativosTab[o] === assin)
       const refeito = () => (o != null && ehP(o) ? refazer(o, el) : novo(el, { estilo: el.tagName === 'H2' ? orig.estilosTitulo[2] : el.tagName === 'H3' ? orig.estilosTitulo[3] : undefined }))
       if (livre(o)) { ate(o); saida.push(igual ? filhos[o] : refeito()) }
       else saida.push(refeito())
