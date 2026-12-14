@@ -899,3 +899,9 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 /* Diagramar nas skins escuras: os cartões de destino e de modelo seguem a skin, sem o fundo branco */
 [data-tom=escuro] .diag-opcoes button { background: color-mix(in srgb, var(--texto) 5%, transparent); }
 [data-tom=escuro] .diag-opcoes button.ativo { background: color-mix(in srgb, var(--ouro) 22%, transparent); border-color: var(--ouro); box-shadow: inset 0 0 0 1px var(--ouro); }
+
+/* Título na barra do livro: a caixa mede o próprio texto (cópia invisível, na mesma fonte) e o campo ocupa essa largura */
+.titulo-caixa { display: inline-grid; flex: 0 1 auto; min-width: 140px; max-width: 46vw; }
+.titulo-caixa::after { content: attr(data-valor) ' '; grid-area: 1 / 1; visibility: hidden; white-space: pre; height: 0; overflow: hidden; font: 600 24px var(--titulo); padding: 0 10px; }
+.titulo-caixa .titulo-livro { grid-area: 1 / 1; width: 100%; min-width: 0; max-width: none; flex: none; text-overflow: ellipsis; }
+@media (max-width: 900px) { .titulo-caixa { max-width: none; flex: 1 1 100%; } .titulo-caixa::after { font-size: 21px; } }

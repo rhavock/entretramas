@@ -41,7 +41,7 @@ export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): 
     <section className={'oficina' + (foco ? ' foco' : '')}>
       {!foco && (
         <div className="barra-livro">
-          <input className="titulo-livro" style={{ width: `${Math.max(8, livro.titulo.length * 0.95 + 2)}ch` }} title={livro.titulo} value={livro.titulo} disabled={!editavel} aria-label="Título do livro" onChange={e => editarLivro(id, l => { l.titulo = e.target.value })} />
+          <span className="titulo-caixa" data-valor={livro.titulo}><input className="titulo-livro" size={1} title={livro.titulo} value={livro.titulo} disabled={!editavel} aria-label="Título do livro" onChange={e => editarLivro(id, l => { l.titulo = e.target.value })} /></span>
           <input className="autor-livro" value={livro.autor} disabled={!editavel} placeholder="Autor(a)" aria-label="Autor" onChange={e => editarLivro(id, l => { l.autor = e.target.value })} />
           <div className="abas">
             {ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-current={a === aba ? 'page' : undefined} title={DICAS[a]} onClick={() => setAba(a)}>{a}</button>)}
