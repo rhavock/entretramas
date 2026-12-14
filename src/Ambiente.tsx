@@ -1,19 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
 import { completo } from './planos'
+import { Cenario, type Cena } from './Cenario'
 
-export const SKINS = [
-  { id: 'pergaminho', nome: 'Pena e ouro', basica: true, cores: ['#f6f1e6', '#1d4a35', '#a8873f'] },
-  { id: 'nevoa', nome: 'Névoa', basica: true, cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'] },
-  { id: 'bosque', nome: 'Bosque', basica: false, cores: ['#eef1e6', '#3d5a34', '#8a8f3f'] },
-  { id: 'rosa', nome: 'Rosa antigo', basica: false, cores: ['#f6ecea', '#8a3d56', '#b08968'] },
-  { id: 'bordo', nome: 'Bordô', basica: false, cores: ['#f5efe3', '#6e2a34', '#a8843f'] },
-  { id: 'oceano', nome: 'Oceano', basica: false, cores: ['#eaf3f3', '#0f5b66', '#c08a3e'] },
-  { id: 'lavanda', nome: 'Lavanda', basica: false, cores: ['#f1eef7', '#5b3f8c', '#a58a5a'] },
-  { id: 'terracota', nome: 'Terracota', basica: false, cores: ['#f8efe6', '#a2482b', '#b58a3c'] },
-  { id: 'ambar', nome: 'Âmbar', basica: false, cores: ['#f8f2e2', '#8a5a12', '#3f6b5a'] },
-  { id: 'grafite', nome: 'Grafite', basica: false, cores: ['#f1f1f0', '#3a3f45', '#8c8f94'] },
+export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
+  { id: 'pergaminho', nome: 'Pena e ouro', basica: true, cores: ['#f6f1e6', '#1d4a35', '#a8873f'], cena: 'colinas' },
+  { id: 'esmeralda', nome: 'Esmeralda e ouro', basica: true, cores: ['#081c14', '#1f6b48', '#c9a24a'], cena: 'biblioteca', escura: true },
+  { id: 'nevoa', nome: 'Névoa', basica: true, cores: ['#eef0f2', '#2f4f6f', '#7d8ea0'], cena: 'mar' },
+  { id: 'bosque', nome: 'Bosque', basica: false, cores: ['#eef1e6', '#3d5a34', '#8a8f3f'], cena: 'colinas' },
+  { id: 'rosa', nome: 'Rosa antigo', basica: false, cores: ['#f6ecea', '#8a3d56', '#b08968'], cena: 'vila' },
+  { id: 'bordo', nome: 'Bordô', basica: false, cores: ['#f5efe3', '#6e2a34', '#a8843f'], cena: 'vila' },
+  { id: 'oceano', nome: 'Oceano', basica: false, cores: ['#eaf3f3', '#0f5b66', '#c08a3e'], cena: 'mar' },
+  { id: 'lavanda', nome: 'Lavanda', basica: false, cores: ['#f1eef7', '#5b3f8c', '#a58a5a'], cena: 'noite' },
+  { id: 'terracota', nome: 'Terracota', basica: false, cores: ['#f8efe6', '#a2482b', '#b58a3c'], cena: 'vila' },
+  { id: 'ambar', nome: 'Âmbar', basica: false, cores: ['#f8f2e2', '#8a5a12', '#3f6b5a'], cena: 'colinas' },
+  { id: 'grafite', nome: 'Grafite', basica: false, cores: ['#f1f1f0', '#3a3f45', '#8c8f94'], cena: 'noite' },
 ]
+const NIVEIS = [['sem', 'Sem'], ['leve', 'Leve'], ['forte', 'Forte']] as const
+const DESFOQUE = { sem: 'none', leve: 'blur(7px) saturate(1.1)', forte: 'blur(18px) saturate(1.25)' }
+/** A skin que vale agora: fora do Premium, uma escolha que não é da seleção básica volta ao padrão. */
+export const skinAtual = (id: string, tudo: boolean) => SKINS.find(s => s.id === id && (tudo || s.basica)) ?? SKINS[0]
+
+/** O cenário ilustrado da skin, atrás de toda a oficina. Só aparece quando está ligado em Ambiente. */
+export function CenarioFundo() {
+  const config = useApp(s => s.config), sub = useApp(s => s.sub)
+  if (!config.cenario) return null
+  const s = skinAtual(config.skin, completo(sub))
+  return <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (s.escura ? ' escura' : '')}><Cenario cena={s.cena} cores={s.cores} /></div>
+}
+
 /** transparência dos painéis, em %: 0 é opaco; o padrão é o vidro de sempre */
 export const TRANSP_PADRAO = 44
 export const FUNDOS = [{ id: 'liso', nome: 'Liso', basica: true }, { id: 'linho', nome: 'Linho', basica: true }, { id: 'pontos', nome: 'Pontilhado', basica: false }, { id: 'pautado', nome: 'Pautado', basica: false }]
@@ -92,7 +107,7 @@ export default function Ambiente() {
   const { config, setConfig, sub } = useApp()
   const tudo = completo(sub)
   // fora do Premium, uma escolha que não é da seleção básica volta ao padrão (a preferência fica guardada)
-  const skin = SKINS.find(s => s.id === config.skin && (tudo || s.basica))?.id ?? 'pergaminho'
+  const skin = skinAtual(config.skin, tudo).id
   const fundo = FUNDOS.find(f => f.id === config.fundo && (tudo || f.basica))?.id ?? 'liso'
   const [aberto, setAberto] = useState(false)
   const [estacao, setEstacao] = useState<Estacao | null>(null)
@@ -103,6 +118,8 @@ export default function Ambiente() {
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
   useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.fundo = fundo }, [skin, fundo])
   useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
+  const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
+  useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
   useEffect(() => {
     if (!aberto) return
     const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
@@ -124,18 +141,25 @@ export default function Ambiente() {
       <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} title="Aparência da oficina e rádio Ecos">{estacao ? '♪ ' : ''}Ambiente</button>
       {aberto && (
         <div className="ambiente-caixa" role="dialog" aria-label="Ambiente">
-          <h4>Cores da oficina</h4>
-          <div className="skins">{SKINS.map(s => <button key={s.id} disabled={!tudo && !s.basica} title={!tudo && !s.basica ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}><i style={{ background: `linear-gradient(135deg, ${s.cores[0]} 50%, ${s.cores[1]} 50%, ${s.cores[1]} 80%, ${s.cores[2]} 80%)` }} />{s.nome}</button>)}</div>
+          <h4>Paleta de cores</h4>
+          <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica; return (
+            <button key={s.id} disabled={fechada} title={fechada ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}>
+              <span className="miniatura"><Cenario cena={s.cena} cores={s.cores} />{fechada && <i className="cadeado" aria-hidden="true"><svg viewBox="0 0 20 20" width="14" height="14"><rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></i>}</span>
+              <span className="nome">{s.nome}</span>
+            </button>) })}</div>
+          <div className="ajuste"><div><strong>Cenários</strong><small>Cenários ilustrados nas skins</small></div><button role="switch" aria-checked={!!config.cenario} aria-label="Cenários ilustrados nas skins" className={'chave' + (config.cenario ? ' ligada' : '')} onClick={() => setConfig({ cenario: !config.cenario })}><i /></button></div>
+          <div className="ajuste"><div><strong>Blur do painel</strong><small>O vidro dos painéis: mais desfocado ou mais limpo.</small></div><div className="segmentos" role="group" aria-label="Blur do painel">{NIVEIS.map(([id, n]) => <button key={id} className={blurPainel === id ? 'ativo' : ''} aria-pressed={blurPainel === id} onClick={() => setConfig({ blurPainel: id })}>{n}</button>)}</div></div>
+          <div className="ajuste"><div><strong>Blur do cenário</strong><small>O papel de parede atrás: nítido ou desfocado.</small></div><div className="segmentos" role="group" aria-label="Blur do cenário">{NIVEIS.map(([id, n]) => <button key={id} disabled={!config.cenario} className={blurCenario === id ? 'ativo' : ''} aria-pressed={blurCenario === id} onClick={() => setConfig({ blurCenario: id })}>{n}</button>)}</div></div>
           <label>Transparência dos painéis<input type="range" min={0} max={90} step={2} value={transp} aria-valuetext={transp + '%'} onChange={e => setConfig({ transparencia: +e.target.value })} /></label>
           <div className="transp-pontas"><span>opaco</span>{transp !== TRANSP_PADRAO && <button className="link" onClick={() => setConfig({ transparencia: TRANSP_PADRAO })}>voltar ao padrão</button>}<span>bem transparente</span></div>
-          <h4>Papel de parede</h4>
+          <h4>Textura do fundo</h4>
           <div className="opcoes">{FUNDOS.map(f => <button key={f.id} disabled={!tudo && !f.basica} title={!tudo && !f.basica ? 'Disponível no Premium' : undefined} className={fundo === f.id ? 'ativo' : ''} aria-pressed={fundo === f.id} onClick={() => setConfig({ fundo: f.id })}>{f.nome}</button>)}</div>
           <h4>Rádio Ecos</h4>
           <div className="opcoes">
             {ESTACOES.map(e => <button key={e.id} className={estacao === e.id ? 'ativo' : ''} aria-pressed={estacao === e.id} onClick={() => sintonizar(estacao === e.id ? null : e.id)}>{e.nome}</button>)}
           </div>
           <label>Volume<input type="range" min={0} max={1} step={0.05} value={volume} onChange={e => { const v = +e.target.value; setVolume(v); som.current?.volume(v) }} /></label>
-          <p className="dica">{estacao ? 'Tocando. Clique de novo na estação para desligar.' : 'Sons de ambiente para escrever, feitos pelo próprio navegador.'} A folha do manuscrito continua igual à do livro impresso em qualquer cor.{!tudo && ' No Essencial ficam disponíveis duas cores e dois papéis de parede; o Premium libera todos.'}</p>
+          <p className="dica">{estacao ? 'Tocando. Clique de novo na estação para desligar.' : 'Sons de ambiente para escrever, feitos pelo próprio navegador.'} A folha do manuscrito continua igual à do livro impresso em qualquer cor.{!tudo && ' No Essencial ficam disponíveis três paletas e duas texturas; o Premium libera todas.'}</p>
         </div>
       )}
     </div>

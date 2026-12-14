@@ -395,6 +395,11 @@ export interface Config {
   revisaoAutorizada: boolean
   /** aparência: cores da oficina e papel de parede */
   skin: string
+  /** cenário ilustrado da skin atrás da oficina (desligado, se não disser) */
+  cenario?: boolean
+  /** desfoque do vidro dos painéis e do cenário atrás deles */
+  blurPainel?: 'sem' | 'leve' | 'forte'
+  blurCenario?: 'sem' | 'leve' | 'forte'
   /** transparência dos painéis da oficina, em % (0 = opaco); sem valor, vale o padrão */
   transparencia?: number
   /** o autor desligou a Strella: nada é enviado a serviços de IA */

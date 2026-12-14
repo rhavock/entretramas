@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type React from 'react'
 import { useApp } from './store'
 import type { Livro } from './types'
 import { CICLO, contagem, ESPECIAIS, nomeConquista, nomeMes, PALAVRAS_PAGINA, PENAS, penScore, proxima, RECOMPENSAS, type TipoPena } from './penasRegras'
@@ -88,37 +89,48 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
   const datas = new Map(estado?.conquistas.map(x => [x.id, x.em]))
   const doLivro = new Map(estado?.livros.map(x => [x.livro, x]))
   return (
-    <section className="pagina conquistas">
+    <section className="pagina conquistas larga">
       <h1>Minhas conquistas</h1>
       {(erro || falha) && <div className="aviso erro">{falha || erro}</div>}
       <div className="bloco placar">
-        <div><small>PenScore</small><strong>{num(penScore(paginas))}</strong></div>
+        <div className="louros"><Louros /><small>PenScore</small><strong>{num(penScore(paginas))}</strong></div>
         <div><small>Páginas validadas</small><strong>{num(paginas)}</strong></div>
         <div><small>Dias seguidos</small><strong>{estado?.seguidos ?? 0}</strong></div>
         <div className="rumo">
-          <b>Próxima conquista{prox.inedita ? ' inédita' : ''}: {prox.pena.nome.replace('Pena de ', '')}</b>
-          <div className="trilho" role="progressbar" aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%`, background: prox.pena.cor }} /></div>
-          <small>{num(prox.feitas)} de {num(prox.pena.paginas)} páginas{paginas >= CICLO ? ' neste ciclo' : ''}. {prox.faltam === 1 ? 'Falta 1 página.' : `Faltam ${num(prox.faltam)} páginas.`} Uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora).</small>
+          <b>Próxima conquista{prox.inedita ? ' inédita' : ''}: <span style={{ color: prox.pena.cor }}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
+          <div className="rumo-linha"><div className="trilho" role="progressbar" aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%` }} /></div><em>{Math.floor((prox.feitas / prox.pena.paginas) * 100)}%</em></div>
+          <small>{num(prox.feitas)} / {num(prox.pena.paginas)} páginas{paginas >= CICLO ? ' neste ciclo' : ''} · {prox.faltam === 1 ? 'Falta 1' : `Faltam ${num(prox.faltam)}`} · uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora)</small>
         </div>
       </div>
 
-      <div className="bloco">
-        <h3>Penas</h3>
-        <div className="penas">
-          {PENAS.map(p => (
-            <div key={p.tipo} className={'pena-cartao' + (c[p.tipo] ? '' : ' falta')}>
-              <Pena tipo={p.tipo} apagada={!c[p.tipo]} />
-              <div>
-                <strong>{p.nome}{c[p.tipo] > 1 && ` × ${c[p.tipo]}`}</strong>
-                <span>{num(p.paginas)} páginas validadas · {num(p.pontos)} pontos</span>
-                <small>{c[p.tipo] ? `Conquistada em ${data(datas.get(`${p.tipo}:${c[p.tipo]}`) ?? Date.now())}` : 'Ainda não conquistada'}</small>
-              </div>
+      <div className="penas-grandes">
+        {PENAS.map(p => {
+          const n = c[p.tipo], rumo = prox.pena.tipo === p.tipo, quando = datas.get(`${p.tipo}:${n}`)
+          return (
+            <div key={p.tipo} className={'pena-grande ' + p.tipo + (n ? ' feita' : rumo ? ' rumo' : ' bloqueada')} style={{ '--cor': p.cor } as React.CSSProperties}>
+              <span className="estado-pena"><Marca tipo={n ? 'feita' : rumo ? 'rumo' : 'trancada'} />{n ? `Conquistada${n > 1 ? ` × ${n}` : ''}` : rumo ? 'Em progresso' : 'Bloqueada'}</span>
+              <PenaArte tipo={p.tipo} apagada={!n && !rumo} />
+              <strong>{p.nome}</strong>
+              <span>{num(p.paginas)} páginas · {num(p.pontos)} pts</span>
+              {rumo ? <div className="rumo-linha"><div className="trilho"><i style={{ width: `${(prox.feitas / p.paginas) * 100}%` }} /></div><em>{num(prox.feitas)} / {num(p.paginas)}</em></div> : <small>{n && quando ? `em ${data(quando)}` : '\u00a0'}</small>}
             </div>
-          ))}
-        </div>
-        <p className="dica">As páginas somam entre todos os seus manuscritos: contos e romances contam do mesmo jeito. A cada {CICLO} páginas começa um novo ciclo, e as quatro penas podem ser conquistadas de novo.</p>
+          )
+        })}
       </div>
+      <p className="dica nota-penas">As páginas somam entre todos os seus manuscritos: contos e romances contam do mesmo jeito. A cada {CICLO} páginas começa um novo ciclo, e as quatro penas podem ser conquistadas de novo.</p>
 
+      <div className="duas-colunas">
+        <div className="bloco">
+          <h3>Conquistas especiais</h3>
+          <ul className="especiais">
+            {ESPECIAIS.map(e => {
+              const em = datas.get(e.id)
+              return <li key={e.id} className={em ? 'feita' : ''}><IconeEspecial id={e.id} /><div><strong>{e.nome}</strong><span>{e.como}</span><small>{em ? `Conquistada em ${data(em)}` : 'Ainda não conquistada'}</small></div><Marca tipo={em ? 'feita' : 'trancada'} /></li>
+            })}
+          </ul>
+        </div>
+        <div className="coluna-penas">
+      <BlocoRanking nomeSugerido={conta.nome.split(' ')[0]} marca={estado?.palavras ?? 0} />
       <div className="bloco">
         <h3>Validar páginas</h3>
         <p className="dica">A validação confere se o texto é produção de verdade (sem repetições para fazer volume, sem enchimento, sem conteúdo já contado). Ela não avalia a qualidade: erros de ortografia, linguagem coloquial e texto sem revisão contam normalmente. Mudar fonte, margens ou espaçamento não altera a contagem.</p>
@@ -149,8 +161,8 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
           </div>
         )}
       </div>
-
-      <BlocoRanking nomeSugerido={conta.nome.split(' ')[0]} marca={estado?.palavras ?? 0} />
+        </div>
+      </div>
 
       <div className="bloco recompensas">
         <h3>Recompensas do pódio mensal</h3>
@@ -163,16 +175,6 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
                 <div><strong>{x.lugar}º lugar em {nomeMes(x.mes)}</strong><small>{x.paginas ? `${num(x.paginas)} páginas validadas no mês · ` : ''}{x.desconto}% de desconto e {x.creditos} créditos de imagem</small></div>
                 {x.resgatadaEm ? <span className="resgatada">Resgatada em {data(x.resgatadaEm)}</span> : <button className="primario" disabled={resgatando} onClick={async () => { setFalha(''); setResgatando(true); try { const r = await resgatar(x.mes); if (r) void avisar(`Recompensa resgatada: ${r.creditos} créditos de imagem já estão na sua conta, e o desconto de ${r.desconto}% ficou registrado em Conta e planos.`) } catch (e) { setFalha((e as Error).message) } setResgatando(false) }}>Resgatar</button>}
               </li>))}</ul>}
-      </div>
-
-      <div className="bloco">
-        <h3>Conquistas especiais</h3>
-        <ul className="especiais">
-          {ESPECIAIS.map(e => {
-            const em = datas.get(e.id)
-            return <li key={e.id} className={em ? 'feita' : ''}><Pena tam={30} apagada={!em} /><div><strong>{e.nome}</strong><span>{e.como}</span><small>{em ? `Conquistada em ${data(em)}` : 'Ainda não conquistada'}</small></div></li>
-          })}
-        </ul>
       </div>
 
       {estado && estado.conquistas.length > 0 && (
@@ -205,7 +207,6 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
   }
   useEffect(() => { void pedir() }, [periodo, marca]) // eslint-disable-line react-hooks/exhaustive-deps
   const rotulo = PERIODOS.find(p => p[0] === periodo)![2]
-  const podio = r ? [r.lista[1], r.lista[0], r.lista[2]] : []
   return (
     <div className="bloco ranking">
       <h3>Ranking de escritores</h3>
@@ -214,8 +215,7 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
       {r && (r.lista.length === 0
         ? <p className="dica">Ainda não há escritores no ranking deste período. Conta quem escolheu participar e tem pelo menos uma página validada nele.</p>
         : <>
-          <div className="podio">{podio.map((x, i) => x && <div key={x.pos} className={'degrau d' + x.pos + (x.eu ? ' eu' : '')} style={{ order: i }}><b>{x.pos}º {x.nome}</b><span>{num(x.paginas)} {x.paginas === 1 ? 'página' : 'páginas'}</span></div>)}</div>
-          {r.lista.length > 3 && <ol className="lista-ranking" start={4}>{r.lista.slice(3).map(x => <li key={x.pos} className={x.eu ? 'eu' : ''}><span>{x.pos}º</span><strong>{x.nome}</strong><em>{num(x.paginas)} páginas</em></li>)}</ol>}
+          <ol className="linhas-ranking">{r.lista.map(x => <li key={x.pos} className={'p' + Math.min(x.pos, 4) + (x.eu ? ' eu' : '')}><Louros pequeno coroa={x.pos === 1} /><span>{x.pos}º</span><strong>{x.nome}</strong><em>{num(x.paginas)} {x.paginas === 1 ? 'página' : 'páginas'}</em></li>)}</ol>
           <p className="dica">Contam as {rotulo}. Em empate, fica à frente quem chegou primeiro ao total. {r.participantes} {r.participantes === 1 ? 'escritor participa' : 'escritores participam'}.</p>
         </>)}
       {r && (r.participo
@@ -272,4 +272,58 @@ export function ValidarAposUniverso({ livro }: { livro: Livro }) {
         : <span>{fase === 'erro' ? texto + ' ' : 'Quer contar as páginas deste livro para as suas penas? O texto já foi lido pela Strella; a validação o envia de novo, só para conferir se é texto de verdade, e não o guarda. '}<button className="link" onClick={rodar}>{fase === 'erro' ? 'Tentar de novo' : 'Validar as páginas'}</button></span>}
     </div>
   )
+}
+
+/** Coroa de louros em volta de um número (PenScore) ou ao lado de uma posição do ranking. */
+function Louros({ pequeno, coroa }: { pequeno?: boolean; coroa?: boolean }) {
+  const folhas = [0, 1, 2, 3, 4, 5]
+  const lado = (espelho: boolean) => folhas.map(i => { const a = (-70 + i * 28) * Math.PI / 180, x = 50 + (espelho ? 1 : -1) * 40 * Math.cos(a), y = 34 + 30 * Math.sin(a); return <ellipse key={(espelho ? 'd' : 'e') + i} cx={x} cy={y} rx="7" ry="3" transform={`rotate(${espelho ? 90 + (-70 + i * 28) + 32 : 90 - (-70 + i * 28) - 32} ${x} ${y})`} /> })
+  return (
+    <svg className={'louros-arte' + (pequeno ? ' pequeno' : '')} viewBox="0 0 100 68" aria-hidden="true" fill="currentColor">
+      {lado(false)}{lado(true)}
+      {coroa && <path d="M38 40l-3-14 8 6 7-10 7 10 8-6-3 14z" />}
+    </svg>
+  )
+}
+/** Selo do estado de uma conquista: feita, em progresso ou trancada. */
+function Marca({ tipo }: { tipo: 'feita' | 'rumo' | 'trancada' }) {
+  return (
+    <svg className={'marca-estado ' + tipo} viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+      {tipo === 'feita' ? <><circle cx="10" cy="10" r="9" fill="currentColor" /><path d="M5.5 10.300l3 3 6-6.5" fill="none" stroke="#14261c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></>
+        : tipo === 'rumo' ? <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="30 18" />
+        : <><rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="currentColor" /><path d="M7 9V6.500a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" strokeWidth="1.8" /></>}
+    </svg>
+  )
+}
+/** A pena em destaque, com coroa de louros, na cor de cada conquista. */
+function PenaArte({ tipo, apagada }: { tipo: TipoPena; apagada?: boolean }) {
+  const cor = PENAS.find(p => p.tipo === tipo)!.cor, id = 'pena-' + tipo
+  const folhas = Array.from({ length: 9 }, (_, i) => i)
+  return (
+    <svg className={'pena-arte' + (apagada ? ' apagada' : '')} viewBox="0 0 200 150" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0.2" y1="1" x2="0.8" y2="0"><stop offset="0" stopColor={cor} stopOpacity=".75" /><stop offset=".55" stopColor={cor} /><stop offset="1" stopColor="#fff" stopOpacity=".95" /></linearGradient>
+      </defs>
+      <g fill={cor} opacity=".5">
+        {[false, true].flatMap(esp => folhas.map(i => { const a = (-100 + i * 26) * Math.PI / 180, x = 100 + (esp ? 1 : -1) * 52 * Math.cos(a), y = 84 + 52 * Math.sin(a); return <ellipse key={(esp ? 'd' : 'e') + i} cx={x} cy={y} rx="9" ry="3.6" transform={`rotate(${esp ? 90 + (-100 + i * 26) + 32 : 90 - (-100 + i * 26) - 32} ${x} ${y})`} /> }))}
+      </g>
+      <path d="M150 12c8 34-4 66-30 84-14 9-30 11-42 20l-14 18c4-36 16-66 40-90 14-14 28-24 46-32z" fill={`url(#${id})`} stroke="rgba(0,0,0,.35)" strokeWidth="1" />
+      <path d="M62 136 142 26" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" opacity=".8" />
+      <path d="M84 106l26-6M96 90l28-10M108 72l26-12M118 56l20-12M92 96l-4-22M104 80l-2-24M116 62l0-22" fill="none" stroke="rgba(0,0,0,.28)" strokeWidth="1.2" strokeLinecap="round" />
+      {tipo === 'diamante' && <path d="M112 44l22 4-10 26zM96 70l16-26 12 30zM84 100l12-30 28 4z" fill="#fff" opacity=".28" stroke="#fff" strokeWidth=".8" />}
+    </svg>
+  )
+}
+/** Um desenho para cada conquista especial. */
+function IconeEspecial({ id }: { id: string }) {
+  const d: Record<string, React.ReactNode> = {
+    'primeiro-traco': <><path d="M14 30h14l2 8H12z" fill="currentColor" opacity=".5" /><path d="M16 24h10v6H16zM21 24c2-10 8-16 16-19-1 9-6 15-16 19z" /></>,
+    'ultima-palavra': <><path d="M6 12c6-2 11-1 16 2v22c-5-3-10-4-16-2zM38 12c-6-2-11-1-16 2v22c5-3 10-4 16-2z" /><path d="M22 14v26l-3-3-3 3" opacity=".6" /></>,
+    incansavel: <><path d="M22 6c2 8 10 10 8 20-1 5-5 8-8 8s-8-3-8-9c0-5 4-6 4-11 2 2 3 4 3 6 1-4 1-9 1-14z" fill="currentColor" opacity=".45" /><path d="M6 36c6-3 11-3 16 0 5-3 10-3 16 0" /></>,
+    alem: <><rect x="8" y="28" width="28" height="7" rx="1" /><rect x="11" y="20" width="24" height="7" rx="1" fill="currentColor" opacity=".4" /><rect x="7" y="12" width="26" height="7" rx="1" /></>,
+    mestre: <><path d="M6 32l-2-18 9 8 9-14 9 14 9-8-2 18z" fill="currentColor" opacity=".4" /><path d="M6 36h32" /></>,
+    'entre-estrelas': <><ellipse cx="22" cy="22" rx="18" ry="8" transform="rotate(-25 22 22)" /><path d="M22 10l3.5 8 8.5 1-6.5 5.5 2 8.5-7.5-4.5-7.5 4.5 2-8.500L10 19l8.5-1z" fill="currentColor" opacity=".55" /></>,
+    topo: <><circle cx="22" cy="12" r="6" fill="currentColor" opacity=".45" /><path d="M4 38l11-16 6 8 5-6 14 14z" /></>,
+  }
+  return <svg className="icone-especial" viewBox="0 0 44 44" width="46" height="46" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">{d[id]}</svg>
 }

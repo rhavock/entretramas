@@ -5,7 +5,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
-import Ambiente from './Ambiente'
+import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
 import Entrada from './Entrada'
 import { conferirSessao } from './sessao'
@@ -51,6 +51,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <CenarioFundo />
       <header className="topo">
         <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
         <nav>
