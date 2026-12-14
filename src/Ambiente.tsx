@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
 import { completo } from './planos'
-import { Cenario, type Cena } from './Cenario'
+import { Cenario, PINTADAS, type Cena } from './Cenario'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
   { id: 'pergaminho', nome: 'Pena e ouro', basica: true, cores: ['#f6f1e6', '#1d4a35', '#a8873f'], cena: 'colinas' },
@@ -15,6 +15,11 @@ export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]
   { id: 'terracota', nome: 'Terracota', basica: false, cores: ['#f8efe6', '#a2482b', '#b58a3c'], cena: 'vila' },
   { id: 'ambar', nome: 'Âmbar', basica: false, cores: ['#f8f2e2', '#8a5a12', '#3f6b5a'], cena: 'colinas' },
   { id: 'grafite', nome: 'Grafite', basica: false, cores: ['#f1f1f0', '#3a3f45', '#8c8f94'], cena: 'noite' },
+  { id: 'aurora', nome: 'Aurora boreal', basica: true, cores: ['#06131f', '#1f7f86', '#7fdcc0'], cena: 'aurora', escura: true },
+  { id: 'deserto', nome: 'Crepúsculo no deserto', basica: true, cores: ['#1a0f1c', '#a4472c', '#f0a65a'], cena: 'deserto', escura: true },
+  { id: 'cosmos', nome: 'Céu profundo', basica: true, cores: ['#070b1c', '#3557b0', '#e8b860'], cena: 'cosmos', escura: true },
+  { id: 'cidade', nome: 'Cidade ao anoitecer', basica: true, cores: ['#100e1a', '#7648a0', '#f2c14e'], cena: 'cidade', escura: true },
+  { id: 'alvorada', nome: 'Alvorada na serra', basica: true, cores: ['#f6efe9', '#3d5f8a', '#d9794a'], cena: 'alvorada' },
 ]
 const NIVEIS = [['sem', 'Sem'], ['leve', 'Leve'], ['forte', 'Forte']] as const
 const DESFOQUE = { sem: 'none', leve: 'blur(7px) saturate(1.1)', forte: 'blur(18px) saturate(1.25)' }
@@ -26,7 +31,7 @@ export function CenarioFundo() {
   const config = useApp(s => s.config), sub = useApp(s => s.sub)
   if (!config.cenario) return null
   const s = skinAtual(config.skin, completo(sub))
-  return <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (s.escura ? ' escura' : '')}><Cenario cena={s.cena} cores={s.cores} /></div>
+  return <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (s.escura ? ' escura' : '') + (PINTADAS.has(s.cena) ? ' pintada' : '')}><Cenario cena={s.cena} cores={s.cores} /></div>
 }
 
 /** transparência dos painéis, em %: 0 é opaco; o padrão é o vidro de sempre */
@@ -116,7 +121,7 @@ export default function Ambiente() {
   const caixa = useRef<HTMLDivElement>(null)
 
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
-  useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.fundo = fundo }, [skin, fundo])
+  useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.tom = SKINS.find(s => s.id === skin)?.escura ? 'escuro' : 'claro'; document.documentElement.dataset.fundo = fundo }, [skin, fundo])
   useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
@@ -141,7 +146,7 @@ export default function Ambiente() {
       <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} title="Aparência da oficina e rádio Ecos">{estacao ? '♪ ' : ''}Ambiente</button>
       {aberto && (
         <div className="ambiente-caixa" role="dialog" aria-label="Ambiente">
-          <h4>Paleta de cores</h4>
+          <h4>Paleta de cores <button className="sortear" title="Trocar para uma skin sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica)); setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
           <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica; return (
             <button key={s.id} disabled={fechada} title={fechada ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}>
               <span className="miniatura"><Cenario cena={s.cena} cores={s.cores} />{fechada && <i className="cadeado" aria-hidden="true"><svg viewBox="0 0 20 20" width="14" height="14"><rect x="4.5" y="9" width="11" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg></i>}</span>
