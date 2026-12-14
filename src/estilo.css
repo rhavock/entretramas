@@ -789,7 +789,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 [data-skin=esmeralda] .topo .marca img { filter: brightness(0) invert(.93) sepia(.35) saturate(1.6); }
 [data-skin=esmeralda] .barra-topo { border-bottom-color: var(--borda); }
 /* o que é papel continua claro: a folha do manuscrito e as prévias de página são o livro impresso */
-[data-skin=esmeralda] :is(.folha, .pagina-branca, .pagina-previa, .capa-texto) { color-scheme: light; --papel: #fffdf7; --tinta: #1c2a22; --texto: #1f2a24; --suave: #675a4c; --borda: #e0d5c1; --borda-forte: #cdbfa5; --vinho: #1d4a35; --ouro: #a8873f; color: var(--texto); }
+[data-skin=esmeralda] :is(.folha, .pagina-branca, .pagina-previa, .capa-texto, .pn-quadro) { color-scheme: light; --papel: #fffdf7; --tinta: #1c2a22; --texto: #1f2a24; --suave: #675a4c; --borda: #e0d5c1; --borda-forte: #cdbfa5; --vinho: #1d4a35; --ouro: #a8873f; color: var(--texto); }
 
 /* ---------- Minhas conquistas: novo layout ---------- */
 .pagina.larga { max-width: 1360px; }
@@ -822,3 +822,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 [data-skin=esmeralda] .retrato.vazio { background: #1c4031; color: var(--ouro-claro); }
 [data-skin=esmeralda] .comparativo tr:nth-child(even) td, [data-skin=esmeralda] .comparativo td { background: rgba(255,255,255,.04); }
 .conquistas .placar > div > strong { color: var(--vinho); } [data-skin=esmeralda] .conquistas .placar > div > strong { color: var(--ouro); }
+/* skin escura, revisão das outras telas */
+[data-skin=esmeralda] .etiqueta.manuscrito { background: rgba(120,190,120,.2); color: #bfe3b3; } [data-skin=esmeralda] .etiqueta.autor { background: rgba(140,150,230,.22); color: #cfd3ff; } [data-skin=esmeralda] .etiqueta.criativa { background: rgba(230,130,170,.2); color: #ffc9dc; } [data-skin=esmeralda] .etiqueta.ausente { background: rgba(230,160,80,.2); color: #ffd4a3; }
+[data-skin=esmeralda] .cartao.virada { background: rgba(201,162,74,.12); }
+[data-skin=esmeralda] .progresso { background: rgba(255,255,255,.12); }
