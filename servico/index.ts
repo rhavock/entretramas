@@ -8,6 +8,7 @@ import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
 import { penas, marcarAnalise } from './penas'
 import { Falha } from './gemini'
+import { antesDaIA, fimDe, gastarImagem, uso } from './uso'
 
 interface Env {
   GEMINI_API_KEY: string
@@ -36,9 +37,10 @@ export default {
     const naSinc = caminho.startsWith('/sinc/') // a sincronização também: só quem entrou, com tamanho limitado por livro
     const noAdmin = caminho.startsWith('/admin/') // o painel só abre para administradores
     const nasPenas = caminho.startsWith('/penas/') // as penas também: só quem entrou na conta, com limite próprio de validações por dia
+    const noUso = caminho.startsWith('/uso/') // preferências e saldo da conta: não gastam IA
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && !noAdmin && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -87,6 +89,12 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A sincronização não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      if (noUso) {
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await uso(env.PORTAL, caminho.slice(5), eu, corpo)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'As preferências da conta não responderam agora. Tente de novo em instantes.' })
+        }
+      }
       if (naNuvem) {
         if (!env.PORTAL) return json(503, { erro: 'A nuvem ainda não foi ligada neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -101,18 +109,32 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O Portal não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      // a conta decide: Strella desligada, pedido sem autorização ou sem crédito de imagem não passam daqui
+      const fim = fimDe(caminho)
+      if (fim) {
+        const corpo = ((await req.clone().json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { await antesDaIA(env.PORTAL, eu, fim, corpo) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'Não foi possível conferir a sua conta agora. Tente de novo em instantes.' })
+        }
+      }
       // a IA atende qualquer conta, mas quem não veio por convite tem um limite de pedidos por dia
       if (!sessao.convidado) {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noPortal || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noUso || noPortal || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta
     if (resp.ok && req.method === 'POST' && (caminho === '/extrair' || caminho === '/revisar') && env.PORTAL) {
       const s = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
       if (s) await marcarAnalise(env.PORTAL, s.dono).catch(() => {})
+    }
+    // imagem entregue: o crédito é descontado aqui, na conta, e o saldo novo volta junto
+    if (resp.ok && req.method === 'POST' && caminho === '/imagem' && env.PORTAL) {
+      const s = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
+      const creditos = s ? await gastarImagem(env.PORTAL, s.dono).catch(() => null) : null
+      if (creditos) return json(200, { ...((await resp.json()) as object), creditos })
     }
     return resp
   },

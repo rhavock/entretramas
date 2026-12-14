@@ -41,3 +41,5 @@ CREATE TABLE IF NOT EXISTS penas_recompensas (dono TEXT NOT NULL, mes TEXT NOT N
 CREATE TABLE IF NOT EXISTS convites (codigo TEXT PRIMARY KEY, rotulo TEXT NOT NULL UNIQUE, nota TEXT NOT NULL DEFAULT '', criadoPor TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, revogadoEm INTEGER NOT NULL DEFAULT 0, usadoEm INTEGER NOT NULL DEFAULT 0, conta TEXT NOT NULL DEFAULT '');
 -- chave dos livros na nuvem, guardada pelo serviço: a sincronização não pede segunda senha
 CREATE TABLE IF NOT EXISTS sinc_segredos (dono TEXT PRIMARY KEY, chave TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+-- IA por conta: interruptor da Strella, data da autorização de cada tipo de envio e créditos de imagem (período de 30 dias)
+CREATE TABLE IF NOT EXISTS uso_ia (dono TEXT PRIMARY KEY, desligada INTEGER NOT NULL DEFAULT 0, autorizou TEXT NOT NULL DEFAULT '{}', imgInicio INTEGER NOT NULL DEFAULT 0, imgUsados INTEGER NOT NULL DEFAULT 0, bonusGastos INTEGER NOT NULL DEFAULT 0, atualizadoEm INTEGER NOT NULL DEFAULT 0);

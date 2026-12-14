@@ -116,10 +116,10 @@ export async function julgar(chave: string, paragrafos: string[]): Promise<{ n: 
 
 let semCotaAte = 0
 /** Devolve uma imagem (data URL). Sem cota de imagem na chave, a Strella desenha uma ilustração vetorial com o modelo de texto. */
-export async function imagem(chave: string, prompt: string, alto: boolean): Promise<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; modelo: string }> {
+export async function imagem(chave: string, prompt: string, alto: boolean, referencia?: { mimeType: string; data: string }): Promise<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; modelo: string }> {
   const formato = alto ? 'vertical, proporção 2:3' : 'quadrada, proporção 1:1'
   if (Date.now() > semCotaAte) try {
-    const r = await gerar(chave, IMAGEM, { contents: [{ parts: [{ text: `${prompt}\n\nImagem ${formato}, sem texto, sem legendas e sem marcas d'água.` }] }], generationConfig: { responseModalities: ['IMAGE'] } })
+    const r = await gerar(chave, IMAGEM, { contents: [{ parts: [...(referencia ? [{ inlineData: referencia }, { text: 'A imagem acima é a referência visual: mantenha o mesmo rosto, as mesmas cores e a mesma aparência geral na nova imagem.' }] : []), { text: `${prompt}\n\nImagem ${formato}, sem texto, sem legendas e sem marcas d'água.` }] }], generationConfig: { responseModalities: ['IMAGE'] } })
     const img = r.partes.find(p => p.inlineData)?.inlineData
     if (img) return { dataUrl: `data:${img.mimeType};base64,${img.data}`, tipo: 'imagem', modelo: r.modelo }
     throw new Falha(422, 'A Strella não pôde criar esta imagem. Ajuste a descrição e tente de novo.')
@@ -165,7 +165,10 @@ export async function tratar(req: Request, caminho: string, chave: string | unde
     }
     const prompt = String(corpo.prompt ?? '').slice(0, 3000)
     if (!prompt.trim()) return json(400, { erro: 'Descreva o que deve aparecer na imagem.' })
-    return json(200, await imagem(chave, prompt, !!corpo.alto))
+    // imagem de referência (opcional): só JPEG ou PNG pequenos, usada na hora e não guardada
+    const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(corpo.referencia ?? ''))
+    if (corpo.referencia && (!m || m[2].length > 1_500_000)) return json(400, { erro: 'A imagem de referência não pôde ser lida.' })
+    return json(200, await imagem(chave, prompt, !!corpo.alto, m ? { mimeType: m[1], data: m[2] } : undefined))
   } catch (e) {
     if (e instanceof Falha) return json(e.status, { erro: e.message === 'sem-cota' ? 'O serviço de IA está sem cota no momento.' : e.message })
     console.error('falha na Strella', e)
