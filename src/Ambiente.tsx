@@ -36,7 +36,6 @@ export function CenarioFundo() {
 
 /** transparência dos painéis, em %: 0 é opaco; o padrão é o vidro de sempre */
 export const TRANSP_PADRAO = 44
-export const FUNDOS = [{ id: 'liso', nome: 'Liso', basica: true }, { id: 'linho', nome: 'Linho', basica: true }, { id: 'pontos', nome: 'Pontilhado', basica: false }, { id: 'pautado', nome: 'Pautado', basica: false }]
 
 // ---------- Rádio Ecos: sons de ambiente feitos na hora pelo navegador, sem baixar nem enviar nada ----------
 const ESTACOES = [{ id: 'chuva', nome: 'Chuva' }, { id: 'lareira', nome: 'Lareira' }, { id: 'mar', nome: 'Mar' }, { id: 'vento', nome: 'Vento' }] as const
@@ -113,7 +112,7 @@ export default function Ambiente() {
   const tudo = completo(sub)
   // fora do Premium, uma escolha que não é da seleção básica volta ao padrão (a preferência fica guardada)
   const skin = skinAtual(config.skin, tudo).id
-  const fundo = FUNDOS.find(f => f.id === config.fundo && (tudo || f.basica))?.id ?? 'liso'
+  const fundo = 'liso'
   const [aberto, setAberto] = useState(false)
   const [estacao, setEstacao] = useState<Estacao | null>(null)
   const [volume, setVolume] = useState(0.5)
@@ -157,8 +156,6 @@ export default function Ambiente() {
           <div className="ajuste"><div><strong>Blur do cenário</strong><small>O papel de parede atrás: nítido ou desfocado.</small></div><div className="segmentos" role="group" aria-label="Blur do cenário">{NIVEIS.map(([id, n]) => <button key={id} disabled={!config.cenario} className={blurCenario === id ? 'ativo' : ''} aria-pressed={blurCenario === id} onClick={() => setConfig({ blurCenario: id })}>{n}</button>)}</div></div>
           <label>Transparência dos painéis<input type="range" min={0} max={90} step={2} value={transp} aria-valuetext={transp + '%'} onChange={e => setConfig({ transparencia: +e.target.value })} /></label>
           <div className="transp-pontas"><span>opaco</span>{transp !== TRANSP_PADRAO && <button className="link" onClick={() => setConfig({ transparencia: TRANSP_PADRAO })}>voltar ao padrão</button>}<span>bem transparente</span></div>
-          <h4>Textura do fundo</h4>
-          <div className="opcoes">{FUNDOS.map(f => <button key={f.id} disabled={!tudo && !f.basica} title={!tudo && !f.basica ? 'Disponível no Premium' : undefined} className={fundo === f.id ? 'ativo' : ''} aria-pressed={fundo === f.id} onClick={() => setConfig({ fundo: f.id })}>{f.nome}</button>)}</div>
           <h4>Rádio Ecos</h4>
           <div className="opcoes">
             {ESTACOES.map(e => <button key={e.id} className={estacao === e.id ? 'ativo' : ''} aria-pressed={estacao === e.id} onClick={() => sintonizar(estacao === e.id ? null : e.id)}>{e.nome}</button>)}
