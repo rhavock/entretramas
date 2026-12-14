@@ -689,7 +689,13 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 [data-skin=terracota] { --vinho: #a2482b; --vinho-escuro: #7c341d; --ouro: #b58a3c; --ouro-claro: #e5cd98; --fundo: #f8efe6; --mesa: #eedfd0; --cartao: #fef8f1; --borda: #e6d3c0; --borda-forte: #d1b79e; --suave: #6e5a4a; --tinta: #33221a; --texto: #33221a; --vidro-base: 255, 251, 246; }
 [data-skin=ambar] { --vinho: #8a5a12; --vinho-escuro: #68430b; --ouro: #3f6b5a; --ouro-claro: #b9d3c8; --fundo: #f8f2e2; --mesa: #eee5cd; --cartao: #fffaec; --borda: #e4d8b8; --borda-forte: #cfc096; --suave: #6b5d40; --tinta: #2f2613; --texto: #2f2613; --vidro-base: 255, 252, 242; }
 [data-skin=grafite] { --vinho: #3a3f45; --vinho-escuro: #25292e; --ouro: #8c8f94; --ouro-claro: #cfd2d6; --fundo: #f1f1f0; --mesa: #e4e4e2; --cartao: #fafaf9; --borda: #d6d6d3; --borda-forte: #b9b9b5; --suave: #595b5d; --tinta: #1f2124; --texto: #1f2124; --vidro-base: 252, 252, 251; }
-[data-skin=nevoa] { --vidro-base: 250, 252, 254; } [data-skin=rosa] { --vidro-base: 255, 250, 249; }
+/* Névoa, Bosque e Rosa repetidas aqui: o :root do tema padrão, mais acima, vinha depois delas e devolvia o verde e o creme */
+[data-skin=nevoa] { --vinho: #2f4f6f; --vinho-escuro: #223b54; --ouro: #7d8ea0; --ouro-claro: #c5d0da; --fundo: #eef0f2; --mesa: #e2e6ea; --cartao: #f7f9fa; --borda: #d5dbe0; --borda-forte: #b9c2ca; --suave: #66727d; }
+[data-skin=bosque] { --vinho: #3d5a34; --vinho-escuro: #2c4426; --ouro: #8a8f3f; --ouro-claro: #cfd39a; --fundo: #eef1e6; --mesa: #e1e6d6; --cartao: #f7f9ee; --borda: #d3dac4; --borda-forte: #b7c1a3; --suave: #6a7360; }
+[data-skin=rosa] { --vinho: #8a3d56; --vinho-escuro: #6c2d42; --ouro: #b08968; --ouro-claro: #e0c9b4; --fundo: #f6ecea; --mesa: #eddfdc; --cartao: #fdf6f4; --borda: #e4d2ce; --borda-forte: #cfb6b0; --suave: #7d6a67; }
+[data-skin=nevoa] { --suave: #56616b; --tinta: #1f2a35; --texto: #1f2a35; --vidro-base: 250, 252, 254; } [data-skin=bosque] { --suave: #586150; --tinta: #243020; --texto: #243020; --vidro-base: 250, 252, 244; } [data-skin=rosa] { --suave: #6b5956; --tinta: #33232a; --texto: #33232a; --vidro-base: 255, 250, 249; }
+/* o papel (folha, campos, janelas) acompanha a skin, em vez do creme do tema padrão */
+[data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) { --papel: color-mix(in srgb, var(--cartao) 45%, #fff); }
 /* transparência dos painéis: escolhida em Ambiente (--transp vai de 0, opaco, a .9) */
 :root, [data-skin] { --vidro: rgba(var(--vidro-base, 255, 253, 247), calc(1 - var(--transp, .44))); --vidro-forte: rgba(var(--vidro-base, 255, 253, 247), calc(1 - var(--transp, .44) * .45)); }
 .transp-pontas { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; color: var(--suave); margin: -2px 0 4px; } .ambiente-caixa .transp-pontas button { border: 0; padding: 0; font-size: 11px; }
@@ -851,3 +857,8 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .conquistas .especiais li.trancada .icone-especial { opacity: .55; } .conquistas .especiais li.rumo { border-color: color-mix(in srgb, #2fa86a 60%, transparent); }
 .detalhe-especial { padding: 0 14px 12px 14px; font-size: 14px; } .detalhe-especial p { margin: 4px 0; }
 .aviso-conquista.especial { padding: 20px 22px; gap: 18px; max-width: min(520px, calc(100vw - 40px)); border: 2px solid #e5c15a; box-shadow: 0 0 0 4px rgba(229,193,90,.18), 0 24px 60px -18px rgba(0,0,0,.7); } .aviso-conquista.especial .icone-especial { color: #e5c15a; width: 56px; height: 56px; } .aviso-conquista.especial strong { font-size: 22px; }
+/* skins claras fora do padrão: o botão da Strella e o quadro do Painel acompanham a skin */
+[data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) button.ia { background: color-mix(in srgb, var(--ouro-claro) 38%, var(--papel)); color: var(--vinho-escuro); }
+[data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) .pn-quadro { background-color: var(--papel); }
+[data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) .pn-fio text { stroke: var(--papel); }
+[data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) .abas-ranking button.ativo, [data-skin]:not([data-skin=pergaminho]):not([data-skin=esmeralda]) .abas-ranking button.ativo:hover:not(:disabled) { background: var(--vinho); border-color: var(--vinho); color: #fff; }
