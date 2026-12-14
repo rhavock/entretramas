@@ -828,7 +828,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
           <h4>Fichas para consulta</h4>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
-          <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} />
+          <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} abrirFicha={abrirFicha} />
         </aside>
       )}
       {!foco && painel === 'revisao' && (
@@ -898,7 +898,7 @@ function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string
 
 const GRUPOS_FICHA: [Ficha['tipo'], string][] = [['personagem', 'Personagens'], ['lugar', 'Lugares'], ['objeto', 'Objetos']]
 /** A lista de fichas do painel lateral: busca, grupos por tipo e a ficha aberta destacada com borda. */
-function FichasConsulta({ fichas, aberta, setAberta }: { fichas: Ficha[]; aberta: string | null; setAberta(id: string | null): void }) {
+function FichasConsulta({ fichas, aberta, setAberta, abrirFicha }: { fichas: Ficha[]; aberta: string | null; setAberta(id: string | null): void; abrirFicha(id: string): void }) {
   const [busca, setBusca] = useState('')
   const sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const achadas = fichas.filter(f => !busca.trim() || sem(f.nome).includes(sem(busca.trim())))
@@ -916,6 +916,7 @@ function FichasConsulta({ fichas, aberta, setAberta }: { fichas: Ficha[]; aberta
               <div key={f.id} className={'ficha-mini' + (aberta === f.id ? ' aberta' : '')}>
                 <button aria-expanded={aberta === f.id} onClick={() => setAberta(aberta === f.id ? null : f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={34} /><span className="nome">{f.nome}</span><i aria-hidden="true">›</i></button>
                 {aberta === f.id && <Resumo f={f} />}
+                {aberta === f.id && <button className="link ver-ficha" onClick={() => abrirFicha(f.id)} title="Sai do manuscrito e abre a ficha na aba Universo, com todos os detalhes, imagens e vínculos">Abrir ficha completa →</button>}
               </div>
             ))}
           </section>

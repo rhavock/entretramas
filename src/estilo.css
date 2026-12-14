@@ -933,3 +933,4 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .ficha-mini.aberta > button { font-weight: 600; }
 .ficha-mini .resumo { margin: 0 10px 10px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ouro) 28%, transparent); font-size: 13px; line-height: 1.45; }
 .ficha-mini .resumo p { margin: 0 0 6px; } .ficha-mini .resumo p:last-child { margin-bottom: 0; } .ficha-mini .resumo em { color: var(--suave); }
+.ficha-mini > button.ver-ficha { display: block; width: auto; margin: 0 10px 10px auto; padding: 0; font: 500 12px var(--ui); text-align: right; }
