@@ -383,6 +383,10 @@ export interface Config {
   links: boolean
   /** o autor já autorizou o envio do manuscrito à Strella */
   iaAutorizada: boolean
+  /** o autor já autorizou o envio do texto para a validação das penas */
+  penasAutorizada?: boolean
+  /** toca um som ao desbloquear uma conquista (ligado, se não disser) */
+  somConquistas?: boolean
   /** o autor já autorizou o envio de capítulos à Strella para revisão */
   revisaoAutorizada: boolean
   /** aparência: cores da oficina e papel de parede */

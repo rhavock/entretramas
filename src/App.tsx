@@ -12,14 +12,15 @@ import { conferirSessao } from './sessao'
 import { retomarSinc } from './sinc'
 import { LinkPrivacidade } from './Privacidade'
 import { EXIGE_CONVITE } from './extracao'
+import Conquistas, { AvisoConquista } from './Conquistas'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'conquistas' }
 
 /** A tela aberta fica no endereço (#/livro/<id>/<aba>, #/portal, #/conta): voltar do navegador e recarregar funcionam. */
 function telaDoEndereco(): Tela {
   const [, a, b] = location.hash.split('/')
-  return a === 'portal' ? { nome: 'portal' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
+  return a === 'conquistas' ? { nome: 'conquistas' } : a === 'portal' ? { nome: 'portal' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
 }
 
 export default function App() {
@@ -53,8 +54,9 @@ export default function App() {
       <header className="topo">
         <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
         <nav>
-          <button className={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'ativo' : ''} aria-current={tela.nome !== 'conta' && tela.nome !== 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
+          <button className={tela.nome !== 'conta' && tela.nome !== 'portal' && tela.nome !== 'conquistas' ? 'ativo' : ''} aria-current={tela.nome !== 'conta' && tela.nome !== 'portal' && tela.nome !== 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
+          <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           <button className={tela.nome === 'conta' ? 'ativo' : ''} aria-current={tela.nome === 'conta' ? 'page' : undefined} onClick={() => setTela({ nome: 'conta' })}>Conta e planos</button>
         </nav>
         <Ambiente />
@@ -74,8 +76,10 @@ export default function App() {
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
         {tela.nome === 'conta' && <Conta />}
         {tela.nome === 'portal' && <Portal />}
+        {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}
       </main>
       <Dialogos />
+      <AvisoConquista />
       <footer className="versao" title="Versão do Entretramas que está aberta agora">
         Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkPrivacidade>Privacidade</LinkPrivacidade>
       </footer>

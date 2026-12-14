@@ -5,6 +5,8 @@ import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
 import { conta, contarIA, quemE } from './conta'
 import { sinc } from './sinc'
+import { penas, marcarAnalise } from './penas'
+import { Falha } from './gemini'
 
 interface Env {
   GEMINI_API_KEY: string
@@ -29,9 +31,10 @@ export default {
     const caminho = new URL(req.url).pathname
     const noPortal = caminho.startsWith('/portal/') // o Portal não gasta IA e já exige convite: fica fora do freio
     const naSinc = caminho.startsWith('/sinc/') // a sincronização também: só quem entrou, com tamanho limitado por livro
+    const nasPenas = caminho.startsWith('/penas/') // as penas também: só quem entrou na conta, com limite próprio de validações por dia
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -61,6 +64,16 @@ export default {
       // convite que já virou conta deixa de valer sozinho: o que é da conta só abre com e-mail e senha
       if (!sessao && env.PORTAL && (await env.PORTAL.prepare('SELECT 1 AS x FROM contas WHERE dono = ?').bind(eu).first().catch(() => null)))
         return json(401, { erro: 'Este convite já está ligado a uma conta. Entre com o e-mail e a senha dela, em Conta e planos.' })
+      if (nasPenas) {
+        if (!env.PORTAL) return json(503, { erro: 'As penas ainda não foram ligadas neste serviço.' })
+        if (!sessao) return json(401, { erro: 'Entre na sua conta para acumular penas.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        const banco = env.PORTAL
+        try { return json(200, await penas(banco, caminho.slice(7), sessao.dono, corpo, env.GEMINI_API_KEY, async () => { if (!sessao.convidado) await contarIA(banco, sessao.dono) })) } catch (e) {
+          if (e instanceof Falha) return json(e.status, { erro: e.message === 'sem-cota' ? 'O serviço de IA está sem cota no momento.' : e.message })
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'As penas não responderam agora. Tente de novo em instantes.' })
+        }
+      }
       if (naSinc) {
         if (!env.PORTAL) return json(503, { erro: 'A sincronização ainda não foi ligada neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -87,8 +100,14 @@ export default {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noPortal || naNuvem || naSinc) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noPortal || naNuvem || naSinc || nasPenas) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
-    return tratar(req, caminho, env.GEMINI_API_KEY, cors)
+    const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
+    // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta
+    if (resp.ok && req.method === 'POST' && (caminho === '/extrair' || caminho === '/revisar') && env.PORTAL && env.CONVITES) {
+      const s = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
+      if (s) await marcarAnalise(env.PORTAL, s.dono).catch(() => {})
+    }
+    return resp
   },
 }

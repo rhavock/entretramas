@@ -20,3 +20,12 @@ CREATE TABLE IF NOT EXISTS sinc_chaves (dono TEXT PRIMARY KEY, sal TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS sinc_livros (dono TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, envio TEXT NOT NULL, partes INTEGER NOT NULL, iv TEXT NOT NULL, apagado INTEGER NOT NULL DEFAULT 0, atualizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, id));
 CREATE TABLE IF NOT EXISTS sinc_partes (dono TEXT NOT NULL, livro TEXT NOT NULL, envio TEXT NOT NULL, n INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (dono, livro, envio, n));
 CREATE TABLE IF NOT EXISTS sinc_arquivos (dono TEXT NOT NULL, id TEXT NOT NULL, livro TEXT NOT NULL, envio TEXT NOT NULL, partes INTEGER NOT NULL, iv TEXT NOT NULL, tamanho INTEGER NOT NULL, criadoEm INTEGER NOT NULL, PRIMARY KEY (dono, id));
+
+-- Penas (gamificação): total de palavras validadas, impressão digital dos parágrafos já contados (o texto não é guardado),
+-- o que cada capítulo já rendeu, manuscritos finalizados, dias com página nova e conquistas
+CREATE TABLE IF NOT EXISTS penas_resumo (dono TEXT PRIMARY KEY, palavras INTEGER NOT NULL DEFAULT 0, analises INTEGER NOT NULL DEFAULT 0, atualizadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS penas_trechos (dono TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (dono, hash)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS penas_caps (dono TEXT NOT NULL, livro TEXT NOT NULL, cap TEXT NOT NULL, palavras INTEGER NOT NULL, PRIMARY KEY (dono, livro, cap));
+CREATE TABLE IF NOT EXISTS penas_livros (dono TEXT NOT NULL, livro TEXT NOT NULL, finalizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, livro));
+CREATE TABLE IF NOT EXISTS penas_dias (dono TEXT NOT NULL, dia TEXT NOT NULL, PRIMARY KEY (dono, dia));
+CREATE TABLE IF NOT EXISTS penas_conquistas (dono TEXT NOT NULL, id TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, id));

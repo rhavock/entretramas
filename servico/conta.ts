@@ -3,6 +3,7 @@
 // Cada conta tem um "dono": é a chave do que ela guarda no Portal e na nuvem. Quem se cadastra com um convite ainda
 // livre herda o rótulo do convite como dono (e, com ele, o que já tinha publicado ou guardado).
 import { apagarSinc } from './sinc'
+import { apagarPenas } from './penas'
 import { Recusa, type Banco } from './portal'
 
 /** o máximo que a plataforma do serviço aceita para PBKDF2 */
@@ -146,6 +147,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
       db.prepare('DELETE FROM nuvem_copias WHERE dono = ?').bind(c.dono),
       db.prepare('DELETE FROM uso WHERE dono = ?').bind(c.dono),
       ...apagarSinc(db, c.dono),
+      ...apagarPenas(db, c.dono),
       db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(c.id),
       db.prepare('DELETE FROM contas WHERE id = ?').bind(c.id),
     ])
