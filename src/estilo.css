@@ -934,3 +934,12 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .ficha-mini .resumo { margin: 0 10px 10px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ouro) 28%, transparent); font-size: 13px; line-height: 1.45; }
 .ficha-mini .resumo p { margin: 0 0 6px; } .ficha-mini .resumo p:last-child { margin-bottom: 0; } .ficha-mini .resumo em { color: var(--suave); }
 .ficha-mini > button.ver-ficha { display: block; width: auto; margin: 0 10px 10px auto; padding: 0; font: 500 12px var(--ui); text-align: right; }
+
+/* ---------- Barra flutuante do trecho selecionado ---------- */
+.bolha-formato { position: fixed; z-index: 60; display: flex; align-items: center; gap: 2px; padding: 5px 6px; max-width: calc(100vw - 16px); border: 1px solid var(--vidro-borda, var(--borda-forte)); border-radius: 12px; background: var(--papel); box-shadow: 0 10px 30px rgba(20,14,10,.32); white-space: nowrap; }
+.bolha-formato button { border: 0; background: none; padding: 5px 8px; border-radius: 8px; font-size: 13px; line-height: 1.2; min-width: 28px; color: var(--texto); }
+.bolha-formato button:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 16%, transparent); } .bolha-formato button.ativo { background: color-mix(in srgb, var(--ouro) 30%, transparent); }
+.bolha-formato button:disabled { opacity: .4; } .bolha-formato .sep { width: 1px; align-self: stretch; margin: 3px 4px; background: var(--borda); }
+.bolha-formato .corpo { min-width: 26px; text-align: center; font-size: 12px; color: var(--suave); font-variant-numeric: tabular-nums; }
+[data-tom=escuro] .bolha-formato { background: color-mix(in srgb, var(--papel) 92%, #000); }
+@media (max-width: 640px) { .bolha-formato { flex-wrap: wrap; white-space: normal; justify-content: center; } }

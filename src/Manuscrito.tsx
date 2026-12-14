@@ -108,6 +108,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
   }, [parAberto])
   const refImagem = useRef<HTMLInputElement>(null)
+  // barra flutuante da seleção: some enquanto o mouse arrasta e acompanha a rolagem
+  const [arrasto, setArrasto] = useState(false)
+  const [, setRolagem] = useState(0)
 
   // nota em edição: `pos` é o marcador existente; sem ele, a nota é nova e entra onde está o cursor
   const [nota, setNota] = useState<{ pos?: number; texto: string } | null>(null)
@@ -150,6 +153,12 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   useEffect(() => descarregar, [])
   useEffect(() => { aoCriar?.(editor); return () => aoCriar?.(null) }, [editor])
   useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    const dom = editor.view.dom, desce = () => setArrasto(true), sobe = () => setArrasto(false), rola = () => { if (!editor.isDestroyed && !editor.state.selection.empty) setRolagem(n => n + 1) }
+    dom.addEventListener('mousedown', desce); document.addEventListener('mouseup', sobe); document.addEventListener('scroll', rola, true); window.addEventListener('resize', rola)
+    return () => { dom.removeEventListener('mousedown', desce); document.removeEventListener('mouseup', sobe); document.removeEventListener('scroll', rola, true); window.removeEventListener('resize', rola) }
+  }, [editor])
   // os links são recalculados a cada transação; quando as fichas ou a opção mudam, força uma
   useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
   // a página, a numeração ou a posição do capítulo no livro mudaram: refaz as quebras
@@ -301,7 +310,46 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     } else if (texto) editor.chain().focus().insertContentAt(state.selection.to, { type: 'nota', attrs: { texto } }).run()
     setNota(null)
   }
-  return <>{ferramentas}<EditorContent editor={editor} className="texto" />
+  // ----- barra flutuante: aparece sobre o trecho selecionado, com a formatação mais usada -----
+  let bolha = null
+  if (editavel && editor && !editor.isDestroyed && barra && !arrasto && !pincel && !nota && !indice && editor.isFocused && !editor.state.selection.empty) {
+    const { from, to } = editor.state.selection
+    type Canto = { left: number; right: number; top: number; bottom: number }
+    const canto = (pos: number, lado: 1 | -1): Canto | null => { try { return editor.view.coordsAtPos(pos, lado) } catch { return null } }
+    const a = canto(from, 1), b = canto(to, -1)
+    if (a && b && editor.state.doc.textBetween(from, to, ' ').trim()) {
+      const ts = editor.getAttributes('textStyle'), titulo = editor.isActive('heading')
+      const alinha = editor.getAttributes(titulo ? 'heading' : 'paragraph').alinha ?? (titulo ? 'center' : 'justify')
+      const corpo = ts.fontSize ? parseFloat(ts.fontSize) : pg.tamanho
+      const menor = [...CORPOS].reverse().find(c => c < corpo), maior = CORPOS.find(c => c > corpo)
+      const caixa = editor.view.dom.getBoundingClientRect()
+      const meio = a.top === b.top ? (a.left + b.right) / 2 : (caixa.left + caixa.right) / 2
+      const x = Math.max(200, Math.min(window.innerWidth - 200, meio)), emCima = a.top > 120
+      const layout = (attrs: Record<string, unknown>) => editor.chain().focus().updateAttributes('paragraph', attrs).updateAttributes('heading', attrs).run()
+      const estilo = (v: 'p' | 'h2' | 'h3') => (v === 'p' ? editor.chain().focus().setParagraph().updateAttributes('paragraph', { epigrafe: null, verso: null }).run() : editor.chain().focus().setHeading({ level: v === 'h2' ? 2 : 3 }).run())
+      bolha = createPortal(
+        <div className="bolha-formato" role="toolbar" aria-label="Formatação do trecho selecionado" style={{ left: x, top: emCima ? a.top - 8 : b.bottom + 8, transform: emCima ? 'translate(-50%, -100%)' : 'translate(-50%, 0)' }} onMouseDown={e => e.preventDefault() /* o trecho continua selecionado */}>
+          <button className={editor.isActive('bold') ? 'ativo' : ''} aria-pressed={editor.isActive('bold')} aria-label="Negrito" title="Negrito (Ctrl+B)" onClick={() => editor.chain().focus().toggleBold().run()}><b>N</b></button>
+          <button className={editor.isActive('italic') ? 'ativo' : ''} aria-pressed={editor.isActive('italic')} aria-label="Itálico" title="Itálico (Ctrl+I)" onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
+          <button className={editor.isActive('underline') ? 'ativo' : ''} aria-pressed={editor.isActive('underline')} aria-label="Sublinhado" title="Sublinhado (Ctrl+U)" onClick={() => editor.chain().focus().toggleUnderline().run()}><u>S</u></button>
+          <span className="sep" />
+          <button disabled={menor == null} aria-label="Diminuir a letra" title="Diminuir a letra" onClick={() => editor.chain().focus().setFontSize(menor + 'pt').run()}>A−</button>
+          <span className="corpo" title="Tamanho da letra, em pontos">{String(corpo).replace('.', ',')}</span>
+          <button disabled={maior == null} aria-label="Aumentar a letra" title="Aumentar a letra" onClick={() => editor.chain().focus().setFontSize(maior + 'pt').run()}>A+</button>
+          <span className="sep" />
+          {([['left', 'Esq.', 'Alinhar à esquerda'], ['center', 'Centro', 'Centralizar'], ['right', 'Dir.', 'Alinhar à direita'], ['justify', 'Just.', 'Justificar']] as const).map(([v, r, t]) => (
+            <button key={v} className={alinha === v ? 'ativo' : ''} aria-pressed={alinha === v} aria-label={t} title={t} onClick={() => layout({ alinha: v })}>{r}</button>
+          ))}
+          <span className="sep" />
+          <button className={!titulo ? 'ativo' : ''} aria-pressed={!titulo} title="Texto comum" onClick={() => estilo('p')}>Texto</button>
+          <button className={editor.isActive('heading', { level: 2 }) ? 'ativo' : ''} aria-pressed={editor.isActive('heading', { level: 2 })} title="Título dentro do capítulo" onClick={() => estilo('h2')}>Título</button>
+          <button className={editor.isActive('heading', { level: 3 }) ? 'ativo' : ''} aria-pressed={editor.isActive('heading', { level: 3 })} title="Subtítulo" onClick={() => estilo('h3')}>Subtítulo</button>
+          <span className="sep" />
+          <button title="Tira negrito, itálico, sublinhado, fonte, tamanho e cor do trecho" onClick={() => editor.chain().focus().unsetAllMarks().run()}>Limpar</button>
+        </div>, document.body)
+    }
+  }
+  return <>{ferramentas}{bolha}<EditorContent editor={editor} className="texto" />
     {indice && (
       <Modal titulo={indice.nova ? 'Nova entrada do índice' : 'Entrada do índice'} onClose={() => setIndice(null)}>
         <label>Termo no índice<input autoFocus value={indice.termo} onChange={e => setIndice({ ...indice, termo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') gravarIndice() }} /></label>
