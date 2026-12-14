@@ -352,6 +352,10 @@ export interface Assinatura {
   canceladoFim: number | null
   usoMes: { chave: number; usados: number }
   editaveis: string[] | null
+  /** créditos de imagem ganhos como recompensa: somam à cota e não vencem */
+  bonusImagens?: number
+  /** desconto do pódio na próxima mensalidade (contratação simulada); `ate` é a renovação em que ele vale, para quem já tem plano */
+  desconto?: { pct: number; mes: string; ate?: number }
   /** teste fechado: convite conferido pelo serviço; dá acesso completo enquanto não há pagamento */
   convite?: { codigo: string; nome: string }
   /** conta em que o autor entrou neste navegador; `sessao` é o código que o serviço confere a cada pedido */

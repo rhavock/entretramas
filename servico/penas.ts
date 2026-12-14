@@ -4,7 +4,7 @@
 // do manuscrito, o banco só recebe uma impressão digital de cada parágrafo, para não contar o mesmo conteúdo duas vezes.
 import { Recusa, type Banco } from './portal'
 import { julgar } from './gemini'
-import { ESPECIAIS, paginasDe, PALAVRAS_PAGINA, penasAte } from '../src/penasRegras'
+import { ESPECIAIS, paginasDe, PALAVRAS_PAGINA, penasAte, RECOMPENSAS } from '../src/penasRegras'
 
 const MAX_PEDIDO = 70_000 // caracteres de texto por pedido de validação
 const MAX_CAPS = 80
@@ -68,21 +68,38 @@ async function ranking(db: Banco, dono: string, periodo: Periodo) {
     lista: lista.results.map((l, i) => ({ pos: i + 1, nome: l.nome, paginas: paginasDe(l.palavras), eu: l.dono === dono })),
   }
 }
-/** Terminou algum mês já fechado em primeiro lugar, entre os participantes? */
-async function foiTopo(db: Banco, dono: string) {
-  const l = await db.prepare(`SELECT 1 AS x FROM penas_periodos p JOIN penas_ranking eu ON eu.dono = p.dono WHERE p.dono = ? AND length(p.periodo) = 7 AND p.periodo < ? AND p.palavras >= ${PALAVRAS_PAGINA}
-    AND NOT EXISTS (SELECT 1 FROM penas_periodos q JOIN penas_ranking r ON r.dono = q.dono WHERE q.periodo = p.periodo AND q.dono <> p.dono AND (q.palavras / ${PALAVRAS_PAGINA} > p.palavras / ${PALAVRAS_PAGINA} OR (q.palavras / ${PALAVRAS_PAGINA} = p.palavras / ${PALAVRAS_PAGINA} AND q.atingiuEm < p.atingiuEm))) LIMIT 1`).bind(dono, chavePeriodo('mes')).first()
-  return !!l
+/**
+ * Fecha os meses que já terminaram: grava o pódio de cada um (os três primeiros entre quem participa do ranking) e a
+ * recompensa de cada lugar. Roda uma vez por mês, no primeiro pedido depois da virada; mês sem participante fica só marcado.
+ */
+async function fecharMeses(db: Banco) {
+  const abertos = await db.prepare('SELECT DISTINCT periodo FROM penas_periodos WHERE length(periodo) = 7 AND periodo < ? AND periodo NOT IN (SELECT mes FROM penas_podios) ORDER BY periodo LIMIT 6').bind(chavePeriodo('mes')).all<{ periodo: string }>()
+  for (const { periodo: mes } of abertos.results) {
+    const top = await db.prepare(`SELECT p.dono AS dono, p.palavras AS palavras FROM penas_periodos p JOIN penas_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.palavras >= ${PALAVRAS_PAGINA} ORDER BY p.palavras / ${PALAVRAS_PAGINA} DESC, p.atingiuEm ASC, p.dono LIMIT 3`).bind(mes).all<{ dono: string; palavras: number }>()
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO penas_podios (mes, lugar, dono, paginas) VALUES (?, 0, '', 0)").bind(mes),
+      ...top.results.flatMap((t, i) => {
+        const r = RECOMPENSAS.find(x => x.lugar === i + 1)
+        return [
+          db.prepare('INSERT OR IGNORE INTO penas_podios (mes, lugar, dono, paginas) VALUES (?, ?, ?, ?)').bind(mes, i + 1, t.dono, paginasDe(t.palavras)),
+          ...(r ? [db.prepare('INSERT OR IGNORE INTO penas_recompensas (dono, mes, lugar, desconto, creditos, resgatadaEm) VALUES (?, ?, ?, ?, ?, 0)').bind(t.dono, mes, i + 1, r.desconto, r.creditos)] : []),
+        ]
+      }),
+    ])
+  }
 }
+/** Terminou algum mês já fechado em primeiro lugar, entre os participantes? */
+const foiTopo = async (db: Banco, dono: string) => !!(await db.prepare('SELECT 1 AS x FROM penas_podios WHERE dono = ? AND lugar = 1 LIMIT 1').bind(dono).first())
 
 const emPartes = <T,>(v: T[], n: number) => Array.from({ length: Math.ceil(v.length / n) }, (_, i) => v.slice(i * n, i * n + n))
 
 async function estado(db: Banco, dono: string) {
-  const [r, conquistas, livros, dias] = await Promise.all([
+  const [r, conquistas, livros, dias, recompensas] = await Promise.all([
     db.prepare('SELECT palavras, analises FROM penas_resumo WHERE dono = ?').bind(dono).first<Resumo>(),
     db.prepare('SELECT id, em FROM penas_conquistas WHERE dono = ? ORDER BY em DESC, id').bind(dono).all<{ id: string; em: number }>(),
     db.prepare('SELECT c.livro AS livro, SUM(c.palavras) AS palavras, MAX(l.finalizadoEm) AS finalizadoEm FROM penas_caps c LEFT JOIN penas_livros l ON l.dono = c.dono AND l.livro = c.livro WHERE c.dono = ? GROUP BY c.livro').bind(dono).all<{ livro: string; palavras: number; finalizadoEm: number | null }>(),
     db.prepare('SELECT dia FROM penas_dias WHERE dono = ? ORDER BY dia DESC LIMIT 400').bind(dono).all<{ dia: string }>(),
+    db.prepare('SELECT r.mes AS mes, r.lugar AS lugar, r.desconto AS desconto, r.creditos AS creditos, r.resgatadaEm AS resgatadaEm, p.paginas AS paginas FROM penas_recompensas r LEFT JOIN penas_podios p ON p.mes = r.mes AND p.lugar = r.lugar WHERE r.dono = ? ORDER BY r.mes DESC LIMIT 36').bind(dono).all<{ mes: string; lugar: number; desconto: number; creditos: number; resgatadaEm: number; paginas: number | null }>(),
   ])
   const feitos = new Set(dias.results.map(d => d.dia))
   // sequência de dias: conta a partir de hoje (ou de ontem, se hoje ainda não houve página nova)
@@ -90,7 +107,7 @@ async function estado(db: Banco, dono: string) {
   if (!feitos.has(hoje(t))) t -= 86_400_000
   while (feitos.has(hoje(t))) { seguidos++; t -= 86_400_000 }
   const palavras = r?.palavras ?? 0
-  return { palavras, paginas: paginasDe(palavras), analises: r?.analises ?? 0, seguidos, conquistas: conquistas.results, livros: livros.results.map(l => ({ livro: l.livro, palavras: l.palavras, finalizadoEm: l.finalizadoEm ?? 0 })) }
+  return { palavras, paginas: paginasDe(palavras), analises: r?.analises ?? 0, seguidos, conquistas: conquistas.results, recompensas: recompensas.results, livros: livros.results.map(l => ({ livro: l.livro, palavras: l.palavras, finalizadoEm: l.finalizadoEm ?? 0 })) }
 }
 
 /** Confere quais conquistas a conta já merece e grava as que faltam. Devolve as novas. */
@@ -125,7 +142,14 @@ export async function marcarAnalise(db: Banco, dono: string) {
  * `contar` registra um pedido de IA no limite diário da conta, quando ela tem um.
  */
 export async function penas(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>, chave: string | undefined, contar: () => Promise<void>) {
-  if (rota === 'ver') return conceder(db, eu)
+  if (rota === 'ver') { await fecharMeses(db); return conceder(db, eu) }
+
+  if (rota === 'resgatar') {
+    const mes = String(corpo.mes ?? '')
+    const r = await db.prepare('UPDATE penas_recompensas SET resgatadaEm = ? WHERE dono = ? AND mes = ? AND resgatadaEm = 0 RETURNING mes, lugar, desconto, creditos').bind(Date.now(), eu, mes).first<{ mes: string; lugar: number; desconto: number; creditos: number }>()
+    if (!r) throw new Recusa(409, 'Esta recompensa não existe ou já foi resgatada.')
+    return { ...(await conceder(db, eu)), resgatada: r }
+  }
 
   if (rota === 'ranking' || rota === 'participar' || rota === 'sair') {
     if (rota === 'participar') {
@@ -134,6 +158,7 @@ export async function penas(db: Banco, rota: string, eu: string, corpo: Record<s
       await db.prepare('INSERT INTO penas_ranking (dono, nome, desde) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET nome = excluded.nome').bind(eu, nome, Date.now()).run()
     }
     if (rota === 'sair') await db.prepare('DELETE FROM penas_ranking WHERE dono = ?').bind(eu).run()
+    await fecharMeses(db)
     const periodo = corpo.periodo === 'ano' || corpo.periodo === 'historico' ? corpo.periodo : 'mes'
     return { ranking: await ranking(db, eu, periodo) }
   }
@@ -228,4 +253,4 @@ export async function penas(db: Banco, rota: string, eu: string, corpo: Record<s
 }
 
 /** As instruções que apagam as penas de uma conta (na exclusão da conta). */
-export const apagarPenas = (db: Banco, dono: string) => ['penas_resumo', 'penas_trechos', 'penas_caps', 'penas_livros', 'penas_dias', 'penas_conquistas', 'penas_periodos', 'penas_ranking'].map(t => db.prepare(`DELETE FROM ${t} WHERE dono = ?`).bind(dono))
+export const apagarPenas = (db: Banco, dono: string) => ['penas_resumo', 'penas_trechos', 'penas_caps', 'penas_livros', 'penas_dias', 'penas_conquistas', 'penas_periodos', 'penas_ranking', 'penas_recompensas'].map(t => db.prepare(`DELETE FROM ${t} WHERE dono = ?`).bind(dono))

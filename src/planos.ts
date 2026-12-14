@@ -57,7 +57,12 @@ export function acesso(a: Assinatura, agora = Date.now()): Acesso {
 /** Teste gratuito e Premium têm todos os recursos complementares; o Essencial, a seleção básica. */
 export const completo = (a: Assinatura, agora = Date.now()) => { const ac = acesso(a, agora); return ac.tipo === 'teste' || ac.tipo === 'convidado' || (ac.tipo === 'plano' && ac.plano === 'premium') }
 
+/** A cota do período mais os créditos ganhos como recompensa, que só são gastos quando a cota acaba. */
 export function creditos(a: Assinatura, agora = Date.now()) {
+  const c = cota(a, agora), bonus = acesso(a, agora).tipo === 'expirado' ? 0 : a.bonusImagens ?? 0
+  return { ...c, limite: c.limite + bonus, saldo: c.saldo + bonus, bonus }
+}
+function cota(a: Assinatura, agora = Date.now()) {
   const ac = acesso(a, agora)
   if (ac.tipo === 'teste') return { limite: TESTE_IMAGENS, usados: a.testeImagens, saldo: Math.max(0, TESTE_IMAGENS - a.testeImagens), renova: null as number | null }
   if (ac.tipo === 'convidado') {
@@ -76,6 +81,7 @@ export function creditos(a: Assinatura, agora = Date.now()) {
 
 export function consumirCredito(a: Assinatura, agora = Date.now()): Assinatura {
   const ac = acesso(a, agora)
+  if (ac.tipo !== 'expirado' && cota(a, agora).saldo <= 0 && (a.bonusImagens ?? 0) > 0) return { ...a, bonusImagens: a.bonusImagens! - 1 }
   if (ac.tipo === 'teste') return { ...a, testeImagens: a.testeImagens + 1 }
   if (ac.tipo === 'convidado') { const chave = Math.floor((agora - a.testeInicio) / (30 * DIA)); return { ...a, usoMes: { chave, usados: (a.usoMes.chave === chave ? a.usoMes.usados : 0) + 1 } } }
   if (ac.tipo === 'plano') {

@@ -4,8 +4,10 @@ import type { Livro } from './types'
 import { textoDe } from './analise'
 import { identidade, STRELLA } from './extracao'
 import { useApp } from './store'
+import { acesso } from './planos'
 
-export interface EstadoPenas { palavras: number; paginas: number; analises: number; seguidos: number; conquistas: { id: string; em: number }[]; livros: { livro: string; palavras: number; finalizadoEm: number }[] }
+export interface EstadoPenas { palavras: number; paginas: number; analises: number; seguidos: number; conquistas: { id: string; em: number }[]; livros: { livro: string; palavras: number; finalizadoEm: number }[]; recompensas?: Recompensa[] }
+export interface Recompensa { mes: string; lugar: number; desconto: number; creditos: number; resgatadaEm: number; paginas: number | null }
 interface Resposta { estado: EstadoPenas; novas: string[]; contadas?: number; repetidas?: number; recusadas?: number; recusas?: { cap: string; trecho: string; motivo: string }[] }
 export interface Resultado { contadas: number; repetidas: number; recusadas: number; recusas: { capitulo: string; trecho: string; motivo: string }[] }
 
@@ -35,6 +37,13 @@ export async function pedirRanking(periodo: Ranking['periodo'], acao?: { partici
 
 export async function carregarPenas() {
   try { await pedir('ver') } catch (e) { usePenas.setState({ erro: (e as Error).message }) }
+}
+/** Resgata a recompensa de um mês: os créditos de imagem entram na conta deste aparelho e o desconto fica registrado na assinatura. */
+export async function resgatar(mes: string) {
+  const j = (await pedir('resgatar', { mes })) as Resposta & { resgatada?: { desconto: number; creditos: number } }
+  const r = j.resgatada
+  if (r) useApp.getState().setSub(s => { const ac = acesso(s); return { ...s, bonusImagens: (s.bonusImagens ?? 0) + r.creditos, desconto: { pct: r.desconto, mes, ...(ac.tipo === 'plano' ? { ate: ac.renovacao } : {}) } } })
+  return r
 }
 export const finalizarLivro = (livro: Livro) => pedir('finalizar', { livro: livro.id })
 

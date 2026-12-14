@@ -51,3 +51,12 @@ export function nomeConquista(id: string): { nome: string; detalhe: string; pont
   const e = ESPECIAIS.find(e => e.id === id)
   return { nome: e?.nome ?? id, detalhe: e?.como ?? '', pontos: 0 }
 }
+
+/** Recompensas do pódio mensal: desconto na próxima mensalidade e créditos de imagem. Valores sugeridos, ajustáveis aqui. */
+export const RECOMPENSAS: { lugar: number; desconto: number; creditos: number }[] = [
+  { lugar: 1, desconto: 50, creditos: 5 },
+  { lugar: 2, desconto: 30, creditos: 3 },
+  { lugar: 3, desconto: 15, creditos: 2 },
+]
+/** "2026-11" → "novembro de 2026" */
+export const nomeMes = (mes: string) => { const [a, m] = mes.split('-').map(Number); return new Date(a, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) }

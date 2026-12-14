@@ -33,3 +33,6 @@ CREATE TABLE IF NOT EXISTS penas_conquistas (dono TEXT NOT NULL, id TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS penas_periodos (dono TEXT NOT NULL, periodo TEXT NOT NULL, palavras INTEGER NOT NULL, atingiuEm INTEGER NOT NULL, PRIMARY KEY (dono, periodo));
 CREATE INDEX IF NOT EXISTS penas_periodos_periodo ON penas_periodos (periodo, palavras);
 CREATE TABLE IF NOT EXISTS penas_ranking (dono TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL);
+-- Pódio de cada mês fechado (lugar 0 = mês já conferido) e a recompensa de cada lugar, com a data do resgate
+CREATE TABLE IF NOT EXISTS penas_podios (mes TEXT NOT NULL, lugar INTEGER NOT NULL, dono TEXT NOT NULL, paginas INTEGER NOT NULL, PRIMARY KEY (mes, lugar));
+CREATE TABLE IF NOT EXISTS penas_recompensas (dono TEXT NOT NULL, mes TEXT NOT NULL, lugar INTEGER NOT NULL, desconto INTEGER NOT NULL, creditos INTEGER NOT NULL, resgatadaEm INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dono, mes));

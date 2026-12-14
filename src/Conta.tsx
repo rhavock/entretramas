@@ -4,6 +4,7 @@ import { acesso, brl, COMPARATIVO, creditos, data, DIA, novaAssinatura, PLANOS, 
 import type { Ciclo, PlanoId } from './types'
 import { gravarChave, lerChave } from './imagens'
 import { Modal } from './ui'
+import { nomeMes } from './penasRegras'
 import { MinhaConta } from './MinhaConta'
 
 export default function Conta() {
@@ -23,10 +24,11 @@ export default function Conta() {
   }
   function confirmar() {
     if (!escolha) return
-    setSub(s => ({ ...s, plano: escolha, ciclo, inicio: Date.now(), canceladoFim: null, usoMes: { chave: 0, usados: 0 }, editaveis: excedente ? manter : null }))
+    setSub(s => ({ ...s, plano: escolha, ciclo, inicio: Date.now(), canceladoFim: null, usoMes: { chave: 0, usados: 0 }, editaveis: excedente ? manter : null, desconto: undefined }))
     setEscolha(null)
   }
   const atual = ac.tipo === 'plano' ? ac.plano : null
+  const descontoVale = !!sub.desconto && (!sub.desconto.ate || Date.now() < sub.desconto.ate)
 
   return (
     <section className="pagina">
@@ -36,6 +38,8 @@ export default function Conta() {
       <MinhaConta />
       <div className="bloco assinatura">
         <h3>Sua assinatura</h3>
+        {descontoVale && <p className="desconto-podio"><strong>Desconto do pódio: {sub.desconto!.pct}% na próxima mensalidade</strong> ({nomeMes(sub.desconto!.mes)}). {sub.desconto!.ate ? `Vale na renovação de ${data(sub.desconto!.ate)}.` : 'Vale na contratação de um plano mensal.'} A contratação é simulada: nenhuma cobrança é feita.</p>}
+        {(cr.bonus ?? 0) > 0 && <p>Você tem <strong>{cr.bonus} {cr.bonus === 1 ? 'crédito de imagem' : 'créditos de imagem'} de recompensa</strong>, além da cota do período. Eles não vencem e só são gastos quando a cota acaba.</p>}
         {ac.tipo === 'convidado' && <><p><strong>Convidado do teste fechado{ac.nome && ` (${ac.nome})`}.</strong> Acesso completo, com os recursos do Premium, sem cobrança e sem prazo enquanto o teste durar. Os planos abaixo ainda não podem ser contratados: o pagamento entra depois do teste.</p>{!sub.conta && <button className="link" onClick={() => setSub(s => { const { convite: _, ...resto } = s; return resto })}>Sair deste convite neste navegador</button>}</>}
         {ac.tipo === 'teste' && <p><strong>Teste gratuito</strong> com recursos Premium até {data(ac.fim)} ({ac.dias} {ac.dias === 1 ? 'dia restante' : 'dias restantes'}). Sem cartão e sem cobrança automática.</p>}
         {ac.tipo === 'plano' && <p><strong>Plano {PLANOS[ac.plano].nome}</strong> ({ac.ciclo}), {brl(PLANOS[ac.plano][ac.ciclo])}. Vigente desde {data(sub.inicio)}. {ac.cancelado ? `Cancelado: acesso até ${data(ac.renovacao)}.` : `Próxima renovação em ${data(ac.renovacao)}.`}</p>}
@@ -115,6 +119,8 @@ export default function Conta() {
       {escolha && (
         <Modal titulo={`Confirmar plano ${PLANOS[escolha].nome}`} onClose={() => setEscolha(null)}>
           <p>Valor: <strong>{brl(PLANOS[escolha][ciclo])}</strong> por {ciclo === 'mensal' ? 'mês' : 'ano'}, com renovação {ciclo === 'mensal' ? 'mensal' : 'anual'} até você cancelar.</p>
+          {descontoVale && ciclo === 'mensal' && <p className="desconto-podio">Com o desconto do pódio ({sub.desconto!.pct}%), a primeira mensalidade sai por <strong>{brl(PLANOS[escolha].mensal * (1 - sub.desconto!.pct / 100))}</strong>.</p>}
+          {descontoVale && ciclo === 'anual' && <p className="dica">O desconto do pódio vale para a mensalidade do plano mensal; no anual ele não se aplica.</p>}
           <ul>
             <li>{escolha === 'essencial' ? 'Até 4 livros editáveis.' : 'Livros ilimitados.'}</li>
             <li>{PLANOS[escolha].imagens} créditos de imagem a cada 30 dias{ciclo === 'anual' ? ', também no plano anual' : ''}. A contagem de créditos recomeça agora.</li>
