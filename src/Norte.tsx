@@ -71,7 +71,7 @@ export default function Norte({ livro, editavel }: { livro: Livro; editavel: boo
         <div className="diario" role="img" aria-label="Palavras escritas em cada um dos últimos 30 dias">
           {ultimos.map(d => { const v = escritas(d); return <span key={d} className={'dia' + (d === hoje ? ' hoje' : '')} title={`${new Date(meioDia(d)).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}: ${v > 0 ? '+' : ''}${n(v)} palavras`}><i className={v < 0 ? 'menos' : ''} style={{ height: Math.max(v ? 3 : 0, (Math.abs(v) / maior) * 100) + '%' }} /></span> })}
         </div>
-        <p className="dica">Últimos 30 dias, hoje à direita. {sequencia > 1 ? `Você está escrevendo há ${sequencia} dias seguidos. ` : ''}{Object.keys(diario).length ? 'Barras claras são dias em que o texto encolheu (cortes também são trabalho).' : 'O diário começa a ser anotado a partir da primeira edição que você fizer neste livro.'}</p>
+        <p className="dica">Últimos 30 dias, hoje à direita. {sequencia > 1 ? `Você está escrevendo neste livro há ${sequencia} dias seguidos. ` : ''}{Object.keys(diario).length ? 'Barras claras são dias em que o texto encolheu (cortes também são trabalho).' : 'O diário começa a ser anotado a partir da primeira edição que você fizer neste livro.'}</p>
       </section>
     </div>
   )

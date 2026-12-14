@@ -967,3 +967,8 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .cartao .ligas p > span:first-child { color: var(--suave); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
 .cartao .ligas .liga { display: inline-flex; align-items: baseline; gap: 2px; } .cartao .ligas .liga > button:last-child { border: 0; background: none; padding: 0 3px; color: var(--suave); }
 .cartao .ligas select { font-size: 12px; }
+
+/* ---------- Manuscrito: inserir imagem da galeria ---------- */
+.galeria-texto { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.galeria-texto button { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--borda); border-radius: 10px; background: none; font-size: 12px; color: var(--texto); text-align: center; }
+.galeria-texto button:hover { border-color: var(--ouro); } .galeria-texto img, .galeria-texto .img-vazia { width: 100%; aspect-ratio: 4/5; object-fit: cover; object-position: top; border-radius: 6px; display: block; }

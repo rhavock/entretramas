@@ -123,7 +123,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
       <div className="bloco placar">
         <div className="louros"><Louros /><small>PenScore</small><strong>{num(penScore(paginas))}</strong></div>
         <div><small>Páginas validadas</small><strong>{num(paginas)}</strong></div>
-        <div><small>Dias seguidos</small><strong>{estado?.seguidos ?? 0}</strong></div>
+        <div title="Dias seguidos em que pelo menos uma página nova foi validada nas penas. A sequência de dias escrevendo, que conta qualquer palavra, aparece em Ritmo de escrita."><small>Dias seguidos com página validada</small><strong>{estado?.seguidos ?? 0}</strong></div>
         <div className="rumo">
           <b>Próxima pena: <span style={{ color: prox.pena.cor }}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
           <div className="rumo-linha"><div className="trilho" role="progressbar" aria-label={`Rumo à próxima ${prox.pena.nome}`} aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%` }} /></div><em>{Math.floor((prox.feitas / prox.pena.paginas) * 100)}%</em></div>
@@ -171,7 +171,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
                 </button>
                 {aberta === e.id && <div className="detalhe-especial">
                   <p><b>Como conquistar:</b> {e.como}</p>
-                  {e.pr && !e.em && <p><b>Seu progresso:</b> {num(e.pr.feito)} de {num(e.pr.de)} {e.id === 'incansavel' ? 'dias seguidos' : e.id === 'alem' ? 'manuscritos finalizados' : 'páginas validadas'}.</p>}
+                  {e.pr && !e.em && <p><b>Seu progresso:</b> {num(e.pr.feito)} de {num(e.pr.de)} {e.id === 'incansavel' ? 'dias seguidos com página validada' : e.id === 'alem' ? 'manuscritos finalizados' : 'páginas validadas'}.</p>}
                   <p>{e.em ? `Desbloqueada em ${data(e.em)}. Ela continua sua, aconteça o que acontecer depois.` : 'Ainda não desbloqueada.'}</p>
                 </div>}
               </li>))}

@@ -7,7 +7,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
-import { palavras, palavrasLivro, uid, useApp } from './store'
+import { carregarImagem, palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
@@ -16,7 +16,7 @@ import { Paginacao, repaginar, type Contexto } from './paginar'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
-import { avisar, confirmar, Modal, Retrato } from './ui'
+import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
 
@@ -108,6 +108,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
   }, [parAberto])
   const refImagem = useRef<HTMLInputElement>(null)
+  /** imagens da galeria do livro, para inserir no texto */
+  const [galeria, setGaleria] = useState<{ id: string; nome: string }[] | null>(null)
   // barra flutuante da seleção: some enquanto o mouse arrasta e acompanha a rolagem
   const [arrasto, setArrasto] = useState(false)
   const [, setRolagem] = useState(0)
@@ -277,6 +279,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
+        <button onClick={() => { const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id)); setGaleria((l?.imagens ?? []).map(i => ({ id: i.id, nome: [l!.fichas.find(f => f.id === i.fichaId)?.nome, i.fase].filter(Boolean).join(' · ') || 'Imagem' }))) }} title="Inserir no texto uma imagem da galeria do livro (retratos, lugares e objetos do Universo)">Da galeria</button>
         <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
         <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>
         <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
@@ -349,7 +352,17 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         </div>, document.body)
     }
   }
-  return <>{ferramentas}{bolha}<EditorContent editor={editor} className="texto" />
+  const daGaleria = galeria && editor ? (
+    <Modal titulo="Inserir imagem da galeria" onClose={() => setGaleria(null)} largo>
+      {!galeria.length ? <p className="dica">A galeria deste livro ainda não tem imagens. Elas são criadas ou importadas nas fichas, na aba Universo.</p> : (
+        <div className="galeria-texto">
+          {galeria.map(g => <button key={g.id} title={`Inserir “${g.nome}” na posição do cursor`} onClick={async () => { const src = await carregarImagem(g.id).catch(() => undefined); if (!src) { void avisar('Não foi possível abrir esta imagem.'); return } editor.chain().focus().setImage({ src, alt: g.nome }).run(); setGaleria(null) }}><MiniGaleria id={g.id} /><span>{g.nome}</span></button>)}
+        </div>
+      )}
+      <p className="dica">A imagem entra no texto como uma cópia: mudar ou excluir a da galeria depois não altera o manuscrito.</p>
+    </Modal>
+  ) : null
+  return <>{ferramentas}{bolha}{daGaleria}<EditorContent editor={editor} className="texto" />
     {indice && (
       <Modal titulo={indice.nova ? 'Nova entrada do índice' : 'Entrada do índice'} onClose={() => setIndice(null)}>
         <label>Termo no índice<input autoFocus value={indice.termo} onChange={e => setIndice({ ...indice, termo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') gravarIndice() }} /></label>
@@ -918,6 +931,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
 
 const CORES_TEXTO: [string, string][] = [['Vermelho', '#b23a2e'], ['Vinho', '#7a2e3b'], ['Laranja', '#c2661c'], ['Ouro', '#a8873f'], ['Verde', '#2f6b4f'], ['Azul', '#2f5f9e'], ['Marinho', '#16294a'], ['Roxo', '#6b4fa0'], ['Cinza', '#6b645a']]
 /** Cor do texto selecionado: cores prontas, uma cor à escolha e a volta à cor padrão. */
+function MiniGaleria({ id }: { id: string }) { const src = useImagem(id); return src ? <img src={src} alt="" /> : <span className="img-vazia" /> }
+
 function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string | null): void }) {
   const [aberto, setAberto] = useState(false)
   const caixa = useRef<HTMLSpanElement>(null)

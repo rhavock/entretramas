@@ -67,7 +67,20 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
             <h2>Galeria do livro</h2>
             {!livro.imagens.length && <p className="dica">Ainda não há imagens. Abra a ficha de um personagem para gerar ou importar referências.</p>}
             <div className="grade">
-              {livro.imagens.map(i => { const f = livro.fichas.find(x => x.id === i.fichaId); return <figure key={i.id} className="cartao-img"><Miniatura id={i.id} /><figcaption>{f?.nome ?? '—'}{i.fase && <small>{i.fase}</small>}</figcaption></figure> })}
+              {livro.imagens.map(i => { const f = livro.fichas.find(x => x.id === i.fichaId); return (
+                <figure key={i.id} className={'cartao-img' + (f?.retratoId === i.id ? ' oficial' : '')}>
+                  <Miniatura id={i.id} />
+                  <figcaption>
+                    {f ? <button className="link" title="Abrir a ficha" onClick={() => { setGaleria(false); setSel(f.id) }}>{f.nome}</button> : '—'}
+                    {editavel ? <input value={i.fase ?? ''} placeholder="Legenda (ex.: epílogo, envelhecido)" aria-label="Legenda da imagem" onChange={e => editarLivro(livro.id, l => { l.imagens.find(x => x.id === i.id)!.fase = e.target.value || undefined })} /> : i.fase && <small>{i.fase}</small>}
+                    {editavel && <select value={i.capituloId ?? ''} aria-label="Capítulo" onChange={e => editarLivro(livro.id, l => { l.imagens.find(x => x.id === i.id)!.capituloId = e.target.value || undefined })}><option value="">Sem capítulo</option>{livro.capitulos.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}</select>}
+                    <span className="botoes">
+                      {editavel && f && f.retratoId !== i.id && <button onClick={() => editarLivro(livro.id, l => { l.fichas.find(x => x.id === f.id)!.retratoId = i.id })}>Tornar oficial</button>}
+                      {editavel && <button className="perigo" onClick={async () => { if (!(await confirmar('Excluir esta imagem da galeria?'))) return; editarLivro(livro.id, l => { l.imagens = l.imagens.filter(x => x.id !== i.id); l.imagens.forEach(x => { if (x.refId === i.id) delete x.refId }); l.fichas.forEach(x => { if (x.retratoId === i.id) delete x.retratoId }) }); apagarImagem(i.id) }}>Excluir</button>}
+                    </span>
+                  </figcaption>
+                </figure>
+              ) })}
             </div>
           </>
         ) : ficha ? <FichaView key={ficha.id} livro={livro} ficha={ficha} editavel={editavel} aoExcluir={() => setSel(null)} /> : (
