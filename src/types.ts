@@ -354,7 +354,7 @@ export interface Livro {
   capaOficial?: { impressa?: string; digital?: string }
   /** diagramações guardadas e as escolhas da tela Diagramar */
   diagramas?: VersaoDiagrama[]
-  diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado' }
+  diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado'; /** o livro impresso vai para a Amazon KDP: a conferência usa as regras dela */ kdp?: boolean }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]

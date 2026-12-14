@@ -79,6 +79,28 @@ function tamanhoImagem(src: string): Promise<{ w: number; h: number } | null> {
 }
 
 /** O que precisa de atenção antes de exportar. Erros impedem um bom resultado; avisos pedem só uma olhada. */
+/** Tamanhos de livro de capa comum que a Amazon KDP oferece, em mm (largura × altura). */
+export const TAMANHOS_KDP: [number, number][] = [[127, 203.2], [128.5, 198.4], [133.4, 203.2], [139.7, 215.9], [152.4, 228.6], [156, 233.9], [169.9, 244.1], [177.8, 254], [189, 246.1], [190.5, 235], [203.2, 254], [209.6, 279.4], [210, 297], [215.9, 279.4]]
+/** Margem mínima do lado da lombada no KDP, em mm, conforme o número de páginas. */
+export const lombadaKdp = (paginas: number) => (paginas <= 150 ? 9.6 : paginas <= 300 ? 12.7 : paginas <= 500 ? 15.9 : paginas <= 700 ? 19.1 : 22.3)
+
+/** Regras do miolo de capa comum da Amazon KDP (sem sangria): tamanho, número de páginas e margens. */
+function conferirKdp(pg: Pagina, medida: Medida | null, erro: (t: string) => void, aviso: (t: string) => void, info: (t: string) => void) {
+  const pol = (mm: number) => String(Math.round(mm / 25.4 * 100) / 100).replace('.', ',')
+  if (pg.largura < 101.6 || pg.largura > 215.9 || pg.altura < 152.4 || pg.altura > 296.9) erro(`KDP: a página de ${cm(pg.largura)} × ${cm(pg.altura)} está fora do que a Amazon imprime (largura de 10,16 a 21,59 cm; altura de 15,24 a 29,69 cm).`)
+  else if (!TAMANHOS_KDP.some(([l, a]) => Math.abs(l - pg.largura) <= 0.6 && Math.abs(a - pg.altura) <= 0.6)) aviso(`KDP: ${cm(pg.largura)} × ${cm(pg.altura)} não é um dos tamanhos padrão da Amazon. Ela aceita como tamanho personalizado, mas a distribuição expandida exige tamanho padrão (por exemplo 14 × 21,6 cm ou 15,2 × 22,9 cm).`)
+  const fora = Math.min(pg.sup, pg.inf, pg.espelhadas ? pg.dir : Math.min(pg.esq, pg.dir))
+  if (fora < 6.4) erro(`KDP: as margens de cima, de baixo e de fora precisam de pelo menos 0,64 cm (0,25 pol); a menor está com ${cm(fora)}.`)
+  if (medida) {
+    if (medida.total < 24) erro(`KDP: o miolo tem ${medida.total} páginas, e a Amazon só imprime livros de capa comum com 24 ou mais.`)
+    if (medida.total > 828) erro(`KDP: o miolo tem ${medida.total} páginas, acima do máximo de 828 da Amazon.`)
+    const interna = pg.espelhadas ? pg.esq : Math.min(pg.esq, pg.dir), minima = lombadaKdp(medida.total)
+    if (interna < minima) erro(`KDP: com ${medida.total} páginas, a margem do lado da lombada precisa de pelo menos ${cm(minima)} (${pol(minima)} pol); está com ${cm(interna)}.`)
+    if (!pg.espelhadas && pg.esq !== pg.dir) aviso('KDP: a Amazon mede a margem da lombada em toda página. Sem “Margens espelhadas”, as páginas pares ficam com a margem menor do lado da lombada.')
+  }
+  info('KDP: envie o PDF comum do miolo, sem marcas de corte. Use a opção PDF/X-4 só se a Amazon pedir, e a capa em arquivo separado, pela aba Capa (PDF para KDP).')
+}
+
 export async function conferir(livro: Livro, medida: Medida | null, destino: DestinoMiolo): Promise<Achado[]> {
   const pg = paginaDe(livro), a: Achado[] = []
   const erro = (texto: string) => a.push({ nivel: 'erro', texto }), aviso = (texto: string) => a.push({ nivel: 'aviso', texto }), info = (texto: string) => a.push({ nivel: 'info', texto })
@@ -104,6 +126,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
   })
 
   // ----- livro impresso -----
+  if (impresso && livro.diagrama?.kdp) conferirKdp(pg, medida, erro, aviso, info)
   if (impresso) {
     const menor = Math.min(pg.sup, pg.inf, pg.esq, pg.dir)
     if (menor < 10) erro(`Há margem de ${cm(menor)}: o texto fica fora da área segura. Gráficas pedem pelo menos 1 cm (o KDP, 0,64 cm nas externas).`)
@@ -113,7 +136,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
       const minima = medida.total > 600 ? 22 : medida.total > 400 ? 19 : medida.total > 150 ? 16 : 12.7
       if (interna < minima) aviso(`Com ${medida.total} páginas, a margem do lado da lombada deveria ter pelo menos ${cm(minima)} (está com ${cm(interna)}): a encadernação esconde parte dela.`)
       if (!pg.espelhadas && pg.esq !== pg.dir) aviso('As margens esquerda e direita são diferentes, mas não estão espelhadas: nas páginas pares, a margem maior fica do lado de fora. Ligue “Margens espelhadas”.')
-      if (medida.total < 24) aviso(`O miolo tem ${medida.total} páginas; o KDP só imprime livros com 24 ou mais.`)
+      if (medida.total < 24 && !livro.diagrama?.kdp) aviso(`O miolo tem ${medida.total} páginas; o KDP só imprime livros com 24 ou mais.`)
       const primeiro = livro.capitulos.findIndex(c => !c.avulsa)
       const antes = primeiro > 0 ? medida.caps[primeiro].pagina - 1 : 0
       if (pg.num.ativa && primeiro > 0 && pg.num.ocultas !== antes) aviso(`O texto começa na página ${antes + 1} do arquivo, mas ${pg.num.ocultas} ${pg.num.ocultas === 1 ? 'página inicial está' : 'páginas iniciais estão'} marcada${pg.num.ocultas === 1 ? '' : 's'} ${pg.num.romanos ? 'para romanos' : 'como sem número'}. Para a numeração começar junto com o texto, use ${antes}.`)

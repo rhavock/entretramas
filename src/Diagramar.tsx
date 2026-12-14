@@ -49,7 +49,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 250)
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chave, pg.capNova, tudo])
-  useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino])
+  useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino, livro.diagrama?.kdp])
   useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital'); setComCapa(modelo !== 'edital') }, [modelo])
 
   const total = medida?.total ?? 1
@@ -209,6 +209,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
           <h4>5. Conferir e exportar</h4>
           <div className="diag-linha">
             <button onClick={rodarConferencia} disabled={!!ocupado || !medida}>Conferir o miolo</button>
+            {destino !== 'digital' && <label className="check" title="A conferência passa a aplicar as regras da Amazon KDP para livros de capa comum: tamanho, número de páginas e margens"><input type="checkbox" checked={!!livro.diagrama?.kdp} onChange={e => editarLivro(livro.id, l => { l.diagrama = { destino, modo: l.diagrama?.modo ?? 'auto', ...l.diagrama, kdp: e.target.checked || undefined } })} /> Vou imprimir pela Amazon KDP</label>}
             {achados && <span className={erros ? 'diag-selo erro' : 'diag-selo ok'}>{erros ? `${erros} ${erros === 1 ? 'problema' : 'problemas'} a resolver` : achados.some(a => a.nivel === 'aviso') ? 'Sem erros; há avisos' : 'Tudo em ordem'}</span>}
           </div>
           {achados && (
