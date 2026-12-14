@@ -500,12 +500,12 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .capitulos, .lateral { border: 1px solid var(--vidro-borda); border-radius: var(--raio); background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
 .capitulos li { border-left: 0; border-radius: var(--raio-p); } .capitulos li.ativo { background: color-mix(in srgb, var(--vinho) 11%, rgba(255,255,255,.5)); box-shadow: inset 3px 0 0 var(--vinho); }
 .capitulos li:hover:not(.ativo) { background: rgba(255,255,255,.45); } .capitulos .nome:hover:not(:disabled) { background: none; border: 0; }
-.mesa { border-radius: var(--raio); border: 1px solid var(--vidro-borda); box-shadow: 0 0 0 1px rgba(28,42,34,.05), 0 12px 30px -18px rgba(28,42,34,.4); }
+.mesa { background: color-mix(in srgb, var(--mesa) calc((1 - var(--transp, .44)) * 100%), transparent); backdrop-filter: var(--desfoque); border-radius: var(--raio); border: 1px solid var(--vidro-borda); box-shadow: 0 0 0 1px rgba(28,42,34,.05), 0 12px 30px -18px rgba(28,42,34,.4); }
 .barra-topo { background: color-mix(in srgb, var(--mesa) 82%, transparent); backdrop-filter: var(--desfoque); border-bottom-color: rgba(255,255,255,.6); box-shadow: 0 8px 14px -12px rgba(28,42,34,.4); }
 .status button { border-radius: 999px; background: rgba(255,255,255,.4); } .status button.primario { background: var(--vinho); } .status button.ativo { background: var(--vinho); }
 .status .paginas input, .barra-formato select, .barra-formato input { border-radius: 6px; }
 .barra-formato button { border-radius: 6px; } .barra-formato button.ativo { color: #fbf7ea; }
-.foco .mesa { border-color: #3a2f28; box-shadow: none; } .foco.oficina .manuscrito { padding: 0; } .foco .mesa { border-radius: 0; border: 0; }
+.foco .mesa { border-color: #3a2f28; box-shadow: none; backdrop-filter: none; } .foco.oficina .manuscrito { padding: 0; } .foco .mesa { border-radius: 0; border: 0; }
 .foco .barra-topo { background: #1d1714; backdrop-filter: none; box-shadow: none; }
 .folha, .pagina-branca { border-radius: 2px; }
 
