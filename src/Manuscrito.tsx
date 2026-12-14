@@ -828,12 +828,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
           <h4>Fichas para consulta</h4>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
-          {livro.fichas.map(f => (
-            <div key={f.id} className="ficha-mini">
-              <button onClick={() => setAberta(aberta === f.id ? null : f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={34} /><span>{f.nome}<small>{f.tipo}</small></span></button>
-              {aberta === f.id && <Resumo f={f} />}
-            </div>
-          ))}
+          <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} />
         </aside>
       )}
       {!foco && painel === 'revisao' && (
@@ -898,6 +893,35 @@ function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string
         </span>
       )}
     </span>
+  )
+}
+
+const GRUPOS_FICHA: [Ficha['tipo'], string][] = [['personagem', 'Personagens'], ['lugar', 'Lugares'], ['objeto', 'Objetos']]
+/** A lista de fichas do painel lateral: busca, grupos por tipo e a ficha aberta destacada com borda. */
+function FichasConsulta({ fichas, aberta, setAberta }: { fichas: Ficha[]; aberta: string | null; setAberta(id: string | null): void }) {
+  const [busca, setBusca] = useState('')
+  const sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const achadas = fichas.filter(f => !busca.trim() || sem(f.nome).includes(sem(busca.trim())))
+  return (
+    <>
+      {fichas.length > 6 && <input className="busca-fichas" type="search" value={busca} placeholder="Buscar ficha pelo nome" aria-label="Buscar ficha pelo nome" onChange={e => setBusca(e.target.value)} />}
+      {fichas.length > 0 && !achadas.length && <p className="dica">Nenhuma ficha com esse nome.</p>}
+      {GRUPOS_FICHA.map(([tipo, rotulo]) => {
+        const lista = achadas.filter(f => f.tipo === tipo)
+        if (!lista.length) return null
+        return (
+          <section key={tipo} className="grupo-fichas">
+            <h5>{rotulo}<small>{lista.length}</small></h5>
+            {lista.map(f => (
+              <div key={f.id} className={'ficha-mini' + (aberta === f.id ? ' aberta' : '')}>
+                <button aria-expanded={aberta === f.id} onClick={() => setAberta(aberta === f.id ? null : f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={34} /><span className="nome">{f.nome}</span><i aria-hidden="true">›</i></button>
+                {aberta === f.id && <Resumo f={f} />}
+              </div>
+            ))}
+          </section>
+        )
+      })}
+    </>
   )
 }
 

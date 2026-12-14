@@ -920,3 +920,16 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .roteiro-ficha { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 6px 30px; } .roteiro-ficha .larga { grid-column: 1 / -1; }
 .roteiro-ficha label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--suave); } .roteiro-ficha textarea, .roteiro-ficha input, .roteiro-ficha select { width: 100%; }
 @media (max-width: 640px) { .roteiro-ficha { grid-template-columns: 1fr; margin-left: 0; } .roteiro .roteiro-resumo { margin-left: 0; } }
+
+/* ---------- Fichas para consulta (painel lateral do Manuscrito) ---------- */
+.busca-fichas { width: 100%; margin: 4px 0 6px; }
+.grupo-fichas { margin-top: 10px; } .grupo-fichas h5 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
+.grupo-fichas h5 small { font-weight: 400; letter-spacing: 0; opacity: .8; }
+.ficha-mini { border: 1px solid transparent; border-radius: 10px; margin: 2px -6px; transition: border-color .15s, background .15s; }
+.ficha-mini > button { padding: 5px 8px; border-radius: 9px; min-width: 0; } .ficha-mini > button > .nome { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ficha-mini > button > i { font-style: normal; color: var(--suave); transition: transform .15s; } .ficha-mini.aberta > button > i { transform: rotate(90deg); }
+.ficha-mini:not(.aberta) > button:hover { background: color-mix(in srgb, var(--ouro) 10%, transparent); }
+.ficha-mini.aberta { border-color: color-mix(in srgb, var(--ouro) 60%, transparent); background: color-mix(in srgb, var(--ouro) 7%, transparent); margin-top: 6px; margin-bottom: 8px; }
+.ficha-mini.aberta > button { font-weight: 600; }
+.ficha-mini .resumo { margin: 0 10px 10px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ouro) 28%, transparent); font-size: 13px; line-height: 1.45; }
+.ficha-mini .resumo p { margin: 0 0 6px; } .ficha-mini .resumo p:last-child { margin-bottom: 0; } .ficha-mini .resumo em { color: var(--suave); }
