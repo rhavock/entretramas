@@ -6,7 +6,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
-import Comunidade, { FotoDePerfil, useAvisosDaComunidade, useMeuPerfil } from './Comunidade'
+import Comunidade, { FotoDePerfil, SinoDeAvisos, useMeuPerfil } from './Comunidade'
 import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
@@ -43,7 +43,6 @@ export default function App() {
   useEffect(() => { iniciar() }, [iniciar])
   useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
   // a sincronização é da conta: retoma quando a estante aberta é a dela
-  const avisosCom = useAvisosDaComunidade()
   const meuPerfil = useMeuPerfil()
   const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
@@ -63,11 +62,12 @@ export default function App() {
         <nav>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
-          <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade{avisosCom > 0 && <span className="nav-conta" aria-label={`${avisosCom} ${avisosCom === 1 ? 'aviso novo' : 'avisos novos'}`}>{avisosCom}</span>}</button>
+          <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
         <Ambiente />
+        <SinoDeAvisos irComunidade={() => setTela({ nome: 'comunidade' })} />
         <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">
           {sub.conta && <FotoDePerfil nome={meuPerfil?.pseudonimo || sub.conta.nome} foto={meuPerfil?.foto} />}
           {sub.conta?.nome || 'Minha conta'} · {cr.saldo} {cr.saldo === 1 ? 'crédito' : 'créditos'} de imagem

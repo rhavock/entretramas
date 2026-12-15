@@ -9,7 +9,7 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
-  { id: 'comunidade-avisos', em: '2026-12-15', titulo: 'Avisos e marcações', texto: 'Aqui você vê quem curtiu, comentou ou marcou você. Para marcar alguém, digite @ e escolha a pessoa na lista.', alvo: '[data-novo="avisos"]' },
+  { id: 'comunidade-avisos', em: '2026-12-15', titulo: 'Avisos e marcações', texto: 'O sininho mostra quem curtiu, comentou ou marcou você na Comunidade. Para marcar alguém, digite @ e escolha a pessoa na lista.', alvo: '[data-novo="avisos"]' },
   { id: 'comunidade', em: '2026-12-15', titulo: 'Comunidade', texto: 'Um mural para trocar ideias com outros escritores: publique, curta, comente e busque por assunto, autor ou hashtag.', alvo: '[data-novo="comunidade"]' },
   { id: 'capitulos-organizar', em: '2026-12-15', titulo: 'Organize os capítulos', texto: 'Arraste um capítulo para mudar a ordem ou use o botão ··· para inserir acima ou abaixo, renomear, duplicar e excluir. As setas ↶ ↷ desfazem e refazem a organização.', alvo: '.capitulos h4' },
   { id: 'capitulos-dividir', em: '2026-12-15', titulo: 'Novo capítulo a partir do texto', texto: 'Divida o capítulo onde está o cursor ou transforme a página atual em um capítulo novo, sem perder a formatação.', alvo: '[data-novo="dividir"]' },

@@ -1018,7 +1018,7 @@ label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; acc
 .com-compor textarea, .com-edicao textarea, .com-linha textarea { width: 100%; resize: vertical; }
 .com-linha { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; } .com-linha textarea { flex: 1 1 220px; width: auto; } .com-linha .cresce { flex: 1 1 200px; }
 .com-previa { display: flex; gap: 12px; align-items: flex-end; } .com-previa img { max-height: 160px; max-width: 60%; border-radius: 8px; border: 1px solid var(--borda); }
-.com-lista { display: grid; gap: 14px; transition: opacity .15s; } .com-lista.carregando { opacity: .6; }
+.com-lista { display: grid; gap: 14px; transition: opacity .15s; } .com-lista.com-esperando { opacity: .6; }
 .com-post > header { display: flex; gap: 10px; align-items: center; }
 .com-quem { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .com-balao .com-quem { flex-direction: row; gap: 8px; align-items: baseline; flex-wrap: wrap; }
@@ -1089,3 +1089,7 @@ button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce)
 /* foto de perfil no selo do topo e bloco de perfil em Minha conta */
 @media (min-width: 721px) { .topo .selo { display: inline-flex; align-items: center; gap: 8px; } } .topo .selo .com-avatar { width: 24px; height: 24px; font-size: 10px; margin: -2px 0 -2px -6px; }
 .perfil-conta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .perfil-conta > div { flex: 1 1 220px; min-width: 0; } .perfil-conta h3 { margin: 0 0 2px; } .perfil-conta .dica { margin: 0; } .perfil-conta .com-avatar { width: 64px; height: 64px; font-size: 22px; }
+/* sininho de avisos no topo */
+.topo button.sino { position: relative; flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ouro) 45%, transparent); background: none; color: inherit; }
+.topo button.sino:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 16%, transparent); } .topo button.sino.novo { border-color: var(--ouro); color: var(--com-realce); }
+.topo button.sino .nav-conta { position: absolute; top: -6px; right: -8px; margin: 0; }

@@ -376,7 +376,26 @@ export function EditarPerfil({ inicial, onClose, aoSalvar }: { inicial?: MeuPerf
 /** A foto (ou as iniciais) de alguém, para usar fora da Comunidade. */
 export function FotoDePerfil({ nome, foto }: { nome: string; foto?: string }) { return <Avatar nome={nome} foto={foto} /> }
 
-const EVENTO_AVISOS = 'entretramas:avisos'
+const EVENTO_AVISOS = 'entretramas:avisos', EVENTO_IR = 'entretramas:ir-ao-aviso'
+/** o aviso em que a pessoa clicou no sininho, à espera de a Comunidade abrir */
+let avisoEscolhido: Aviso | null = null
+
+/** O sininho do topo do site: mostra quantos avisos novos há e abre a lista; escolher um aviso leva à publicação, na Comunidade. */
+export function SinoDeAvisos({ irComunidade }: { irComunidade(): void }) {
+  const n = useAvisosDaComunidade()
+  const sessao = useApp(s => s.sub.conta?.sessao)
+  const [aberto, setAberto] = useState(false)
+  if (!STRELLA || !EXIGE_CONVITE || !sessao) return null
+  return (
+    <>
+      <button data-novo="avisos" className={'sino' + (n ? ' novo' : '')} onClick={() => setAberto(true)} title="Avisos: curtidas, comentários e marcações" aria-label={n ? `Avisos: ${n} ${n === 1 ? 'novo' : 'novos'}` : 'Avisos'}>
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z" /><path d="M10 19a2 2 0 0 0 4 0" /></svg>
+        {n > 0 && <span className="nav-conta">{n > 99 ? '99+' : n}</span>}
+      </button>
+      {aberto && <PainelAvisos onClose={() => setAberto(false)} ir={a => { setAberto(false); avisoEscolhido = a; irComunidade(); dispatchEvent(new Event(EVENTO_IR)) }} />}
+    </>
+  )
+}
 /** Quantos avisos da Comunidade ainda não foram vistos: usado no menu principal. Confere ao abrir, de tempos em tempos e ao voltar para a aba. */
 export function useAvisosDaComunidade() {
   const sessao = useApp(s => s.sub.conta?.sessao)
@@ -448,7 +467,6 @@ export default function Comunidade() {
   const [carregando, setCarregando] = useState(false)
   const [texto, setTexto] = useState('')
   const [marc, setMarc] = useState<Marcado[]>([])
-  const [vendoAvisos, setVendoAvisos] = useState(false)
   const [imagem, setImagem] = useState('')
   const [publicando, setPublicando] = useState(false)
   const [autor, setAutor] = useState<Autor | null>(null)
@@ -466,6 +484,14 @@ export default function Comunidade() {
     catch (e) { if (n === vez.current) setErro((e as Error).message) } finally { if (n === vez.current) setCarregando(false) }
   }
   useEffect(() => { void carregar(filtro) }, [filtro.busca, filtro.pessoa, filtro.post, filtro.pagina, ligado]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // um aviso escolhido no sininho do topo leva à publicação dele
+  useEffect(() => {
+    const ir = () => { const a = avisoEscolhido; if (!a) return; avisoEscolhido = null; setCampo(''); setFiltro({ ...TUDO, post: a.post, comentario: a.comentario }) }
+    ir()
+    addEventListener(EVENTO_IR, ir)
+    return () => removeEventListener(EVENTO_IR, ir)
+  }, [])
 
   /** uma busca nova sempre volta à primeira página */
   const buscar = (t: string) => { const b = t.trim(); setCampo(b); setFiltro({ ...TUDO, busca: b }) }
@@ -511,7 +537,6 @@ export default function Comunidade() {
           <p className="dica">Um espaço para escritores compartilharem ideias.</p>
         </div>
         <div className="acoes">
-        {v && <button data-novo="avisos" className={v.eu.avisos ? 'com-sino novo' : 'com-sino'} onClick={() => { setVendoAvisos(true); setVisao(x => x && { ...x, eu: { ...x.eu, avisos: 0 } }) }} title="Curtidas, comentários e marcações">Avisos{v.eu.avisos ? ` (${v.eu.avisos})` : ''}</button>}
         {v && <button className="com-meu" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio, foto: v.fotos[v.eu.foto] ?? '' })} title="Mudar o nome de autor(a), a apresentação e a foto"><Avatar nome={v.eu.nome || 'Autor(a) convidado(a)'} foto={v.fotos[v.eu.foto]} /> Editar perfil</button>}
         {v?.eu.admin && <button onClick={() => setModerando(true)}>Moderação{v.eu.denuncias ? ` (${v.eu.denuncias})` : ''}</button>}
         </div>
@@ -547,7 +572,7 @@ export default function Comunidade() {
           {filtro.pessoa && v.filtro && <p className="com-filtro">Publicações de <strong>{v.filtro.autor}</strong></p>}
           {filtro.post && <p className="com-filtro">Publicação do aviso · <button className="link" onClick={() => buscar('')}>Ver todas as publicações</button></p>}
           {filtro.busca && !erro && !carregando && <p className="com-filtro" role="status">{v.total ? <>{plural(v.total, 'publicação encontrada', 'publicações encontradas')} para <strong>“{filtro.busca}”</strong></> : null}</p>}
-          <div className={'com-lista' + (carregando ? ' carregando' : '')} aria-busy={carregando}>
+          <div className={'com-lista' + (carregando ? ' com-esperando' : '')} aria-busy={carregando}>
             {v.posts.map(p => <Cartao key={p.id + (filtro.post ? ':' + (filtro.comentario ?? '') : '')} destaque={filtro.post ? filtro.comentario ?? '' : undefined} p={p} foto={v.fotos[p.foto]} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
           </div>
           {!v.posts.length && <p className="com-vazio" role="status">{filtro.post ? 'Esta publicação não existe mais.' : filtro.busca || filtro.pessoa ? 'Nenhuma publicação encontrada.' : 'Ainda não há publicações. Que tal escrever a primeira?'}</p>}
@@ -584,7 +609,6 @@ export default function Comunidade() {
         </Modal>
       )}
       {perfil && <EditarPerfil inicial={perfil} onClose={() => setPerfil(null)} aoSalvar={() => carregar()} />}
-      {vendoAvisos && <PainelAvisos onClose={() => setVendoAvisos(false)} ir={a => { setVendoAvisos(false); setCampo(''); setFiltro({ ...TUDO, post: a.post, comentario: a.comentario }) }} />}
       {moderando && <PainelModeracao onClose={() => { setModerando(false); void carregar() }} mudou={() => carregar()} />}
     </div>
   )
