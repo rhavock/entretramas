@@ -45,6 +45,31 @@ export function montarPromptItem(tipo: 'lugar' | 'objeto', visual: string, estil
 }
 
 /** Gera a imagem a partir do texto já montado. `demo` desenha a ilustração local quando não há serviço de IA. */
+/**
+ * Dá largura e altura explícitas a uma ilustração SVG. Sem elas o navegador a trata como uma figura de 300 × 150 e
+ * desenha a cena numa faixa estreita no meio; com elas, a cena ocupa o quadro inteiro (cortando a sobra, se a proporção for outra).
+ */
+export function comMedidas(dataUrl: string, w: number, h: number) {
+  try {
+    const m = /^data:image\/svg\+xml;base64,(.*)$/.exec(dataUrl)
+    if (!m) return dataUrl
+    const texto = new TextDecoder().decode(Uint8Array.from(atob(m[1]), ch => ch.charCodeAt(0)))
+    const doc = new DOMParser().parseFromString(texto, 'image/svg+xml'), raiz = doc.documentElement
+    if (raiz.nodeName !== 'svg' || doc.querySelector('parsererror')) return dataUrl
+    if (!raiz.getAttribute('viewBox')) {
+      const lw = parseFloat(raiz.getAttribute('width') ?? ''), lh = parseFloat(raiz.getAttribute('height') ?? '')
+      raiz.setAttribute('viewBox', `0 0 ${lw > 0 ? lw : w} ${lh > 0 ? lh : h}`)
+    }
+    raiz.setAttribute('width', String(w))
+    raiz.setAttribute('height', String(h))
+    raiz.setAttribute('preserveAspectRatio', 'xMidYMid slice')
+    const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(raiz))
+    let bin = ''
+    for (const b of bytes) bin += String.fromCharCode(b)
+    return 'data:image/svg+xml;base64,' + btoa(bin)
+  } catch { return dataUrl }
+}
+
 export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string, /** imagem anterior (data URL) usada como referência visual; só a Strella a recebe */ referencia?: string): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean; /** o serviço já descontou o crédito na conta */ contado?: boolean }> {
   const motor = await motorDe(cfg)
   if (motor === 'demo') {
@@ -58,10 +83,10 @@ export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: (
     const contado = !!r.creditos
     if (r.tipo === 'imagem') return { dataUrl: r.dataUrl, ilustracao: false, contado }
     // ilustração vetorial: vira PNG aqui, para ser guardada e exportada como as outras imagens
-    const img = await carregar(r.dataUrl)
     const c = document.createElement('canvas')
     c.width = 1024
     c.height = alto ? 1536 : 1024
+    const img = await carregar(comMedidas(r.dataUrl, c.width, c.height))
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
     return { dataUrl: c.toDataURL('image/png'), ilustracao: true, contado }
   }
