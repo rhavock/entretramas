@@ -134,7 +134,9 @@ export async function imagem(chave: string, prompt: string, alto: boolean, refer
     generationConfig: { temperature: 0.7, maxOutputTokens: 16000 },
   }, 75_000)
   const bruto = r.partes.map(p => p.text ?? '').join('')
+  // largura e altura explícitas na raiz: sem elas o Firefox trata a figura como 300 × 150 e a cena sai numa faixa estreita
   const svg = bruto.slice(bruto.indexOf('<svg'), bruto.lastIndexOf('</svg>') + 6)
+    .replace(/^<svg\b([^>]*)>/, (_, attrs: string) => `<svg${attrs.replace(/\s(?:width|height|preserveAspectRatio)\s*=\s*("[^"]*"|'[^']*')/g, '')}${/\sviewBox\s*=/.test(attrs) ? '' : ` viewBox="0 0 ${w} ${h}"`} width="${w * 2}" height="${h * 2}" preserveAspectRatio="xMidYMid slice">`)
   if (!svg.startsWith('<svg') || /<script|<foreignObject|<image|<iframe|\son\w+\s*=|javascript:|https?:\/\/(?!www\.w3\.org)/i.test(svg)) throw new Falha(502, 'A ilustração veio fora do formato. Tente de novo.')
   const bytes = new TextEncoder().encode(svg)
   let bin = ''
