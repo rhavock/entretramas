@@ -2,6 +2,7 @@
 // Descreve o que o app faz de fato; quando o comportamento mudar, este texto muda junto.
 import { useState, type ReactNode } from 'react'
 import { Modal } from './ui'
+import { RESPONSAVEL } from './Termos'
 
 export function LinkPrivacidade({ children }: { children: ReactNode }) {
   const [aberto, setAberto] = useState(false)
@@ -42,6 +43,9 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
 
           <h4>Limites que você deve conhecer</h4>
           <p>O e-mail do cadastro não é verificado e ainda não há recuperação de senha por e-mail: quem esquece a senha da conta perde o acesso a ela, e quem esquece a senha da cópia extra não consegue mais abri-la. Os livros que estão no aparelho não dependem de nenhuma das duas. O cadastro só é possível com um código de convite.</p>
+
+          <h4>Quem responde e como falar</h4>
+          <p>O Entretramas é mantido por {RESPONSAVEL.nome}, CNPJ {RESPONSAVEL.cnpj}, em {RESPONSAVEL.cidade}. Para tirar dúvidas ou fazer um pedido sobre os seus dados, escreva para <a href={'mailto:' + RESPONSAVEL.email}>{RESPONSAVEL.email}</a>.</p>
         </div>
       </Modal>
     )}

@@ -4,6 +4,9 @@ import { useState, type ReactNode } from 'react'
 import { Modal } from './ui'
 import { LinkPrivacidade } from './Privacidade'
 
+/** quem responde pelo Entretramas e por onde falar com a administração */
+export const RESPONSAVEL = { nome: 'Rodrigo Heleno da Silva', cnpj: '62.384.605/0001-80', email: 'rodrigo.heleno@hesatemarket4u.com', cidade: 'Santo André / SP' }
+
 /** data da versão em vigor dos termos */
 export const TERMOS_DE = '15 de dezembro de 2026'
 
@@ -21,12 +24,14 @@ export function LinkTermos({ children }: { children: ReactNode }) {
           <p>Estes termos valem para o uso do site e do serviço do Entretramas, uma oficina de escrita para autores independentes. Ao criar uma conta ou usar o Entretramas, você concorda com eles. Se não concordar, não use o serviço.</p>
           <p>O Entretramas está em desenvolvimento (versão 0) e, nesta fase, o cadastro só é possível com um código de convite. Recursos podem mudar, ser acrescentados ou retirados.</p>
 
+          <p>O Entretramas é mantido por {RESPONSAVEL.nome}, CNPJ {RESPONSAVEL.cnpj}, em {RESPONSAVEL.cidade}. Nestes termos, “a administração” é essa pessoa. Para falar com ela, escreva para <a href={'mailto:' + RESPONSAVEL.email}>{RESPONSAVEL.email}</a>.</p>
+
           <h4>2. Sua conta</h4>
           <ul>
             <li>Informe um nome e um e-mail verdadeiros e use um convite que tenha sido dado a você.</li>
             <li>A conta é pessoal. Você responde pelo que for feito com ela e pela guarda da senha. Ainda não há recuperação de senha por e-mail: quem esquece a senha perde o acesso à conta.</li>
             <li>Para criar uma conta é preciso ter 18 anos ou mais, ou a autorização do responsável legal.</li>
-            <li>Avise a administração se perceber que outra pessoa usou a sua conta.</li>
+            <li>Avise a administração, pelo e-mail acima, se perceber que outra pessoa usou a sua conta.</li>
           </ul>
 
           <h4>3. Os seus textos são seus</h4>
