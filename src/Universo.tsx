@@ -416,10 +416,10 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             ) : personagem ? <p className="dica">Gerador de demonstração: ilustração simples feita neste computador, sem envio de dados. A Strella não está disponível agora.</p> : <div className="aviso">A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.</div>}
             {cr.saldo < 1 && <div className="aviso">Sem créditos de imagem neste período{cr.renova ? ` (renovam em ${data(cr.renova)})` : ''}. A solicitação não será enviada.</div>}
             {erro && <div className="aviso erro">{erro}</div>}
+            {ocupado && motor !== 'demo' && <Progresso rotulo="Criando a imagem" estimativa={25} />}
             <div className="rodape">
               <button onClick={onClose}>Cancelar</button>
               <button className="primario" disabled={ocupado || motor === null || cr.saldo < 1 || (externo && !autorizo) || (!personagem && !visual.trim())} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>
-              {ocupado && motor !== 'demo' && <Progresso rotulo="Criando a imagem" estimativa={25} />}
             </div>
           </div>
         </div>

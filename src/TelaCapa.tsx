@@ -5,7 +5,7 @@ import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store
 import { arteInteira, encaixe, foraDe, capaDe, capaJpeg, capaPartes, capaPdf, capaPng, capaSvg, capaTiff, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
-import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
+import { arquivoSeguro, baixar, confirmar, Modal, Progresso } from './ui'
 import { gerar, motorDe, ESTILOS, type Motor } from './imagens'
 import { consumirCredito, creditos } from './planos'
 import Livro3D from './Livro3D'
@@ -623,6 +623,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
                   : <p className="dica">Só o texto abaixo é enviado ao serviço de IA; nada do manuscrito vai junto. Custa 1 crédito de imagem (você tem {saldo}), descontado apenas se a imagem chegar.</p>}
                 {ia.descricao.trim().length >= 8 && motor !== 'demo' && <p className="capa-ia-pedido"><q>{pedidoIa}</q></p>}
                 {ia.erro && <div className="aviso">{ia.erro}</div>}
+                {ia.ocupado && <Progresso rotulo="Criando a arte da capa" estimativa={30} />}
                 <div className="rodape"><button onClick={() => setIa(null)} disabled={ia.ocupado}>Cancelar</button><button className="primario" disabled={ia.ocupado || motor === 'demo' || !motor || ia.descricao.trim().length < 8 || saldo < 1} onClick={gerarArte}>{ia.ocupado ? 'Gerando…' : 'Gerar (1 crédito)'}</button></div>
               </>
             )}
