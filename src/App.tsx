@@ -12,6 +12,7 @@ import Entrada from './Entrada'
 import { conferirSessao } from './sessao'
 import { retomarSinc } from './sinc'
 import { LinkPrivacidade } from './Privacidade'
+import { LinkTermos } from './Termos'
 import { EXIGE_CONVITE } from './extracao'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import logo from './logo.png'
@@ -77,7 +78,7 @@ export default function App() {
       <Dialogos />
       <AvisoConquista />
       <footer className="versao" title="Versão do Entretramas que está aberta agora">
-        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkPrivacidade>Privacidade</LinkPrivacidade>
+        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkPrivacidade>Privacidade</LinkPrivacidade> · <LinkTermos>Termos</LinkTermos>
       </footer>
     </div>
   )

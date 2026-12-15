@@ -4,6 +4,7 @@ import { useState } from 'react'
 import logo from './logo.png'
 import { criarConta, entrarNaConta, SENHA_MIN } from './sessao'
 import { LinkPrivacidade } from './Privacidade'
+import { LinkTermos } from './Termos'
 import { Dialogos } from './ui'
 import { useApp } from './store'
 
@@ -41,6 +42,7 @@ export function FormConta({ modo, convite, aoTerminar }: { modo: 'entrar' | 'cri
 
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       {criar && <p className="dica">Guarde bem a senha: ainda não há recuperação por e-mail. O serviço guarda o seu nome, o e-mail e a senha em forma embaralhada, que não pode ser lida. Seus livros ficam neste aparelho e na nuvem da sua conta. <LinkPrivacidade>Privacidade</LinkPrivacidade></p>}
+      {criar && <p className="dica">Ao criar a conta, você concorda com os <LinkTermos>Termos e condições</LinkTermos> do Entretramas.</p>}
       <div className="rodape"><button className="primario" disabled={!pronto || ocupado}>{ocupado ? 'Um instante…' : criar ? 'Criar conta' : 'Entrar'}</button></div>
     </form>
   )
@@ -63,7 +65,7 @@ export default function Entrada() {
               ? <>Recebeu um convite? <button type="button" className="link" onClick={() => setModo('criar')}>Criar conta</button></>
               : <>Já tem conta? <button type="button" className="link" onClick={() => setModo('entrar')}>Entrar</button></>}</p>
           </div>
-          <p className="dica"><LinkPrivacidade>Privacidade: o que o Entretramas guarda e onde</LinkPrivacidade></p>
+          <p className="dica"><LinkPrivacidade>Privacidade: o que o Entretramas guarda e onde</LinkPrivacidade> · <LinkTermos>Termos e condições</LinkTermos></p>
         </section>
       </main>
       <Dialogos />

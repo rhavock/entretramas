@@ -7,6 +7,7 @@ import { excluirConta, sairDaConta, SENHA_MIN, trocarSenha } from './sessao'
 import { FormConta } from './Entrada'
 import { confirmar, Modal } from './ui'
 import { LinkPrivacidade } from './Privacidade'
+import { LinkTermos } from './Termos'
 
 export function MinhaConta() {
   const sub = useApp(s => s.sub)
@@ -37,7 +38,7 @@ export function MinhaConta() {
         <div className="acoes"><button className="primario" onClick={() => abrir('criar')}>Criar minha conta</button><button onClick={() => abrir('entrar')}>Já tenho conta: entrar</button></div>
       </>}
 
-      <p className="dica"><LinkPrivacidade>O que o Entretramas guarda sobre você</LinkPrivacidade></p>
+      <p className="dica"><LinkPrivacidade>O que o Entretramas guarda sobre você</LinkPrivacidade> · <LinkTermos>Termos e condições</LinkTermos></p>
       {janela === 'criar' && <Modal titulo="Criar minha conta" onClose={() => setJanela(null)}><FormConta modo="criar" convite={sub.convite?.codigo ?? ''} aoTerminar={() => setJanela(null)} /></Modal>}
       {janela === 'entrar' && <Modal titulo="Entrar na conta" onClose={() => setJanela(null)}><FormConta modo="entrar" aoTerminar={() => setJanela(null)} /></Modal>}
       {janela === 'senha' && (
