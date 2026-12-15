@@ -1,0 +1,413 @@
+// Comunidade: o mural onde quem tem conta compartilha ideias, dúvidas e experiências de escrita.
+// As publicações ficam no serviço; a busca e a paginação são feitas lá, e esta tela recebe só a página pedida.
+// Curtir, comentar e publicar aqui não rendem penas.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useApp } from './store'
+import { Modal, avisar, confirmar } from './ui'
+import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
+
+interface Post { id: string; texto: string; autor: string; sobre: string; meu: boolean; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
+interface Visao { eu: { nome: string; bio: string; admin: boolean; denuncias: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
+interface Comentario { id: string; pai: string; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
+interface Denuncia { id: string; post: string; comentario: string; motivo: string; criadoEm: number; por: string; texto: string; autor: string; imagem: boolean }
+interface Moderacao { denuncias: Denuncia[]; numeros: { publicacoes: number; publicacoesSemana: number; ativosSemana: number; interacoesPorPublicacao: number; buscasSemana: number } }
+interface Autor { nome: string; sobre: string; publicacoes: number; desde: number; eu: boolean }
+
+const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000
+
+async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
+  let resp: Response
+  try { resp = await fetch(`${STRELLA}/comunidade/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) }) }
+  catch { throw new Error('Não foi possível falar com a Comunidade. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j) throw new Error(j?.erro || 'A Comunidade não respondeu agora. Tente de novo em instantes.')
+  return j as T
+}
+
+/** "Há 15 minutos", "Há 3 horas", "Ontem" ou a data */
+export function haQuanto(em: number, agora = Date.now()) {
+  const min = Math.floor((agora - em) / 60000)
+  if (min < 1) return 'Agora há pouco'
+  if (min < 60) return `Há ${min} ${min === 1 ? 'minuto' : 'minutos'}`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `Há ${h} ${h === 1 ? 'hora' : 'horas'}`
+  const d = Math.floor(h / 24)
+  if (d === 1) return 'Ontem'
+  if (d < 7) return `Há ${d} dias`
+  return new Date(em).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+const iniciais = (nome: string) => nome.replace(/\([^)]*\)/g, ' ').trim().split(/\s+/).filter(Boolean).map(p => p[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase() || '✦'
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+
+/** Reduz a imagem escolhida antes de enviar: a Comunidade guarda uma versão leve, nunca o arquivo original. */
+async function reduzir(arq: File): Promise<string> {
+  if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) throw new Error('Escolha uma imagem JPG, PNG ou WebP.')
+  const url = URL.createObjectURL(arq)
+  try {
+    const img = new Image()
+    await new Promise<void>((ok, falha) => { img.onload = () => ok(); img.onerror = () => falha(new Error('Não foi possível abrir esta imagem.')); img.src = url })
+    for (const [lado, q] of [[1200, 0.84], [1000, 0.78], [800, 0.72], [640, 0.65]] as const) {
+      const k = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight))
+      const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k))
+      const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height)
+      const dados = cv.toDataURL('image/jpeg', q)
+      if (dados.length <= 600_000) return dados
+    }
+    throw new Error('A imagem é grande demais para a Comunidade. Tente uma menor.')
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/** O texto de uma publicação, com as hashtags clicáveis (buscam pela hashtag). */
+function Texto({ texto, buscar }: { texto: string; buscar?(t: string): void }) {
+  const partes = texto.split(/(#[\p{L}\p{N}_]{2,50})/u)
+  return <p className="com-texto">{partes.map((p, i) => p.startsWith('#') && buscar && i % 2 === 1 ? <button key={i} className="com-tag" title={`Buscar ${p}`} onClick={() => buscar(p)}>{p}</button> : p)}</p>
+}
+
+function Avatar({ nome }: { nome: string }) { return <span className="com-avatar" aria-hidden="true">{iniciais(nome)}</span> }
+
+function ImagemDoPost({ post }: { post: string }) {
+  const [dados, setDados] = useState('')
+  const [aberta, setAberta] = useState(false)
+  useEffect(() => { let vivo = true; pedir<{ dados: string }>('imagem', { post }).then(r => { if (vivo) setDados(r.dados) }).catch(() => {}); return () => { vivo = false } }, [post])
+  if (!dados) return <div className="com-imagem vazia" aria-label="Carregando a imagem" />
+  return (
+    <>
+      <button className="com-imagem" onClick={() => setAberta(true)} title="Ampliar a imagem"><img src={dados} alt="Imagem da publicação" /></button>
+      {aberta && <Modal titulo="Imagem da publicação" onClose={() => setAberta(false)} largo><img className="com-imagem-grande" src={dados} alt="Imagem da publicação" /></Modal>}
+    </>
+  )
+}
+
+function Denunciar({ alvo, onClose }: { alvo: { post: string; comentario?: string }; onClose(): void }) {
+  const [motivo, setMotivo] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const enviar = async () => {
+    setOcupado(true)
+    try { await pedir('denunciar', { ...alvo, motivo }); onClose(); void avisar('Denúncia enviada. A moderação vai analisar o conteúdo. Obrigado por ajudar a cuidar da Comunidade.') }
+    catch (e) { void avisar((e as Error).message) } finally { setOcupado(false) }
+  }
+  return (
+    <Modal titulo={alvo.comentario ? 'Denunciar comentário' : 'Denunciar publicação'} onClose={onClose}>
+      <p className="dica">A denúncia vai para a moderação do Entretramas. Quem publicou não fica sabendo quem denunciou.</p>
+      <label>O que há de errado? (opcional)
+        <textarea rows={3} maxLength={400} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Ex.: ofensa, plágio, propaganda, conteúdo impróprio…" autoFocus />
+      </label>
+      <div className="acoes"><button onClick={onClose}>Cancelar</button><button className="primario" disabled={ocupado} onClick={enviar}>Enviar denúncia</button></div>
+    </Modal>
+  )
+}
+
+function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; aoContar(n: number): void }) {
+  const [lista, setLista] = useState<Comentario[] | null>(null)
+  const [erro, setErro] = useState('')
+  const [texto, setTexto] = useState('')
+  const [resposta, setResposta] = useState<{ pai: string; texto: string } | null>(null)
+  const [edicao, setEdicao] = useState<{ id: string; texto: string } | null>(null)
+  const [denuncia, setDenuncia] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const receber = (r: { comentarios: Comentario[] }) => { setLista(r.comentarios); aoContar(r.comentarios.length); setErro('') }
+  const agir = async (rota: string, corpo: Record<string, unknown>) => {
+    setOcupado(true)
+    try { receber(await pedir(rota, corpo)); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) }
+  }
+  useEffect(() => { void agir('comentarios', { post }) }, [post]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lista) return <p className="dica">{erro || 'Carregando os comentários…'}</p>
+  const um = (c: Comentario, filho = false) => (
+    <li key={c.id} className={filho ? 'resposta' : ''}>
+      <Avatar nome={c.autor} />
+      <div className="com-balao">
+        <div className="com-quem"><strong>{c.autor}</strong> <span className="dica">{haQuanto(c.criadoEm)}{c.editadoEm ? ' · editado' : ''}</span></div>
+        {edicao?.id === c.id ? (
+          <div className="com-linha">
+            <textarea rows={2} maxLength={MAX_COMENTARIO} value={edicao.texto} onChange={e => setEdicao({ id: c.id, texto: e.target.value })} aria-label="Editar comentário" autoFocus />
+            <button className="primario" disabled={ocupado || !edicao.texto.trim()} onClick={async () => { if (await agir('editar-comentario', { id: c.id, texto: edicao.texto })) setEdicao(null) }}>Salvar</button>
+            <button onClick={() => setEdicao(null)}>Cancelar</button>
+          </div>
+        ) : <Texto texto={c.texto} />}
+        <div className="com-mini">
+          <button className="link" onClick={() => setResposta({ pai: c.pai || c.id, texto: '' })}>Responder</button>
+          {c.meu && <button className="link" onClick={() => setEdicao({ id: c.id, texto: c.texto })}>Editar</button>}
+          {(c.meu || admin) && <button className="link perigo" onClick={async () => { if (await confirmar(c.meu ? 'Excluir este comentário? As respostas a ele saem junto.' : 'Remover este comentário da Comunidade? As respostas a ele saem junto.', c.meu ? 'Excluir' : 'Remover')) void agir('excluir-comentario', { id: c.id }) }}>{c.meu ? 'Excluir' : 'Remover'}</button>}
+          {!c.meu && <button className="link" onClick={() => setDenuncia(c.id)}>Denunciar</button>}
+        </div>
+      </div>
+    </li>
+  )
+  return (
+    <div className="com-comentarios">
+      {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      <ul>
+        {lista.filter(c => !c.pai).map(c => (
+          <li key={c.id} className="com-fio">
+            <ul>
+              {um(c)}
+              {lista.filter(r => r.pai === c.id).map(r => um(r, true))}
+              {resposta?.pai === c.id && (
+                <li className="resposta com-linha">
+                  <textarea rows={2} maxLength={MAX_COMENTARIO} value={resposta.texto} onChange={e => setResposta({ pai: c.id, texto: e.target.value })} placeholder={`Responder a ${c.autor}…`} aria-label="Escrever resposta" autoFocus />
+                  <button className="primario" disabled={ocupado || !resposta.texto.trim()} onClick={async () => { if (await agir('comentar', { post, pai: c.id, texto: resposta.texto })) setResposta(null) }}>Responder</button>
+                  <button onClick={() => setResposta(null)}>Cancelar</button>
+                </li>
+              )}
+            </ul>
+          </li>
+        ))}
+      </ul>
+      {!lista.length && <p className="dica">Ninguém comentou ainda. Comece a conversa.</p>}
+      <div className="com-linha">
+        <textarea rows={2} maxLength={MAX_COMENTARIO} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escreva um comentário…" aria-label="Escrever comentário" />
+        <button className="primario" disabled={ocupado || !texto.trim()} onClick={async () => { if (await agir('comentar', { post, texto })) setTexto('') }}>Comentar</button>
+      </div>
+      {denuncia && <Denunciar alvo={{ post, comentario: denuncia }} onClose={() => setDenuncia('')} />}
+    </div>
+  )
+}
+
+function Cartao({ p, admin, buscar, verAutor, recarregar, mudar }: { p: Post; admin: boolean; buscar(t: string): void; verAutor(post: string): void; recarregar(): void; mudar(p: Post): void }) {
+  const [aberto, setAberto] = useState(false)
+  const [edicao, setEdicao] = useState<{ texto: string; tirarImagem: boolean } | null>(null)
+  const [denuncia, setDenuncia] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+  const curtir = async () => {
+    setOcupado(true)
+    try { const r = await pedir<{ curtidas: number; curti: boolean }>('curtir', { post: p.id }); mudar({ ...p, ...r }); setErro('') }
+    catch (e) { setErro((e as Error).message); recarregar() } finally { setOcupado(false) }
+  }
+  const salvar = async () => {
+    if (!edicao) return
+    setOcupado(true)
+    try { await pedir('editar', { id: p.id, texto: edicao.texto, tirarImagem: edicao.tirarImagem }); setEdicao(null); setErro(''); recarregar() }
+    catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  const excluir = async () => {
+    if (!(await confirmar(p.meu ? 'Excluir esta publicação? Os comentários e as curtidas saem junto, e não dá para desfazer.' : 'Remover esta publicação da Comunidade? Os comentários e as curtidas saem junto, e não dá para desfazer.', p.meu ? 'Excluir' : 'Remover'))) return
+    try { await pedir('excluir', { id: p.id }); recarregar() } catch (e) { setErro((e as Error).message); recarregar() }
+  }
+  return (
+    <article className="com-post">
+      <header>
+        <Avatar nome={p.autor} />
+        <div className="com-quem">
+          <button className="com-autor" onClick={() => verAutor(p.id)} title="Ver o perfil de quem publicou">{p.autor}</button>
+          <span className="dica">{haQuanto(p.criadoEm)}{p.editadoEm ? ' · editado' : ''}</span>
+        </div>
+        <div className="com-mini">
+          {p.meu && !edicao && <button className="link" onClick={() => setEdicao({ texto: p.texto, tirarImagem: false })}>Editar</button>}
+          {(p.meu || admin) && <button className="link perigo" onClick={excluir}>{p.meu ? 'Excluir' : 'Remover'}</button>}
+          {!p.meu && <button className="link" onClick={() => setDenuncia(true)}>Denunciar</button>}
+        </div>
+      </header>
+      {edicao ? (
+        <div className="com-edicao">
+          <textarea rows={4} maxLength={MAX_TEXTO} value={edicao.texto} onChange={e => setEdicao({ ...edicao, texto: e.target.value })} aria-label="Editar publicação" autoFocus />
+          {p.imagem && <label className="check"><input type="checkbox" checked={edicao.tirarImagem} onChange={e => setEdicao({ ...edicao, tirarImagem: e.target.checked })} /> Tirar a imagem desta publicação</label>}
+          <div className="acoes"><button onClick={() => setEdicao(null)}>Cancelar</button><button className="primario" disabled={ocupado || (!edicao.texto.trim() && (!p.imagem || edicao.tirarImagem))} onClick={salvar}>Salvar</button></div>
+        </div>
+      ) : p.texto && <Texto texto={p.texto} buscar={buscar} />}
+      {p.imagem && !edicao?.tirarImagem && <ImagemDoPost post={p.id} />}
+      {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      <footer>
+        <button className={'com-acao' + (p.curti ? ' ativo' : '')} aria-pressed={p.curti} disabled={ocupado} onClick={curtir} title={p.curti ? 'Tirar a curtida' : 'Curtir'}>{p.curti ? '♥' : '♡'} {plural(p.curtidas, 'curtida', 'curtidas')}</button>
+        <button className={'com-acao' + (aberto ? ' ativo' : '')} aria-expanded={aberto} onClick={() => setAberto(!aberto)}>✎ {plural(p.comentarios, 'comentário', 'comentários')}</button>
+      </footer>
+      {aberto && <Comentarios post={p.id} admin={admin} aoContar={n => { if (n !== p.comentarios) mudar({ ...p, comentarios: n }) }} />}
+      {denuncia && <Denunciar alvo={{ post: p.id }} onClose={() => setDenuncia(false)} />}
+    </article>
+  )
+}
+
+function PainelModeracao({ onClose, mudou }: { onClose(): void; mudou(): void }) {
+  const [m, setM] = useState<Moderacao | null>(null)
+  const [erro, setErro] = useState('')
+  const agir = async (rota: string, corpo: Record<string, unknown> = {}) => { try { setM(await pedir<Moderacao>(rota, corpo)); setErro('') } catch (e) { setErro((e as Error).message) } }
+  useEffect(() => { void agir('moderacao') }, [])
+  const remover = async (d: Denuncia) => {
+    if (!(await confirmar(d.comentario ? 'Remover este comentário da Comunidade?' : 'Remover esta publicação da Comunidade? Os comentários e as curtidas saem junto.', 'Remover'))) return
+    try { await pedir(d.comentario ? 'excluir-comentario' : 'excluir', { id: d.comentario || d.post }) } catch (e) { setErro((e as Error).message) }
+    await agir('moderacao'); mudou()
+  }
+  return (
+    <Modal titulo="Moderação da Comunidade" onClose={onClose} largo>
+      {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      {!m ? <p className="dica">Carregando…</p> : (
+        <>
+          <ul className="com-numeros">
+            <li><strong>{m.numeros.publicacoes}</strong> publicações no total</li>
+            <li><strong>{m.numeros.publicacoesSemana}</strong> nos últimos 7 dias</li>
+            <li><strong>{m.numeros.ativosSemana}</strong> pessoas ativas em 7 dias</li>
+            <li><strong>{String(m.numeros.interacoesPorPublicacao).replace('.', ',')}</strong> interações por publicação</li>
+            <li><strong>{m.numeros.buscasSemana}</strong> buscas em 7 dias</li>
+          </ul>
+          <h4>Denúncias ({m.denuncias.length})</h4>
+          {!m.denuncias.length && <p className="dica">Nenhuma denúncia aguardando análise.</p>}
+          <ul className="com-denuncias">
+            {m.denuncias.map(d => (
+              <li key={d.id}>
+                <div className="com-quem"><strong>{d.comentario ? 'Comentário' : 'Publicação'} de {d.autor}</strong> <span className="dica">denunciado por {d.por} · {haQuanto(d.criadoEm)}</span></div>
+                {d.texto ? <Texto texto={d.texto.length > 600 ? d.texto.slice(0, 600) + '…' : d.texto} /> : <p className="dica">{d.imagem ? '(publicação só com imagem)' : '(o conteúdo já foi removido)'}</p>}
+                {d.imagem && <ImagemDoPost post={d.post} />}
+                {d.motivo && <p className="dica">Motivo informado: {d.motivo}</p>}
+                <div className="acoes"><button onClick={() => agir('arquivar', { id: d.id })} title="O conteúdo fica no ar e a denúncia sai da lista">Manter o conteúdo</button><button className="perigo" onClick={() => remover(d)}>Remover o conteúdo</button></div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Modal>
+  )
+}
+
+export default function Comunidade() {
+  const sessao = useApp(s => s.sub.conta?.sessao)
+  const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
+  const [visao, setVisao] = useState<Visao | null>(null)
+  const [erro, setErro] = useState('')
+  const [campo, setCampo] = useState('')
+  const [filtro, setFiltro] = useState<{ busca: string; autorDe: string; pagina: number }>({ busca: '', autorDe: '', pagina: 1 })
+  const [carregando, setCarregando] = useState(false)
+  const [texto, setTexto] = useState('')
+  const [imagem, setImagem] = useState('')
+  const [publicando, setPublicando] = useState(false)
+  const [autor, setAutor] = useState<(Autor & { post: string }) | null>(null)
+  const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string } | null>(null)
+  const [moderando, setModerando] = useState(false)
+  const arquivo = useRef<HTMLInputElement>(null)
+  const topo = useRef<HTMLDivElement>(null)
+  const vez = useRef(0)
+
+  const carregar = async (f = filtro) => {
+    if (!ligado) return
+    const n = ++vez.current
+    setCarregando(true)
+    try { const v = await pedir<Visao>('ler', f); if (n === vez.current) { setVisao(v); setErro(''); if (v.pagina !== f.pagina) setFiltro({ ...f, pagina: v.pagina }) } }
+    catch (e) { if (n === vez.current) setErro((e as Error).message) } finally { if (n === vez.current) setCarregando(false) }
+  }
+  useEffect(() => { void carregar(filtro) }, [filtro.busca, filtro.autorDe, filtro.pagina, ligado]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** uma busca nova sempre volta à primeira página */
+  const buscar = (t: string) => { const b = t.trim(); setCampo(b); setFiltro({ busca: b, autorDe: '', pagina: 1 }) }
+  const irPagina = (n: number) => { setFiltro({ ...filtro, pagina: n }); topo.current?.scrollIntoView({ block: 'start' }) }
+
+  if (!ligado) return (
+    <div className="comunidade">
+      <h2>Comunidade</h2>
+      <p className="dica">Um espaço para escritores compartilharem ideias.</p>
+      <p className="aviso">A Comunidade funciona com a sua conta do Entretramas. Entre na conta para ler e publicar.</p>
+    </div>
+  )
+
+  const publicar = async () => {
+    if (!texto.trim() && !imagem) return
+    setPublicando(true)
+    try {
+      await pedir('publicar', { texto, imagem })
+      setTexto(''); setImagem(''); setCampo('')
+      if (filtro.busca || filtro.autorDe || filtro.pagina !== 1) setFiltro({ busca: '', autorDe: '', pagina: 1 }); else await carregar()
+    } catch (e) { void avisar((e as Error).message) } finally { setPublicando(false) }
+  }
+  const verAutor = async (post: string) => { try { setAutor({ ...(await pedir<Autor>('autor', { post })), post }) } catch (e) { void avisar((e as Error).message) } }
+  const salvarPerfil = async () => {
+    if (!perfil) return
+    try { await pedir('perfil', perfil); setPerfil(null); await carregar() } catch (e) { void avisar((e as Error).message) }
+  }
+
+  const v = visao
+  const de = v ? (v.pagina - 1) * v.porPagina : 0
+  const paginas: ReactNode[] = []
+  if (v && v.paginas > 1) {
+    const mostra = new Set([1, v.paginas, v.pagina - 1, v.pagina, v.pagina + 1].filter(n => n >= 1 && n <= v.paginas))
+    let anterior = 0
+    for (const n of [...mostra].sort((a, b) => a - b)) {
+      if (n - anterior > 1) paginas.push(<span key={'r' + n} className="dica">…</span>)
+      paginas.push(<button key={n} className={n === v.pagina ? 'ativo' : ''} aria-current={n === v.pagina ? 'page' : undefined} aria-label={`Página ${n}`} onClick={() => irPagina(n)}>{n}</button>)
+      anterior = n
+    }
+  }
+
+  return (
+    <div className="comunidade" ref={topo}>
+      <header className="com-topo">
+        <div>
+          <h2>Comunidade</h2>
+          <p className="dica">Um espaço para escritores compartilharem ideias.</p>
+        </div>
+        {v?.eu.admin && <button onClick={() => setModerando(true)}>Moderação{v.eu.denuncias ? ` (${v.eu.denuncias})` : ''}</button>}
+      </header>
+
+      <form className="com-busca" role="search" onSubmit={e => { e.preventDefault(); buscar(campo) }}>
+        <input type="search" value={campo} onChange={e => { setCampo(e.target.value); if (!e.target.value && filtro.busca) buscar('') }} placeholder="Buscar por palavra-chave ou autor..." aria-label="Buscar publicações por palavra-chave, autor ou hashtag" maxLength={80} />
+        <button type="submit">Buscar</button>
+        {(filtro.busca || filtro.autorDe) && <button type="button" className="link" onClick={() => buscar('')}>Limpar</button>}
+      </form>
+
+      {v && !filtro.busca && !filtro.autorDe && (
+        <section className="com-compor" aria-label="Nova publicação">
+          <textarea rows={3} maxLength={MAX_TEXTO} value={texto} onChange={e => setTexto(e.target.value)} placeholder="O que você gostaria de compartilhar?" aria-label="O que você gostaria de compartilhar?" />
+          {imagem && <div className="com-previa"><img src={imagem} alt="Imagem escolhida para a publicação" /><button className="link perigo" onClick={() => setImagem('')}>Tirar a imagem</button></div>}
+          <div className="com-linha">
+            <span className="dica cresce">
+              Você aparece como <strong>{v.eu.nome || 'Autor(a) convidado(a)'}</strong>. <button className="link" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio })}>{v.eu.nome ? 'Mudar' : 'Escolher um nome de autor(a)'}</button>
+              {texto.length > MAX_TEXTO - 300 && <> · {MAX_TEXTO - texto.length} caracteres restantes</>}
+            </span>
+            <button onClick={() => arquivo.current?.click()}>{imagem ? 'Trocar a imagem' : 'Imagem'}</button>
+            <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async e => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { setImagem(await reduzir(a)) } catch (er) { void avisar((er as Error).message) } }} />
+            <button className="primario" disabled={publicando || (!texto.trim() && !imagem)} onClick={publicar}>Publicar</button>
+          </div>
+        </section>
+      )}
+
+      {erro && <p className="aviso erro" role="alert">{erro} <button className="link" onClick={() => carregar()}>Tentar de novo</button></p>}
+      {!v && !erro && <p className="dica">Carregando a Comunidade…</p>}
+
+      {v && (
+        <>
+          {filtro.autorDe && v.filtro && <p className="com-filtro">Publicações de <strong>{v.filtro.autor}</strong></p>}
+          {filtro.busca && !erro && !carregando && <p className="com-filtro" role="status">{v.total ? <>{plural(v.total, 'publicação encontrada', 'publicações encontradas')} para <strong>“{filtro.busca}”</strong></> : null}</p>}
+          <div className={'com-lista' + (carregando ? ' carregando' : '')} aria-busy={carregando}>
+            {v.posts.map(p => <Cartao key={p.id} p={p} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
+          </div>
+          {!v.posts.length && <p className="com-vazio" role="status">{filtro.busca || filtro.autorDe ? 'Nenhuma publicação encontrada.' : 'Ainda não há publicações. Que tal escrever a primeira?'}</p>}
+          {v.total > 0 && (
+            <nav className="com-paginas" aria-label="Páginas da Comunidade">
+              <span className="dica">Mostrando {v.posts.length === v.total ? v.total : `${de + 1}–${de + v.posts.length}`} de {plural(v.total, 'publicação', 'publicações')}</span>
+              {v.paginas > 1 && (
+                <span className="com-botoes">
+                  <button disabled={v.pagina <= 1} onClick={() => irPagina(v.pagina - 1)}>‹ Anterior</button>
+                  {paginas}
+                  <button disabled={v.pagina >= v.paginas} onClick={() => irPagina(v.pagina + 1)}>Próxima ›</button>
+                </span>
+              )}
+            </nav>
+          )}
+        </>
+      )}
+
+      {autor && (
+        <Modal titulo="Perfil" onClose={() => setAutor(null)}>
+          <div className="com-perfil">
+            <Avatar nome={autor.nome} />
+            <div>
+              <h3>{autor.nome}{autor.eu ? ' (você)' : ''}</h3>
+              {autor.sobre ? <p>{autor.sobre}</p> : <p className="dica">Sem apresentação.</p>}
+              <p className="dica">{plural(autor.publicacoes, 'publicação', 'publicações')} na Comunidade{autor.desde ? ` · desde ${new Date(autor.desde).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}` : ''}</p>
+            </div>
+          </div>
+          <div className="acoes">
+            {autor.eu && <button onClick={() => { setPerfil({ pseudonimo: v?.eu.nome ?? '', bio: v?.eu.bio ?? '' }); setAutor(null) }}>Editar meu perfil</button>}
+            <button className="primario" onClick={() => { setCampo(''); setFiltro({ busca: '', autorDe: autor.post, pagina: 1 }); setAutor(null) }}>Ver as publicações</button>
+          </div>
+        </Modal>
+      )}
+      {perfil && (
+        <Modal titulo="Como você aparece" onClose={() => setPerfil(null)}>
+          <p className="dica">É o mesmo nome de autor(a) do Portal do Escritor. O seu e-mail nunca aparece para as outras pessoas.</p>
+          <label>Nome de autor(a)<input value={perfil.pseudonimo} maxLength={60} onChange={e => setPerfil({ ...perfil, pseudonimo: e.target.value })} autoFocus /></label>
+          <label>Apresentação (opcional)<textarea rows={2} maxLength={160} value={perfil.bio} onChange={e => setPerfil({ ...perfil, bio: e.target.value })} /></label>
+          <div className="acoes"><button onClick={() => setPerfil(null)}>Cancelar</button><button className="primario" onClick={salvarPerfil}>Salvar</button></div>
+        </Modal>
+      )}
+      {moderando && <PainelModeracao onClose={() => { setModerando(false); void carregar() }} mudou={() => carregar()} />}
+    </div>
+  )
+}

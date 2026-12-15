@@ -45,3 +45,15 @@ CREATE TABLE IF NOT EXISTS sinc_segredos (dono TEXT PRIMARY KEY, chave TEXT NOT 
 CREATE TABLE IF NOT EXISTS uso_ia (dono TEXT PRIMARY KEY, desligada INTEGER NOT NULL DEFAULT 0, autorizou TEXT NOT NULL DEFAULT '{}', imgInicio INTEGER NOT NULL DEFAULT 0, imgUsados INTEGER NOT NULL DEFAULT 0, bonusGastos INTEGER NOT NULL DEFAULT 0, atualizadoEm INTEGER NOT NULL DEFAULT 0);
 -- aceite dos Termos e condições: que versão cada conta aceitou e quando
 CREATE TABLE IF NOT EXISTS aceites (conta TEXT NOT NULL, versao TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (conta, versao));
+
+-- Comunidade: publicações (o texto e a versão sem acentos usada na busca), a imagem de cada uma, curtidas (uma por pessoa),
+-- comentários e respostas (pai = comentário respondido), denúncias para a moderação e a contagem diária de buscas
+CREATE TABLE IF NOT EXISTS com_posts (id TEXT PRIMARY KEY, dono TEXT NOT NULL, texto TEXT NOT NULL, busca TEXT NOT NULL, imagem INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, editadoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS com_posts_recentes ON com_posts (criadoEm DESC);
+CREATE INDEX IF NOT EXISTS com_posts_dono ON com_posts (dono, criadoEm DESC);
+CREATE TABLE IF NOT EXISTS com_imagens (post TEXT PRIMARY KEY, dados TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS com_curtidas (post TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (post, dono));
+CREATE TABLE IF NOT EXISTS com_comentarios (id TEXT PRIMARY KEY, post TEXT NOT NULL, pai TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL, editadoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS com_comentarios_post ON com_comentarios (post, criadoEm);
+CREATE TABLE IF NOT EXISTS com_denuncias (id TEXT PRIMARY KEY, post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS com_buscas (dia TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);

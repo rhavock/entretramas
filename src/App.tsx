@@ -6,6 +6,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
+import Comunidade from './Comunidade'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
 import Entrada, { PedirAceite } from './Entrada'
@@ -17,12 +18,12 @@ import { EXIGE_CONVITE } from './extracao'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'conquistas' } | { nome: 'admin' }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'conquistas' } | { nome: 'admin' }
 
 /** A tela aberta fica no endereço (#/livro/<id>/<aba>, #/portal, #/conta): voltar do navegador e recarregar funcionam. */
 function telaDoEndereco(): Tela {
   const [, a, b] = location.hash.split('/')
-  return a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'portal' ? { nome: 'portal' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
+  return a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
 }
 
 export default function App() {
@@ -49,7 +50,7 @@ export default function App() {
   if (sub.conta?.aceite === false) return <PedirAceite />
 
   const cr = creditos(sub)
-  const fora = tela.nome === 'conta' || tela.nome === 'portal' || tela.nome === 'conquistas' || tela.nome === 'admin'
+  const fora = tela.nome === 'conta' || tela.nome === 'portal' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
 
   return (
     <div className="app">
@@ -59,6 +60,7 @@ export default function App() {
         <nav>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
+          <button className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
@@ -73,6 +75,7 @@ export default function App() {
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
         {tela.nome === 'conta' && <Conta />}
         {tela.nome === 'portal' && <Portal />}
+        {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}
       </main>

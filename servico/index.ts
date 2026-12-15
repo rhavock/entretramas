@@ -3,6 +3,7 @@
 import { tratar } from './gemini'
 import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
+import { comunidade } from './comunidade'
 import { conta, contarIA, quemE } from './conta'
 import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
@@ -34,13 +35,14 @@ export default {
     // freio de abuso: poucos pedidos por minuto para cada endereço
     const caminho = new URL(req.url).pathname
     const noPortal = caminho.startsWith('/portal/') // o Portal não gasta IA e já exige convite: fica fora do freio
+    const naComunidade = caminho.startsWith('/comunidade/') // a Comunidade também: só quem entrou na conta, com limites próprios de publicação
     const naSinc = caminho.startsWith('/sinc/') // a sincronização também: só quem entrou, com tamanho limitado por livro
     const noAdmin = caminho.startsWith('/admin/') // o painel só abre para administradores
     const nasPenas = caminho.startsWith('/penas/') // as penas também: só quem entrou na conta, com limite próprio de validações por dia
     const noUso = caminho.startsWith('/uso/') // preferências e saldo da conta: não gastam IA
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -102,6 +104,12 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A nuvem não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      if (naComunidade) {
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await comunidade(env.PORTAL, caminho.slice(12), eu, ehAdmin(env.ADMINS, sessao.email), corpo)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A Comunidade não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       if (noPortal) {
         if (!env.PORTAL) return json(503, { erro: 'O Portal ainda não foi ligado neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -122,7 +130,7 @@ export default {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noUso || noPortal || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noUso || noPortal || naComunidade || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta
