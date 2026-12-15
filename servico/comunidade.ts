@@ -51,8 +51,11 @@ async function marcar(db: Banco, perfis: Perfis, eu: string, post: string, comen
   const lista = Array.isArray(pids) ? [...new Set(pids.map(p => cortar(p, 60)).filter(Boolean))].slice(0, MAX_MARCADOS) : []
   const achados = lista.length ? (await db.prepare(`SELECT dono, pid FROM com_pessoas WHERE pid IN (${lista.map(() => '?').join(',')})`).bind(...lista).all<{ dono: string; pid: string }>()).results : []
   const st = [db.prepare('DELETE FROM com_marcados WHERE post = ? AND comentario = ?').bind(post, comentario)]
+  // quem ainda não escolheu nome de autor(a) é marcado pelo nome da conta
+  const semNome = achados.filter(a => !perfis.get(a.dono)?.pseudonimo).map(a => a.dono)
+  const contas = semNome.length ? (await db.prepare(`SELECT dono, nome FROM contas WHERE dono IN (${semNome.map(() => '?').join(',')})`).bind(...semNome).all<{ dono: string; nome: string }>()).results : []
   for (const a of achados) {
-    const nome = perfis.get(a.dono)?.pseudonimo
+    const nome = perfis.get(a.dono)?.pseudonimo || contas.find(c => c.dono === a.dono)?.nome.trim()
     if (!nome || !texto.includes('@' + nome)) continue
     st.push(db.prepare('INSERT OR IGNORE INTO com_marcados (post, comentario, dono, nome) VALUES (?, ?, ?, ?)').bind(post, comentario, a.dono, nome), ...(jaAvisados.includes(a.dono) ? [] : aviso(db, a.dono, 'marcou', eu, post, comentario, agora)))
   }
@@ -285,7 +288,10 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   // quem pode ser marcado: as pessoas com nome de autor(a) que combinam com o que foi digitado depois do @
   if (rota === 'pessoas') {
     const termo = sem(cortar(corpo.termo, 40)), perfis = await nomes(db)
-    const achados = [...perfis.values()].filter(p => p.pseudonimo && p.dono !== eu && sem(p.pseudonimo).includes(termo))
+    // o nome de autor(a) de quem escolheu um; para os demais, o nome da conta
+    const contas = (await db.prepare('SELECT dono, nome FROM contas').all<{ dono: string; nome: string }>()).results
+    const todos = contas.map(c => ({ dono: c.dono, pseudonimo: perfis.get(c.dono)?.pseudonimo || c.nome.trim() }))
+    const achados = todos.filter(p => p.pseudonimo && p.dono !== eu && sem(p.pseudonimo).includes(termo))
       .sort((a, b) => Number(sem(b.pseudonimo).startsWith(termo)) - Number(sem(a.pseudonimo).startsWith(termo)) || a.pseudonimo.localeCompare(b.pseudonimo)).slice(0, 6)
     const { fotos, fotoDe } = await fotosDe(db, achados.map(p => p.dono))
     const pessoas = []
