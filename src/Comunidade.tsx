@@ -320,6 +320,62 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
   )
 }
 
+const EVENTO_PERFIL = 'entretramas:perfil'
+interface MeuPerfil { pseudonimo: string; bio: string; foto: string }
+/** O perfil de quem está na conta (nome de autor, apresentação e foto): usado no selo do topo e em Minha conta. */
+export function useMeuPerfil() {
+  const sessao = useApp(s => s.sub.conta?.sessao)
+  const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
+  const [perfil, setPerfil] = useState<MeuPerfil | null>(null)
+  useEffect(() => {
+    if (!ligado) { setPerfil(null); return }
+    let vivo = true
+    const ver = () => { pedir<MeuPerfil>('meu-perfil').then(r => { if (vivo) setPerfil(r) }).catch(() => {}) }
+    ver()
+    addEventListener(EVENTO_PERFIL, ver)
+    return () => { vivo = false; removeEventListener(EVENTO_PERFIL, ver) }
+  }, [ligado])
+  return perfil
+}
+
+/** A janela de edição do perfil. Sem `inicial`, busca o perfil atual no serviço. */
+export function EditarPerfil({ inicial, onClose, aoSalvar }: { inicial?: MeuPerfil; onClose(): void; aoSalvar?(): void }) {
+  const [perfil, setPerfil] = useState<MeuPerfil | null>(inicial ?? null)
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const arquivoFoto = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (!inicial) pedir<MeuPerfil>('meu-perfil').then(setPerfil).catch(e => setErro((e as Error).message)) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const salvar = async () => {
+    if (!perfil) return
+    setOcupado(true)
+    try { await pedir('perfil', { ...perfil }); dispatchEvent(new Event(EVENTO_PERFIL)); aoSalvar?.(); onClose() } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  return (
+    <Modal titulo="Editar perfil" onClose={onClose}>
+      <p className="dica">É como você aparece no Portal do Escritor e na Comunidade. O seu e-mail nunca aparece para as outras pessoas.</p>
+      {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      {!perfil ? (!erro && <p className="dica">Carregando…</p>) : (
+        <>
+          <div className="com-foto">
+            <Avatar nome={perfil.pseudonimo || 'Autor(a) convidado(a)'} foto={perfil.foto} />
+            <div className="acoes">
+              <button onClick={() => arquivoFoto.current?.click()}>{perfil.foto ? 'Trocar a foto' : 'Escolher uma foto'}</button>
+              {perfil.foto && <button className="link perigo" onClick={() => setPerfil({ ...perfil, foto: '' })}>Tirar a foto</button>}
+              <input ref={arquivoFoto} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async e => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { setPerfil({ ...perfil, foto: await reduzirFoto(a) }) } catch (er) { setErro((er as Error).message) } }} />
+            </div>
+            <p className="dica">Opcional. A foto aparece ao lado do seu nome na Comunidade e no topo do site. Sem ela, ficam as suas iniciais.</p>
+          </div>
+          <label>Nome de autor(a)<input value={perfil.pseudonimo} maxLength={60} onChange={e => setPerfil({ ...perfil, pseudonimo: e.target.value })} /></label>
+          <label>Apresentação (opcional)<textarea rows={2} maxLength={160} value={perfil.bio} onChange={e => setPerfil({ ...perfil, bio: e.target.value })} /></label>
+          <div className="acoes"><button onClick={onClose}>Cancelar</button><button className="primario" disabled={ocupado} onClick={salvar}>Salvar</button></div>
+        </>
+      )}
+    </Modal>
+  )
+}
+/** A foto (ou as iniciais) de alguém, para usar fora da Comunidade. */
+export function FotoDePerfil({ nome, foto }: { nome: string; foto?: string }) { return <Avatar nome={nome} foto={foto} /> }
+
 const EVENTO_AVISOS = 'entretramas:avisos'
 /** Quantos avisos da Comunidade ainda não foram vistos: usado no menu principal. Confere ao abrir, de tempos em tempos e ao voltar para a aba. */
 export function useAvisosDaComunidade() {
@@ -399,7 +455,6 @@ export default function Comunidade() {
   const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string; foto: string } | null>(null)
   const [moderando, setModerando] = useState(false)
   const arquivo = useRef<HTMLInputElement>(null)
-  const arquivoFoto = useRef<HTMLInputElement>(null)
   const topo = useRef<HTMLDivElement>(null)
   const vez = useRef(0)
 
@@ -434,10 +489,6 @@ export default function Comunidade() {
     } catch (e) { void avisar((e as Error).message) } finally { setPublicando(false) }
   }
   const verAutor = async (alvo: { post?: string; pid?: string }) => { try { setAutor(await pedir<Autor>('autor', alvo)) } catch (e) { void avisar((e as Error).message) } }
-  const salvarPerfil = async () => {
-    if (!perfil) return
-    try { await pedir('perfil', perfil); setPerfil(null); await carregar() } catch (e) { void avisar((e as Error).message) }
-  }
 
   const v = visao
   const de = v ? (v.pagina - 1) * v.porPagina : 0
@@ -532,23 +583,7 @@ export default function Comunidade() {
           </div>
         </Modal>
       )}
-      {perfil && (
-        <Modal titulo="Editar perfil" onClose={() => setPerfil(null)}>
-          <p className="dica">É o mesmo nome de autor(a) do Portal do Escritor. O seu e-mail nunca aparece para as outras pessoas.</p>
-          <div className="com-foto">
-            <Avatar nome={perfil.pseudonimo || 'Autor(a) convidado(a)'} foto={perfil.foto} />
-            <div className="acoes">
-              <button onClick={() => arquivoFoto.current?.click()}>{perfil.foto ? 'Trocar a foto' : 'Escolher uma foto'}</button>
-              {perfil.foto && <button className="link perigo" onClick={() => setPerfil({ ...perfil, foto: '' })}>Tirar a foto</button>}
-              <input ref={arquivoFoto} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async e => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { setPerfil({ ...perfil, foto: await reduzirFoto(a) }) } catch (er) { void avisar((er as Error).message) } }} />
-            </div>
-            <p className="dica">Opcional. A foto aparece ao lado do seu nome na Comunidade, para todas as pessoas com conta. Sem ela, ficam as suas iniciais.</p>
-          </div>
-          <label>Nome de autor(a)<input value={perfil.pseudonimo} maxLength={60} onChange={e => setPerfil({ ...perfil, pseudonimo: e.target.value })} /></label>
-          <label>Apresentação (opcional)<textarea rows={2} maxLength={160} value={perfil.bio} onChange={e => setPerfil({ ...perfil, bio: e.target.value })} /></label>
-          <div className="acoes"><button onClick={() => setPerfil(null)}>Cancelar</button><button className="primario" onClick={salvarPerfil}>Salvar</button></div>
-        </Modal>
-      )}
+      {perfil && <EditarPerfil inicial={perfil} onClose={() => setPerfil(null)} aoSalvar={() => carregar()} />}
       {vendoAvisos && <PainelAvisos onClose={() => setVendoAvisos(false)} ir={a => { setVendoAvisos(false); setCampo(''); setFiltro({ ...TUDO, post: a.post, comentario: a.comentario }) }} />}
       {moderando && <PainelModeracao onClose={() => { setModerando(false); void carregar() }} mudou={() => carregar()} />}
     </div>

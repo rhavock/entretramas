@@ -6,7 +6,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
-import Comunidade, { useAvisosDaComunidade } from './Comunidade'
+import Comunidade, { FotoDePerfil, useAvisosDaComunidade, useMeuPerfil } from './Comunidade'
 import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
@@ -44,6 +44,7 @@ export default function App() {
   useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
   // a sincronização é da conta: retoma quando a estante aberta é a dela
   const avisosCom = useAvisosDaComunidade()
+  const meuPerfil = useMeuPerfil()
   const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
@@ -67,7 +68,8 @@ export default function App() {
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
         <Ambiente />
-        <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta">
+        <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">
+          {sub.conta && <FotoDePerfil nome={meuPerfil?.pseudonimo || sub.conta.nome} foto={meuPerfil?.foto} />}
           {sub.conta?.nome || 'Minha conta'} · {cr.saldo} {cr.saldo === 1 ? 'crédito' : 'créditos'} de imagem
         </button>
       </header>

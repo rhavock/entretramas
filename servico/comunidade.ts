@@ -140,6 +140,12 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
 
   if (rota === 'ler') return ler(db, eu, adm, corpo)
 
+  if (rota === 'meu-perfil') {
+    const p = await db.prepare('SELECT pseudonimo, bio FROM perfis WHERE dono = ?').bind(eu).first<{ pseudonimo: string; bio: string }>()
+    const f = await db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(eu).first<{ dados: string }>()
+    return { pseudonimo: p?.pseudonimo ?? '', bio: p?.bio ?? '', foto: f?.dados ?? '' }
+  }
+
   if (rota === 'perfil') {
     await db.prepare('INSERT INTO perfis (dono, pseudonimo, bio) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET pseudonimo = excluded.pseudonimo, bio = excluded.bio').bind(eu, cortar(corpo.pseudonimo, 60), cortar(corpo.bio, 160)).run()
     // a foto só muda quando vem no pedido: vazia tira a foto, e o navegador já a envia pequena e quadrada

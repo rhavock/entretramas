@@ -1086,3 +1086,6 @@ button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce)
 .com-comentarios button.com-curtir, .com-comentarios button.com-curtir:hover:not(:disabled), .com-comentarios button.com-curtir.ativo, .com-comentarios button.com-curtir.ativo:hover:not(:disabled) { background: none; background-image: none; border: 0; box-shadow: none; }
 .com-comentarios button.com-curtir { color: var(--suave); } .com-comentarios button.com-curtir:hover:not(:disabled), .com-comentarios button.com-curtir.ativo, .com-comentarios button.com-curtir.ativo:hover:not(:disabled) { color: var(--com-realce); }
 .com-botoes button.ativo, .com-botoes button.ativo:hover:not(:disabled) { background-image: none; }
+/* foto de perfil no selo do topo e bloco de perfil em Minha conta */
+@media (min-width: 721px) { .topo .selo { display: inline-flex; align-items: center; gap: 8px; } } .topo .selo .com-avatar { width: 24px; height: 24px; font-size: 10px; margin: -2px 0 -2px -6px; }
+.perfil-conta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .perfil-conta > div { flex: 1 1 220px; min-width: 0; } .perfil-conta h3 { margin: 0 0 2px; } .perfil-conta .dica { margin: 0; } .perfil-conta .com-avatar { width: 64px; height: 64px; font-size: 22px; }

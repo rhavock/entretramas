@@ -5,15 +5,29 @@ import { useApp } from './store'
 import { creditos, data, IMAGENS_MES } from './planos'
 import { gravarChave, lerChave } from './imagens'
 import { MinhaConta } from './MinhaConta'
+import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
 
 export default function Conta() {
   const { sub, config, setConfig } = useApp()
   const [chave, setChave] = useState(lerChave())
   const cr = creditos(sub)
+  const perfil = useMeuPerfil()
+  const [editando, setEditando] = useState(false)
 
   return (
     <section className="pagina">
       <h1>Minha conta</h1>
+      {sub.conta && (
+        <div className="bloco perfil-conta">
+          <FotoDePerfil nome={perfil?.pseudonimo || sub.conta.nome} foto={perfil?.foto} />
+          <div>
+            <h3>{perfil?.pseudonimo || 'Sem nome de autor(a)'}</h3>
+            <p className="dica">{perfil?.bio || 'É assim que você aparece no Portal do Escritor e na Comunidade. Escolha um nome de autor(a), uma apresentação e uma foto.'}</p>
+          </div>
+          <button onClick={() => setEditando(true)}>Editar perfil</button>
+          {editando && <EditarPerfil onClose={() => setEditando(false)} />}
+        </div>
+      )}
       <MinhaConta />
       <div className="bloco">
         <h3>Créditos de imagem</h3>
