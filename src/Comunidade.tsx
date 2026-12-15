@@ -6,12 +6,14 @@ import { useApp } from './store'
 import { Modal, avisar, confirmar } from './ui'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
-interface Post { id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
-interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
-interface Comentario { id: string; pai: string; foto: number; curtidas: number; curti: boolean; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
+interface Marcado { nome: string; pid: string }
+interface Aviso { id: string; tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou'; de: string; foto: number; post: string; comentario: string; trecho: string; criadoEm: number; novo: boolean }
+interface Post { marcados: Marcado[]; id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
+interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number; avisos: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
+interface Comentario { marcados: Marcado[]; id: string; pai: string; foto: number; curtidas: number; curti: boolean; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
 interface Denuncia { id: string; post: string; comentario: string; motivo: string; criadoEm: number; por: string; texto: string; autor: string; imagem: boolean }
 interface Moderacao { denuncias: Denuncia[]; numeros: { publicacoes: number; publicacoesSemana: number; ativosSemana: number; interacoesPorPublicacao: number; buscasSemana: number } }
-interface Autor { nome: string; sobre: string; foto: string; publicacoes: number; desde: number; eu: boolean }
+interface Autor { pid: string; nome: string; sobre: string; foto: string; publicacoes: number; desde: number; eu: boolean }
 
 const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000
 
@@ -73,9 +75,64 @@ async function reduzirFoto(arq: File): Promise<string> {
 }
 
 /** O texto de uma publicação, com as hashtags clicáveis (buscam pela hashtag). */
-function Texto({ texto, buscar }: { texto: string; buscar?(t: string): void }) {
-  const partes = texto.split(/(#[\p{L}\p{N}_]{2,50})/u)
-  return <p className="com-texto">{partes.map((p, i) => p.startsWith('#') && buscar && i % 2 === 1 ? <button key={i} className="com-tag" title={`Buscar ${p}`} onClick={() => buscar(p)}>{p}</button> : p)}</p>
+function Texto({ texto, buscar, marcados = [], verPessoa }: { texto: string; buscar?(t: string): void; marcados?: Marcado[]; verPessoa?(pid: string): void }) {
+  const nomes = [...marcados].sort((a, b) => b.nome.length - a.nome.length).map(m => '@' + m.nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const partes = texto.split(new RegExp(`(#[\\p{L}\\p{N}_]{2,50}${nomes.length ? '|' + nomes.join('|') : ''})`, 'u'))
+  return <p className="com-texto">{partes.map((p, i) => {
+    if (i % 2 === 0) return p
+    if (p.startsWith('#')) return buscar ? <button key={i} className="com-tag" title={`Buscar ${p}`} onClick={() => buscar(p)}>{p}</button> : p
+    const m = marcados.find(x => '@' + x.nome === p)
+    return m && verPessoa ? <button key={i} className="com-tag pessoa" title={`Ver o perfil de ${m.nome}`} onClick={() => verPessoa(m.pid)}>{p}</button> : <strong key={i}>{p}</strong>
+  })}</p>
+}
+
+/** os códigos das pessoas marcadas que continuam no texto, para enviar junto */
+const marcadosEm = (texto: string, lista: Marcado[]) => lista.filter(m => texto.includes('@' + m.nome)).map(m => m.pid)
+
+/** Caixa de texto que sugere pessoas quando se digita @: escolher uma delas marca a pessoa, que é avisada. */
+function AreaMarcavel({ value, onChange, marcados, setMarcados, ...resto }: { value: string; onChange(v: string): void; marcados: Marcado[]; setMarcados(m: Marcado[]): void; rows?: number; maxLength?: number; placeholder?: string; 'aria-label'?: string; autoFocus?: boolean }) {
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [sug, setSug] = useState<{ termo: string; pessoas: (Marcado & { foto?: string })[]; i: number } | null>(null)
+  const vez = useRef(0)
+  const olhar = (texto: string, cursor: number) => {
+    const m = /(?:^|\s)@([^\s@][^@\n]{0,29})$/.exec(texto.slice(0, cursor))
+    const n = ++vez.current
+    if (!m) { setSug(null); return }
+    const termo = m[1]
+    setTimeout(async () => {
+      if (n !== vez.current) return
+      try {
+        const r = await pedir<{ pessoas: (Marcado & { foto: number })[]; fotos: string[] }>('pessoas', { termo })
+        if (n === vez.current) setSug(r.pessoas.length ? { termo, pessoas: r.pessoas.map(x => ({ nome: x.nome, pid: x.pid, foto: r.fotos[x.foto] })), i: 0 } : null)
+      } catch { if (n === vez.current) setSug(null) }
+    }, 180)
+  }
+  const escolher = (m: Marcado) => {
+    const el = area.current!, antes = value.slice(0, el.selectionStart), ini = antes.length - sug!.termo.length - 1
+    const novo = value.slice(0, ini) + '@' + m.nome + ' ' + value.slice(el.selectionStart)
+    onChange(novo); if (!marcados.some(x => x.pid === m.pid)) setMarcados([...marcados, { nome: m.nome, pid: m.pid }])
+    setSug(null); vez.current++
+    const pos = ini + m.nome.length + 2
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(pos, pos) })
+  }
+  return (
+    <div className="com-area">
+      <textarea ref={area} {...resto} value={value} aria-autocomplete="list" aria-expanded={!!sug}
+        onChange={e => { onChange(e.target.value); olhar(e.target.value, e.target.selectionStart) }}
+        onBlur={() => setTimeout(() => setSug(null), 150)}
+        onKeyDown={e => {
+          if (!sug) return
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setSug({ ...sug, i: (sug.i + (e.key === 'ArrowDown' ? 1 : sug.pessoas.length - 1)) % sug.pessoas.length }) }
+          else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); escolher(sug.pessoas[sug.i]) }
+          else if (e.key === 'Escape') { e.stopPropagation(); setSug(null) }
+        }} />
+      {sug && (
+        <ul className="com-sugestoes" role="listbox" aria-label="Pessoas para marcar">
+          {sug.pessoas.map((x, i) => <li key={x.pid} role="option" aria-selected={i === sug.i} className={i === sug.i ? 'ativo' : ''} onMouseDown={e => { e.preventDefault(); escolher(x) }}><Avatar nome={x.nome} foto={x.foto} /> {x.nome}</li>)}
+        </ul>
+      )}
+    </div>
+  )
 }
 
 function Avatar({ nome, foto }: { nome: string; foto?: string }) { return foto ? <img className="com-avatar" src={foto} alt="" /> : <span className="com-avatar" aria-hidden="true">{iniciais(nome)}</span> }
@@ -112,13 +169,14 @@ function Denunciar({ alvo, onClose }: { alvo: { post: string; comentario?: strin
   )
 }
 
-function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; aoContar(n: number): void }) {
+function Comentarios({ post, admin, aoContar, verPessoa, destaque }: { post: string; admin: boolean; aoContar(n: number): void; verPessoa(pid: string): void; destaque?: string }) {
   const [lista, setLista] = useState<Comentario[] | null>(null)
   const [fotos, setFotos] = useState<string[]>([])
   const [erro, setErro] = useState('')
   const [texto, setTexto] = useState('')
-  const [resposta, setResposta] = useState<{ pai: string; texto: string } | null>(null)
-  const [edicao, setEdicao] = useState<{ id: string; texto: string } | null>(null)
+  const [marc, setMarc] = useState<Marcado[]>([])
+  const [resposta, setResposta] = useState<{ pai: string; texto: string; marcados: Marcado[] } | null>(null)
+  const [edicao, setEdicao] = useState<{ id: string; texto: string; marcados: Marcado[] } | null>(null)
   const [denuncia, setDenuncia] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const receber = (r: { comentarios: Comentario[]; fotos?: string[] }) => { setFotos(r.fotos ?? []); setLista(r.comentarios); aoContar(r.comentarios.length); setErro('') }
@@ -129,21 +187,21 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
   useEffect(() => { void agir('comentarios', { post }) }, [post]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!lista) return <p className="dica">{erro || 'Carregando os comentários…'}</p>
   const um = (c: Comentario, filho = false) => (
-    <li key={c.id} className={filho ? 'resposta' : ''}>
+    <li key={c.id} className={(filho ? 'resposta' : '') + (destaque === c.id ? ' destaque' : '')}>
       <Avatar nome={c.autor} foto={fotos[c.foto]} />
       <div className="com-balao">
         <div className="com-quem"><strong>{c.autor}</strong> <span className="dica">{haQuanto(c.criadoEm)}{c.editadoEm ? ' · editado' : ''}</span></div>
         {edicao?.id === c.id ? (
           <div className="com-linha">
-            <textarea rows={2} maxLength={MAX_COMENTARIO} value={edicao.texto} onChange={e => setEdicao({ id: c.id, texto: e.target.value })} aria-label="Editar comentário" autoFocus />
-            <button className="primario" disabled={ocupado || !edicao.texto.trim()} onClick={async () => { if (await agir('editar-comentario', { id: c.id, texto: edicao.texto })) setEdicao(null) }}>Salvar</button>
+            <AreaMarcavel rows={2} maxLength={MAX_COMENTARIO} value={edicao.texto} onChange={t => setEdicao(e => e && { ...e, texto: t })} marcados={edicao.marcados} setMarcados={m => setEdicao(e => e && { ...e, marcados: m })} aria-label="Editar comentário" autoFocus />
+            <button className="primario" disabled={ocupado || !edicao.texto.trim()} onClick={async () => { if (await agir('editar-comentario', { id: c.id, texto: edicao.texto, marcados: marcadosEm(edicao.texto, edicao.marcados) })) setEdicao(null) }}>Salvar</button>
             <button onClick={() => setEdicao(null)}>Cancelar</button>
           </div>
-        ) : <Texto texto={c.texto} />}
+        ) : <Texto texto={c.texto} marcados={c.marcados} verPessoa={verPessoa} />}
         <div className="com-mini">
           <button className={'com-curtir' + (c.curti ? ' ativo' : '')} aria-pressed={c.curti} disabled={ocupado} onClick={() => agir('curtir-comentario', { id: c.id })} title={c.curti ? 'Tirar a curtida' : 'Curtir este comentário'}>{c.curti ? '♥' : '♡'} {c.curtidas ? plural(c.curtidas, 'curtida', 'curtidas') : 'Curtir'}</button>
-          <button className="link" onClick={() => setResposta({ pai: c.pai || c.id, texto: '' })}>Responder</button>
-          {c.meu && <button className="link" onClick={() => setEdicao({ id: c.id, texto: c.texto })}>Editar</button>}
+          <button className="link" onClick={() => setResposta({ pai: c.pai || c.id, texto: '', marcados: [] })}>Responder</button>
+          {c.meu && <button className="link" onClick={() => setEdicao({ id: c.id, texto: c.texto, marcados: c.marcados })}>Editar</button>}
           {(c.meu || admin) && <button className="link perigo" onClick={async () => { if (await confirmar(c.meu ? 'Excluir este comentário? As respostas a ele saem junto.' : 'Remover este comentário da Comunidade? As respostas a ele saem junto.', c.meu ? 'Excluir' : 'Remover')) void agir('excluir-comentario', { id: c.id }) }}>{c.meu ? 'Excluir' : 'Remover'}</button>}
           {!c.meu && <button className="link" onClick={() => setDenuncia(c.id)}>Denunciar</button>}
         </div>
@@ -161,8 +219,8 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
               {lista.filter(r => r.pai === c.id).map(r => um(r, true))}
               {resposta?.pai === c.id && (
                 <li className="resposta com-linha">
-                  <textarea rows={2} maxLength={MAX_COMENTARIO} value={resposta.texto} onChange={e => setResposta({ pai: c.id, texto: e.target.value })} placeholder={`Responder a ${c.autor}…`} aria-label="Escrever resposta" autoFocus />
-                  <button className="primario" disabled={ocupado || !resposta.texto.trim()} onClick={async () => { if (await agir('comentar', { post, pai: c.id, texto: resposta.texto })) setResposta(null) }}>Responder</button>
+                  <AreaMarcavel rows={2} maxLength={MAX_COMENTARIO} value={resposta.texto} onChange={t => setResposta(r => r && { ...r, texto: t })} marcados={resposta.marcados} setMarcados={m => setResposta(r => r && { ...r, marcados: m })} placeholder={`Responder a ${c.autor}…`} aria-label="Escrever resposta" autoFocus />
+                  <button className="primario" disabled={ocupado || !resposta.texto.trim()} onClick={async () => { if (await agir('comentar', { post, pai: c.id, texto: resposta.texto, marcados: marcadosEm(resposta.texto, resposta.marcados) })) setResposta(null) }}>Responder</button>
                   <button onClick={() => setResposta(null)}>Cancelar</button>
                 </li>
               )}
@@ -172,17 +230,17 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
       </ul>
       {!lista.length && <p className="dica">Ninguém comentou ainda. Comece a conversa.</p>}
       <div className="com-linha">
-        <textarea rows={2} maxLength={MAX_COMENTARIO} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escreva um comentário…" aria-label="Escrever comentário" />
-        <button className="primario" disabled={ocupado || !texto.trim()} onClick={async () => { if (await agir('comentar', { post, texto })) setTexto('') }}>Comentar</button>
+        <AreaMarcavel rows={2} maxLength={MAX_COMENTARIO} value={texto} onChange={setTexto} marcados={marc} setMarcados={setMarc} placeholder="Escreva um comentário… Use @ para marcar alguém." aria-label="Escrever comentário" />
+        <button className="primario" disabled={ocupado || !texto.trim()} onClick={async () => { if (await agir('comentar', { post, texto, marcados: marcadosEm(texto, marc) })) { setTexto(''); setMarc([]) } }}>Comentar</button>
       </div>
       {denuncia && <Denunciar alvo={{ post, comentario: denuncia }} onClose={() => setDenuncia('')} />}
     </div>
   )
 }
 
-function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar }: { p: Post; foto?: string; admin: boolean; buscar(t: string): void; verAutor(post: string): void; recarregar(): void; mudar(p: Post): void }) {
-  const [aberto, setAberto] = useState(false)
-  const [edicao, setEdicao] = useState<{ texto: string; tirarImagem: boolean } | null>(null)
+function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar, destaque }: { p: Post; foto?: string; admin: boolean; buscar(t: string): void; verAutor(alvo: { post?: string; pid?: string }): void; recarregar(): void; mudar(p: Post): void; /** comentário a destacar: a publicação já abre com os comentários à mostra */ destaque?: string }) {
+  const [aberto, setAberto] = useState(destaque !== undefined)
+  const [edicao, setEdicao] = useState<{ texto: string; tirarImagem: boolean; marcados: Marcado[] } | null>(null)
   const [denuncia, setDenuncia] = useState(false)
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
@@ -194,7 +252,7 @@ function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar }: { p: Po
   const salvar = async () => {
     if (!edicao) return
     setOcupado(true)
-    try { await pedir('editar', { id: p.id, texto: edicao.texto, tirarImagem: edicao.tirarImagem }); setEdicao(null); setErro(''); recarregar() }
+    try { await pedir('editar', { id: p.id, texto: edicao.texto, tirarImagem: edicao.tirarImagem, marcados: marcadosEm(edicao.texto, edicao.marcados) }); setEdicao(null); setErro(''); recarregar() }
     catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
   }
   const excluir = async () => {
@@ -206,32 +264,78 @@ function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar }: { p: Po
       <header>
         <Avatar nome={p.autor} foto={foto} />
         <div className="com-quem">
-          <button className="com-autor" onClick={() => verAutor(p.id)} title="Ver o perfil de quem publicou">{p.autor}</button>
+          <button className="com-autor" onClick={() => verAutor({ post: p.id })} title="Ver o perfil de quem publicou">{p.autor}</button>
           <span className="dica">{haQuanto(p.criadoEm)}{p.editadoEm ? ' · editado' : ''}</span>
         </div>
         <div className="com-mini">
-          {p.meu && !edicao && <button className="link" onClick={() => setEdicao({ texto: p.texto, tirarImagem: false })}>Editar</button>}
+          {p.meu && !edicao && <button className="link" onClick={() => setEdicao({ texto: p.texto, tirarImagem: false, marcados: p.marcados })}>Editar</button>}
           {(p.meu || admin) && <button className="link perigo" onClick={excluir}>{p.meu ? 'Excluir' : 'Remover'}</button>}
           {!p.meu && <button className="link" onClick={() => setDenuncia(true)}>Denunciar</button>}
         </div>
       </header>
       {edicao ? (
         <div className="com-edicao">
-          <textarea rows={4} maxLength={MAX_TEXTO} value={edicao.texto} onChange={e => setEdicao({ ...edicao, texto: e.target.value })} aria-label="Editar publicação" autoFocus />
+          <AreaMarcavel rows={4} maxLength={MAX_TEXTO} value={edicao.texto} onChange={t => setEdicao(e => e && { ...e, texto: t })} marcados={edicao.marcados} setMarcados={m => setEdicao(e => e && { ...e, marcados: m })} aria-label="Editar publicação" autoFocus />
           {p.imagem && <label className="check"><input type="checkbox" checked={edicao.tirarImagem} onChange={e => setEdicao({ ...edicao, tirarImagem: e.target.checked })} /> Tirar a imagem desta publicação</label>}
           <div className="acoes"><button onClick={() => setEdicao(null)}>Cancelar</button><button className="primario" disabled={ocupado || (!edicao.texto.trim() && (!p.imagem || edicao.tirarImagem))} onClick={salvar}>Salvar</button></div>
         </div>
-      ) : p.texto && <Texto texto={p.texto} buscar={buscar} />}
+      ) : p.texto && <Texto texto={p.texto} buscar={buscar} marcados={p.marcados} verPessoa={pid => verAutor({ pid })} />}
       {p.imagem && !edicao?.tirarImagem && <ImagemDoPost post={p.id} />}
       {erro && <p className="aviso erro" role="alert">{erro}</p>}
       <footer>
         <button className={'com-acao' + (p.curti ? ' ativo' : '')} aria-pressed={p.curti} disabled={ocupado} onClick={curtir} title={p.curti ? 'Tirar a curtida' : 'Curtir'}>{p.curti ? '♥' : '♡'} {plural(p.curtidas, 'curtida', 'curtidas')}</button>
         <button className={'com-acao' + (aberto ? ' ativo' : '')} aria-expanded={aberto} onClick={() => setAberto(!aberto)}>✎ {plural(p.comentarios, 'comentário', 'comentários')}</button>
       </footer>
-      {aberto && <Comentarios post={p.id} admin={admin} aoContar={n => { if (n !== p.comentarios) mudar({ ...p, comentarios: n }) }} />}
+      {aberto && <Comentarios post={p.id} admin={admin} verPessoa={pid => verAutor({ pid })} destaque={destaque} aoContar={n => { if (n !== p.comentarios) mudar({ ...p, comentarios: n }) }} />}
       {denuncia && <Denunciar alvo={{ post: p.id }} onClose={() => setDenuncia(false)} />}
     </article>
   )
+}
+
+const FRASE: Record<Aviso['tipo'], (a: Aviso) => string> = {
+  curtiu: () => 'curtiu a sua publicação', comentou: () => 'comentou a sua publicação', respondeu: () => 'respondeu ao seu comentário',
+  'curtiu-c': () => 'curtiu o seu comentário', marcou: a => (a.comentario ? 'marcou você em um comentário' : 'marcou você em uma publicação'),
+}
+function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) {
+  const [r, setR] = useState<{ avisos: Aviso[]; fotos: string[] } | null>(null)
+  const [erro, setErro] = useState('')
+  // abrir a lista já marca tudo como visto
+  useEffect(() => { pedir<{ avisos: Aviso[]; fotos: string[] }>('avisos', { lidos: true }).then(x => { setR(x); dispatchEvent(new Event(EVENTO_AVISOS)) }).catch(e => setErro((e as Error).message)) }, [])
+  return (
+    <Modal titulo="Avisos" onClose={onClose}>
+      {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      {!r && !erro && <p className="dica">Carregando…</p>}
+      {r && !r.avisos.length && <p className="dica">Nenhum aviso por enquanto. Quando alguém curtir, comentar ou marcar você, aparece aqui.</p>}
+      <ul className="com-avisos">
+        {r?.avisos.map(a => (
+          <li key={a.id}>
+            <button className={a.novo ? 'novo' : ''} onClick={() => ir(a)} title="Abrir a publicação">
+              <Avatar nome={a.de} foto={r.fotos[a.foto]} />
+              <span><strong>{a.de}</strong> {FRASE[a.tipo]?.(a) ?? 'interagiu com você'}{a.trecho && <em>“{a.trecho}{a.trecho.length >= 140 ? '…' : ''}”</em>}<small>{haQuanto(a.criadoEm)}</small></span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  )
+}
+
+const EVENTO_AVISOS = 'entretramas:avisos'
+/** Quantos avisos da Comunidade ainda não foram vistos: usado no menu principal. Confere ao abrir, de tempos em tempos e ao voltar para a aba. */
+export function useAvisosDaComunidade() {
+  const sessao = useApp(s => s.sub.conta?.sessao)
+  const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (!ligado) { setN(0); return }
+    let vivo = true
+    const ver = () => { if (document.visibilityState === 'visible') pedir<{ n: number }>('avisos-n').then(r => { if (vivo) setN(r.n) }).catch(() => {}) }
+    ver()
+    const t = setInterval(ver, 120_000)
+    addEventListener('focus', ver); addEventListener(EVENTO_AVISOS, ver)
+    return () => { vivo = false; clearInterval(t); removeEventListener('focus', ver); removeEventListener(EVENTO_AVISOS, ver) }
+  }, [ligado])
+  return n
 }
 
 function PainelModeracao({ onClose, mudou }: { onClose(): void; mudou(): void }) {
@@ -275,18 +379,23 @@ function PainelModeracao({ onClose, mudou }: { onClose(): void; mudou(): void })
   )
 }
 
+interface Filtro { busca: string; pessoa: string; post: string; comentario?: string; pagina: number }
+const TUDO: Filtro = { busca: '', pessoa: '', post: '', pagina: 1 }
+
 export default function Comunidade() {
   const sessao = useApp(s => s.sub.conta?.sessao)
   const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
   const [visao, setVisao] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [campo, setCampo] = useState('')
-  const [filtro, setFiltro] = useState<{ busca: string; autorDe: string; pagina: number }>({ busca: '', autorDe: '', pagina: 1 })
+  const [filtro, setFiltro] = useState<Filtro>(TUDO)
   const [carregando, setCarregando] = useState(false)
   const [texto, setTexto] = useState('')
+  const [marc, setMarc] = useState<Marcado[]>([])
+  const [vendoAvisos, setVendoAvisos] = useState(false)
   const [imagem, setImagem] = useState('')
   const [publicando, setPublicando] = useState(false)
-  const [autor, setAutor] = useState<(Autor & { post: string }) | null>(null)
+  const [autor, setAutor] = useState<Autor | null>(null)
   const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string; foto: string } | null>(null)
   const [moderando, setModerando] = useState(false)
   const arquivo = useRef<HTMLInputElement>(null)
@@ -298,13 +407,13 @@ export default function Comunidade() {
     if (!ligado) return
     const n = ++vez.current
     setCarregando(true)
-    try { const v = await pedir<Visao>('ler', f); if (n === vez.current) { setVisao(v); setErro(''); if (v.pagina !== f.pagina) setFiltro({ ...f, pagina: v.pagina }) } }
+    try { const v = await pedir<Visao>('ler', { busca: f.busca, pessoa: f.pessoa, post: f.post, pagina: f.pagina }); if (n === vez.current) { setVisao(v); setErro(''); if (v.pagina !== f.pagina) setFiltro({ ...f, pagina: v.pagina }) } }
     catch (e) { if (n === vez.current) setErro((e as Error).message) } finally { if (n === vez.current) setCarregando(false) }
   }
-  useEffect(() => { void carregar(filtro) }, [filtro.busca, filtro.autorDe, filtro.pagina, ligado]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void carregar(filtro) }, [filtro.busca, filtro.pessoa, filtro.post, filtro.pagina, ligado]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** uma busca nova sempre volta à primeira página */
-  const buscar = (t: string) => { const b = t.trim(); setCampo(b); setFiltro({ busca: b, autorDe: '', pagina: 1 }) }
+  const buscar = (t: string) => { const b = t.trim(); setCampo(b); setFiltro({ ...TUDO, busca: b }) }
   const irPagina = (n: number) => { setFiltro({ ...filtro, pagina: n }); topo.current?.scrollIntoView({ block: 'start' }) }
 
   if (!ligado) return (
@@ -319,12 +428,12 @@ export default function Comunidade() {
     if (!texto.trim() && !imagem) return
     setPublicando(true)
     try {
-      await pedir('publicar', { texto, imagem })
-      setTexto(''); setImagem(''); setCampo('')
-      if (filtro.busca || filtro.autorDe || filtro.pagina !== 1) setFiltro({ busca: '', autorDe: '', pagina: 1 }); else await carregar()
+      await pedir('publicar', { texto, imagem, marcados: marcadosEm(texto, marc) })
+      setTexto(''); setImagem(''); setCampo(''); setMarc([])
+      if (filtro.busca || filtro.pessoa || filtro.post || filtro.pagina !== 1) setFiltro(TUDO); else await carregar()
     } catch (e) { void avisar((e as Error).message) } finally { setPublicando(false) }
   }
-  const verAutor = async (post: string) => { try { setAutor({ ...(await pedir<Autor>('autor', { post })), post }) } catch (e) { void avisar((e as Error).message) } }
+  const verAutor = async (alvo: { post?: string; pid?: string }) => { try { setAutor(await pedir<Autor>('autor', alvo)) } catch (e) { void avisar((e as Error).message) } }
   const salvarPerfil = async () => {
     if (!perfil) return
     try { await pedir('perfil', perfil); setPerfil(null); await carregar() } catch (e) { void avisar((e as Error).message) }
@@ -351,6 +460,7 @@ export default function Comunidade() {
           <p className="dica">Um espaço para escritores compartilharem ideias.</p>
         </div>
         <div className="acoes">
+        {v && <button data-novo="avisos" className={v.eu.avisos ? 'com-sino novo' : 'com-sino'} onClick={() => { setVendoAvisos(true); setVisao(x => x && { ...x, eu: { ...x.eu, avisos: 0 } }) }} title="Curtidas, comentários e marcações">Avisos{v.eu.avisos ? ` (${v.eu.avisos})` : ''}</button>}
         {v && <button className="com-meu" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio, foto: v.fotos[v.eu.foto] ?? '' })} title="Mudar o nome de autor(a), a apresentação e a foto"><Avatar nome={v.eu.nome || 'Autor(a) convidado(a)'} foto={v.fotos[v.eu.foto]} /> Editar perfil</button>}
         {v?.eu.admin && <button onClick={() => setModerando(true)}>Moderação{v.eu.denuncias ? ` (${v.eu.denuncias})` : ''}</button>}
         </div>
@@ -359,12 +469,12 @@ export default function Comunidade() {
       <form className="com-busca" role="search" onSubmit={e => { e.preventDefault(); buscar(campo) }}>
         <input type="search" value={campo} onChange={e => { setCampo(e.target.value); if (!e.target.value && filtro.busca) buscar('') }} placeholder="Buscar por palavra-chave ou autor..." aria-label="Buscar publicações por palavra-chave, autor ou hashtag" maxLength={80} />
         <button type="submit">Buscar</button>
-        {(filtro.busca || filtro.autorDe) && <button type="button" className="link" onClick={() => buscar('')}>Limpar</button>}
+        {(filtro.busca || filtro.pessoa) && <button type="button" className="link" onClick={() => buscar('')}>Limpar</button>}
       </form>
 
-      {v && !filtro.busca && !filtro.autorDe && (
+      {v && !filtro.busca && !filtro.pessoa && !filtro.post && (
         <section className="com-compor" aria-label="Nova publicação">
-          <textarea rows={3} maxLength={MAX_TEXTO} value={texto} onChange={e => setTexto(e.target.value)} placeholder="O que você gostaria de compartilhar?" aria-label="O que você gostaria de compartilhar?" />
+          <AreaMarcavel rows={3} maxLength={MAX_TEXTO} value={texto} onChange={setTexto} marcados={marc} setMarcados={setMarc} placeholder="O que você gostaria de compartilhar? Use @ para marcar alguém." aria-label="O que você gostaria de compartilhar?" />
           {imagem && <div className="com-previa"><img src={imagem} alt="Imagem escolhida para a publicação" /><button className="link perigo" onClick={() => setImagem('')}>Tirar a imagem</button></div>}
           <div className="com-linha">
             <span className="dica cresce">
@@ -383,13 +493,14 @@ export default function Comunidade() {
 
       {v && (
         <>
-          {filtro.autorDe && v.filtro && <p className="com-filtro">Publicações de <strong>{v.filtro.autor}</strong></p>}
+          {filtro.pessoa && v.filtro && <p className="com-filtro">Publicações de <strong>{v.filtro.autor}</strong></p>}
+          {filtro.post && <p className="com-filtro">Publicação do aviso · <button className="link" onClick={() => buscar('')}>Ver todas as publicações</button></p>}
           {filtro.busca && !erro && !carregando && <p className="com-filtro" role="status">{v.total ? <>{plural(v.total, 'publicação encontrada', 'publicações encontradas')} para <strong>“{filtro.busca}”</strong></> : null}</p>}
           <div className={'com-lista' + (carregando ? ' carregando' : '')} aria-busy={carregando}>
-            {v.posts.map(p => <Cartao key={p.id} p={p} foto={v.fotos[p.foto]} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
+            {v.posts.map(p => <Cartao key={p.id + (filtro.post ? ':' + (filtro.comentario ?? '') : '')} destaque={filtro.post ? filtro.comentario ?? '' : undefined} p={p} foto={v.fotos[p.foto]} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
           </div>
-          {!v.posts.length && <p className="com-vazio" role="status">{filtro.busca || filtro.autorDe ? 'Nenhuma publicação encontrada.' : 'Ainda não há publicações. Que tal escrever a primeira?'}</p>}
-          {v.total > 0 && (
+          {!v.posts.length && <p className="com-vazio" role="status">{filtro.post ? 'Esta publicação não existe mais.' : filtro.busca || filtro.pessoa ? 'Nenhuma publicação encontrada.' : 'Ainda não há publicações. Que tal escrever a primeira?'}</p>}
+          {v.total > 0 && !filtro.post && (
             <nav className="com-paginas" aria-label="Páginas da Comunidade">
               <span className="dica">Mostrando {v.posts.length === v.total ? v.total : `${de + 1}–${de + v.posts.length}`} de {plural(v.total, 'publicação', 'publicações')}</span>
               {v.paginas > 1 && (
@@ -416,8 +527,8 @@ export default function Comunidade() {
           </div>
           <div className="acoes">
             {autor.eu && <button onClick={() => { setPerfil({ pseudonimo: v?.eu.nome ?? '', bio: v?.eu.bio ?? '', foto: v?.fotos[v.eu.foto] ?? '' }); setAutor(null) }}>Editar meu perfil</button>}
-            {v?.eu.admin && !autor.eu && autor.foto && <button className="link perigo" onClick={async () => { if (!(await confirmar('Remover a foto de perfil desta pessoa?', 'Remover'))) return; try { await pedir('tirar-foto', { post: autor.post }); setAutor({ ...autor, foto: '' }); await carregar() } catch (e) { void avisar((e as Error).message) } }}>Remover a foto</button>}
-            <button className="primario" onClick={() => { setCampo(''); setFiltro({ busca: '', autorDe: autor.post, pagina: 1 }); setAutor(null) }}>Ver as publicações</button>
+            {v?.eu.admin && !autor.eu && autor.foto && <button className="link perigo" onClick={async () => { if (!(await confirmar('Remover a foto de perfil desta pessoa?', 'Remover'))) return; try { await pedir('tirar-foto', { pid: autor.pid }); setAutor({ ...autor, foto: '' }); await carregar() } catch (e) { void avisar((e as Error).message) } }}>Remover a foto</button>}
+            <button className="primario" onClick={() => { setCampo(''); setFiltro({ ...TUDO, pessoa: autor.pid }); setAutor(null) }}>Ver as publicações</button>
           </div>
         </Modal>
       )}
@@ -438,6 +549,7 @@ export default function Comunidade() {
           <div className="acoes"><button onClick={() => setPerfil(null)}>Cancelar</button><button className="primario" onClick={salvarPerfil}>Salvar</button></div>
         </Modal>
       )}
+      {vendoAvisos && <PainelAvisos onClose={() => setVendoAvisos(false)} ir={a => { setVendoAvisos(false); setCampo(''); setFiltro({ ...TUDO, post: a.post, comentario: a.comentario }) }} />}
       {moderando && <PainelModeracao onClose={() => { setModerando(false); void carregar() }} mudou={() => carregar()} />}
     </div>
   )

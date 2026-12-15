@@ -1060,3 +1060,19 @@ img.com-avatar { object-fit: cover; background: none; padding: 0; }
 .com-post button.com-acao.ativo, .com-post button.com-acao.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 12%, transparent); color: var(--ouro); box-shadow: none; }
 button.com-curtir, button.com-curtir:hover:not(:disabled) { border: 0; background: none; padding: 0; font-size: 13px; color: var(--suave); cursor: pointer; box-shadow: none; } button.com-curtir:hover:not(:disabled), button.com-curtir.ativo, button.com-curtir.ativo:hover:not(:disabled) { color: var(--ouro); }
 button.com-meu { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; } button.com-meu .com-avatar { width: 26px; height: 26px; font-size: 11px; }
+/* Comunidade: marcar pessoas com @, avisos e contador no menu */
+.com-area { position: relative; flex: 1 1 220px; min-width: 0; } .com-area textarea { width: 100%; display: block; }
+.com-sugestoes { position: absolute; z-index: 20; left: 0; top: 100%; margin: 4px 0 0; padding: 4px; list-style: none; min-width: 220px; max-width: 100%; border-radius: 10px; border: 1px solid var(--borda-forte, var(--borda)); background: var(--papel); box-shadow: 0 14px 30px -12px rgba(0,0,0,.6); }
+.com-sugestoes li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; } .com-sugestoes li.ativo, .com-sugestoes li:hover { background: color-mix(in srgb, var(--ouro) 18%, transparent); } .com-sugestoes .com-avatar { width: 26px; height: 26px; font-size: 11px; }
+button.com-tag.pessoa { font-weight: 600; }
+.com-comentarios li.destaque > .com-balao { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ouro) 70%, transparent); }
+button.com-sino.novo { border-color: var(--ouro); color: var(--ouro); }
+.com-avisos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.com-avisos button, .com-avisos button:hover:not(:disabled) { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 10px; background: none; box-shadow: none; color: inherit; font-weight: 400; } .com-avisos button:hover:not(:disabled) { background: color-mix(in srgb, var(--texto) 8%, transparent); }
+.com-avisos button.novo { background: color-mix(in srgb, var(--ouro) 14%, transparent); } .com-avisos .com-avatar { width: 34px; height: 34px; font-size: 13px; }
+.com-avisos span { display: grid; gap: 2px; min-width: 0; } .com-avisos em { color: var(--suave); overflow-wrap: anywhere; } .com-avisos small { color: var(--suave); font-size: 12px; }
+.nav-conta { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; background: var(--vinho); color: #fff8ec; letter-spacing: 0; }
+/* Admin: abas e tela de usuários */
+.abas-admin { margin: 0 0 14px; } .filtros-usuarios { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; } .filtros-usuarios input[type=search] { flex: 1 1 260px; min-width: 0; }
+.ficha-usuario { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 16px; } .ficha-usuario dt { color: var(--suave); } .ficha-usuario dd { margin: 0; overflow-wrap: anywhere; }
+.admin .placar-admin.placar-usuarios { grid-template-columns: repeat(5, minmax(0, 1fr)); } @media (max-width: 700px) { .admin .placar-admin.placar-usuarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

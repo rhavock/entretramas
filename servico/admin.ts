@@ -18,7 +18,7 @@ export async function conviteLivre(db: Banco, legado: (c: unknown) => string | u
 }
 
 /** Trata um pedido do painel. `eu` é o e-mail de quem pede, já conferido como administrador. */
-export async function admin(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>, legado: Record<string, string>) {
+export async function admin(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>, legado: Record<string, string>, termos = '') {
   const agora = Date.now()
   const ver = async () => {
     const [convites, contas] = await Promise.all([
@@ -27,15 +27,21 @@ export async function admin(db: Banco, rota: string, eu: string, corpo: Record<s
         (SELECT MAX(s.criadoEm) FROM sessoes s WHERE s.conta = c.id) AS entrada,
         (SELECT COUNT(*) FROM sinc_livros l WHERE l.dono = c.dono AND l.apagado = 0) AS livros,
         (SELECT MAX(l.atualizadoEm) FROM sinc_livros l WHERE l.dono = c.dono) AS nuvem,
-        (SELECT p.palavras FROM penas_resumo p WHERE p.dono = c.dono) AS palavras
-        FROM contas c ORDER BY c.criadoEm DESC`).all<{ nome: string; email: string; dono: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }>(),
+        (SELECT p.palavras FROM penas_resumo p WHERE p.dono = c.dono) AS palavras,
+        (SELECT f.pseudonimo FROM perfis f WHERE f.dono = c.dono) AS autor,
+        (SELECT COUNT(*) FROM com_posts o WHERE o.dono = c.dono) AS publicacoes,
+        (SELECT COUNT(*) FROM com_comentarios m WHERE m.dono = c.dono) AS comentarios,
+        (SELECT COUNT(*) FROM trechos t WHERE t.dono = c.dono) AS trechos,
+        (SELECT MAX(a.em) FROM aceites a WHERE a.conta = c.id AND a.versao = ?) AS aceite,
+        (SELECT u.desligada FROM uso_ia u WHERE u.dono = c.dono) AS strellaDesligada
+        FROM contas c ORDER BY c.criadoEm DESC`).bind(termos).all<{ autor: string | null; publicacoes: number; comentarios: number; trechos: number; aceite: number | null; strellaDesligada: number | null; nome: string; email: string; dono: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }>(),
     ])
     const porDono = new Map(contas.results.map(c => [c.dono, c]))
     return {
       convites: convites.results,
       // convites antigos: o código não sai do serviço; aparece só o rótulo e quem o usou
       antigos: Object.values(legado).map(rotulo => { const c = porDono.get(rotulo); return { rotulo, nome: c?.nome ?? null, email: c?.email ?? null, usadoEm: c?.criadoEm ?? 0 } }),
-      contas: contas.results.map(c => ({ ...c, origem: c.dono.startsWith('conta:') ? 'sem convite (cadastro antigo)' : c.dono })),
+      contas: contas.results.map(c => ({ ...c, voce: c.email === eu, origem: c.dono.startsWith('conta:') ? 'sem convite (cadastro antigo)' : c.dono })),
     }
   }
 

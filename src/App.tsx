@@ -6,7 +6,7 @@ import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
-import Comunidade from './Comunidade'
+import Comunidade, { useAvisosDaComunidade } from './Comunidade'
 import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
@@ -43,6 +43,7 @@ export default function App() {
   useEffect(() => { iniciar() }, [iniciar])
   useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
   // a sincronização é da conta: retoma quando a estante aberta é a dela
+  const avisosCom = useAvisosDaComunidade()
   const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
@@ -61,7 +62,7 @@ export default function App() {
         <nav>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
-          <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
+          <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade{avisosCom > 0 && <span className="nav-conta" aria-label={`${avisosCom} ${avisosCom === 1 ? 'aviso novo' : 'avisos novos'}`}>{avisosCom}</span>}</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>

@@ -4,7 +4,7 @@ import { tratar } from './gemini'
 import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
 import { comunidade } from './comunidade'
-import { conta, contarIA, quemE } from './conta'
+import { conta, contarIA, quemE, TERMOS_VERSAO } from './conta'
 import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
 import { penas, marcarAnalise } from './penas'
@@ -71,7 +71,7 @@ export default {
       if (caminho.startsWith('/admin/')) {
         if (!ehAdmin(env.ADMINS, sessao.email)) return json(403, { erro: 'Esta área é só da administração.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await admin(env.PORTAL, caminho.slice(7), sessao.email, corpo, convites)) } catch (e) {
+        try { return json(200, await admin(env.PORTAL, caminho.slice(7), sessao.email, corpo, convites, TERMOS_VERSAO)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O painel não respondeu agora. Tente de novo em instantes.' })
         }
       }

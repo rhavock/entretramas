@@ -62,3 +62,9 @@ CREATE TABLE IF NOT EXISTS com_fotos (dono TEXT PRIMARY KEY, dados TEXT NOT NULL
 -- curtidas em comentários da Comunidade (uma por pessoa; guarda a publicação para sair junto com ela)
 CREATE TABLE IF NOT EXISTS com_curtidas_c (comentario TEXT NOT NULL, post TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (comentario, dono));
 CREATE INDEX IF NOT EXISTS com_curtidas_c_post ON com_curtidas_c (post);
+-- Comunidade: código público de cada pessoa (usado nas marcações e no perfil), pessoas marcadas em cada texto
+-- e avisos de curtidas, comentários, respostas e marcações (o mesmo aviso não se repete)
+CREATE TABLE IF NOT EXISTS com_pessoas (dono TEXT PRIMARY KEY, pid TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS com_marcados (post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, nome TEXT NOT NULL, PRIMARY KEY (post, comentario, dono));
+CREATE TABLE IF NOT EXISTS com_avisos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, tipo TEXT NOT NULL, de TEXT NOT NULL, post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, lidoEm INTEGER NOT NULL DEFAULT 0, UNIQUE (dono, tipo, de, post, comentario));
+CREATE INDEX IF NOT EXISTS com_avisos_dono ON com_avisos (dono, criadoEm DESC);

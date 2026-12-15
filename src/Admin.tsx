@@ -3,11 +3,11 @@
 import { useEffect, useState } from 'react'
 import { identidade, STRELLA } from './extracao'
 import { useApp } from './store'
-import { confirmar } from './ui'
+import { confirmar, Modal } from './ui'
 
 interface Convite { codigo: string; rotulo: string; nota: string; criadoPor: string; criadoEm: number; revogadoEm: number; usadoEm: number; nome: string | null; email: string | null }
 interface Antigo { rotulo: string; nome: string | null; email: string | null; usadoEm: number }
-interface ContaAdm { nome: string; email: string; dono: string; origem: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }
+interface ContaAdm { autor: string | null; publicacoes: number; comentarios: number; trechos: number; aceite: number | null; strellaDesligada: number | null; voce?: boolean; nome: string; email: string; dono: string; origem: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }
 interface Dados { convites: Convite[]; antigos: Antigo[]; contas: ContaAdm[] }
 
 async function pedir(rota: string, corpo: Record<string, unknown> = {}): Promise<Dados> {
@@ -33,6 +33,7 @@ export default function Admin() {
   const [filtro, setFiltro] = useState<'todos' | 'pendente' | 'usado' | 'cancelado'>('todos')
   const [ocupado, setOcupado] = useState(false)
   const [copiado, setCopiado] = useState('')
+  const [aba, setAba] = useState<'usuarios' | 'convites'>('usuarios')
 
   const fazer = async (rota: string, corpo: Record<string, unknown> = {}) => { setOcupado(true); setErro(''); try { setDados(await pedir(rota, corpo)); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) } }
   useEffect(() => { if (admin) void fazer('ver') }, [admin])
@@ -55,9 +56,15 @@ export default function Admin() {
   return (
     <section className="pagina larga admin">
       <h1>Administração</h1>
-      <p className="sub">Convites e contas do Entretramas. O cadastro só acontece com um convite, e cada código vale para uma conta.</p>
+      <p className="sub">Usuários e convites do Entretramas. O cadastro só acontece com um convite, e cada código vale para uma conta.</p>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
 
+      <div className="capa-modelos abas-admin" role="tablist" aria-label="Áreas da administração">
+        <button role="tab" aria-selected={aba === 'usuarios'} className={aba === 'usuarios' ? 'ativo' : ''} onClick={() => setAba('usuarios')}>Usuários</button>
+        <button role="tab" aria-selected={aba === 'convites'} className={aba === 'convites' ? 'ativo' : ''} onClick={() => setAba('convites')}>Convites</button>
+      </div>
+
+      {aba === 'convites' && <>
       <div className="bloco placar-admin">
         <div><strong>{dados ? dados.contas.length : '…'}</strong><small>contas</small></div>
         <div><strong>{dados ? n.pendente : '…'}</strong><small>convites aguardando</small></div>
@@ -102,19 +109,79 @@ export default function Admin() {
         </details>}
       </div>
 
-      <div className="bloco">
-        <h3>Contas</h3>
-        {!dados ? <p className="dica">Carregando…</p> : (
-          <div className="rolagem"><table className="tabela-admin">
-            <thead><tr><th>Nome</th><th>E-mail</th><th>Convite</th><th>Criada em</th><th>Última entrada</th><th>Livros na nuvem</th><th>Última gravação</th><th>Páginas validadas</th></tr></thead>
-            <tbody>{dados.contas.map(c => (
-              <tr key={c.email}>
-                <td>{c.nome}</td><td>{c.email}</td><td>{dados.convites.find(v => v.rotulo === c.dono)?.nota || c.origem}</td><td>{dia(c.criadoEm)}</td><td>{dia(c.entrada)}</td><td>{c.livros}</td><td>{dia(c.nuvem)}</td><td>{Math.floor((c.palavras ?? 0) / 250)}</td>
-              </tr>))}</tbody>
-          </table></div>)}
-        <p className="dica">"Última entrada" é a última vez em que a pessoa digitou e-mail e senha (as sessões duram 90 dias). O painel mostra só números: o texto dos livros não aparece aqui.</p>
-        <div className="rodape"><button disabled={ocupado} onClick={() => fazer('ver')}>Atualizar</button></div>
-      </div>
+      </>}
+
+      {aba === 'usuarios' && <Usuarios dados={dados} ocupado={ocupado} atualizar={() => fazer('ver')} />}
     </section>
+  )
+}
+
+const DIA = 86_400_000
+type Ordem = 'recentes' | 'entrada' | 'nome' | 'paginas' | 'comunidade'
+/** A tela de usuários: quem tem conta, quando entrou pela última vez e o que já fez. Só números e dados de cadastro; nenhum texto de livro. */
+function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado: boolean; atualizar(): void }) {
+  const [busca, setBusca] = useState('')
+  const [ordem, setOrdem] = useState<Ordem>('recentes')
+  const [so, setSo] = useState<'todos' | 'ativos' | 'parados' | 'sem-aceite'>('todos')
+  const [aberta, setAberta] = useState<ContaAdm | null>(null)
+  if (!dados) return <div className="bloco"><p className="dica">Carregando…</p></div>
+  const agora = Date.now(), sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  const paginas = (c: ContaAdm) => Math.floor((c.palavras ?? 0) / 250)
+  const convite = (c: ContaAdm) => dados.convites.find(v => v.rotulo === c.dono)?.nota || c.origem
+  const ativa = (c: ContaAdm, dias: number) => Math.max(c.entrada ?? 0, c.nuvem ?? 0) > agora - dias * DIA
+  const t = sem(busca.trim())
+  const lista = dados.contas
+    .filter(c => !t || sem(`${c.nome} ${c.email} ${c.autor ?? ''} ${convite(c)}`).includes(t))
+    .filter(c => so === 'todos' || (so === 'ativos' ? ativa(c, 30) : so === 'parados' ? !ativa(c, 30) : !c.aceite))
+    .sort((a, b) => ordem === 'nome' ? a.nome.localeCompare(b.nome) : ordem === 'entrada' ? (b.entrada ?? 0) - (a.entrada ?? 0) : ordem === 'paginas' ? paginas(b) - paginas(a) : ordem === 'comunidade' ? b.publicacoes + b.comentarios - a.publicacoes - a.comentarios : b.criadoEm - a.criadoEm)
+  const total = dados.contas.length
+  return (
+    <>
+      <div className="bloco placar-admin placar-usuarios">
+        <div><strong>{total}</strong><small>usuários</small></div>
+        <div><strong>{dados.contas.filter(c => ativa(c, 7)).length}</strong><small>ativos em 7 dias</small></div>
+        <div><strong>{dados.contas.filter(c => ativa(c, 30)).length}</strong><small>ativos em 30 dias</small></div>
+        <div><strong>{dados.contas.filter(c => c.criadoEm > agora - 30 * DIA).length}</strong><small>novos em 30 dias</small></div>
+        <div><strong>{dados.contas.filter(c => !c.aceite).length}</strong><small>sem aceite dos Termos atuais</small></div>
+      </div>
+      <div className="bloco">
+        <h3>Usuários</h3>
+        <div className="linha filtros-usuarios">
+          <input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar por nome, e-mail, nome de autor ou convite" aria-label="Buscar usuários" />
+          <label>Mostrar <select value={so} onChange={e => setSo(e.target.value as typeof so)}><option value="todos">todos</option><option value="ativos">ativos em 30 dias</option><option value="parados">parados há mais de 30 dias</option><option value="sem-aceite">sem aceite dos Termos atuais</option></select></label>
+          <label>Ordenar por <select value={ordem} onChange={e => setOrdem(e.target.value as Ordem)}><option value="recentes">cadastro mais recente</option><option value="entrada">última entrada</option><option value="nome">nome</option><option value="paginas">páginas validadas</option><option value="comunidade">participação na Comunidade</option></select></label>
+        </div>
+        <p className="dica" role="status">{lista.length === total ? `${total} ${total === 1 ? 'usuário' : 'usuários'}` : `${lista.length} de ${total} usuários`}</p>
+        <div className="rolagem"><table className="tabela-admin">
+          <thead><tr><th>Nome</th><th>E-mail</th><th>Criada em</th><th>Última entrada</th><th>Livros na nuvem</th><th>Páginas validadas</th><th>Comunidade</th><th>Termos</th><th></th></tr></thead>
+          <tbody>{lista.map(c => (
+            <tr key={c.email}>
+              <td>{c.nome}{c.voce ? ' (você)' : ''}{c.autor && c.autor !== c.nome ? <small className="dica"> · {c.autor}</small> : null}</td><td>{c.email}</td><td>{dia(c.criadoEm)}</td><td>{dia(c.entrada)}</td><td>{c.livros}</td><td>{paginas(c)}</td><td>{c.publicacoes + c.comentarios || '—'}</td><td>{c.aceite ? 'aceitos' : 'pendente'}</td>
+              <td><button className="link" onClick={() => setAberta(c)}>Detalhes</button></td>
+            </tr>))}</tbody>
+        </table></div>
+        {!lista.length && <p className="dica">Nenhum usuário encontrado.</p>}
+        <p className="dica">"Ativo" é quem entrou com e-mail e senha ou gravou um livro na nuvem no período (as sessões duram 90 dias, então a última entrada pode ser antiga mesmo para quem usa todo dia). A tela mostra só números e dados de cadastro: o texto dos livros não aparece aqui.</p>
+        <div className="rodape"><button disabled={ocupado} onClick={atualizar}>Atualizar</button></div>
+      </div>
+      {aberta && (
+        <Modal titulo={aberta.nome} onClose={() => setAberta(null)}>
+          <dl className="ficha-usuario">
+            <dt>E-mail</dt><dd>{aberta.email}</dd>
+            <dt>Nome de autor(a)</dt><dd>{aberta.autor || 'não escolheu'}</dd>
+            <dt>Convite</dt><dd>{convite(aberta)}</dd>
+            <dt>Conta criada em</dt><dd>{dia(aberta.criadoEm)}</dd>
+            <dt>Última entrada</dt><dd>{dia(aberta.entrada)}</dd>
+            <dt>Termos atuais</dt><dd>{aberta.aceite ? `aceitos em ${dia(aberta.aceite)}` : 'ainda não aceitou (verá a tela de aceite ao entrar)'}</dd>
+            <dt>Livros na nuvem</dt><dd>{aberta.livros}{aberta.nuvem ? ` · última gravação em ${dia(aberta.nuvem)}` : ''}</dd>
+            <dt>Páginas validadas</dt><dd>{paginas(aberta)}</dd>
+            <dt>Portal do Escritor</dt><dd>{aberta.trechos} {aberta.trechos === 1 ? 'trecho publicado' : 'trechos publicados'}</dd>
+            <dt>Comunidade</dt><dd>{aberta.publicacoes} {aberta.publicacoes === 1 ? 'publicação' : 'publicações'} · {aberta.comentarios} {aberta.comentarios === 1 ? 'comentário' : 'comentários'}</dd>
+            <dt>Strella</dt><dd>{aberta.strellaDesligada ? 'desligada pela pessoa' : 'ligada'}</dd>
+          </dl>
+          <div className="acoes"><a href={'mailto:' + aberta.email}>Escrever para a pessoa</a><button className="primario" onClick={() => setAberta(null)}>Fechar</button></div>
+        </Modal>
+      )}
+    </>
   )
 }
