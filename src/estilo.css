@@ -1076,3 +1076,13 @@ button.com-sino.novo { border-color: var(--ouro); color: var(--ouro); }
 .abas-admin { margin: 0 0 14px; } .filtros-usuarios { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; } .filtros-usuarios input[type=search] { flex: 1 1 260px; min-width: 0; }
 .ficha-usuario { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 16px; } .ficha-usuario dt { color: var(--suave); } .ficha-usuario dd { margin: 0; overflow-wrap: anywhere; }
 .admin .placar-admin.placar-usuarios { grid-template-columns: repeat(5, minmax(0, 1fr)); } @media (max-width: 700px) { .admin .placar-admin.placar-usuarios { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Comunidade: a cor de realce acompanha o tema (dourado no escuro, vinho no claro), para o texto nunca ficar da cor do fundo */
+:root { --com-realce: var(--vinho); } [data-tom=escuro] { --com-realce: var(--ouro); }
+button.com-tag, button.com-tag:hover:not(:disabled), button.com-curtir:hover:not(:disabled), button.com-curtir.ativo, button.com-curtir.ativo:hover:not(:disabled), .com-numeros strong { color: var(--com-realce); }
+.com-post button.com-acao, .com-post button.com-acao:hover:not(:disabled) { background: none; color: var(--texto); border-color: transparent; box-shadow: none; }
+.com-post button.com-acao:hover:not(:disabled) { border-color: var(--borda); }
+.com-post button.com-acao.ativo, .com-post button.com-acao.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--com-realce) 12%, transparent); background-image: none; color: var(--com-realce); border-color: color-mix(in srgb, var(--com-realce) 50%, transparent); box-shadow: none; }
+button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce); }
+.com-comentarios button.com-curtir, .com-comentarios button.com-curtir:hover:not(:disabled), .com-comentarios button.com-curtir.ativo, .com-comentarios button.com-curtir.ativo:hover:not(:disabled) { background: none; background-image: none; border: 0; box-shadow: none; }
+.com-comentarios button.com-curtir { color: var(--suave); } .com-comentarios button.com-curtir:hover:not(:disabled), .com-comentarios button.com-curtir.ativo, .com-comentarios button.com-curtir.ativo:hover:not(:disabled) { color: var(--com-realce); }
+.com-botoes button.ativo, .com-botoes button.ativo:hover:not(:disabled) { background-image: none; }
