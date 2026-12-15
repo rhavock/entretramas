@@ -141,8 +141,10 @@ export default {
     // imagem entregue: o crédito é descontado aqui, na conta, e o saldo novo volta junto
     if (resp.ok && req.method === 'POST' && caminho === '/imagem' && env.PORTAL) {
       const s = await quemE(env.PORTAL, req.headers.get('X-Sessao')).catch(() => null)
-      const creditos = s ? await gastarImagem(env.PORTAL, s.dono).catch(() => null) : null
-      if (creditos) return json(200, { ...((await resp.json()) as object), creditos })
+      // só a imagem de verdade gasta crédito: a ilustração de reserva (sem cota de imagem no serviço de IA) é grátis
+      const dados = (await resp.json()) as { tipo?: string }
+      const creditos = s && dados.tipo === 'imagem' ? await gastarImagem(env.PORTAL, s.dono).catch(() => null) : null
+      return json(200, creditos ? { ...dados, creditos } : dados)
     }
     return resp
   },

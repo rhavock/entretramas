@@ -115,6 +115,21 @@ export async function julgar(chave: string, paragrafos: string[]): Promise<{ n: 
 }
 
 let semCotaAte = 0
+/** As instruções da ilustração de reserva (SVG), usada quando a chave não tem cota de imagem. */
+const ILUSTRADORA = (w: number, h: number) => `Você é uma ilustradora digital experiente. Desenhe em SVG a cena pedida, como uma ilustração de capa de livro, pintada em camadas.
+
+Antes de desenhar, decida: qual é o assunto principal do pedido, onde ele fica no quadro, de onde vem a luz e qual é a paleta (4 a 6 cores que combinem com o clima pedido).
+
+Regras de composição:
+- Tudo o que o pedido citar tem de aparecer e ser reconhecível. O assunto principal é grande: ocupa pelo menos um terço do quadro e fica inteiro dentro dele, sem cortes nas bordas.
+- Trabalhe em planos: fundo (céu ou ambiente, com gradiente), plano médio (cenário) e primeiro plano (assunto principal, com mais contraste e detalhe). Objetos distantes são mais claros e menos saturados.
+- Proporções e perspectiva corretas: pessoas com cabeça, tronco e membros na proporção natural; veículos e construções com volumes coerentes, vistos de um único ponto de vista.
+- Luz e sombra consistentes com uma fonte de luz: use gradientes lineares e radiais, brilhos suaves e sombras projetadas. Nada de formas chapadas sem volume.
+- Construa as formas com <path> de curvas suaves; evite montar figuras só com retângulos e círculos.
+- A cena preenche o quadro inteiro, de borda a borda, sem margens nem molduras.
+
+Regras técnicas: responda só com o código, começando em <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"> e terminando em </svg>. Defina gradientes e filtros em <defs> (pode usar feGaussianBlur para brilho e neblina). Não use texto, <script>, <foreignObject>, <image>, eventos nem endereços externos. Não escreva comentários nem explicações.`
+
 /** Devolve uma imagem (data URL). Sem cota de imagem na chave, a Strella desenha uma ilustração vetorial com o modelo de texto. */
 export async function imagem(chave: string, prompt: string, alto: boolean, referencia?: { mimeType: string; data: string }): Promise<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; modelo: string }> {
   const formato = alto ? 'vertical, proporção 2:3' : 'quadrada, proporção 1:1'
@@ -129,10 +144,10 @@ export async function imagem(chave: string, prompt: string, alto: boolean, refer
   }
   const [w, h] = alto ? [512, 768] : [512, 512]
   const r = await gerar(chave, TEXTO, {
-    systemInstruction: { parts: [{ text: `Você é uma ilustradora. Desenhe em SVG a cena pedida, como uma ilustração editorial caprichada: formas bem construídas, luz e sombra com gradientes, fundo coerente com o assunto. Responda só com o código, começando em <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"> e terminando em </svg>. Não use texto, <script>, <foreignObject>, <image>, eventos nem endereços externos.` }] },
+    systemInstruction: { parts: [{ text: ILUSTRADORA(w, h) }] },
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.7, maxOutputTokens: 16000 },
-  }, 75_000)
+    generationConfig: { temperature: 0.7, maxOutputTokens: 24000 },
+  }, 150_000) // um desenho caprichado leva de um a dois minutos
   const bruto = r.partes.map(p => p.text ?? '').join('')
   // largura e altura explícitas na raiz: sem elas o Firefox trata a figura como 300 × 150 e a cena sai numa faixa estreita
   const svg = bruto.slice(bruto.indexOf('<svg'), bruto.lastIndexOf('</svg>') + 6)

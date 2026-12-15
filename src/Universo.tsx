@@ -357,7 +357,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
         <div className="previa">
           <img src={previa.dataUrl} alt={`Prévia de ${ficha.nome}`} />
           <div>
-            <p><strong>Prévia gerada.</strong> {previa.gratis ? 'É a ilustração de demonstração: nenhum crédito foi usado.' : '1 crédito foi usado.'} Saldo: {cr.saldo}.</p>
+            <p><strong>Prévia gerada.</strong> {previa.gratis ? 'É uma ilustração: nenhum crédito foi usado.' : '1 crédito foi usado.'} Saldo: {cr.saldo}.</p>
             {previa.ilustracao && motor === 'strella' && <p className="dica">Esta é uma ilustração desenhada pela Strella. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
             <p className="dica">A imagem é uma referência de apoio: não altera a ficha nem o manuscrito. Semelhança entre versões é um objetivo, não uma garantia.</p>
             <div className="coluna">
@@ -416,7 +416,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
             ) : personagem ? <p className="dica">Gerador de demonstração: ilustração simples feita neste computador, sem envio de dados. A Strella não está disponível agora.</p> : <div className="aviso">A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.</div>}
             {cr.saldo < 1 && <div className="aviso">Sem créditos de imagem neste período{cr.renova ? ` (renovam em ${data(cr.renova)})` : ''}. A solicitação não será enviada.</div>}
             {erro && <div className="aviso erro">{erro}</div>}
-            {ocupado && motor !== 'demo' && <Progresso rotulo="Criando a imagem" estimativa={25} />}
+            {ocupado && motor !== 'demo' && <Progresso rotulo="Criando a imagem" estimativa={60} />}
             <div className="rodape">
               <button onClick={onClose}>Cancelar</button>
               <button className="primario" disabled={ocupado || motor === null || cr.saldo < 1 || (externo && !autorizo) || (!personagem && !visual.trim())} onClick={gerarAgora}>{ocupado ? 'Gerando…' : 'Gerar imagem (1 crédito)'}</button>

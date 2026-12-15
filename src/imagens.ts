@@ -88,7 +88,7 @@ export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: (
     c.height = alto ? 1536 : 1024
     const img = await carregar(comMedidas(r.dataUrl, c.width, c.height))
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-    return { dataUrl: c.toDataURL('image/png'), ilustracao: true, contado }
+    return { dataUrl: c.toDataURL('image/png'), ilustracao: true, contado, gratis: !contado } // a ilustração de reserva não gasta crédito
   }
   const chave = lerChave()
   if (!chave) throw new Error('Informe a chave de API do serviço externo em Conta › Strella.')

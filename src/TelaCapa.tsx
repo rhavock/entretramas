@@ -609,7 +609,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
               <div className="capa-ia">
                 <img src={ia.previa} alt="Arte gerada" />
                 <div>
-                  {ia.ilustracao && <p className="dica">Esta é uma ilustração desenhada pela Strella. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
+                  {ia.ilustracao && <p className="dica">Esta é uma ilustração desenhada pela Strella, e não gastou crédito. Imagens realistas dependem de o serviço de IA ter cota de geração de imagens.</p>}
                   <p className="dica">A imagem entra como arte da capa, por baixo do título e do autor do modelo. O crédito “Imagem gerada por IA” fica registrado na capa; você decide se ele é impresso.</p>
                   <div className="rodape"><button onClick={() => setIa({ ...ia, previa: undefined })}>Tentar de novo</button><button className="primario" onClick={usarArteIa}>Usar como arte da capa</button></div>
                 </div>
@@ -623,7 +623,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
                   : <p className="dica">Só o texto abaixo é enviado ao serviço de IA; nada do manuscrito vai junto. Custa 1 crédito de imagem (você tem {saldo}), descontado apenas se a imagem chegar.</p>}
                 {ia.descricao.trim().length >= 8 && motor !== 'demo' && <p className="capa-ia-pedido"><q>{pedidoIa}</q></p>}
                 {ia.erro && <div className="aviso">{ia.erro}</div>}
-                {ia.ocupado && <Progresso rotulo="Criando a arte da capa" estimativa={30} />}
+                {ia.ocupado && <Progresso rotulo="Criando a arte da capa" estimativa={60} />}
                 <div className="rodape"><button onClick={() => setIa(null)} disabled={ia.ocupado}>Cancelar</button><button className="primario" disabled={ia.ocupado || motor === 'demo' || !motor || ia.descricao.trim().length < 8 || saldo < 1} onClick={gerarArte}>{ia.ocupado ? 'Gerando…' : 'Gerar (1 crédito)'}</button></div>
               </>
             )}
