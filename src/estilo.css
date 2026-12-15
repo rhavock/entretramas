@@ -1055,3 +1055,6 @@ button.com-acao { border-color: transparent; background: none; } button.com-acao
 .novo-selo { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8a6a1c; font-weight: 600; }
 .novo-balao .acoes { justify-content: flex-end; gap: 14px; margin-top: 4px; } .novo-balao button.link { color: #6b5a47; font-size: 13px; }
 .novo-lista { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 14px; } .novo-lista li { display: grid; gap: 2px; } .novo-lista p { margin: 0; }
+img.com-avatar { object-fit: cover; background: none; padding: 0; }
+.com-foto { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-bottom: 12px; } .com-foto .com-avatar { width: 72px; height: 72px; font-size: 24px; } .com-foto .dica { grid-column: 1 / -1; margin: 0; }
+.com-post button.com-acao.ativo, .com-post button.com-acao.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 12%, transparent); color: var(--ouro); box-shadow: none; }

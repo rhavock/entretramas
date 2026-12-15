@@ -6,12 +6,12 @@ import { useApp } from './store'
 import { Modal, avisar, confirmar } from './ui'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
-interface Post { id: string; texto: string; autor: string; sobre: string; meu: boolean; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
-interface Visao { eu: { nome: string; bio: string; admin: boolean; denuncias: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
-interface Comentario { id: string; pai: string; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
+interface Post { id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
+interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
+interface Comentario { id: string; pai: string; foto: number; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
 interface Denuncia { id: string; post: string; comentario: string; motivo: string; criadoEm: number; por: string; texto: string; autor: string; imagem: boolean }
 interface Moderacao { denuncias: Denuncia[]; numeros: { publicacoes: number; publicacoesSemana: number; ativosSemana: number; interacoesPorPublicacao: number; buscasSemana: number } }
-interface Autor { nome: string; sobre: string; publicacoes: number; desde: number; eu: boolean }
+interface Autor { nome: string; sobre: string; foto: string; publicacoes: number; desde: number; eu: boolean }
 
 const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000
 
@@ -57,13 +57,28 @@ async function reduzir(arq: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
+/** A foto de perfil vai pequena e quadrada: o centro da imagem escolhida, com 160 px de lado. */
+async function reduzirFoto(arq: File): Promise<string> {
+  if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) throw new Error('Escolha uma imagem JPG, PNG ou WebP.')
+  const url = URL.createObjectURL(arq)
+  try {
+    const img = new Image()
+    await new Promise<void>((ok, falha) => { img.onload = () => ok(); img.onerror = () => falha(new Error('Não foi possível abrir esta imagem.')); img.src = url })
+    const lado = Math.min(img.naturalWidth, img.naturalHeight), cv = document.createElement('canvas')
+    cv.width = cv.height = 160
+    const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 160, 160); g.imageSmoothingQuality = 'high'
+    g.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 160, 160)
+    return cv.toDataURL('image/jpeg', 0.85)
+  } finally { URL.revokeObjectURL(url) }
+}
+
 /** O texto de uma publicação, com as hashtags clicáveis (buscam pela hashtag). */
 function Texto({ texto, buscar }: { texto: string; buscar?(t: string): void }) {
   const partes = texto.split(/(#[\p{L}\p{N}_]{2,50})/u)
   return <p className="com-texto">{partes.map((p, i) => p.startsWith('#') && buscar && i % 2 === 1 ? <button key={i} className="com-tag" title={`Buscar ${p}`} onClick={() => buscar(p)}>{p}</button> : p)}</p>
 }
 
-function Avatar({ nome }: { nome: string }) { return <span className="com-avatar" aria-hidden="true">{iniciais(nome)}</span> }
+function Avatar({ nome, foto }: { nome: string; foto?: string }) { return foto ? <img className="com-avatar" src={foto} alt="" /> : <span className="com-avatar" aria-hidden="true">{iniciais(nome)}</span> }
 
 function ImagemDoPost({ post }: { post: string }) {
   const [dados, setDados] = useState('')
@@ -99,13 +114,14 @@ function Denunciar({ alvo, onClose }: { alvo: { post: string; comentario?: strin
 
 function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; aoContar(n: number): void }) {
   const [lista, setLista] = useState<Comentario[] | null>(null)
+  const [fotos, setFotos] = useState<string[]>([])
   const [erro, setErro] = useState('')
   const [texto, setTexto] = useState('')
   const [resposta, setResposta] = useState<{ pai: string; texto: string } | null>(null)
   const [edicao, setEdicao] = useState<{ id: string; texto: string } | null>(null)
   const [denuncia, setDenuncia] = useState('')
   const [ocupado, setOcupado] = useState(false)
-  const receber = (r: { comentarios: Comentario[] }) => { setLista(r.comentarios); aoContar(r.comentarios.length); setErro('') }
+  const receber = (r: { comentarios: Comentario[]; fotos?: string[] }) => { setFotos(r.fotos ?? []); setLista(r.comentarios); aoContar(r.comentarios.length); setErro('') }
   const agir = async (rota: string, corpo: Record<string, unknown>) => {
     setOcupado(true)
     try { receber(await pedir(rota, corpo)); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) }
@@ -114,7 +130,7 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
   if (!lista) return <p className="dica">{erro || 'Carregando os comentários…'}</p>
   const um = (c: Comentario, filho = false) => (
     <li key={c.id} className={filho ? 'resposta' : ''}>
-      <Avatar nome={c.autor} />
+      <Avatar nome={c.autor} foto={fotos[c.foto]} />
       <div className="com-balao">
         <div className="com-quem"><strong>{c.autor}</strong> <span className="dica">{haQuanto(c.criadoEm)}{c.editadoEm ? ' · editado' : ''}</span></div>
         {edicao?.id === c.id ? (
@@ -163,7 +179,7 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
   )
 }
 
-function Cartao({ p, admin, buscar, verAutor, recarregar, mudar }: { p: Post; admin: boolean; buscar(t: string): void; verAutor(post: string): void; recarregar(): void; mudar(p: Post): void }) {
+function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar }: { p: Post; foto?: string; admin: boolean; buscar(t: string): void; verAutor(post: string): void; recarregar(): void; mudar(p: Post): void }) {
   const [aberto, setAberto] = useState(false)
   const [edicao, setEdicao] = useState<{ texto: string; tirarImagem: boolean } | null>(null)
   const [denuncia, setDenuncia] = useState(false)
@@ -187,7 +203,7 @@ function Cartao({ p, admin, buscar, verAutor, recarregar, mudar }: { p: Post; ad
   return (
     <article className="com-post">
       <header>
-        <Avatar nome={p.autor} />
+        <Avatar nome={p.autor} foto={foto} />
         <div className="com-quem">
           <button className="com-autor" onClick={() => verAutor(p.id)} title="Ver o perfil de quem publicou">{p.autor}</button>
           <span className="dica">{haQuanto(p.criadoEm)}{p.editadoEm ? ' · editado' : ''}</span>
@@ -270,9 +286,10 @@ export default function Comunidade() {
   const [imagem, setImagem] = useState('')
   const [publicando, setPublicando] = useState(false)
   const [autor, setAutor] = useState<(Autor & { post: string }) | null>(null)
-  const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string } | null>(null)
+  const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string; foto: string } | null>(null)
   const [moderando, setModerando] = useState(false)
   const arquivo = useRef<HTMLInputElement>(null)
+  const arquivoFoto = useRef<HTMLInputElement>(null)
   const topo = useRef<HTMLDivElement>(null)
   const vez = useRef(0)
 
@@ -347,7 +364,7 @@ export default function Comunidade() {
           {imagem && <div className="com-previa"><img src={imagem} alt="Imagem escolhida para a publicação" /><button className="link perigo" onClick={() => setImagem('')}>Tirar a imagem</button></div>}
           <div className="com-linha">
             <span className="dica cresce">
-              Você aparece como <strong>{v.eu.nome || 'Autor(a) convidado(a)'}</strong>. <button className="link" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio })}>{v.eu.nome ? 'Mudar' : 'Escolher um nome de autor(a)'}</button>
+              Você aparece como <strong>{v.eu.nome || 'Autor(a) convidado(a)'}</strong>. <button className="link" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio, foto: v.fotos[v.eu.foto] ?? '' })}>{v.eu.nome ? 'Mudar nome ou foto' : 'Escolher um nome de autor(a) e uma foto'}</button>
               {texto.length > MAX_TEXTO - 300 && <> · {MAX_TEXTO - texto.length} caracteres restantes</>}
             </span>
             <button onClick={() => arquivo.current?.click()}>{imagem ? 'Trocar a imagem' : 'Imagem'}</button>
@@ -365,7 +382,7 @@ export default function Comunidade() {
           {filtro.autorDe && v.filtro && <p className="com-filtro">Publicações de <strong>{v.filtro.autor}</strong></p>}
           {filtro.busca && !erro && !carregando && <p className="com-filtro" role="status">{v.total ? <>{plural(v.total, 'publicação encontrada', 'publicações encontradas')} para <strong>“{filtro.busca}”</strong></> : null}</p>}
           <div className={'com-lista' + (carregando ? ' carregando' : '')} aria-busy={carregando}>
-            {v.posts.map(p => <Cartao key={p.id} p={p} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
+            {v.posts.map(p => <Cartao key={p.id} p={p} foto={v.fotos[p.foto]} admin={v.eu.admin} buscar={buscar} verAutor={verAutor} recarregar={() => carregar()} mudar={n => setVisao(x => x && { ...x, posts: x.posts.map(y => y.id === n.id ? n : y) })} />)}
           </div>
           {!v.posts.length && <p className="com-vazio" role="status">{filtro.busca || filtro.autorDe ? 'Nenhuma publicação encontrada.' : 'Ainda não há publicações. Que tal escrever a primeira?'}</p>}
           {v.total > 0 && (
@@ -386,7 +403,7 @@ export default function Comunidade() {
       {autor && (
         <Modal titulo="Perfil" onClose={() => setAutor(null)}>
           <div className="com-perfil">
-            <Avatar nome={autor.nome} />
+            <Avatar nome={autor.nome} foto={autor.foto} />
             <div>
               <h3>{autor.nome}{autor.eu ? ' (você)' : ''}</h3>
               {autor.sobre ? <p>{autor.sobre}</p> : <p className="dica">Sem apresentação.</p>}
@@ -394,7 +411,8 @@ export default function Comunidade() {
             </div>
           </div>
           <div className="acoes">
-            {autor.eu && <button onClick={() => { setPerfil({ pseudonimo: v?.eu.nome ?? '', bio: v?.eu.bio ?? '' }); setAutor(null) }}>Editar meu perfil</button>}
+            {autor.eu && <button onClick={() => { setPerfil({ pseudonimo: v?.eu.nome ?? '', bio: v?.eu.bio ?? '', foto: v?.fotos[v.eu.foto] ?? '' }); setAutor(null) }}>Editar meu perfil</button>}
+            {v?.eu.admin && !autor.eu && autor.foto && <button className="link perigo" onClick={async () => { if (!(await confirmar('Remover a foto de perfil desta pessoa?', 'Remover'))) return; try { await pedir('tirar-foto', { post: autor.post }); setAutor({ ...autor, foto: '' }); await carregar() } catch (e) { void avisar((e as Error).message) } }}>Remover a foto</button>}
             <button className="primario" onClick={() => { setCampo(''); setFiltro({ busca: '', autorDe: autor.post, pagina: 1 }); setAutor(null) }}>Ver as publicações</button>
           </div>
         </Modal>
@@ -402,7 +420,16 @@ export default function Comunidade() {
       {perfil && (
         <Modal titulo="Como você aparece" onClose={() => setPerfil(null)}>
           <p className="dica">É o mesmo nome de autor(a) do Portal do Escritor. O seu e-mail nunca aparece para as outras pessoas.</p>
-          <label>Nome de autor(a)<input value={perfil.pseudonimo} maxLength={60} onChange={e => setPerfil({ ...perfil, pseudonimo: e.target.value })} autoFocus /></label>
+          <div className="com-foto">
+            <Avatar nome={perfil.pseudonimo || 'Autor(a) convidado(a)'} foto={perfil.foto} />
+            <div className="acoes">
+              <button onClick={() => arquivoFoto.current?.click()}>{perfil.foto ? 'Trocar a foto' : 'Escolher uma foto'}</button>
+              {perfil.foto && <button className="link perigo" onClick={() => setPerfil({ ...perfil, foto: '' })}>Tirar a foto</button>}
+              <input ref={arquivoFoto} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async e => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { setPerfil({ ...perfil, foto: await reduzirFoto(a) }) } catch (er) { void avisar((er as Error).message) } }} />
+            </div>
+            <p className="dica">Opcional. A foto aparece ao lado do seu nome na Comunidade, para todas as pessoas com conta. Sem ela, ficam as suas iniciais.</p>
+          </div>
+          <label>Nome de autor(a)<input value={perfil.pseudonimo} maxLength={60} onChange={e => setPerfil({ ...perfil, pseudonimo: e.target.value })} /></label>
           <label>Apresentação (opcional)<textarea rows={2} maxLength={160} value={perfil.bio} onChange={e => setPerfil({ ...perfil, bio: e.target.value })} /></label>
           <div className="acoes"><button onClick={() => setPerfil(null)}>Cancelar</button><button className="primario" onClick={salvarPerfil}>Salvar</button></div>
         </Modal>

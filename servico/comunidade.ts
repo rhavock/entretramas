@@ -6,6 +6,7 @@ import { Recusa, type Banco } from './portal'
 
 export const POR_PAGINA = 20
 const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000, MAX_IMAGEM = 700_000 // caracteres da imagem já reduzida pelo navegador
+const MAX_FOTO = 60_000 // foto de perfil: 160 px de lado
 const POR_DIA = 40, COMENTARIOS_POR_DIA = 300
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
@@ -19,6 +20,14 @@ interface Post { id: string; dono: string; texto: string; imagem: number; criado
 async function nomes(db: Banco) {
   const r = await db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>()
   return new Map(r.results.map(p => [p.dono, p]))
+}
+
+/** As fotos de perfil de um grupo de pessoas, sem repetição: cada item da resposta aponta para a posição da foto na lista (-1 = sem foto). */
+async function fotosDe(db: Banco, donos: string[]) {
+  const unicos = [...new Set(donos)].slice(0, 90)
+  const r = unicos.length ? await db.prepare(`SELECT dono, dados FROM com_fotos WHERE dono IN (${unicos.map(() => '?').join(',')})`).bind(...unicos).all<{ dono: string; dados: string }>() : { results: [] }
+  const onde = new Map(r.results.map((f, i) => [f.dono, i]))
+  return { fotos: r.results.map(f => f.dados), fotoDe: (dono: string) => onde.get(dono) ?? -1 }
 }
 
 async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, unknown>) {
@@ -46,17 +55,19 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
       (SELECT COUNT(*) FROM com_curtidas c WHERE c.post = p.id AND c.dono = ?) AS curti
     FROM com_posts p WHERE ${onde} ORDER BY p.criadoEm DESC, p.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(eu, ...args, (pagina - 1) * POR_PAGINA).all<Post>()
   const denuncias = adm ? (await db.prepare('SELECT COUNT(*) AS n FROM com_denuncias').first<{ n: number }>())?.n ?? 0 : 0
+  const { fotos, fotoDe } = await fotosDe(db, [eu, ...posts.results.map(p => p.dono)])
   return {
-    eu: { nome: perfis.get(eu)?.pseudonimo ?? '', bio: perfis.get(eu)?.bio ?? '', admin: adm, denuncias },
-    total, pagina, paginas, porPagina: POR_PAGINA, filtro,
-    posts: posts.results.map(p => ({ id: p.id, texto: p.texto, autor: nome(p.dono), sobre: perfis.get(p.dono)?.bio ?? '', meu: p.dono === eu, imagem: !!p.imagem, criadoEm: p.criadoEm, editadoEm: p.editadoEm, curtidas: p.curtidas, comentarios: p.comentarios, curti: !!p.curti })),
+    eu: { nome: perfis.get(eu)?.pseudonimo ?? '', bio: perfis.get(eu)?.bio ?? '', foto: fotoDe(eu), admin: adm, denuncias },
+    total, pagina, paginas, porPagina: POR_PAGINA, filtro, fotos,
+    posts: posts.results.map(p => ({ id: p.id, texto: p.texto, autor: nome(p.dono), sobre: perfis.get(p.dono)?.bio ?? '', meu: p.dono === eu, foto: fotoDe(p.dono), imagem: !!p.imagem, criadoEm: p.criadoEm, editadoEm: p.editadoEm, curtidas: p.curtidas, comentarios: p.comentarios, curti: !!p.curti })),
   }
 }
 
 async function comentariosDe(db: Banco, eu: string, post: string) {
   const perfis = await nomes(db)
   const r = await db.prepare('SELECT id, pai, dono, texto, criadoEm, editadoEm FROM com_comentarios WHERE post = ? ORDER BY criadoEm, id LIMIT 500').bind(post).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; editadoEm: number }>()
-  return { comentarios: r.results.map(c => ({ id: c.id, pai: c.pai, autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm, editadoEm: c.editadoEm })) }
+  const { fotos, fotoDe } = await fotosDe(db, r.results.map(c => c.dono))
+  return { fotos, comentarios: r.results.map(c => ({ id: c.id, pai: c.pai, foto: fotoDe(c.dono), autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm, editadoEm: c.editadoEm })) }
 }
 
 const apagarPost = (db: Banco, post: string) => db.batch([
@@ -65,11 +76,11 @@ const apagarPost = (db: Banco, post: string) => db.batch([
   db.prepare('DELETE FROM com_posts WHERE id = ?').bind(post),
 ])
 
-function imagemValida(v: unknown): string {
+function imagemValida(v: unknown, max = MAX_IMAGEM): string {
   if (v == null || v === '') return ''
   const d = String(v)
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d)) throw new Recusa(400, 'A imagem precisa ser JPG, PNG ou WebP.')
-  if (d.length > MAX_IMAGEM) throw new Recusa(413, 'A imagem ficou grande demais para a Comunidade. Tente uma menor.')
+  if (d.length > max) throw new Recusa(413, 'A imagem ficou grande demais para a Comunidade. Tente uma menor.')
   return d
 }
 
@@ -86,6 +97,11 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
 
   if (rota === 'perfil') {
     await db.prepare('INSERT INTO perfis (dono, pseudonimo, bio) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET pseudonimo = excluded.pseudonimo, bio = excluded.bio').bind(eu, cortar(corpo.pseudonimo, 60), cortar(corpo.bio, 160)).run()
+    // a foto só muda quando vem no pedido: vazia tira a foto, e o navegador já a envia pequena e quadrada
+    if (typeof corpo.foto === 'string') {
+      const foto = imagemValida(corpo.foto, MAX_FOTO)
+      await (foto ? db.prepare('INSERT INTO com_fotos (dono, dados, em) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET dados = excluded.dados, em = excluded.em').bind(eu, foto, agora) : db.prepare('DELETE FROM com_fotos WHERE dono = ?').bind(eu)).run()
+    }
     return { ok: true }
   }
 
@@ -185,10 +201,16 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'autor') {
     const p = await postDe(cortar(corpo.post, 60)), perfis = await nomes(db)
     const n = await db.prepare('SELECT COUNT(*) AS n, MIN(criadoEm) AS desde FROM com_posts WHERE dono = ?').bind(p.dono).first<{ n: number; desde: number | null }>()
-    return { nome: perfis.get(p.dono)?.pseudonimo || SEM_NOME, sobre: perfis.get(p.dono)?.bio ?? '', publicacoes: n?.n ?? 0, desde: n?.desde ?? 0, eu: p.dono === eu }
+    const foto = await db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(p.dono).first<{ dados: string }>()
+    return { nome: perfis.get(p.dono)?.pseudonimo || SEM_NOME, sobre: perfis.get(p.dono)?.bio ?? '', foto: foto?.dados ?? '', publicacoes: n?.n ?? 0, desde: n?.desde ?? 0, eu: p.dono === eu }
   }
 
   // ----- moderação: só para quem administra o serviço -----
+  if (rota === 'tirar-foto') {
+    if (!adm) throw new Recusa(403, 'Esta área é só da administração.')
+    await db.prepare('DELETE FROM com_fotos WHERE dono = ?').bind((await postDe(cortar(corpo.post, 60))).dono).run()
+    return { ok: true }
+  }
   if (rota === 'moderacao' || rota === 'arquivar') {
     if (!adm) throw new Recusa(403, 'Esta área é só da administração.')
     if (rota === 'arquivar') await db.prepare('DELETE FROM com_denuncias WHERE id = ?').bind(cortar(corpo.id, 60)).run()
@@ -222,4 +244,5 @@ export const apagarComunidade = (db: Banco, dono: string) => [
   db.prepare('DELETE FROM com_comentarios WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM com_curtidas WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM com_denuncias WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM com_fotos WHERE dono = ?').bind(dono),
 ]

@@ -57,3 +57,5 @@ CREATE TABLE IF NOT EXISTS com_comentarios (id TEXT PRIMARY KEY, post TEXT NOT N
 CREATE INDEX IF NOT EXISTS com_comentarios_post ON com_comentarios (post, criadoEm);
 CREATE TABLE IF NOT EXISTS com_denuncias (id TEXT PRIMARY KEY, post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS com_buscas (dia TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
+-- foto de perfil de cada pessoa na Comunidade (pequena, já reduzida pelo navegador)
+CREATE TABLE IF NOT EXISTS com_fotos (dono TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
