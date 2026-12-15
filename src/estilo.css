@@ -1043,3 +1043,15 @@ button.com-acao { border-color: transparent; background: none; } button.com-acao
 .com-numeros { list-style: none; margin: 0 0 14px; padding: 0; display: flex; gap: 8px 22px; flex-wrap: wrap; } .com-numeros strong { color: var(--ouro); font-size: 18px; }
 .com-denuncias { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; } .com-denuncias > li { border: 1px solid var(--borda); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
 @media (max-width: 560px) { .com-comentarios li.resposta { margin-left: 18px; } .com-post > header { flex-wrap: wrap; } }
+
+/* ---- Avisos de novidade: o anel em volta do ponto novo e o balão que o explica ---- */
+.novo-anel { position: fixed; z-index: 55; border-radius: 12px; border: 2px solid var(--ouro); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ouro) 28%, transparent); pointer-events: none; animation: novo-pulso 1.8s ease-in-out infinite; }
+@keyframes novo-pulso { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--ouro) 10%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .novo-anel { animation: none; } }
+.novo-balao { position: fixed; z-index: 56; display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; background: #fffdf6; color: #2b2118; border: 1px solid var(--ouro); box-shadow: 0 18px 44px -12px rgba(0,0,0,.55); font-family: var(--ui); font-size: 14px; line-height: 1.5; }
+.novo-balao::before { content: ''; position: absolute; left: calc(var(--seta) - 7px); width: 12px; height: 12px; background: #fffdf6; border: 1px solid var(--ouro); transform: rotate(45deg); }
+.novo-balao.embaixo::before { top: -7px; border-right: 0; border-bottom: 0; } .novo-balao.emcima::before { bottom: -7px; border-left: 0; border-top: 0; }
+.novo-balao strong { font-family: var(--titulo); font-size: 18px; color: #2b2118; } .novo-balao p { margin: 0; color: #4a3d30; }
+.novo-selo { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8a6a1c; font-weight: 600; }
+.novo-balao .acoes { justify-content: flex-end; gap: 14px; margin-top: 4px; } .novo-balao button.link { color: #6b5a47; font-size: 13px; }
+.novo-lista { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 14px; } .novo-lista li { display: grid; gap: 2px; } .novo-lista p { margin: 0; }

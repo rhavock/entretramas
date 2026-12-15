@@ -322,7 +322,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
         {aoDividir && (
           <span className="popover" ref={refCap}>
-            <button className={capAberto ? 'ativo' : ''} aria-expanded={capAberto} aria-haspopup="menu" onMouseDown={e => e.preventDefault()} onClick={() => setCapAberto(!capAberto)} title="Começar um capítulo novo a partir de um ponto deste texto">Novo capítulo aqui ▾</button>
+            <button data-novo="dividir" className={capAberto ? 'ativo' : ''} aria-expanded={capAberto} aria-haspopup="menu" onMouseDown={e => e.preventDefault()} onClick={() => setCapAberto(!capAberto)} title="Começar um capítulo novo a partir de um ponto deste texto">Novo capítulo aqui ▾</button>
             {capAberto && (
               <div className="menu-dividir" role="menu" onMouseDown={e => e.preventDefault()}>
                 <button role="menuitem" onClick={() => prepararDivisao('cursor')} title="O texto depois do cursor, até o fim deste capítulo, passa para um capítulo novo">Dividir o capítulo no cursor</button>

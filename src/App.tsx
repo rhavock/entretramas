@@ -7,6 +7,7 @@ import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
 import Comunidade from './Comunidade'
+import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
 import Entrada, { PedirAceite } from './Entrada'
@@ -60,7 +61,7 @@ export default function App() {
         <nav>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
           <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
-          <button className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
+          <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
@@ -81,8 +82,9 @@ export default function App() {
       </main>
       <Dialogos />
       <AvisoConquista />
+      <AvisosDeNovidade veterano={useApp.getState().livros.length > 0} />
       <footer className="versao" title="Versão do Entretramas que está aberta agora">
-        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkPrivacidade>Privacidade</LinkPrivacidade> · <LinkTermos>Termos</LinkTermos>
+        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkNovidades>Novidades</LinkNovidades> · <LinkPrivacidade>Privacidade</LinkPrivacidade> · <LinkTermos>Termos</LinkTermos>
       </footer>
     </div>
   )

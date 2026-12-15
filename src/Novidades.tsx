@@ -1,0 +1,102 @@
+// Avisos de novidade: quando uma função nova chega, um balão aponta para ela na primeira vez que a pessoa passa por ali.
+// Para anunciar algo novo, basta acrescentar um item no começo de NOVIDADES; o `alvo` é o seletor do ponto da tela a destacar.
+// O que já foi visto fica guardado neste aparelho. Quem começa a usar agora não recebe os avisos antigos: para essa pessoa tudo é novo.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Modal } from './ui'
+
+export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ em: string; titulo: string; texto: string; /** seletor do ponto da tela que o balão destaca; sem ele, a novidade aparece só na lista */ alvo?: string }
+
+/** As mais recentes primeiro. */
+export const NOVIDADES: Novidade[] = [
+  { id: 'comunidade', em: '2026-12-15', titulo: 'Comunidade', texto: 'Um mural para trocar ideias com outros escritores: publique, curta, comente e busque por assunto, autor ou hashtag.', alvo: '[data-novo="comunidade"]' },
+  { id: 'capitulos-organizar', em: '2026-12-15', titulo: 'Organize os capítulos', texto: 'Arraste um capítulo para mudar a ordem ou use o botão ··· para inserir acima ou abaixo, renomear, duplicar e excluir. As setas ↶ ↷ desfazem e refazem a organização.', alvo: '.capitulos h4' },
+  { id: 'capitulos-dividir', em: '2026-12-15', titulo: 'Novo capítulo a partir do texto', texto: 'Divida o capítulo onde está o cursor ou transforme a página atual em um capítulo novo, sem perder a formatação.', alvo: '[data-novo="dividir"]' },
+  { id: 'capa-enquadre', em: '2026-12-15', titulo: 'Enquadramento da capa', texto: 'A arte enviada entra inteira, sem cortes. Escolha Ajustar, Preencher ou Manual e arraste a imagem na prévia para posicioná-la.', alvo: '.enquadre h4' },
+]
+
+const CHAVE = 'entretramas:novidades'
+interface Guardado { desde: number; vistas: string[] }
+function ler(veterano: boolean): Guardado {
+  try {
+    const g = JSON.parse(localStorage.getItem(CHAVE) ?? 'null') as Guardado | null
+    if (g && typeof g.desde === 'number' && Array.isArray(g.vistas)) return g
+  } catch { /* guardado ilegível: começa de novo */ }
+  // primeira vez neste aparelho: quem já tinha livros vê o que chegou; quem está começando não recebe avisos antigos
+  const novo = { desde: veterano ? 0 : Date.now(), vistas: [] }
+  gravar(novo)
+  return novo
+}
+function gravar(g: Guardado) { try { localStorage.setItem(CHAVE, JSON.stringify(g)) } catch { /* sem armazenamento: os avisos voltam na próxima visita */ } }
+const dia = (em: string) => new Date(em + 'T12:00:00').getTime()
+const dataPorExtenso = (em: string) => new Date(em + 'T12:00:00').toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** Mostra, um de cada vez, o balão das novidades ainda não vistas cujo ponto da tela está visível agora. */
+export function AvisosDeNovidade({ veterano }: { veterano: boolean }) {
+  const [g, setG] = useState(() => ler(veterano))
+  const [atual, setAtual] = useState<{ n: Novidade; r: DOMRect } | null>(null)
+  const candidato = useRef('')
+  const pendentes = NOVIDADES.filter(n => n.alvo && dia(n.em) + 86_400_000 > g.desde && !g.vistas.includes(n.id))
+  const ids = pendentes.map(n => n.id).join(',')
+
+  useEffect(() => {
+    if (!pendentes.length) { setAtual(null); return }
+    const olhar = () => {
+      // com uma janela aberta por cima, o aviso espera
+      if (document.querySelector('.modal')) { candidato.current = ''; setAtual(null); return }
+      for (const n of pendentes) {
+        const el = document.querySelector<HTMLElement>(n.alvo!)
+        if (!el || el.offsetParent === null) continue
+        const r = el.getBoundingClientRect()
+        if (r.width < 2 || r.bottom < 60 || r.top > innerHeight - 40 || r.right < 0 || r.left > innerWidth) continue
+        // só aparece depois que o ponto ficou parado na tela por um instante
+        if (candidato.current !== n.id) { candidato.current = n.id; setAtual(null); return }
+        setAtual(a => a && a.n.id === n.id && a.r.top === r.top && a.r.left === r.left && a.r.width === r.width ? a : { n, r })
+        return
+      }
+      candidato.current = ''; setAtual(null)
+    }
+    const t = setInterval(olhar, 700)
+    addEventListener('scroll', olhar, true); addEventListener('resize', olhar)
+    return () => { clearInterval(t); removeEventListener('scroll', olhar, true); removeEventListener('resize', olhar) }
+  }, [ids]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!atual) return null
+  const marcar = (quais: string[]) => { const novo = { ...g, vistas: [...new Set([...g.vistas, ...quais])] }; gravar(novo); setG(novo); setAtual(null); candidato.current = '' }
+  const { n, r } = atual
+  const larg = Math.min(320, innerWidth - 24)
+  const esq = Math.max(12, Math.min(innerWidth - larg - 12, r.left + r.width / 2 - larg / 2))
+  const embaixo = r.bottom + 190 < innerHeight || r.top < 200
+  const seta = Math.max(18, Math.min(larg - 18, r.left + r.width / 2 - esq))
+  return createPortal(
+    <>
+      <div className="novo-anel" aria-hidden="true" style={{ left: r.left - 5, top: r.top - 5, width: r.width + 10, height: r.height + 10 }} />
+      <aside className={'novo-balao ' + (embaixo ? 'embaixo' : 'emcima')} role="status" aria-label={`Novidade: ${n.titulo}`} style={{ left: esq, width: larg, ...(embaixo ? { top: r.bottom + 14 } : { bottom: innerHeight - r.top + 14 }), ['--seta' as string]: seta + 'px' }}>
+        <span className="novo-selo">Novidade{pendentes.length > 1 ? ` · mais ${pendentes.length - 1} por ver` : ''}</span>
+        <strong>{n.titulo}</strong>
+        <p>{n.texto}</p>
+        <div className="acoes">
+          {pendentes.length > 1 && <button className="link" onClick={() => marcar(pendentes.map(p => p.id))} title="Você pode rever todas em Novidades, no rodapé">Não mostrar as outras</button>}
+          <button className="primario" onClick={() => marcar([n.id])}>Entendi</button>
+        </div>
+      </aside>
+    </>, document.body)
+}
+
+/** A lista de tudo o que chegou, aberta pelo rodapé. */
+export function LinkNovidades({ children }: { children: ReactNode }) {
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <button className="link" onClick={() => setAberto(true)}>{children}</button>
+      {aberto && (
+        <Modal titulo="Novidades do Entretramas" onClose={() => setAberto(false)}>
+          <ul className="novo-lista">
+            {NOVIDADES.map(n => <li key={n.id}><span className="dica">{dataPorExtenso(n.em)}</span><strong>{n.titulo}</strong><p>{n.texto}</p></li>)}
+          </ul>
+          <div className="acoes"><button className="primario" onClick={() => setAberto(false)}>Fechar</button></div>
+        </Modal>
+      )}
+    </>
+  )
+}
