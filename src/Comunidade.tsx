@@ -301,8 +301,17 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
   const [erro, setErro] = useState('')
   // abrir a lista já marca tudo como visto
   useEffect(() => { pedir<{ avisos: Aviso[]; fotos: string[] }>('avisos', { lidos: true }).then(x => { setR(x); dispatchEvent(new Event(EVENTO_AVISOS)) }).catch(e => setErro((e as Error).message)) }, [])
+  // fecha com Esc ou com um clique fora; a tela de trás continua livre
+  const caixa = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const fora = (e: MouseEvent) => { if (!caixa.current?.parentElement?.contains(e.target as Node)) onClose() }
+    addEventListener('keydown', tecla); addEventListener('mousedown', fora)
+    return () => { removeEventListener('keydown', tecla); removeEventListener('mousedown', fora) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal titulo="Avisos" onClose={onClose}>
+    <div ref={caixa} className="avisos-balao" role="dialog" aria-label="Avisos">
+      <h3>Avisos</h3>
       {erro && <p className="aviso erro" role="alert">{erro}</p>}
       {!r && !erro && <p className="dica">Carregando…</p>}
       {r && !r.avisos.length && <p className="dica">Nenhum aviso por enquanto. Quando alguém curtir, comentar ou marcar você, aparece aqui.</p>}
@@ -316,7 +325,7 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
           </li>
         ))}
       </ul>
-    </Modal>
+    </div>
   )
 }
 
@@ -387,13 +396,13 @@ export function SinoDeAvisos({ irComunidade }: { irComunidade(): void }) {
   const [aberto, setAberto] = useState(false)
   if (!STRELLA || !EXIGE_CONVITE || !sessao) return null
   return (
-    <>
-      <button data-novo="avisos" className={'sino' + (n ? ' novo' : '')} onClick={() => setAberto(true)} title="Avisos: curtidas, comentários e marcações" aria-label={n ? `Avisos: ${n} ${n === 1 ? 'novo' : 'novos'}` : 'Avisos'}>
+    <span className="sino-caixa">
+      <button data-novo="avisos" aria-expanded={aberto} className={'sino' + (n ? ' novo' : '')} onClick={() => setAberto(a => !a)} title="Avisos: curtidas, comentários e marcações" aria-label={n ? `Avisos: ${n} ${n === 1 ? 'novo' : 'novos'}` : 'Avisos'}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z" /><path d="M10 19a2 2 0 0 0 4 0" /></svg>
         {n > 0 && <span className="nav-conta">{n > 99 ? '99+' : n}</span>}
       </button>
       {aberto && <PainelAvisos onClose={() => setAberto(false)} ir={a => { setAberto(false); avisoEscolhido = a; irComunidade(); dispatchEvent(new Event(EVENTO_IR)) }} />}
-    </>
+    </span>
   )
 }
 /** Quantos avisos da Comunidade ainda não foram vistos: usado no menu principal. Confere ao abrir, de tempos em tempos e ao voltar para a aba. */
