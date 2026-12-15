@@ -2,7 +2,7 @@
 // "Minha conta". O cadastro só acontece com um código de convite.
 import { useState } from 'react'
 import logo from './logo.png'
-import { criarConta, entrarNaConta, SENHA_MIN } from './sessao'
+import { aceitarTermos, criarConta, entrarNaConta, sairDaConta, SENHA_MIN } from './sessao'
 import { LinkPrivacidade } from './Privacidade'
 import { LinkTermos } from './Termos'
 import { Dialogos } from './ui'
@@ -17,8 +17,9 @@ export function FormConta({ modo, convite, aoTerminar }: { modo: 'entrar' | 'cri
   const [codigo, setCodigo] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [erro, setErro] = useState('')
+  const [aceito, setAceito] = useState(false)
   const criar = modo === 'criar'
-  const pronto = !!email.trim() && (criar ? !!nome.trim() && senha.length >= SENHA_MIN && senha === deNovo && !!(convite || codigo.trim()) : !!senha)
+  const pronto = !!email.trim() && (criar ? !!nome.trim() && senha.length >= SENHA_MIN && senha === deNovo && !!(convite || codigo.trim()) && aceito : !!senha)
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault()
@@ -42,9 +43,43 @@ export function FormConta({ modo, convite, aoTerminar }: { modo: 'entrar' | 'cri
 
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       {criar && <p className="dica">Guarde bem a senha: ainda não há recuperação por e-mail. O serviço guarda o seu nome, o e-mail e a senha em forma embaralhada, que não pode ser lida. Seus livros ficam neste aparelho e na nuvem da sua conta. <LinkPrivacidade>Privacidade</LinkPrivacidade></p>}
-      {criar && <p className="dica">Ao criar a conta, você concorda com os <LinkTermos>Termos e condições</LinkTermos> do Entretramas.</p>}
+      {criar && <label className="aceite"><input type="checkbox" id="aceite-termos" checked={aceito} onChange={e => setAceito(e.target.checked)} /><span>Li e concordo com os <LinkTermos>Termos e condições</LinkTermos> e com a <LinkPrivacidade>Privacidade</LinkPrivacidade> do Entretramas.</span></label>}
       <div className="rodape"><button className="primario" disabled={!pronto || ocupado}>{ocupado ? 'Um instante…' : criar ? 'Criar conta' : 'Entrar'}</button></div>
     </form>
+  )
+}
+
+/** Para quem já tinha conta quando os Termos chegaram (ou mudaram): pede o aceite antes de abrir a oficina. */
+export function PedirAceite() {
+  const nome = useApp(s => s.sub.conta?.nome)
+  const [aceito, setAceito] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+  async function confirmar(e: React.FormEvent) {
+    e.preventDefault()
+    if (!aceito || ocupado) return
+    setOcupado(true); setErro('')
+    try { await aceitarTermos() } catch (x) { setErro((x as Error).message); setOcupado(false) }
+  }
+  return (
+    <div className="app">
+      <header className="topo"><span className="marca"><img src={logo} alt="Entretramas" /></span></header>
+      <main>
+        <section className="pagina entrada">
+          <h1>Termos e condições</h1>
+          <p className="sub">{nome ? `${nome}, o` : 'O'} Entretramas agora tem Termos e condições. Para continuar usando a sua conta, leia e confirme que concorda. Os seus livros continuam guardados, do jeito que estavam.</p>
+          <div className="bloco">
+            <form onSubmit={confirmar}>
+              <label className="aceite"><input type="checkbox" id="aceite-termos-conta" checked={aceito} onChange={e => setAceito(e.target.checked)} /><span>Li e concordo com os <LinkTermos>Termos e condições</LinkTermos> e com a <LinkPrivacidade>Privacidade</LinkPrivacidade> do Entretramas.</span></label>
+              {erro && <div className="aviso erro" role="alert">{erro}</div>}
+              <div className="rodape"><button className="primario" disabled={!aceito || ocupado}>{ocupado ? 'Um instante…' : 'Concordar e continuar'}</button></div>
+            </form>
+            <p className="dica">Não concorda? <button type="button" className="link" onClick={() => void sairDaConta()}>Sair da conta</button>. Os livros guardados neste aparelho não são apagados, e a conta pode ser excluída em Minha conta depois do aceite ou a pedido, pelo contato que está nos Termos.</p>
+          </div>
+        </section>
+      </main>
+      <Dialogos />
+    </div>
   )
 }
 

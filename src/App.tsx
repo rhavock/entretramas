@@ -8,7 +8,7 @@ import Conta from './Conta'
 import Portal from './Portal'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
-import Entrada from './Entrada'
+import Entrada, { PedirAceite } from './Entrada'
 import { conferirSessao } from './sessao'
 import { retomarSinc } from './sinc'
 import { LinkPrivacidade } from './Privacidade'
@@ -46,6 +46,7 @@ export default function App() {
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
+  if (sub.conta?.aceite === false) return <PedirAceite />
 
   const cr = creditos(sub)
   const fora = tela.nome === 'conta' || tela.nome === 'portal' || tela.nome === 'conquistas' || tela.nome === 'admin'

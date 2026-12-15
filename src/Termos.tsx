@@ -7,6 +7,8 @@ import { LinkPrivacidade } from './Privacidade'
 /** quem responde pelo Entretramas e por onde falar com a administração */
 export const RESPONSAVEL = { nome: 'Rodrigo Heleno da Silva', cnpj: '62.384.605/0001-80', email: 'rodrigo.heleno@hesatemarket4u.com', cidade: 'Santo André / SP' }
 
+/** versão em vigor dos termos, como o serviço a registra no aceite: tem de ser igual à do serviço (servico/conta.ts) */
+export const TERMOS_VERSAO = '2026-12-15'
 /** data da versão em vigor dos termos */
 export const TERMOS_DE = '15 de dezembro de 2026'
 
@@ -21,7 +23,7 @@ export function LinkTermos({ children }: { children: ReactNode }) {
           <p>Em resumo: os livros são seus, o Entretramas é a oficina onde você os escreve. Você cuida da sua conta e do que publica; o Entretramas cuida de manter o serviço funcionando o melhor que puder e de tratar os seus dados como descrito em <LinkPrivacidade>Privacidade</LinkPrivacidade>.</p>
 
           <h4>1. O que são estes termos</h4>
-          <p>Estes termos valem para o uso do site e do serviço do Entretramas, uma oficina de escrita para autores independentes. Ao criar uma conta ou usar o Entretramas, você concorda com eles. Se não concordar, não use o serviço.</p>
+          <p>Estes termos valem para o uso do site e do serviço do Entretramas, uma oficina de escrita para autores independentes. Para criar uma conta e usar o Entretramas é preciso concordar com eles; o serviço guarda a data e a versão que você aceitou. Se não concordar, não use o serviço.</p>
           <p>O Entretramas está em desenvolvimento (versão 0) e, nesta fase, o cadastro só é possível com um código de convite. Recursos podem mudar, ser acrescentados ou retirados.</p>
 
           <p>O Entretramas é mantido por {RESPONSAVEL.nome}, CNPJ {RESPONSAVEL.cnpj}, em {RESPONSAVEL.cidade}. Nestes termos, “a administração” é essa pessoa. Para falar com ela, escreva para <a href={'mailto:' + RESPONSAVEL.email}>{RESPONSAVEL.email}</a>.</p>
@@ -79,7 +81,7 @@ export function LinkTermos({ children }: { children: ReactNode }) {
           <p>A administração pode suspender ou encerrar contas que descumpram estes termos. Se o serviço for descontinuado, haverá aviso no site com antecedência razoável, para que você possa exportar os seus livros.</p>
 
           <h4>12. Mudanças nestes termos</h4>
-          <p>Estes termos podem ser atualizados. A data da versão em vigor aparece no alto deste texto, e mudanças importantes serão avisadas no site. Continuar usando o Entretramas depois do aviso significa aceitar a nova versão.</p>
+          <p>Estes termos podem ser atualizados. A data da versão em vigor aparece no alto deste texto, e mudanças importantes serão avisadas no site. Quando a mudança for importante, o Entretramas pede de novo o seu aceite na entrada seguinte.</p>
 
           <h4>13. Lei aplicável</h4>
           <p>Estes termos seguem as leis do Brasil. Eventuais disputas serão resolvidas no foro do domicílio do usuário, como prevê a legislação de defesa do consumidor.</p>

@@ -392,7 +392,7 @@ export interface Assinatura {
   /** teste fechado: convite conferido pelo serviço; dá acesso completo enquanto não há pagamento */
   convite?: { codigo: string; nome: string }
   /** conta em que o autor entrou neste navegador; `sessao` é o código que o serviço confere a cada pedido */
-  conta?: { sessao: string; email: string; nome: string; convidado: boolean; admin?: boolean }
+  conta?: { sessao: string; email: string; nome: string; convidado: boolean; admin?: boolean; /** falso quando o serviço diz que a conta ainda não aceitou a versão em vigor dos Termos */ aceite?: boolean }
 }
 
 /** Portal do Escritor (prévia local): trechos publicados pelo autor, com comentários e brilhos. */

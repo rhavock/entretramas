@@ -29,13 +29,16 @@ async function derivar(senha: string, sal: string, voltas: number) {
 /** compara sem parar no primeiro caractere diferente */
 const iguais = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0 }
 
+/** versão em vigor dos Termos e condições: a mesma data que o site mostra. Ao mudar os termos, muda aqui e no site. */
+export const TERMOS_VERSAO = '2026-12-15'
+
 interface Conta { id: string; email: string; nome: string; dono: string; sal: string; hash: string; voltas: number; criadoEm: number }
 export interface Quem { conta: string; dono: string; email: string; convidado: boolean }
 
 const emailDe = (v: unknown) => { const e = String(v ?? '').trim().toLowerCase(); return e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : '' }
 const senhaDe = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (s.length < SENHA_MIN) throw new Recusa(400, `A senha precisa de pelo menos ${SENHA_MIN} caracteres.`); if (s.length > 200) throw new Recusa(400, 'A senha é longa demais.'); return s }
 const convidado = (dono: string) => !dono.startsWith('conta:')
-const publicoDe = (c: Conta, admin: boolean) => ({ email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm, ...(admin ? { admin: true } : {}) })
+const publicoDe = (c: Conta, admin: boolean, aceite: boolean) => ({ aceite, email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm, ...(admin ? { admin: true } : {}) })
 
 async function abrirSessao(db: Banco, conta: string) {
   const sessao = sorteio(32), agora = Date.now()
@@ -65,7 +68,10 @@ export async function contarIA(db: Banco, dono: string) {
  * devolve o rótulo dele.
  */
 export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined, admins?: string) {
-  const publico = (c: Conta) => publicoDe(c, ehAdmin(admins, c.email))
+  // a conta vai sempre com a informação de se já aceitou a versão em vigor dos termos
+  const publico = async (c: Conta) => publicoDe(c, ehAdmin(admins, c.email), !!(await db.prepare('SELECT 1 AS x FROM aceites WHERE conta = ? AND versao = ?').bind(c.id, TERMOS_VERSAO).first()))
+  const aceitar = (id: string, quando: number) => db.prepare('INSERT OR IGNORE INTO aceites (conta, versao, em) VALUES (?, ?, ?)').bind(id, TERMOS_VERSAO, quando)
+  const conferirTermos = () => { if (corpo.termos !== TERMOS_VERSAO) throw new Recusa(400, typeof corpo.termos === 'string' && corpo.termos ? 'Os Termos e condições foram atualizados. Recarregue a página para ler a versão em vigor.' : 'Para continuar, é preciso concordar com os Termos e condições. Se a caixa não aparece, recarregue a página.') }
   const agora = Date.now()
 
   if (rota === 'criar') {
@@ -73,6 +79,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     if (!email) throw new Recusa(400, 'Informe um e-mail válido.')
     if (!nome) throw new Recusa(400, 'Informe o seu nome.')
     const senha = senhaDe(corpo.senha)
+    conferirTermos()
     if (await db.prepare('SELECT 1 AS x FROM contas WHERE email = ?').bind(email).first()) throw new Recusa(409, 'Já existe uma conta com este e-mail. Use "Entrar".')
     const id = crypto.randomUUID()
     // o cadastro é só por convite, e cada convite vale para uma conta: ela herda o rótulo dele como dono
@@ -90,7 +97,8 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     }
     const sal = sorteio(16)
     await db.prepare('INSERT INTO contas (id, email, nome, dono, sal, hash, voltas, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, email, nome, dono, sal, await derivar(senha, sal, VOLTAS), VOLTAS, agora).run()
-    return { sessao: await abrirSessao(db, id), conta: publico({ id, email, nome, dono, sal: '', hash: '', voltas: VOLTAS, criadoEm: agora }) }
+    await aceitar(id, agora).run()
+    return { sessao: await abrirSessao(db, id), conta: await publico({ id, email, nome, dono, sal: '', hash: '', voltas: VOLTAS, criadoEm: agora }) }
   }
 
   if (rota === 'entrar') {
@@ -107,7 +115,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
       throw recusa
     }
     await db.prepare('DELETE FROM tentativas WHERE chave = ?').bind(email).run()
-    return { sessao: await abrirSessao(db, c.id), conta: publico(c) }
+    return { sessao: await abrirSessao(db, c.id), conta: await publico(c) }
   }
 
   // daqui em diante, só com sessão válida
@@ -116,7 +124,10 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
   const minha = async () => (await db.prepare('SELECT id, email, nome, dono, sal, hash, voltas, criadoEm FROM contas WHERE id = ?').bind(eu.conta).first<Conta>())!
   const confere = async (c: Conta, senha: unknown) => { if (typeof senha !== 'string' || !iguais(await derivar(senha.slice(0, 200), c.sal, c.voltas), c.hash)) throw new Recusa(403, 'A senha atual não confere.') }
 
-  if (rota === 'eu') return { conta: publico(await minha()) }
+  if (rota === 'eu') return { conta: await publico(await minha()) }
+
+  // aceite dos Termos e condições por quem já tinha conta (ou quando sai uma versão nova)
+  if (rota === 'aceitar') { conferirTermos(); await aceitar(eu.conta, agora).run(); return { conta: await publico(await minha()) } }
 
   if (rota === 'sair') { await db.prepare('DELETE FROM sessoes WHERE hash = ?').bind(await sha(sessao!)).run(); return { ok: true } }
 
@@ -124,7 +135,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     const nome = String(corpo.nome ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
     if (!nome) throw new Recusa(400, 'Informe o seu nome.')
     await db.prepare('UPDATE contas SET nome = ? WHERE id = ?').bind(nome, eu.conta).run()
-    return { conta: publico(await minha()) }
+    return { conta: await publico(await minha()) }
   }
 
   if (rota === 'senha') {
@@ -156,6 +167,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
       ...apagarSinc(db, c.dono),
       ...apagarPenas(db, c.dono),
       db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(c.id),
+      db.prepare('DELETE FROM aceites WHERE conta = ?').bind(c.id),
       db.prepare('DELETE FROM contas WHERE id = ?').bind(c.id),
     ])
     return { ok: true }

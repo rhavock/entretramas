@@ -4,9 +4,10 @@ import { STRELLA, trazerUso } from './extracao'
 import { desligarSincAqui, esquecerSinc } from './sinc'
 import { abrirEstanteDe, fecharEstante, soltarEstante, useApp } from './store'
 import type { Assinatura } from './types'
+import { TERMOS_VERSAO } from './Termos'
 
 export const SENHA_MIN = 8
-interface ContaServico { email: string; nome: string; convidado: boolean; rotulo: string; criadoEm: number; admin?: boolean }
+interface ContaServico { aceite?: boolean; email: string; nome: string; convidado: boolean; rotulo: string; criadoEm: number; admin?: boolean }
 
 async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
   const sessao = useApp.getState().sub.conta?.sessao
@@ -22,7 +23,7 @@ async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Prom
 const guardar = async (sessao: string, c: ContaServico) => {
   // a estante da conta abre antes de a tela mudar, para não aparecerem livros que não são dela
   await abrirEstanteDe(c.email)
-  useApp.getState().setSub((s: Assinatura) => ({ ...s, conta: { sessao, email: c.email, nome: c.nome, convidado: c.convidado, ...(c.admin ? { admin: true } : {}) } }))
+  useApp.getState().setSub((s: Assinatura) => ({ ...s, conta: { sessao, email: c.email, nome: c.nome, convidado: c.convidado, ...(c.admin ? { admin: true } : {}), ...(c.aceite === false ? { aceite: false } : {}) } }))
   void trazerUso()
 }
 /** Tira a conta deste navegador. Os livros dela vão antes para a gaveta da conta (ou ficam soltos, se a conta deixou de existir). */
@@ -35,7 +36,7 @@ const esquecer = async (contaExcluida = false) => {
 }
 
 export async function criarConta(d: { nome: string; email: string; senha: string; convite?: string }) {
-  const r = await pedir<{ sessao: string; conta: ContaServico }>('criar', d)
+  const r = await pedir<{ sessao: string; conta: ContaServico }>('criar', { ...d, termos: TERMOS_VERSAO })
   await guardar(r.sessao, r.conta)
 }
 export async function entrarNaConta(email: string, senha: string) {
@@ -53,6 +54,12 @@ export async function conferirSessao() {
 export async function sairDaConta() {
   try { await pedir('sair') } catch { /* sem internet: a sessão vence sozinha no serviço */ }
   await esquecer()
+}
+/** Registra no serviço que a conta aceita a versão em vigor dos Termos e condições. */
+export async function aceitarTermos() {
+  const atual = useApp.getState().sub.conta
+  if (!atual) return
+  await guardar(atual.sessao, (await pedir<{ conta: ContaServico }>('aceitar', { termos: TERMOS_VERSAO })).conta)
 }
 export const trocarSenha = (atual: string, nova: string) => pedir('senha', { atual, nova })
 export async function excluirConta(senha: string) {

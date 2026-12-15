@@ -972,3 +972,7 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 .galeria-texto { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .galeria-texto button { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--borda); border-radius: 10px; background: none; font-size: 12px; color: var(--texto); text-align: center; }
 .galeria-texto button:hover { border-color: var(--ouro); } .galeria-texto img, .galeria-texto .img-vazia { width: 100%; aspect-ratio: 4/5; object-fit: cover; object-position: top; border-radius: 6px; display: block; }
+
+/* ---------- aceite dos Termos e condições ---------- */
+label.aceite { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.45; margin: 6px 0; }
+label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ouro); }

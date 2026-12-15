@@ -18,7 +18,7 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
 
           <h4>O que o serviço guarda</h4>
           <ul>
-            <li><strong>Conta:</strong> o nome e o e-mail que você informou, o convite com que se cadastrou e a senha em forma embaralhada (um cálculo de mão única, com sal próprio), que não permite ler a senha.</li>
+            <li><strong>Conta:</strong> o nome e o e-mail que você informou, o convite com que se cadastrou, a data e a versão dos Termos e condições que você aceitou, e a senha em forma embaralhada (um cálculo de mão única, com sal próprio), que não permite ler a senha.</li>
             <li><strong>Sessões:</strong> um código por aparelho em que você entrou, também embaralhado, válido por até 90 dias.</li>
             <li><strong>Portal do Escritor:</strong> o nome de autor, a apresentação, os trechos que você publicar, os comentários e os brilhos. Ficam visíveis para as outras pessoas com conta.</li>
             <li><strong>Cópia extra da estante:</strong> se você a usar, a estante sobe cifrada com a senha da cópia, que só você conhece. O serviço guarda os dados cifrados, a data, o tamanho e o número de livros; não consegue ler o conteúdo.</li>
