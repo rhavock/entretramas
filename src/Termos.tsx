@@ -8,7 +8,7 @@ import { LinkPrivacidade } from './Privacidade'
 export const RESPONSAVEL = { nome: 'Rodrigo Heleno da Silva', cnpj: '62.384.605/0001-80', email: 'rodrigo.heleno@hesatemarket4u.com', cidade: 'Santo André / SP' }
 
 /** versão em vigor dos termos, como o serviço a registra no aceite: tem de ser igual à do serviço (servico/conta.ts) */
-export const TERMOS_VERSAO = '2026-12-15'
+export const TERMOS_VERSAO = '2026-12-15b'
 /** data da versão em vigor dos termos */
 export const TERMOS_DE = '15 de dezembro de 2026'
 
@@ -38,19 +38,20 @@ export function LinkTermos({ children }: { children: ReactNode }) {
 
           <h4>3. Os seus textos são seus</h4>
           <p>Tudo o que você escreve, importa ou cria no Entretramas continua sendo seu: manuscritos, fichas, enredo, mapas, capas e imagens. O Entretramas não se torna dono nem coautor de nada.</p>
-          <p>Para o serviço funcionar, você autoriza o Entretramas a guardar esse material, copiá-lo entre os seus aparelhos e mostrar às outras pessoas com conta aquilo que você mesmo decidir publicar no Portal do Escritor. Essa autorização serve só para operar o serviço e termina quando você apaga o material ou exclui a conta.</p>
+          <p>Para o serviço funcionar, você autoriza o Entretramas a guardar esse material, copiá-lo entre os seus aparelhos e mostrar às outras pessoas com conta aquilo que você mesmo decidir publicar no Portal do Escritor e na Comunidade. Essa autorização serve só para operar o serviço e termina quando você apaga o material ou exclui a conta.</p>
           <p>O Entretramas não vende os seus textos, não os publica por conta própria e não os usa para treinar modelos de inteligência artificial.</p>
           <p>Você garante que tem o direito de usar o que traz para o Entretramas, incluindo textos, imagens e arquivos importados.</p>
 
-          <h4>4. Portal do Escritor</h4>
-          <p>No Portal, os trechos, comentários e brilhos que você publica ficam visíveis para as outras pessoas com conta. Ao participar, você concorda em:</p>
+          <h4>4. Portal do Escritor e Comunidade</h4>
+          <p>No Portal, os trechos, comentários e brilhos que você publica ficam visíveis para as outras pessoas com conta. Na Comunidade, o mesmo vale para as publicações (texto e imagem), os comentários, as respostas, as curtidas e o seu perfil: o nome de autor(a), a apresentação e a foto, se você escolher uma. O seu e-mail não aparece. Ao participar, você concorda em:</p>
           <ul>
             <li>publicar só o que é seu ou o que você tem permissão para publicar, sem plágio;</li>
             <li>tratar os outros escritores com respeito, sem ofensas, assédio, discriminação ou ameaças;</li>
             <li>não publicar conteúdo ilegal, dados pessoais de terceiros, propaganda ou material enganoso;</li>
             <li>não copiar nem reutilizar os textos de outros escritores sem a autorização deles.</li>
           </ul>
-          <p>Você pode retirar um trecho seu a qualquer momento. A administração pode retirar conteúdo que descumpra estas regras e, em casos graves ou repetidos, suspender ou encerrar a conta.</p>
+          <p>Você pode retirar um trecho seu, editar ou excluir as suas publicações e comentários e trocar ou tirar a sua foto a qualquer momento. Qualquer pessoa com conta pode denunciar um conteúdo da Comunidade; a denúncia vai para a administração, e quem publicou não fica sabendo quem denunciou. A administração pode retirar conteúdo ou foto que descumpra estas regras e, em casos graves ou repetidos, suspender ou encerrar a conta.</p>
+          <p>Publicar, curtir e comentar na Comunidade não rendem penas nem conquistas.</p>
 
           <h4>5. Strella e geração de imagens</h4>
           <ul>

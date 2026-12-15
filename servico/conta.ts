@@ -31,7 +31,7 @@ async function derivar(senha: string, sal: string, voltas: number) {
 const iguais = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0); return d === 0 }
 
 /** versão em vigor dos Termos e condições: a mesma data que o site mostra. Ao mudar os termos, muda aqui e no site. */
-export const TERMOS_VERSAO = '2026-12-15'
+export const TERMOS_VERSAO = '2026-12-15b'
 
 interface Conta { id: string; email: string; nome: string; dono: string; sal: string; hash: string; voltas: number; criadoEm: number }
 export interface Quem { conta: string; dono: string; email: string; convidado: boolean }

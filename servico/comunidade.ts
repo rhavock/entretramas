@@ -65,13 +65,17 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
 
 async function comentariosDe(db: Banco, eu: string, post: string) {
   const perfis = await nomes(db)
-  const r = await db.prepare('SELECT id, pai, dono, texto, criadoEm, editadoEm FROM com_comentarios WHERE post = ? ORDER BY criadoEm, id LIMIT 500').bind(post).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; editadoEm: number }>()
+  const r = await db.prepare(`SELECT m.id, m.pai, m.dono, m.texto, m.criadoEm, m.editadoEm,
+      (SELECT COUNT(*) FROM com_curtidas_c c WHERE c.comentario = m.id) AS curtidas,
+      (SELECT COUNT(*) FROM com_curtidas_c c WHERE c.comentario = m.id AND c.dono = ?) AS curti
+    FROM com_comentarios m WHERE m.post = ? ORDER BY m.criadoEm, m.id LIMIT 500`).bind(eu, post).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; editadoEm: number; curtidas: number; curti: number }>()
   const { fotos, fotoDe } = await fotosDe(db, r.results.map(c => c.dono))
-  return { fotos, comentarios: r.results.map(c => ({ id: c.id, pai: c.pai, foto: fotoDe(c.dono), autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm, editadoEm: c.editadoEm })) }
+  return { fotos, comentarios: r.results.map(c => ({ id: c.id, pai: c.pai, foto: fotoDe(c.dono), autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm, editadoEm: c.editadoEm, curtidas: c.curtidas, curti: !!c.curti })) }
 }
 
 const apagarPost = (db: Banco, post: string) => db.batch([
   db.prepare('DELETE FROM com_imagens WHERE post = ?').bind(post), db.prepare('DELETE FROM com_curtidas WHERE post = ?').bind(post),
+  db.prepare('DELETE FROM com_curtidas_c WHERE post = ?').bind(post),
   db.prepare('DELETE FROM com_comentarios WHERE post = ?').bind(post), db.prepare('DELETE FROM com_denuncias WHERE post = ?').bind(post),
   db.prepare('DELETE FROM com_posts WHERE id = ?').bind(post),
 ])
@@ -153,6 +157,15 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
     return { curtidas: n?.n ?? 0, curti: !ja }
   }
 
+  if (rota === 'curtir-comentario') {
+    const c = await db.prepare('SELECT id, post FROM com_comentarios WHERE id = ?').bind(cortar(corpo.id, 60)).first<{ id: string; post: string }>()
+    if (!c) throw new Recusa(404, 'Este comentário não existe mais.')
+    // como nas publicações: a chave (comentário, pessoa) garante uma curtida só por pessoa
+    const ja = await db.prepare('SELECT 1 AS x FROM com_curtidas_c WHERE comentario = ? AND dono = ?').bind(c.id, eu).first()
+    await (ja ? db.prepare('DELETE FROM com_curtidas_c WHERE comentario = ? AND dono = ?').bind(c.id, eu) : db.prepare('INSERT OR IGNORE INTO com_curtidas_c (comentario, post, dono, em) VALUES (?, ?, ?, ?)').bind(c.id, c.post, eu, agora)).run()
+    return comentariosDe(db, eu, c.post)
+  }
+
   if (rota === 'comentarios') return comentariosDe(db, eu, (await postDe(cortar(corpo.post, 60))).id)
 
   if (rota === 'comentar') {
@@ -183,6 +196,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
       if (c.dono !== eu && !adm) throw new Recusa(403, 'Só quem escreveu pode excluir o comentário.')
       await db.batch([
         db.prepare('DELETE FROM com_denuncias WHERE comentario = ? OR comentario IN (SELECT id FROM com_comentarios WHERE pai = ?)').bind(c.id, c.id),
+        db.prepare('DELETE FROM com_curtidas_c WHERE comentario = ? OR comentario IN (SELECT id FROM com_comentarios WHERE pai = ?)').bind(c.id, c.id),
         db.prepare('DELETE FROM com_comentarios WHERE id = ? OR pai = ?').bind(c.id, c.id),
       ])
     }
@@ -221,8 +235,8 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
         FROM com_denuncias d LEFT JOIN com_posts p ON p.id = d.post LEFT JOIN com_comentarios m ON m.id = d.comentario ORDER BY d.criadoEm DESC LIMIT 100`).all<{ id: string; post: string; comentario: string; dono: string; motivo: string; criadoEm: number; textoPost: string | null; donoPost: string | null; imagem: number | null; textoComentario: string | null; donoComentario: string | null }>(),
       db.prepare('SELECT COUNT(*) AS n FROM com_posts').first<{ n: number }>(),
       db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE criadoEm > ?').bind(semana).first<{ n: number }>(),
-      db.prepare('SELECT COUNT(*) AS n FROM (SELECT dono FROM com_posts WHERE criadoEm > ? UNION SELECT dono FROM com_comentarios WHERE criadoEm > ? UNION SELECT dono FROM com_curtidas WHERE em > ?)').bind(semana, semana, semana).first<{ n: number }>(),
-      db.prepare('SELECT (SELECT COUNT(*) FROM com_curtidas) + (SELECT COUNT(*) FROM com_comentarios) AS n').first<{ n: number }>(),
+      db.prepare('SELECT COUNT(*) AS n FROM (SELECT dono FROM com_posts WHERE criadoEm > ? UNION SELECT dono FROM com_comentarios WHERE criadoEm > ? UNION SELECT dono FROM com_curtidas WHERE em > ? UNION SELECT dono FROM com_curtidas_c WHERE em > ?)').bind(semana, semana, semana, semana).first<{ n: number }>(),
+      db.prepare('SELECT (SELECT COUNT(*) FROM com_curtidas) + (SELECT COUNT(*) FROM com_curtidas_c) + (SELECT COUNT(*) FROM com_comentarios) AS n').first<{ n: number }>(),
       db.prepare('SELECT COALESCE(SUM(n), 0) AS n FROM com_buscas WHERE dia >= ?').bind(new Date(semana).toISOString().slice(0, 10)).first<{ n: number }>(),
     ])
     const total = publicacoes?.n ?? 0
@@ -237,9 +251,10 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
 
 /** Tudo o que uma conta deixou na Comunidade, para a exclusão da conta. */
 export const apagarComunidade = (db: Banco, dono: string) => [
-  ...['com_imagens', 'com_curtidas', 'com_comentarios', 'com_denuncias'].map(t => db.prepare(`DELETE FROM ${t} WHERE post IN (SELECT id FROM com_posts WHERE dono = ?)`).bind(dono)),
+  ...['com_imagens', 'com_curtidas', 'com_curtidas_c', 'com_comentarios', 'com_denuncias'].map(t => db.prepare(`DELETE FROM ${t} WHERE post IN (SELECT id FROM com_posts WHERE dono = ?)`).bind(dono)),
   db.prepare('DELETE FROM com_posts WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM com_denuncias WHERE comentario IN (SELECT id FROM com_comentarios WHERE dono = ? OR pai IN (SELECT id FROM com_comentarios WHERE dono = ?))').bind(dono, dono),
+  db.prepare('DELETE FROM com_curtidas_c WHERE dono = ? OR comentario IN (SELECT id FROM com_comentarios WHERE dono = ? OR pai IN (SELECT id FROM com_comentarios WHERE dono = ?))').bind(dono, dono, dono),
   db.prepare('DELETE FROM com_comentarios WHERE pai IN (SELECT id FROM com_comentarios WHERE dono = ?)').bind(dono),
   db.prepare('DELETE FROM com_comentarios WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM com_curtidas WHERE dono = ?').bind(dono),

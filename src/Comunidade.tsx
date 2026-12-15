@@ -8,7 +8,7 @@ import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 interface Post { id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
 interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
-interface Comentario { id: string; pai: string; foto: number; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
+interface Comentario { id: string; pai: string; foto: number; curtidas: number; curti: boolean; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
 interface Denuncia { id: string; post: string; comentario: string; motivo: string; criadoEm: number; por: string; texto: string; autor: string; imagem: boolean }
 interface Moderacao { denuncias: Denuncia[]; numeros: { publicacoes: number; publicacoesSemana: number; ativosSemana: number; interacoesPorPublicacao: number; buscasSemana: number } }
 interface Autor { nome: string; sobre: string; foto: string; publicacoes: number; desde: number; eu: boolean }
@@ -141,6 +141,7 @@ function Comentarios({ post, admin, aoContar }: { post: string; admin: boolean; 
           </div>
         ) : <Texto texto={c.texto} />}
         <div className="com-mini">
+          <button className={'com-curtir' + (c.curti ? ' ativo' : '')} aria-pressed={c.curti} disabled={ocupado} onClick={() => agir('curtir-comentario', { id: c.id })} title={c.curti ? 'Tirar a curtida' : 'Curtir este comentário'}>{c.curti ? '♥' : '♡'} {c.curtidas ? plural(c.curtidas, 'curtida', 'curtidas') : 'Curtir'}</button>
           <button className="link" onClick={() => setResposta({ pai: c.pai || c.id, texto: '' })}>Responder</button>
           {c.meu && <button className="link" onClick={() => setEdicao({ id: c.id, texto: c.texto })}>Editar</button>}
           {(c.meu || admin) && <button className="link perigo" onClick={async () => { if (await confirmar(c.meu ? 'Excluir este comentário? As respostas a ele saem junto.' : 'Remover este comentário da Comunidade? As respostas a ele saem junto.', c.meu ? 'Excluir' : 'Remover')) void agir('excluir-comentario', { id: c.id }) }}>{c.meu ? 'Excluir' : 'Remover'}</button>}
@@ -349,7 +350,10 @@ export default function Comunidade() {
           <h2>Comunidade</h2>
           <p className="dica">Um espaço para escritores compartilharem ideias.</p>
         </div>
+        <div className="acoes">
+        {v && <button className="com-meu" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio, foto: v.fotos[v.eu.foto] ?? '' })} title="Mudar o nome de autor(a), a apresentação e a foto"><Avatar nome={v.eu.nome || 'Autor(a) convidado(a)'} foto={v.fotos[v.eu.foto]} /> Editar perfil</button>}
         {v?.eu.admin && <button onClick={() => setModerando(true)}>Moderação{v.eu.denuncias ? ` (${v.eu.denuncias})` : ''}</button>}
+        </div>
       </header>
 
       <form className="com-busca" role="search" onSubmit={e => { e.preventDefault(); buscar(campo) }}>
@@ -418,7 +422,7 @@ export default function Comunidade() {
         </Modal>
       )}
       {perfil && (
-        <Modal titulo="Como você aparece" onClose={() => setPerfil(null)}>
+        <Modal titulo="Editar perfil" onClose={() => setPerfil(null)}>
           <p className="dica">É o mesmo nome de autor(a) do Portal do Escritor. O seu e-mail nunca aparece para as outras pessoas.</p>
           <div className="com-foto">
             <Avatar nome={perfil.pseudonimo || 'Autor(a) convidado(a)'} foto={perfil.foto} />

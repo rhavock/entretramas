@@ -1058,3 +1058,5 @@ button.com-acao { border-color: transparent; background: none; } button.com-acao
 img.com-avatar { object-fit: cover; background: none; padding: 0; }
 .com-foto { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin-bottom: 12px; } .com-foto .com-avatar { width: 72px; height: 72px; font-size: 24px; } .com-foto .dica { grid-column: 1 / -1; margin: 0; }
 .com-post button.com-acao.ativo, .com-post button.com-acao.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 12%, transparent); color: var(--ouro); box-shadow: none; }
+button.com-curtir, button.com-curtir:hover:not(:disabled) { border: 0; background: none; padding: 0; font-size: 13px; color: var(--suave); cursor: pointer; box-shadow: none; } button.com-curtir:hover:not(:disabled), button.com-curtir.ativo, button.com-curtir.ativo:hover:not(:disabled) { color: var(--ouro); }
+button.com-meu { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; } button.com-meu .com-avatar { width: 26px; height: 26px; font-size: 11px; }

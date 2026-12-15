@@ -67,7 +67,7 @@ export function PedirAceite() {
       <main>
         <section className="pagina entrada">
           <h1>Termos e condições</h1>
-          <p className="sub">{nome ? `${nome}, o` : 'O'} Entretramas agora tem Termos e condições. Para continuar usando a sua conta, leia e confirme que concorda. Os seus livros continuam guardados, do jeito que estavam.</p>
+          <p className="sub">{nome ? `${nome}, os` : 'Os'} Termos e condições e a Privacidade do Entretramas foram atualizados: agora incluem a Comunidade. Para continuar usando a sua conta, leia e confirme que concorda. Os seus livros continuam guardados, do jeito que estavam.</p>
           <div className="bloco">
             <form onSubmit={confirmar}>
               <label className="aceite"><input type="checkbox" id="aceite-termos-conta" checked={aceito} onChange={e => setAceito(e.target.checked)} /><span>Li e concordo com os <LinkTermos>Termos e condições</LinkTermos> e com a <LinkPrivacidade>Privacidade</LinkPrivacidade> do Entretramas.</span></label>

@@ -59,3 +59,6 @@ CREATE TABLE IF NOT EXISTS com_denuncias (id TEXT PRIMARY KEY, post TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS com_buscas (dia TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0);
 -- foto de perfil de cada pessoa na Comunidade (pequena, já reduzida pelo navegador)
 CREATE TABLE IF NOT EXISTS com_fotos (dono TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+-- curtidas em comentários da Comunidade (uma por pessoa; guarda a publicação para sair junto com ela)
+CREATE TABLE IF NOT EXISTS com_curtidas_c (comentario TEXT NOT NULL, post TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (comentario, dono));
+CREATE INDEX IF NOT EXISTS com_curtidas_c_post ON com_curtidas_c (post);
