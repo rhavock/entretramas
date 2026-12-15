@@ -1,3 +1,4 @@
+import { artesDoLivro } from './artes'
 import { AlignmentType, Document, Footer, FootnoteReferenceRun, Header, HeadingLevel, ImageRun, LineRuleType, NumberFormat, Packer, PageBreak, PageNumber, Paragraph, Tab, Table, TableCell, TableRow, TextRun, WidthType } from 'docx'
 import JSZip from 'jszip'
 import type { Livro } from './types'
@@ -200,7 +201,7 @@ export async function gerarBackup(livro: Livro): Promise<Blob> {
   const imagens: Record<string, string> = {}
   for (const i of livro.imagens) { const d = await carregarImagem(i.id); if (d) imagens[i.id] = d }
   // a arte da capa atual e as das versões guardadas (cada uma é o arquivo original, sem alterações)
-  for (const id of new Set([livro.capa?.imagemId, ...(livro.capaVersoes ?? []).map(v => v.capa.imagemId)])) { if (!id) continue; const d = await carregarImagem(id); if (d) imagens[id] = d }
+  for (const id of artesDoLivro(livro)) { const d = await carregarImagem(id); if (d) imagens[id] = d }
   const docx = await carregarDocx<Original>(livro.id)
   const base64 = (b: ArrayBuffer) => { let s = ''; const v = new Uint8Array(b); for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
   return new Blob([JSON.stringify({ formato: 'entretramas.autor', versao: 1, livro, imagens, docx: docx ? { ...docx, bytes: base64(docx.bytes) } : undefined })], { type: 'application/json' })
@@ -223,10 +224,10 @@ export async function lerBackup(arquivo: File): Promise<Livro> {
   // artes de capa (a atual e as das versões): a mesma arte usada em várias versões é guardada uma vez só
   const artes = new Map<string, string | undefined>()
   for (const c of [livro.capa, ...(livro.capaVersoes ?? []).map(v => v.capa)]) {
-    if (!c?.imagemId) continue
-    if (!artes.has(c.imagemId)) { const d = dados.imagens?.[c.imagemId]; const novo = d ? uid() : undefined; if (d && novo) await salvarImagem(novo, d); artes.set(c.imagemId, novo) }
-    const novo = artes.get(c.imagemId)
-    if (novo) c.imagemId = novo; else delete c.imagemId
+    if (!c) continue
+    const trazer = async (id: string) => { if (!artes.has(id)) { const d = dados.imagens?.[id]; const novo = d ? uid() : undefined; if (d && novo) await salvarImagem(novo, d); artes.set(id, novo) } return artes.get(id) }
+    if (c.imagemId) { const novo = await trazer(c.imagemId); if (novo) c.imagemId = novo; else delete c.imagemId }
+    for (const k of ['arteVerso', 'arteLombada'] as const) { const a = c[k]; if (!a) continue; const novo = await trazer(a.imagemId); if (novo) a.imagemId = novo; else delete c[k] }
   }
   livro.imagens.forEach(i => { if (i.refId) i.refId = troca.get(i.refId) })
   livro.fichas.forEach(f => { if (f.retratoId) f.retratoId = troca.get(f.retratoId) })

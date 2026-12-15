@@ -1,7 +1,7 @@
 // Capa do livro: um único desenho (em milímetros) serve à prévia na tela, à capa do e-book,
 // à miniatura da estante e à capa aberta para gráfica (contracapa + lombada + capa, com sangria).
 import { PDFDocument, grayscale, rgb } from 'pdf-lib'
-import type { Capa, Livro } from './types'
+import type { Capa, Enquadre, Livro } from './types'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { carregarImagem } from './store'
@@ -129,11 +129,60 @@ export function cobrir(g: CanvasRenderingContext2D, img: HTMLImageElement, x: nu
   g.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h)
 }
 
+// ---------- enquadramento da arte ----------
+
+/** Que área uma imagem ocupa: a capa aberta inteira, ou uma das faces. */
+export type Face = 'tudo' | 'frente' | 'contracapa' | 'lombada'
+export interface Fora { esq: number; dir: number; v: number }
+/**
+ * Quanto a imagem avança para fora da sua área, na sangria, quando o modo é Preencher. É uma medida fixa da capa
+ * (5 mm, ou a virada da capa dura), e não a sangria de cada destino: assim a prévia, a capa digital, a miniatura,
+ * o 3D e todos os arquivos exportados mostram exatamente o mesmo enquadramento.
+ */
+export function foraDe(c: Capa, face: Face): Fora {
+  const E = c.formato === 'dura' ? c.duraVirada : 5, O = c.formato === 'orelhas' || c.formato === 'sobrecapa'
+  return face === 'tudo' ? { esq: E, dir: E, v: E } : face === 'frente' ? { esq: 0, dir: O ? 0 : E, v: E } : face === 'contracapa' ? { esq: O ? 0 : E, dir: 0, v: E } : { esq: 0, dir: 0, v: E }
+}
+/** A arte principal cobre a capa aberta inteira? */
+export const arteInteira = (c: Capa) => c.artePronta === 'tudo' || (c.artePronta === 'nao' && c.imagemEm === 'aberta')
+/**
+ * Geometria de uma imagem de `iw` × `ih` pixels em uma área de `w` × `h` mm: milímetros por pixel em cada eixo,
+ * deslocamento do centro (mm) e giro. `ex` e `ey` dizem quanto da imagem sobra para fora no modo Preencher.
+ */
+export function encaixe(e: Enquadre, iw: number, ih: number, w: number, h: number, fora: Fora) {
+  const cabe = Math.min(w / iw, h / ih)
+  if (e.modo === 'ajustar') return { kx: cabe, ky: cabe, dx: 0, dy: 0, giro: 0, ex: 0, ey: 0 }
+  if (e.modo === 'preencher') {
+    const bw = w + fora.esq + fora.dir, bh = h + fora.v * 2, k = Math.max(bw / iw, bh / ih), ex = iw * k - bw, ey = ih * k - bh
+    const lim = (v: number | undefined) => Math.max(-100, Math.min(100, v ?? 0)) / 100
+    return { kx: k, ky: k, dx: (fora.dir - fora.esq) / 2 + lim(e.x) * ex / 2, dy: lim(e.y) * ey / 2, giro: 0, ex, ey }
+  }
+  const kx = cabe * (e.escala ?? 1), ky = e.travar === false ? cabe * (e.escalaY ?? e.escala ?? 1) : kx
+  return { kx, ky, dx: (e.x ?? 0) / 100 * w, dy: (e.y ?? 0) / 100 * h, giro: e.giro ?? 0, ex: 0, ey: 0 }
+}
+const larguraDe = (i: HTMLImageElement) => i.naturalWidth || i.width, alturaDe = (i: HTMLImageElement) => i.naturalHeight || i.height
+
+/** Desenha a imagem na área `ref` (no corte) com o enquadramento escolhido; nada passa do `recorte`. Sai sempre do arquivo original. */
+function arteEnquadrada(g: CanvasRenderingContext2D, arte: HTMLImageElement, ref: [number, number, number, number], recorte: [number, number, number, number], e: Enquadre, fora: Fora, veu: number) {
+  const [x, y, w, h] = ref, iw = larguraDe(arte), ih = alturaDe(arte)
+  if (!iw || !ih) return
+  const q = encaixe(e, iw, ih, w, h, fora)
+  g.save(); g.beginPath(); g.rect(...recorte); g.clip()
+  if (e.cor) { g.fillStyle = e.cor; g.fillRect(...recorte) }
+  g.save()
+  g.translate(x + w / 2 + q.dx, y + h / 2 + q.dy)
+  if (q.giro) g.rotate(q.giro * Math.PI / 180)
+  g.drawImage(arte, 0, 0, iw, ih, -iw * q.kx / 2, -ih * q.ky / 2, iw * q.kx, ih * q.ky)
+  g.restore()
+  if (veu) { g.fillStyle = `rgba(0,0,0,${veu / 100})`; g.fillRect(...recorte) }
+  g.restore()
+}
+
 // ---------- desenho ----------
 
 /** Observação feita enquanto a capa é desenhada: vira alerta na validação. */
 export interface Nota { onde: string; texto: string; correcao: string }
-interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; notas?: Nota[]; /** medidas da capa aberta, para recortar a frente de uma arte que cobre tudo */ aberta?: Medidas }
+interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; arteVerso?: HTMLImageElement; arteLombada?: HTMLImageElement; notas?: Nota[]; /** medidas da capa aberta, para recortar a frente de uma arte que cobre tudo */ aberta?: Medidas }
 
 /** Textos livres do autor em uma face: centrados no ponto escolhido, uma linha por quebra. */
 function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number, sang = { esq: 0, dir: 0, v: 0 }) {
@@ -305,18 +354,31 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
   const pronta = arte ? c.artePronta : 'nao'
   g.fillStyle = c.fundo
   g.fillRect(0, 0, total, alto)
-  if (arte && pronta === 'tudo') {
+  // área de referência de uma arte que cobre a capa aberta, no corte; em "só a capa", é a capa aberta deslocada para a frente aparecer
+  const a = cena.aberta ?? { ...m, sangria: 0 }
+  const refTudo: [number, number, number, number] = aberta ? [s, s, total - s * 2, H] : [-(a.orelha + a.larg + a.lombada), 0, larguraAberta({ ...a, sangria: 0 }), a.alt]
+  const eq = c.enquadre
+  if (arte && pronta === 'tudo' && eq) arteEnquadrada(g, arte, refTudo, [0, 0, total, alto], eq, foraDe(c, 'tudo'), 0)
+  else if (arte && pronta === 'tudo') {
     if (aberta) arteEm(g, arte, 0, 0, total, alto, [0, 0, total, alto], 0)
     else {
       // só a frente de uma arte que cobre a capa aberta: recorta o pedaço que corresponde à primeira capa
-      const a = cena.aberta ?? { ...m, sangria: 0 }
       arteEm(g, arte, -(a.sangria + a.orelha + a.larg + a.lombada), -a.sangria, larguraAberta(a), a.alt + a.sangria * 2, [0, 0, W, H], 0)
     }
   } else if (arte && c.imagemEm !== 'janela') {
     const tudo = pronta === 'nao' && c.imagemEm === 'aberta' && aberta
     // a arte da frente vai até a sangria da direita; com orelha, para na dobra
     const [ax, aw] = tudo ? [0, total] : [xf, O ? W : total - xf]
-    arteEm(g, arte, ax, 0, aw, alto, [ax, 0, aw, alto], pronta === 'nao' ? c.escurecer : 0)
+    const veu = pronta === 'nao' ? c.escurecer : 0
+    if (!eq) arteEm(g, arte, ax, 0, aw, alto, [ax, 0, aw, alto], veu)
+    else if (pronta === 'nao' && c.imagemEm === 'aberta') arteEnquadrada(g, arte, cena.aberta || aberta ? refTudo : [0, 0, W, H], [ax, 0, aw, alto], eq, foraDe(c, 'tudo'), veu)
+    else arteEnquadrada(g, arte, [xf, s, W, H], [ax, 0, aw, alto], eq, foraDe(c, 'frente'), veu)
+  }
+  // imagens próprias da contracapa e da lombada, quando a arte principal não cobre a capa aberta
+  if (aberta && !(arte && arteInteira(c))) {
+    const v = c.arteVerso, lo = c.arteLombada
+    if (v && cena.arteVerso) arteEnquadrada(g, cena.arteVerso, [xv, s, W, H], O ? [xv, 0, W, alto] : [0, 0, xv + W, alto], v.enquadre ?? { modo: 'preencher' }, foraDe(c, 'contracapa'), v.escurecer ?? 0)
+    if (lo && cena.arteLombada && L > 0) arteEnquadrada(g, cena.arteLombada, [xl, s, L, H], [xl, 0, L, alto], lo.enquadre ?? { modo: 'preencher' }, foraDe(c, 'lombada'), lo.escurecer ?? 0)
   }
   frente(g, cena, xf, s, W, H)
   livres(g, cena, 'frente', xf, s, W, H, { esq: 0, dir: O ? 0 : s, v: s })
@@ -339,10 +401,29 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
       for (const [x, w] of [[xv, W], [xf, W], ...(O ? [[s, O], [xf + W, O]] : [])]) g.strokeRect(x + k, s + k, w - k * 2, H - k * 2)
       g.restore()
     }
+  } else if (guias) {
+    // só a capa: a área segura da frente
+    g.save(); g.lineWidth = 0.25; g.setLineDash([0.8, 1.2]); g.strokeStyle = '#3aa655'
+    g.strokeRect(c.seguranca, c.seguranca, W - c.seguranca * 2, H - c.seguranca * 2)
+    g.restore()
   }
 }
 
 export const carregar = (src: string) => new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('Não foi possível abrir a imagem da capa.')); i.src = src })
+
+/** Imagens já abertas, pela chave (que nunca é reaproveitada): arrastar a arte na prévia não reabre o arquivo a cada quadro. */
+const abertas = new Map<string, Promise<HTMLImageElement | undefined>>()
+function abrirArte(id?: string): Promise<HTMLImageElement | undefined> {
+  if (!id) return Promise.resolve(undefined)
+  let p = abertas.get(id)
+  if (!p) {
+    p = carregarImagem(id).then(d => (d ? carregar(d) : undefined)).catch(() => undefined)
+    abertas.set(id, p)
+    void p.then(i => { if (!i) abertas.delete(id) })
+    if (abertas.size > 8) abertas.delete(abertas.keys().next().value!)
+  }
+  return p
+}
 
 /** Desenha a capa em um canvas novo. `pxMm` é a resolução: 300 dpi ≈ 11,81 px por milímetro. As observações do desenho entram em `notas`. */
 /** Carrega as fontes e a arte e junta tudo o que o desenho precisa. */
@@ -350,12 +431,11 @@ async function cenaDe(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', notas
   const capa = capaDe(livro)
   await Promise.all(capa.textos.filter(t => t.fonte).flatMap(t => [document.fonts.load(fonteDe(t.fonte!, 20, t.negrito ? 700 : 400, t.italico))])).catch(() => {})
   await Promise.all([400, 500, 600, 700].flatMap(p => [document.fonts.load(fonteDe(capa.fonte, 20, p)), document.fonts.load(fonteDe(capa.fonte, 20, p, true)), document.fonts.load(fonteDe('Literata', 20, p)), document.fonts.load(fonteDe('Literata', 20, p, true))])).catch(() => {})
-  const dados = capa.imagemId ? await carregarImagem(capa.imagemId) : undefined
-  const arte = dados ? await carregar(dados).catch(() => undefined) : undefined
+  const [arte, arteVerso, arteLombada] = await Promise.all([abrirArte(capa.imagemId), abrirArte(modo === 'aberta' ? capa.arteVerso?.imagemId : undefined), abrirArte(modo === 'aberta' ? capa.arteLombada?.imagemId : undefined)])
   // a frente de uma arte de capa aberta depende da lombada: precisa das páginas do miolo
   let aberta: Medidas | undefined
-  if (arte && capa.artePronta === 'tudo' && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
-  return { livro, capa, m, arte, notas, aberta }
+  if (arte && (capa.artePronta === 'tudo' || (arteInteira(capa) && capa.enquadre)) && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
+  return { livro, capa, m, arte, arteVerso, arteLombada, notas, aberta }
 }
 
 export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', pxMm: number, guias = false, notas?: Nota[]): Promise<HTMLCanvasElement> {
@@ -365,6 +445,7 @@ export async function renderizar(livro: Livro, m: Medidas, modo: 'frente' | 'abe
   cv.width = Math.round((modo === 'aberta' ? larguraAberta(m) : m.larg) * pxMm)
   cv.height = Math.round((m.alt + s * 2) * pxMm)
   const g = cv.getContext('2d')!
+  g.imageSmoothingQuality = 'high'
   g.scale(pxMm, pxMm)
   pintar(g, cena, modo, guias)
   return cv
@@ -517,12 +598,21 @@ export function validar(livro: Livro, paginas: number, destino: Destino, arte: {
       : c.artePronta === 'tudo' || (c.artePronta === 'nao' && c.imagemEm === 'aberta') ? [larguraAberta(m), m.alt + m.sangria * 2, 'Capa aberta'] as const
       : c.imagemEm === 'janela' && c.artePronta === 'nao' ? [m.larg * 0.6, m.larg * 0.6, 'Capa'] as const
       : [m.larg + (m.orelha ? 0 : m.sangria), m.alt + m.sangria * 2, 'Capa'] as const
-    const mmPorPx = Math.max(aw / arte.w, ah / arte.h), dpi = Math.round(25.4 / mmPorPx)
+    // com enquadramento, a escala é a que o autor escolheu, medida na área de corte
+    const eq = c.imagemEm === 'janela' && c.artePronta === 'nao' ? undefined : c.enquadre
+    const inteira = onde === 'Capa aberta'
+    const [rw, rh] = inteira ? [larguraAberta({ ...m, sangria: 0 }), m.alt] : [m.larg, m.alt]
+    const q = eq ? encaixe(eq, arte.w, arte.h, rw, rh, foraDe(c, inteira ? 'tudo' : 'frente')) : null
+    const mmPorPx = q ? Math.max(q.kx, q.ky) : Math.max(aw / arte.w, ah / arte.h), dpi = Math.round(25.4 / mmPorPx)
     const ideal = `${Math.round(aw / 25.4 * 300).toLocaleString('pt-BR')} × ${Math.round(ah / 25.4 * 300).toLocaleString('pt-BR')} px`
     if (impresso && dpi < 150) erro(onde, `A arte fica com ${dpi} dpi neste tamanho: sai borrada na impressão.`, `Peça ao capista o arquivo em alta resolução (perto de ${ideal}, que dá 300 dpi).`)
     else if (impresso && dpi < 250) alerta(onde, `A arte fica com ${dpi} dpi neste tamanho; o ideal para impressão é 300.`, `Se puder, use um arquivo maior (perto de ${ideal}).`)
     else if (!impresso && arte.h < 1000) alerta('Capa', `A arte tem só ${arte.h} px de altura; nas lojas a capa pode ficar sem nitidez.`, 'Use uma imagem com pelo menos 1.600 px de largura.')
-    if (c.artePronta !== 'nao' && impresso) {
+    if (q && eq) {
+      const sl = (rw - arte.w * q.kx) / 2, sa = (rh - arte.h * q.ky) / 2
+      if (eq.modo === 'preencher' && (q.ex > 2 || q.ey > 2)) alerta(onde, `No modo Preencher, a arte cobre a área toda e perde ${q.ex > 2 ? `${u(q.ex)} na largura` : ''}${q.ex > 2 && q.ey > 2 ? ' e ' : ''}${q.ey > 2 ? `${u(q.ey)} na altura` : ''}${impresso ? ', contando a sangria' : ''}.`, 'Arraste a arte na prévia para escolher o que fica, ou use Ajustar para ver a imagem inteira.')
+      if (eq.modo === 'ajustar' && impresso) alerta(onde, sl > 1 || sa > 1 ? `No modo Ajustar, a arte aparece inteira e sobram faixas de ${u(Math.max(sl, sa))} ${sl > sa ? 'dos lados' : 'em cima e embaixo'}, na cor escolhida; a sangria também fica nessa cor.` : 'No modo Ajustar, a arte termina exatamente no corte: a sangria fica na cor de fundo.', 'Se a arte foi feita com sangria ou deve cobrir tudo, use Preencher. Se as faixas são intencionais, escolha a cor delas.')
+    } else if (c.artePronta !== 'nao' && impresso) {
       const cl = arte.w * mmPorPx - aw, ca = arte.h * mmPorPx - ah
       if (cl > 2) alerta(onde, `A proporção da arte é diferente da área: ${u(cl / 2)} serão cortados de cada lado.`, `A arte deveria ter ${u(aw)} × ${u(ah)}, já com a sangria. Confira se nada importante fica na borda.`)
       if (ca > 2) alerta(onde, `A proporção da arte é diferente da área: ${u(ca / 2)} serão cortados em cima e embaixo.`, `A arte deveria ter ${u(aw)} × ${u(ah)}, já com a sangria. Confira se nada importante fica na borda.`)

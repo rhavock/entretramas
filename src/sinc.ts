@@ -5,6 +5,7 @@
 // Há uma cópia só de cada livro. Quando dois aparelhos mexeram no mesmo livro, as mudanças são juntadas: capítulo a
 // capítulo e campo a campo, fica o que mudou desde a última sincronização; se os dois mudaram o mesmo capítulo, fica o
 // mais recente e o outro texto vai para o histórico de versões. Nenhum texto é descartado sem ficar no histórico.
+import { artesDoLivro } from './artes'
 import { del, get, keys, set } from 'idb-keyval'
 import { create } from 'zustand'
 import { identidade, STRELLA } from './extracao'
@@ -175,7 +176,7 @@ async function subir(chave: CryptoKey, livro: Livro, base: number) {
 // Cada arquivo tem um nome que nunca é reaproveitado, então sobe uma vez só e nunca muda.
 const DOCX = (livroId: string) => 'docx' + livroId
 /** os arquivos que um livro usa */
-const arquivosDe = (l: Livro) => new Set([...l.imagens.map(i => i.id), l.capa?.imagemId, ...(l.capaVersoes ?? []).map(v => v.capa.imagemId), l.docx ? DOCX(l.id) : undefined].filter((x): x is string => !!x && /^[a-z0-9]{6,40}$/.test(x)))
+const arquivosDe = (l: Livro) => new Set([...l.imagens.map(i => i.id), ...artesDoLivro(l), l.docx ? DOCX(l.id) : undefined].filter((x): x is string => !!x && /^[a-z0-9]{6,40}$/.test(x)))
 /** arquivos que o serviço recusou nesta sessão (sem espaço, grande demais): não insiste a cada rodada */
 const recusados = new Set<string>()
 

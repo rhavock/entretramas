@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
 import Historico from './TelaHistorico'
-import { Extension } from '@tiptap/core'
+import { Extension, getHTMLFromFragment } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
@@ -12,7 +12,8 @@ import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
 import { estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
-import { Paginacao, repaginar, type Contexto } from './paginar'
+import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
+import { renumerar, tituloNovo, transicao, type Passo } from './capitulos'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
@@ -80,11 +81,14 @@ async function imagemDoTexto(f: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, tituloSugerido }: {
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
   aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void; aoCriar?(e: TEditor | null): void
   /** o cursor chegou à borda do capítulo e a seta pede para continuar: -1 para o anterior, 1 para o seguinte */
   aoSair?(d: 1 | -1): boolean
+  /** o autor pediu um capítulo novo a partir de um ponto do texto: o que fica neste e o que vai para o novo */
+  aoDividir?(antes: string, depois: string, titulo: string): void
+  tituloSugerido?: string
 }) {
   const refNomes = useRef(nomes)
   refNomes.current = nomes
@@ -99,14 +103,18 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const [pincel, setPincel] = useState<Copiado | null>(null)
   const [parAberto, setParAberto] = useState(false)
   const refPar = useRef<HTMLSpanElement>(null)
+  const [capAberto, setCapAberto] = useState(false)
+  const refCap = useRef<HTMLSpanElement>(null)
+  /** divisão pedida, à espera do título: o texto que fica e o que vai para o capítulo novo */
+  const [divisao, setDivisao] = useState<{ antes: string; depois: string; titulo: string; nota: string; base: string } | null>(null)
   useEffect(() => {
-    if (!parAberto) return
-    const fora = (e: MouseEvent) => { if (!refPar.current?.contains(e.target as Node)) setParAberto(false) }
-    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setParAberto(false) }
+    if (!parAberto && !capAberto) return
+    const fora = (e: MouseEvent) => { if (!refPar.current?.contains(e.target as Node)) setParAberto(false); if (!refCap.current?.contains(e.target as Node)) setCapAberto(false) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') { setParAberto(false); setCapAberto(false) } }
     document.addEventListener('mousedown', fora)
     document.addEventListener('keydown', tecla)
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
-  }, [parAberto])
+  }, [parAberto, capAberto])
   const refImagem = useRef<HTMLInputElement>(null)
   /** imagens da galeria do livro, para inserir no texto */
   const [galeria, setGaleria] = useState<{ id: string; nome: string }[] | null>(null)
@@ -165,6 +173,40 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   useEffect(() => { if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta('links', true)) }, [editor, nomes])
   // a página, a numeração ou a posição do capítulo no livro mudaram: refaz as quebras
   useEffect(() => { if (editor && !editor.isDestroyed) repaginar(editor.view) }, [editor, chaveCtx])
+
+  // ----- capítulo novo a partir de um ponto do texto -----
+  function prepararDivisao(tipo: 'cursor' | 'pagina') {
+    if (!editor) return
+    setCapAberto(false)
+    descarregar()
+    const { state } = editor
+    let pos = state.selection.from, nota = ''
+    if (tipo === 'pagina') {
+      pos = inicioDaPagina(state, state.selection.head)
+      const $p = state.doc.resolve(pos)
+      // a página começa no meio de um parágrafo: ele vai inteiro para o capítulo novo, sem ser partido
+      if ($p.depth > 0 && $p.parentOffset > 0 && $p.parentOffset < $p.parent.content.size) { pos = $p.before(1); nota = 'Esta página começa no meio de um parágrafo. Para não parti-lo, o capítulo novo começa no início desse parágrafo.' }
+    }
+    // na borda de um bloco, o corte fica entre os blocos: não sobra parágrafo vazio de nenhum lado
+    for (let $p = state.doc.resolve(pos); $p.depth > 0; $p = state.doc.resolve(pos)) {
+      if ($p.parentOffset === 0) pos = $p.before(); else if ($p.parentOffset === $p.parent.content.size) pos = $p.after(); else break
+    }
+    if (pos <= 0) return void avisar(tipo === 'pagina' ? 'Esta página já é o começo do capítulo. Para abrir um capítulo antes dele, use “Inserir capítulo acima” no menu ··· da lista de capítulos.' : 'O cursor está no começo do capítulo: não há texto antes dele para ficar no capítulo atual. Para abrir um capítulo antes deste, use “Inserir capítulo acima” no menu ··· da lista de capítulos.')
+    if (tipo === 'cursor' && state.doc.resolve(pos).depth > 0) nota = 'O cursor está no meio de um parágrafo: ele será separado em dois nesse ponto. As palavras não mudam.'
+    const fim = pos >= state.doc.content.size
+    setDivisao({
+      antes: getHTMLFromFragment(state.doc.cut(0, pos).content, editor.schema),
+      depois: fim ? '<p></p>' : getHTMLFromFragment(state.doc.cut(pos).content, editor.schema),
+      titulo: tituloSugerido ?? 'Novo capítulo', nota: fim ? 'O cursor está no fim do capítulo: o capítulo novo começa vazio, logo depois deste.' : nota, base: editor.getHTML(),
+    })
+  }
+  function confirmarDivisao() {
+    if (!divisao || !editor) return
+    setDivisao(null)
+    if (editor.getHTML() !== divisao.base) return void avisar('O texto mudou enquanto a janela estava aberta. Nada foi dividido: posicione o cursor e peça de novo.')
+    descarregar()
+    aoDividir?.(divisao.antes, divisao.depois, divisao.titulo.trim() || 'Novo capítulo')
+  }
 
   // ----- pincel de formatação -----
   function copiarFormato() {
@@ -278,6 +320,17 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         <span className="sep" />
         <button onClick={() => editor.chain().focus().setHorizontalRule().run()} title="Divisor de cena">* * *</button>
         <button onClick={() => editor.chain().focus().insertContent('<hr data-quebra="pagina">').run()} title="Quebra de página manual">Quebra</button>
+        {aoDividir && (
+          <span className="popover" ref={refCap}>
+            <button className={capAberto ? 'ativo' : ''} aria-expanded={capAberto} aria-haspopup="menu" onMouseDown={e => e.preventDefault()} onClick={() => setCapAberto(!capAberto)} title="Começar um capítulo novo a partir de um ponto deste texto">Novo capítulo aqui ▾</button>
+            {capAberto && (
+              <div className="menu-dividir" role="menu" onMouseDown={e => e.preventDefault()}>
+                <button role="menuitem" onClick={() => prepararDivisao('cursor')} title="O texto depois do cursor, até o fim deste capítulo, passa para um capítulo novo">Dividir o capítulo no cursor</button>
+                <button role="menuitem" onClick={() => prepararDivisao('pagina')} title="A página em que está o cursor, e o que vem depois dela neste capítulo, passam para um capítulo novo">Transformar esta página em capítulo</button>
+              </div>
+            )}
+          </span>
+        )}
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
         <button onClick={() => { const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id)); setGaleria((l?.imagens ?? []).map(i => ({ id: i.id, nome: [l!.fichas.find(f => f.id === i.fichaId)?.nome, i.fase].filter(Boolean).join(' · ') || 'Imagem' }))) }} title="Inserir no texto uma imagem da galeria do livro (retratos, lugares e objetos do Universo)">Da galeria</button>
         <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
@@ -363,6 +416,14 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     </Modal>
   ) : null
   return <>{ferramentas}{bolha}{daGaleria}<EditorContent editor={editor} className="texto" />
+    {divisao && (
+      <Modal titulo="Novo capítulo a partir daqui" onClose={() => setDivisao(null)}>
+        <label>Título do novo capítulo<input autoFocus value={divisao.titulo} maxLength={160} onFocus={e => e.target.select()} onChange={e => setDivisao({ ...divisao, titulo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') confirmarDivisao() }} /></label>
+        <p className="dica">Ficam {palavras(divisao.antes).toLocaleString('pt-BR')} palavras em “{cap.titulo || 'Sem título'}” e {palavras(divisao.depois).toLocaleString('pt-BR')} vão para o capítulo novo, que entra logo depois dele. O texto e a formatação não mudam, e dá para desfazer na lista de capítulos.</p>
+        {divisao.nota && <div className="aviso">{divisao.nota}</div>}
+        <div className="rodape"><button onClick={() => setDivisao(null)}>Cancelar</button><button className="primario" onClick={confirmarDivisao}>Criar capítulo</button></div>
+      </Modal>
+    )}
     {indice && (
       <Modal titulo={indice.nova ? 'Nova entrada do índice' : 'Entrada do índice'} onClose={() => setIndice(null)}>
         <label>Termo no índice<input autoFocus value={indice.termo} onChange={e => setIndice({ ...indice, termo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') gravarIndice() }} /></label>
@@ -381,13 +442,13 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
   /** altura que a folha em branco deste capítulo ocupava: a folha a mantém enquanto as páginas são desenhadas, para o resto do livro não sair do lugar */
   reserva: number
-  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void
+  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void; aoDividir(id: string, antes: string, depois: string, titulo: string): void
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -456,7 +517,8 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
       <Editor key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
         aoCriar={e => aoEditor(cap.id, e)}
         aoMudar={html => { if (!sumario) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
-        aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)} />
+        aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)}
+        aoDividir={sumario ? undefined : (a, d, t) => aoDividir(cap.id, a, d, t)} tituloSugerido={(livro.numeracaoCaps ?? 'auto') === 'auto' ? `Capítulo ${numeroCap(livro, cap.id) + 1}` : 'Novo capítulo'} />
     </div>
   )
 }
@@ -770,15 +832,84 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     return alturas.current.get(c.id) ?? n * geo.H + (n - 1) * VAO - encaixe
   }
 
+  // ----- organização dos capítulos: criar em qualquer posição, mover, duplicar, dividir, excluir, e desfazer tudo isso -----
+  const [pilha, setPilha] = useState<{ feitos: Passo[]; refeitos: Passo[] }>({ feitos: [], refeitos: [] })
+  const capsAgora = () => useApp.getState().livros.find(l => l.id === livro.id)?.capitulos ?? []
+  /** Faz uma mudança na lista de capítulos e a guarda para poder ser desfeita. */
+  const estrutura = (rotulo: string, fn: (l: Livro) => void, divisao?: Passo['divisao']) => {
+    const antes = capsAgora()
+    editarLivro(livro.id, l => { fn(l); renumerar(l) })
+    setPilha(p => ({ feitos: [...p.feitos.slice(-29), { rotulo, antes, depois: capsAgora(), divisao }], refeitos: [] }))
+  }
+  const voltar = (refazer: boolean) => {
+    const p = (refazer ? pilha.refeitos : pilha.feitos).at(-1)
+    if (!p) return
+    const atual = capsAgora()
+    const novo = refazer ? transicao(atual, p.antes, p.depois) : transicao(atual, p.depois, p.antes, p.divisao)
+    if (!novo) {
+      setPilha(s => (refazer ? { ...s, refeitos: s.refeitos.slice(0, -1) } : { ...s, feitos: s.feitos.slice(0, -1) }))
+      return void avisar(`Não foi possível ${refazer ? 'refazer' : 'desfazer'} “${p.rotulo}”: o texto desses capítulos mudou depois. Nada foi alterado.`)
+    }
+    const mudouTexto = novo.some(c => atual.find(x => x.id === c.id)?.html !== c.html)
+    editarLivro(livro.id, l => { l.capitulos = structuredClone(novo) })
+    const feito = capsAgora()
+    setPilha(s => (refazer ? { feitos: [...s.feitos, { ...p, antes: atual, depois: feito }], refeitos: s.refeitos.slice(0, -1) } : { feitos: s.feitos.slice(0, -1), refeitos: [...s.refeitos, { ...p, antes: feito, depois: atual }] }))
+    if (mudouTexto) setRev(r => r + 1)
+  }
   const novaPeca = (peca: Peca | 'avulsa') => {
     const id = uid()
-    editarLivro(livro.id, l => {
+    estrutura('acrescentar página', l => {
       if (peca === 'avulsa') l.capitulos.push({ id, titulo: 'Página avulsa', html: '<p></p>', avulsa: true })
       else l.capitulos.splice(lugarDaPeca(l, peca), 0, { id, titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
     })
     irDepois(id)
   }
-  const mover = (i: number, d: number) => editarLivro(livro.id, l => { const [c] = l.capitulos.splice(i, 1); l.capitulos.splice(i + d, 0, c) })
+  /** Tira o capítulo da posição `de` e o põe na posição `para` (já contando sem ele). */
+  const mover = (de: number, para: number) => { if (de !== para && para >= 0 && para < livro.capitulos.length) estrutura('mover capítulo', l => { const [c] = l.capitulos.splice(de, 1); l.capitulos.splice(para, 0, c) }) }
+  /** Cria um capítulo vazio na posição `i` (0 = antes de todos; sem posição, no fim). */
+  const inserir = (i = livro.capitulos.length) => {
+    const id = uid()
+    estrutura('criar capítulo', l => { l.capitulos.splice(i, 0, { id, titulo: tituloNovo(l), html: '<p></p>' }) })
+    irDepois(id)
+  }
+  const duplicar = (i: number) => {
+    const id = uid()
+    estrutura('duplicar capítulo', l => {
+      const { o: _o, em: _em, ...copia } = structuredClone(l.capitulos[i])
+      const numerado = (l.numeracaoCaps ?? 'auto') === 'auto' && /^cap[ií]tulo\s+\d+$/i.test(copia.titulo.trim())
+      l.capitulos.splice(i + 1, 0, { ...copia, id, titulo: numerado ? copia.titulo : `${copia.titulo || 'Sem título'} (cópia)` })
+    })
+    irDepois(id)
+  }
+  const excluir = async (c: Capitulo) => {
+    if (await confirmar(`Excluir “${c.titulo}” e todo o seu texto? Dá para desfazer logo em seguida, na lista de capítulos; depois disso, ele continua guardado no Histórico deste navegador.`))
+      estrutura('excluir capítulo', l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) })
+  }
+  /** O capítulo `capId` fica com `antes`; `depois` vira um capítulo novo, logo em seguida. */
+  const dividir = (capId: string, antes: string, depois: string, titulo: string) => {
+    const id = uid()
+    estrutura('dividir capítulo', l => {
+      const i = l.capitulos.findIndex(c => c.id === capId)
+      if (i < 0) return
+      const o = l.capitulos[i]
+      o.html = antes
+      l.capitulos.splice(i + 1, 0, { id, titulo, html: depois, ...(o.tit ? { tit: { ...o.tit } } : {}) })
+    }, { de: capId, novo: id })
+    setRev(r => r + 1)
+    irDepois(id)
+  }
+  const [arrasto, setArrasto] = useState<{ de: number; sobre: number; depois: boolean } | null>(null)
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [renomear, setRenomear] = useState<string | null>(null)
+  const refMenu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const fora = (e: MouseEvent) => { if (!refMenu.current?.contains(e.target as Node)) setMenu(null) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    document.addEventListener('mousedown', fora); document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
+  }, [menu])
+  const iMenu = menu ? livro.capitulos.findIndex(c => c.id === menu.id) : -1
   const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
   const ficha = livro.fichas.find(f => f.id === fichaAberta)
   const paginaAtual = Math.min((medida?.caps[naTela.i]?.pagina ?? 1) + naTela.k, medida?.total ?? Infinity)
@@ -787,22 +918,34 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     <div className="manuscrito" onScroll={aoRolar}>
       {!foco && (
         <aside className="capitulos">
-          <h4>Capítulos</h4>
+          <h4>Capítulos
+            {editavel && (
+              <span className="desfazer-org">
+                <button disabled={!pilha.feitos.length} onClick={() => voltar(false)} aria-label="Desfazer a última mudança na organização dos capítulos" title={pilha.feitos.length ? `Desfazer: ${pilha.feitos.at(-1)!.rotulo}` : 'Nada para desfazer na organização dos capítulos'}>↶</button>
+                <button disabled={!pilha.refeitos.length} onClick={() => voltar(true)} aria-label="Refazer a mudança desfeita na organização dos capítulos" title={pilha.refeitos.length ? `Refazer: ${pilha.refeitos.at(-1)!.rotulo}` : 'Nada para refazer'}>↷</button>
+              </span>
+            )}
+          </h4>
           <ol>
             {livro.capitulos.map((c, i) => (
-              <li key={c.id} className={c.id === cap?.id ? 'ativo' : ''}>
-                <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} title="Ir para este capítulo">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>
-                {editavel && (
-                  <span className="mini">
-                    <button disabled={i === 0} onClick={() => mover(i, -1)} title="Subir">↑</button>
-                    <button disabled={i === livro.capitulos.length - 1} onClick={() => mover(i, 1)} title="Descer">↓</button>
-                    <button disabled={livro.capitulos.length === 1} title="Excluir capítulo" onClick={async () => { if (await confirmar(`Excluir “${c.titulo}” e todo o seu texto? Ele fica guardado no Histórico deste navegador, de onde pode ser recuperado.`)) editarLivro(livro.id, l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) }) }}>×</button>
-                  </span>
-                )}
+              <li key={c.id} className={(c.id === cap?.id ? 'ativo' : '') + (arrasto?.de === i ? ' arrastando' : '') + (arrasto && arrasto.sobre === i && arrasto.de !== i ? (arrasto.depois ? ' solta-depois' : ' solta-antes') : '')}
+                draggable={editavel && renomear !== c.id}
+                onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.titulo); setMenu(null); setArrasto({ de: i, sobre: -1, depois: false }) }}
+                onDragOver={e => { if (!arrasto) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const r = e.currentTarget.getBoundingClientRect(), depois = e.clientY > r.top + r.height / 2; if (arrasto.sobre !== i || arrasto.depois !== depois) setArrasto({ ...arrasto, sobre: i, depois }) }}
+                onDrop={e => { e.preventDefault(); if (arrasto) { const alvo = i + (arrasto.depois ? 1 : 0); mover(arrasto.de, arrasto.de < alvo ? alvo - 1 : alvo) } setArrasto(null) }}
+                onDragEnd={() => setArrasto(null)}
+                onContextMenu={e => { if (!editavel) return; e.preventDefault(); setMenu({ id: c.id, x: e.clientX, y: e.clientY }) }}>
+                {editavel && <span className="pega" aria-hidden="true" title="Arraste para mudar a ordem">⠿</span>}
+                {renomear === c.id
+                  ? <input className="renomear-cap" autoFocus defaultValue={c.titulo} maxLength={160} aria-label="Novo nome do capítulo" onFocus={e => e.target.select()}
+                      onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { (e.target as HTMLInputElement).value = c.titulo; (e.target as HTMLInputElement).blur() } }}
+                      onBlur={e => { const t = e.target.value.trim(); setRenomear(null); if (t && t !== c.titulo) editarLivro(livro.id, l => { const x = l.capitulos.find(y => y.id === c.id); if (x) x.titulo = t }) }} />
+                  : <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} onDoubleClick={() => editavel && setRenomear(c.id)} title="Ir para este capítulo (dois cliques para renomear)">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>}
+                {editavel && <button className={'mais' + (menu?.id === c.id ? ' ativo' : '')} aria-haspopup="menu" aria-expanded={menu?.id === c.id} aria-label={`Opções de “${c.titulo || 'Sem título'}”`} title="Inserir acima ou abaixo, renomear, duplicar, mover, excluir" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === c.id ? null : { id: c.id, x: r.left, y: r.bottom + 4 }) }}>···</button>}
               </li>
             ))}
           </ol>
-          {editavel && <button onClick={() => { const id = uid(); editarLivro(livro.id, l => { l.capitulos.push({ id, titulo: `Capítulo ${l.capitulos.filter(c => !c.avulsa).length + 1}`, html: '<p></p>' }) }); irDepois(id) }}>+ Novo capítulo</button>}
+          {editavel && <button onClick={() => inserir()}>+ Novo capítulo</button>}
           {editavel && (
             <select className="nova-peca" value="" aria-label="Acrescentar uma página pronta" title="Folha de rosto, sumário automático, dedicatória e outras páginas que não são capítulos" onChange={e => { if (e.target.value) novaPeca(e.target.value as Peca | 'avulsa') }}>
               <option value="">+ Página pronta…</option>
@@ -811,8 +954,26 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'indice' && livro.capitulos.some(c => c.peca === 'indice')}>{PECAS[p].nome}{p === 'indice' ? ' (automático)' : ''}</option>)}</optgroup>
             </select>
           )}
+          {editavel && (
+            <label className="numeracao" title="Automática: os títulos no padrão “Capítulo 1, Capítulo 2…” ganham o número da posição sempre que você cria, move, divide ou exclui capítulos. Títulos com nome próprio nunca são alterados. Manual: nenhum título é mexido.">Numeração dos títulos
+              <select value={livro.numeracaoCaps ?? 'auto'} onChange={e => editarLivro(livro.id, l => { l.numeracaoCaps = e.target.value as 'auto' | 'manual'; renumerar(l) })}><option value="auto">Automática</option><option value="manual">Manual</option></select>
+            </label>
+          )}
         </aside>
       )}
+      {menu && iMenu >= 0 && createPortal(
+        <div className="menu-cap" role="menu" ref={refMenu} aria-label={`Opções de “${livro.capitulos[iMenu].titulo || 'Sem título'}”`} style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 260)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 330)) }}>
+          <strong>{livro.capitulos[iMenu].titulo || 'Sem título'}</strong>
+          <button role="menuitem" onClick={() => { setMenu(null); inserir(iMenu) }}><i aria-hidden="true">↑</i> Inserir capítulo acima</button>
+          <button role="menuitem" onClick={() => { setMenu(null); inserir(iMenu + 1) }}><i aria-hidden="true">↓</i> Inserir capítulo abaixo</button>
+          <hr />
+          <button role="menuitem" onClick={() => { setRenomear(menu.id); setMenu(null) }}><i aria-hidden="true">✎</i> Renomear</button>
+          <button role="menuitem" disabled={automatica(livro.capitulos[iMenu])} onClick={() => { setMenu(null); duplicar(iMenu) }}><i aria-hidden="true">+</i> Duplicar</button>
+          <button role="menuitem" disabled={iMenu === 0} onClick={() => { setMenu(null); mover(iMenu, iMenu - 1) }}><i aria-hidden="true">⇡</i> Mover para cima</button>
+          <button role="menuitem" disabled={iMenu === livro.capitulos.length - 1} onClick={() => { setMenu(null); mover(iMenu, iMenu + 1) }}><i aria-hidden="true">⇣</i> Mover para baixo</button>
+          <hr />
+          <button role="menuitem" className="perigo" disabled={livro.capitulos.length === 1} onClick={() => { const c = livro.capitulos[iMenu]; setMenu(null); void excluir(c) }}><i aria-hidden="true">×</i> Excluir</button>
+        </div>, document.body)}
 
       <div className="mesa" ref={mesa} onScroll={aoRolar} onWheel={soltar} onTouchStart={soltar} onKeyDown={soltar} onMouseDown={soltar}>
         <div className="barra-topo" ref={topo}>
@@ -877,7 +1038,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
-                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} />
+                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}

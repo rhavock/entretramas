@@ -976,3 +976,35 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 /* ---------- aceite dos Termos e condições ---------- */
 label.aceite { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.45; margin: 6px 0; }
 label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ouro); }
+
+/* ---- Capítulos: arrastar e soltar, menu de opções, numeração e desfazer da organização ---- */
+.capitulos h4 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.capitulos .desfazer-org { display: inline-flex; gap: 4px; }
+.capitulos .desfazer-org button { padding: 0 7px; min-height: 26px; font-size: 15px; line-height: 1; }
+.capitulos li { position: relative; }
+.capitulos li[draggable=true] { cursor: grab; }
+.capitulos li.arrastando { opacity: .45; }
+.capitulos li.solta-antes::before, .capitulos li.solta-depois::after { content: ''; position: absolute; left: 4px; right: 4px; height: 3px; border-radius: 2px; background: var(--ouro); pointer-events: none; z-index: 1; }
+.capitulos li.solta-antes::before { top: -2px; } .capitulos li.solta-depois::after { bottom: -2px; }
+.capitulos .pega { color: var(--suave); font-size: 13px; padding-left: 4px; cursor: grab; user-select: none; opacity: .55; }
+.capitulos li:hover .pega { opacity: 1; }
+.capitulos .mais { border: 0; background: none; padding: 2px 8px; font-weight: 700; letter-spacing: 1px; color: var(--suave); border-radius: var(--raio-p, 6px); }
+.capitulos .mais:hover, .capitulos .mais.ativo { color: var(--ouro); background: rgba(127,127,127,.12); }
+.capitulos .renomear-cap { flex: 1; min-width: 0; margin: 4px 6px; font: 500 16px/1.2 var(--titulo); }
+.capitulos .numeracao { display: block; margin-top: 12px; font: 11px var(--ui); color: var(--suave); }
+.capitulos .numeracao select { width: 100%; margin-top: 3px; }
+.menu-cap { position: fixed; z-index: 60; width: 250px; padding: 8px; display: flex; flex-direction: column; gap: 1px; background: var(--papel); color: var(--tinta); border: 1px solid var(--borda); border-radius: var(--raio, 10px); box-shadow: 0 14px 40px rgba(0,0,0,.28); }
+.menu-cap strong { padding: 4px 8px 6px; font: 600 15px/1.2 var(--titulo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-cap hr { width: 100%; border: 0; border-top: 1px solid var(--borda); margin: 4px 0; }
+.menu-cap button, .menu-dividir button { border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 6px; font: 14px var(--ui); color: inherit; white-space: nowrap; }
+.menu-cap button i { display: inline-block; width: 20px; font-style: normal; color: var(--ouro); }
+.menu-cap button:hover:not(:disabled), .menu-dividir button:hover:not(:disabled) { background: rgba(127,127,127,.14); border: 0; }
+.menu-cap button.perigo, .menu-cap button.perigo i { color: #b23a2e; }
+.popover > .menu-dividir { display: flex; flex-direction: column; gap: 1px; padding: 6px; min-width: 250px; }
+
+/* ---- Capa: enquadramento da arte ---- */
+.enquadre { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio, 10px); display: grid; gap: 10px; }
+.enquadre h4 { margin: 0; }
+.enquadre .dica { margin: 0; }
+.capa-img.movel { cursor: grab; touch-action: none; user-select: none; }
+.capa-img.movel:active { cursor: grabbing; }

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Capa as TCapa, Livro, TextoCapa, VersaoCapa } from './types'
+import type { ArteExtra, Capa as TCapa, Enquadre, Livro, TextoCapa, VersaoCapa } from './types'
+import { artesDaCapa } from './artes'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
-import { capaDe, capaJpeg, capaPartes, capaPdf, capaPng, capaSvg, capaTiff, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
+import { arteInteira, encaixe, foraDe, capaDe, capaJpeg, capaPartes, capaPdf, capaPng, capaSvg, capaTiff, DESTINOS, FONTES_CAPA, FORMATOS, GENEROS, larguraAberta, LOMBADA_MINIMA, lombadaMm, medida, medidasDe, medidasFrente, MODELOS, PALETAS, PAPEIS, renderizar, validar, type Achado, type Destino, type Nota } from './capa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
@@ -49,6 +50,11 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
   const [em3d, setEm3d] = useState(false)
   const [marca, setMarca] = useState(false)
   const [arte, setArte] = useState<{ w: number; h: number; bytes: number } | null>(null)
+  const [guias, setGuias] = useState(true)
+  /** face cujo enquadramento está sendo ajustado */
+  const [face, setFace] = useState<'frente' | 'contracapa' | 'lombada'>('frente')
+  const [dimExtra, setDimExtra] = useState<{ contracapa?: { w: number; h: number }; lombada?: { w: number; h: number } }>({})
+  const arquivoExtra = useRef<HTMLInputElement>(null)
   const [nomeVersao, setNomeVersao] = useState('')
   const arquivo = useRef<HTMLInputElement>(null)
   const mudar = (p: Partial<TCapa>) => editarLivro(livro.id, l => { l.capa = { ...capaDe(l), ...p } })
@@ -63,16 +69,16 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
 
   const paginas = c.paginas || miolo || 0
   const m = medidasDe(livro, paginas, 5)
-  const chave = JSON.stringify([livro.capa, livro.titulo, livro.autor, pg.largura, pg.altura, paginas, vista])
+  const chave = JSON.stringify([livro.capa, livro.titulo, livro.autor, pg.largura, pg.altura, paginas, vista, guias])
   useEffect(() => {
     let vivo = true
     const t = setTimeout(async () => {
       // a capa aberta é sempre desenhada: é dela que saem as observações da validação
       const ns: Nota[] = []
       const aberta = await renderizar(livro, m, 'aberta', 1500 / larguraAberta(m), true, ns)
-      const cv = vista === 'aberta' ? aberta : await renderizar(livro, medidasFrente(livro), 'frente', 800 / pg.largura)
+      const cv = vista === 'aberta' ? (guias ? aberta : await renderizar(livro, m, 'aberta', 1500 / larguraAberta(m))) : await renderizar(livro, medidasFrente(livro), 'frente', 800 / pg.largura, guias && vista === 'frente')
       if (vivo) { setPrevia(cv.toDataURL('image/jpeg', 0.9)); setNotas(ns) }
-    }, 160)
+    }, 90)
     return () => { vivo = false; clearTimeout(t) }
   }, [chave])
   useEffect(() => {
@@ -80,13 +86,103 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
     if (c.imagemId) void carregarImagem(c.imagemId).then(async d => { if (!d) return; const i = await abrirImagem(d).catch(() => null); if (i) setArte({ w: i.naturalWidth || i.width, h: i.naturalHeight || i.height, bytes: bytesDe(d) }) })
   }, [c.imagemId])
 
+  const idVerso = c.arteVerso?.imagemId, idLombada = c.arteLombada?.imagemId
+  useEffect(() => {
+    let vivo = true
+    setDimExtra({})
+    for (const [k, id] of [['contracapa', idVerso], ['lombada', idLombada]] as const)
+      if (id) void carregarImagem(id).then(async d => { const i = d ? await abrirImagem(d).catch(() => null) : null; if (i && vivo) setDimExtra(x => ({ ...x, [k]: { w: i.naturalWidth || i.width, h: i.naturalHeight || i.height } })) })
+    return () => { vivo = false }
+  }, [idVerso, idLombada])
+
   /** Uma arte só é apagada do navegador quando nenhuma versão guardada a usa. */
-  const soltarArte = (id: string | undefined, versoes = livro.capaVersoes ?? []) => { if (id && !versoes.some(v => v.capa.imagemId === id)) void apagarImagem(id) }
-  async function trocarArte(dados: string, nome: string, tipo: string) {
+  const soltarArte = (id: string | undefined, versoes = livro.capaVersoes ?? []) => { if (id && !versoes.some(v => artesDaCapa(v.capa).includes(id))) void apagarImagem(id) }
+  /** `inteira`: arquivo enviado pelo autor (entra sem corte, em Ajustar); ilustrações da galeria e da Strella entram preenchendo a capa. */
+  async function trocarArte(dados: string, nome: string, tipo: string, inteira = false) {
     const id = uid()
     await salvarImagem(id, dados)
     soltarArte(c.imagemId)
-    mudar({ imagemId: id, arteNome: nome, arteTipo: tipo })
+    lembrar()
+    mudar({ imagemId: id, arteNome: nome, arteTipo: tipo, enquadre: { modo: inteira ? 'ajustar' : 'preencher' } })
+    setFace('frente')
+  }
+
+  // ----- enquadramento: a arte principal e, quando existem, as imagens da contracapa e da lombada -----
+  type Quadro = Pick<TCapa, 'enquadre' | 'arteVerso' | 'arteLombada'>
+  const hist = useRef<{ feitos: Quadro[]; refeitos: Quadro[]; t: number }>({ feitos: [], refeitos: [], t: 0 })
+  const [, redesenhar] = useState(0)
+  /** guarda o enquadramento atual antes de uma mudança (movimentos seguidos contam como uma só) */
+  const lembrar = () => {
+    const agora = Date.now(), h = hist.current
+    if (agora - h.t > 700) { h.feitos = [...h.feitos.slice(-39), { enquadre: c.enquadre, arteVerso: c.arteVerso, arteLombada: c.arteLombada }]; h.refeitos = []; redesenhar(n => n + 1) }
+    h.t = agora
+  }
+  const voltarQuadro = (refazer: boolean) => {
+    const h = hist.current, q = (refazer ? h.refeitos : h.feitos).pop()
+    if (!q) return
+    ;(refazer ? h.feitos : h.refeitos).push({ enquadre: c.enquadre, arteVerso: c.arteVerso, arteLombada: c.arteLombada })
+    h.t = 0
+    // uma imagem que já foi removida não volta: só o enquadramento é desfeito
+    mudar({ enquadre: q.enquadre, arteVerso: c.arteVerso && q.arteVerso?.imagemId === c.arteVerso.imagemId ? q.arteVerso : c.arteVerso, arteLombada: c.arteLombada && q.arteLombada?.imagemId === c.arteLombada.imagemId ? q.arteLombada : c.arteLombada })
+    redesenhar(n => n + 1)
+  }
+  const unica = !!c.imagemId && arteInteira(c) // a arte principal cobre a capa aberta: não há imagens por face
+  const comJanela = c.imagemEm === 'janela' && c.artePronta === 'nao'
+  const faceAtiva = unica ? 'frente' : face
+  const extra = (f: 'contracapa' | 'lombada') => (f === 'contracapa' ? c.arteVerso : c.arteLombada)
+  const enquadreDe = (f: typeof face): Enquadre => (f === 'frente' ? c.enquadre : extra(f)?.enquadre) ?? { modo: 'preencher' }
+  const dimDe = (f: typeof face) => (f === 'frente' ? arte : dimExtra[f]) ?? null
+  /** área de corte da face, em mm, e quanto a imagem avança na sangria */
+  const areaDe = (f: typeof face) => {
+    const tudo = f === 'frente' && unica
+    return { w: tudo ? larguraAberta({ ...m, sangria: 0 }) : f === 'lombada' ? m.lombada : m.larg, h: m.alt, fora: foraDe(c, tudo ? 'tudo' : f) }
+  }
+  function enquadrar(f: typeof face, p: Partial<Enquadre>) {
+    lembrar()
+    const novo = { ...enquadreDe(f), ...p }
+    if (f === 'frente') mudar({ enquadre: novo })
+    else { const a = extra(f); if (a) mudar({ [f === 'contracapa' ? 'arteVerso' : 'arteLombada']: { ...a, enquadre: novo } }) }
+  }
+  /** Troca o modo mantendo o que está na tela: ao passar para Manual, a imagem fica onde estava. */
+  function trocarModo(f: typeof face, modo: Enquadre['modo']) {
+    const e = enquadreDe(f), d = dimDe(f), a = areaDe(f)
+    const cor = e.cor ? { cor: e.cor } : {}
+    if (modo !== 'manual' || !d) return enquadrar(f, modo === 'manual' ? { modo, escala: 1, x: 0, y: 0, giro: 0, travar: true } : { modo, x: 0, y: 0, escala: undefined, escalaY: undefined, giro: undefined, travar: undefined, ...cor })
+    const q = encaixe(e, d.w, d.h, a.w, a.h, a.fora), cabe = Math.min(a.w / d.w, a.h / d.h)
+    enquadrar(f, { modo, escala: Math.round(q.kx / cabe * 1000) / 1000, escalaY: undefined, x: Math.round(q.dx / a.w * 1000) / 10, y: Math.round(q.dy / a.h * 1000) / 10, giro: 0, travar: true })
+  }
+  async function enviarExtra(f: 'contracapa' | 'lombada', arq: File) {
+    const dados = await lerArte(arq), id = uid()
+    await salvarImagem(id, dados)
+    soltarArte(extra(f)?.imagemId)
+    lembrar()
+    mudar({ [f === 'contracapa' ? 'arteVerso' : 'arteLombada']: { imagemId: id, nome: arq.name, enquadre: { modo: 'ajustar' } } satisfies ArteExtra })
+  }
+  // arrastar a arte na prévia: move a imagem (Manual) ou escolhe a parte que fica (Preencher)
+  const pega = useRef<{ x: number; y: number; f: typeof face; e: Enquadre; pxMm: number } | null>(null)
+  function pegar(ev: React.PointerEvent<HTMLImageElement>) {
+    if (!editavel || vista === 'loja' || comJanela) return
+    const r = ev.currentTarget.getBoundingClientRect(), pxMm = r.width / (vista === 'aberta' ? larguraAberta(m) : pg.largura)
+    let f: typeof face = 'frente'
+    if (vista === 'aberta' && !unica) { const x = (ev.clientX - r.left) / pxMm - m.sangria - m.orelha; f = x < m.larg ? 'contracapa' : x < m.larg + m.lombada ? 'lombada' : 'frente' }
+    if (!(f === 'frente' ? c.imagemId : extra(f))) return
+    setFace(f)
+    const e = enquadreDe(f)
+    if (e.modo === 'ajustar') { setMsg('Em Ajustar a arte fica inteira e centralizada. Para movê-la, escolha Preencher ou Manual em Enquadramento.'); return }
+    ev.preventDefault()
+    try { ev.currentTarget.setPointerCapture(ev.pointerId) } catch { /* sem captura */ }
+    pega.current = { x: ev.clientX, y: ev.clientY, f, e, pxMm }
+  }
+  function arrastar(ev: React.PointerEvent<HTMLImageElement>) {
+    const p = pega.current, d = p && dimDe(p.f)
+    if (!p || !d) return
+    const a = areaDe(p.f), mx = (ev.clientX - p.x) / p.pxMm, my = (ev.clientY - p.y) / p.pxMm
+    const r1 = (v: number) => Math.round(v * 10) / 10
+    if (p.e.modo === 'manual') enquadrar(p.f, { x: r1((p.e.x ?? 0) + mx / a.w * 100), y: r1((p.e.y ?? 0) + my / a.h * 100) })
+    else {
+      const q = encaixe(p.e, d.w, d.h, a.w, a.h, a.fora), lim = (v: number) => Math.max(-100, Math.min(100, r1(v)))
+      enquadrar(p.f, { x: q.ex > 0.1 ? lim((p.e.x ?? 0) + mx / (q.ex / 2) * 100) : 0, y: q.ey > 0.1 ? lim((p.e.y ?? 0) + my / (q.ey / 2) * 100) : 0 })
+    }
   }
   // ----- arte criada pela Strella a partir da descrição do autor -----
   const [ia, setIa] = useState<{ descricao: string; estilo: string; previa?: string; ilustracao?: boolean; ocupado?: boolean; erro?: string } | null>(null)
@@ -150,13 +246,14 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
       ? `Abrir a capa oficial para revisão com o miolo atual? A lombada passa de ${u(v.lombada)} (${v.paginas} páginas) para ${u(medidasDe({ ...livro, capa: { ...v.capa, paginas: 0 } }, miolo ?? 0, 5).lombada)} (${miolo} páginas). A versão oficial continua guardada: ela só é trocada quando você aprovar a nova.`
       : `Abrir “${v.nome}” para edição? ${atual ? '' : 'A capa que está na tela ainda não foi guardada como versão e será substituída. '}As versões guardadas não mudam.`
     if (!(await confirmar(aviso, comMioloAtual ? 'Rever' : 'Abrir', false))) return
-    soltarArte(c.imagemId === v.capa.imagemId ? undefined : c.imagemId)
+    for (const id of artesDaCapa(c)) if (!artesDaCapa(v.capa).includes(id)) soltarArte(id)
+    hist.current = { feitos: [], refeitos: [], t: 0 }
     editarLivro(livro.id, l => { l.capa = { ...v.capa, paginas: comMioloAtual ? 0 : v.capa.paginas } })
   }
   async function excluirVersao(v: VersaoCapa) {
     if (!(await confirmar(`Excluir a versão “${v.nome}”? ${v.id === oficial.impressa || v.id === oficial.digital ? 'Ela é a capa oficial: o livro fica sem oficial nesse formato. ' : ''}A capa que está na tela não muda.`))) return
     const resto = versoes.filter(x => x.id !== v.id)
-    if (v.capa.imagemId !== c.imagemId) soltarArte(v.capa.imagemId, resto)
+    for (const id of artesDaCapa(v.capa)) if (!artesDaCapa(c).includes(id)) soltarArte(id, resto)
     editarLivro(livro.id, l => {
       l.capaVersoes = resto
       const o = { ...l.capaOficial }
@@ -247,8 +344,8 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
                 </select>
               )}
               {modo !== 'capista' && <button className="ia" onClick={() => setIa({ descricao: '', estilo: ESTILOS[1] })} title="A Strella cria uma ilustração a partir da sua descrição. Usa 1 crédito de imagem.">✦ Gerar com a Strella</button>}
-              {c.imagemId && <button className="link perigo" onClick={async () => { if (await confirmar('Tirar a arte desta capa? As versões guardadas que usam a arte continuam com ela.', 'Tirar')) { soltarArte(c.imagemId); mudar({ imagemId: undefined, arteNome: undefined, arteTipo: undefined }) } }}>Remover</button>}
-              <input ref={arquivo} type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.tif,.tiff,.pdf,.psd,.ai,image/*" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await trocarArte(await lerArte(f), f.name, f.type); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
+              {c.imagemId && <button className="link perigo" onClick={async () => { if (await confirmar('Tirar a arte desta capa? As versões guardadas que usam a arte continuam com ela.', 'Tirar')) { soltarArte(c.imagemId); mudar({ imagemId: undefined, arteNome: undefined, arteTipo: undefined, enquadre: undefined }) } }}>Remover</button>}
+              <input ref={arquivo} type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.tif,.tiff,.pdf,.psd,.ai,image/*" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { await trocarArte(await lerArte(f), f.name, f.type, true); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
             </div>
             {c.imagemId && arte && (
               <p className="dica">
@@ -268,6 +365,78 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
                 {c.imagemEm !== 'janela' && <label className="cresce">Escurecer ({c.escurecer}%)<input type="range" min={0} max={85} step={5} value={c.escurecer} onChange={e => mudar({ escurecer: Number(e.target.value) })} /></label>}
               </div>
             )}
+            {(c.imagemId || c.arteVerso || c.arteLombada) && !comJanela && (() => {
+              const f = faceAtiva, e = enquadreDe(f), tem = f === 'frente' ? !!c.imagemId : !!extra(f), d = dimDe(f), a = areaDe(f)
+              const q = tem && d ? encaixe(e, d.w, d.h, a.w, a.h, a.fora) : null
+              const nomeFace = f === 'frente' ? (unica ? 'capa aberta' : 'capa') : f
+              const pct = (v: number | undefined, padrao = 0) => Math.round(v ?? padrao)
+              return (
+                <div className="enquadre">
+                  <h4>Enquadramento</h4>
+                  {!unica && (
+                    <div className="capa-modelos" role="tablist" aria-label="Face da capa">
+                      {(['frente', 'contracapa', 'lombada'] as const).map(x => <button key={x} role="tab" aria-selected={f === x} className={f === x ? 'ativo' : ''} onClick={() => setFace(x)}>{x === 'frente' ? 'Capa' : x === 'contracapa' ? 'Contracapa' : 'Lombada'}</button>)}
+                    </div>
+                  )}
+                  {f !== 'frente' && (
+                    <div className="capa-linha">
+                      <button onClick={() => arquivoExtra.current?.click()}>{tem ? 'Trocar a imagem' : `Enviar imagem da ${f}`}</button>
+                      {tem && <button className="link perigo" onClick={() => { soltarArte(extra(f)?.imagemId); lembrar(); mudar({ [f === 'contracapa' ? 'arteVerso' : 'arteLombada']: undefined }) }}>Remover</button>}
+                      <input ref={arquivoExtra} type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/*" hidden onChange={async ev => { const arq = ev.target.files?.[0]; ev.target.value = ''; if (!arq) return; try { await enviarExtra(f, arq); setMsg('') } catch (er) { setMsg((er as Error).message) } }} />
+                    </div>
+                  )}
+                  {f !== 'frente' && !tem && <p className="dica">Opcional: uma imagem só para a {f}, com enquadramento próprio. Sem ela, a {f} usa a cor de fundo{f === 'contracapa' ? ' e os textos' : ', o título e o autor'}.</p>}
+                  {tem && (
+                    <>
+                      <div className="capa-modelos" role="radiogroup" aria-label={`Modo de enquadramento da ${nomeFace}`}>
+                        {([['ajustar', 'Ajustar'], ['preencher', 'Preencher'], ['manual', 'Manual']] as const).map(([v, r]) => <button key={v} role="radio" aria-checked={e.modo === v} className={e.modo === v ? 'ativo' : ''} onClick={() => trocarModo(f, v)}>{r}</button>)}
+                      </div>
+                      <p className="dica">
+                        {e.modo === 'ajustar' && 'A imagem aparece inteira, centralizada e sem distorção. Nada é cortado; o que sobrar da área fica na cor escolhida abaixo.'}
+                        {e.modo === 'preencher' && `A imagem cobre a ${nomeFace} toda, sem distorção. ${q && (q.ex > 0.5 || q.ey > 0.5) ? 'O que não cabe é cortado: arraste a imagem na prévia para escolher a parte que fica.' : 'Nesta proporção, nada é cortado.'}`}
+                        {e.modo === 'manual' && 'Você controla o tamanho, a posição e o giro. Arraste a imagem na prévia para movê-la.'}
+                        {f === 'frente' && !c.enquadre && ' Esta capa ainda usa o encaixe de antes; ele só muda quando você escolher um modo.'}
+                      </p>
+                      {e.modo === 'preencher' && q && (q.ex > 0.5 || q.ey > 0.5) && (
+                        <div className="capa-linha">
+                          {q.ex > 0.5 && <label className="cresce">Horizontal ({pct(e.x)})<input type="range" min={-100} max={100} value={e.x ?? 0} onChange={ev => enquadrar(f, { x: Number(ev.target.value) })} /></label>}
+                          {q.ey > 0.5 && <label className="cresce">Vertical ({pct(e.y)})<input type="range" min={-100} max={100} value={e.y ?? 0} onChange={ev => enquadrar(f, { y: Number(ev.target.value) })} /></label>}
+                        </div>
+                      )}
+                      {e.modo === 'manual' && (
+                        <>
+                          <div className="capa-linha">
+                            <label className="cresce">{e.travar === false ? 'Largura' : 'Tamanho'} ({Math.round((e.escala ?? 1) * 100)}%)<input type="range" min={10} max={400} value={Math.round((e.escala ?? 1) * 100)} onChange={ev => enquadrar(f, { escala: Number(ev.target.value) / 100 })} /></label>
+                            {e.travar === false && <label className="cresce">Altura ({Math.round((e.escalaY ?? e.escala ?? 1) * 100)}%)<input type="range" min={10} max={400} value={Math.round((e.escalaY ?? e.escala ?? 1) * 100)} onChange={ev => enquadrar(f, { escalaY: Number(ev.target.value) / 100 })} /></label>}
+                          </div>
+                          <div className="capa-linha">
+                            <label className="cresce">Horizontal ({pct(e.x)}%)<input type="range" min={-100} max={100} value={e.x ?? 0} onChange={ev => enquadrar(f, { x: Number(ev.target.value) })} /></label>
+                            <label className="cresce">Vertical ({pct(e.y)}%)<input type="range" min={-100} max={100} value={e.y ?? 0} onChange={ev => enquadrar(f, { y: Number(ev.target.value) })} /></label>
+                          </div>
+                          <div className="capa-linha">
+                            <label className="cresce">Giro ({pct(e.giro)}°)<input type="range" min={-180} max={180} value={e.giro ?? 0} onChange={ev => enquadrar(f, { giro: Number(ev.target.value) })} /></label>
+                            <button onClick={() => enquadrar(f, { x: 0, y: 0 })} title="Leva a imagem de volta ao centro da área">Centralizar</button>
+                          </div>
+                          <label className="check" title="Travada, a imagem aumenta e diminui sem deformar"><input type="checkbox" checked={e.travar !== false} onChange={ev => enquadrar(f, ev.target.checked ? { travar: true, escalaY: undefined } : { travar: false, escalaY: e.escala ?? 1 })} /> Manter a proporção da imagem</label>
+                          {e.travar === false && <p className="dica">Com a proporção destravada, a imagem pode ficar esticada ou achatada.</p>}
+                        </>
+                      )}
+                      <div className="capa-linha">
+                        {e.modo !== 'preencher' && <label title="Cor das áreas que a imagem não cobre">Cor das sobras<input type="color" value={e.cor ?? c.fundo} onChange={ev => enquadrar(f, { cor: ev.target.value })} /></label>}
+                        {e.modo !== 'preencher' && e.cor && <button className="link" onClick={() => enquadrar(f, { cor: undefined })}>Usar o fundo da capa</button>}
+                        {f !== 'frente' && <label className="cresce">Escurecer ({extra(f)?.escurecer ?? 0}%)<input type="range" min={0} max={85} step={5} value={extra(f)?.escurecer ?? 0} onChange={ev => { lembrar(); mudar({ [f === 'contracapa' ? 'arteVerso' : 'arteLombada']: { ...extra(f)!, escurecer: Number(ev.target.value) } }) }} /></label>}
+                      </div>
+                      {q && d && <p className="dica">Nesta escala a imagem fica com {Math.round(25.4 / Math.max(q.kx, q.ky))} dpi{Math.round(25.4 / Math.max(q.kx, q.ky)) < 250 ? ' (para imprimir, o ideal é 300)' : ''}. O arquivo original não é alterado: o enquadramento é só a forma de desenhá-lo, na prévia e em todos os arquivos exportados.</p>}
+                    </>
+                  )}
+                  <div className="capa-linha">
+                    <button disabled={!hist.current.feitos.length} onClick={() => voltarQuadro(false)} title="Desfazer o último ajuste de enquadramento">↶ Desfazer</button>
+                    <button disabled={!hist.current.refeitos.length} onClick={() => voltarQuadro(true)} title="Refazer o ajuste desfeito">↷ Refazer</button>
+                    {tem && <button disabled={e.modo === 'ajustar' && !e.cor} onClick={() => { lembrar(); if (f === 'frente') mudar({ enquadre: { modo: 'ajustar' } }); else mudar({ [f === 'contracapa' ? 'arteVerso' : 'arteLombada']: { ...extra(f)!, enquadre: { modo: 'ajustar' } } }) }} title="Volta ao enquadramento inicial (a imagem inteira, centralizada), sem enviar o arquivo de novo">Restaurar imagem</button>}
+                  </div>
+                </div>
+              )
+            })()}
             {c.imagemId && (
               <>
                 <div className="capa-linha">
@@ -420,7 +589,9 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
             <button disabled={!paginas} onClick={() => setEm3d(true)} title="Ver o livro fechado, com capa, lombada e contracapa">Ver em 3D</button>
             <button onClick={() => setMarca(true)} title="Criar um marca-página com as cores, a fonte e a arte desta capa">Marca-página</button>
           </div>
-          {vista === 'aberta' && <span className="dica"><i className="guia corte" /> {c.formato === 'dura' ? 'borda do cartão' : 'corte'} <i className="guia dobra" /> dobras <i className="guia segura" /> área segura · a faixa de fora é a {c.formato === 'dura' ? 'virada' : 'sangria'}</span>}
+          {vista !== 'loja' && <label className="check" title="Linhas de corte, dobra e área segura. Aparecem só nesta prévia: nenhum arquivo exportado leva as guias."><input type="checkbox" checked={guias} onChange={e => setGuias(e.target.checked)} /> Guias</label>}
+          {vista === 'frente' && guias && <span className="dica"><i className="guia segura" /> área segura</span>}
+          {vista === 'aberta' && guias && <span className="dica"><i className="guia corte" /> {c.formato === 'dura' ? 'borda do cartão' : 'corte'} <i className="guia dobra" /> dobras <i className="guia segura" /> área segura · a faixa de fora é a {c.formato === 'dura' ? 'virada' : 'sangria'}</span>}
         </div>
         {!previa ? <p className="dica">Desenhando a capa…</p>
           : vista === 'loja' ? (
@@ -428,7 +599,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
               {[220, 120, 64].map(w => <figure key={w}><img src={previa} width={w} alt="" /><figcaption>{w} px</figcaption></figure>)}
               <p className="dica">Nas lojas a capa aparece assim, pequena. O título precisa continuar legível no tamanho do meio.</p>
             </div>
-          ) : <img className={'capa-img ' + vista} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta, com as guias de corte, dobra e área segura' : 'Prévia da capa'} />}
+          ) : <img className={'capa-img ' + vista + (editavel && !comJanela && (c.imagemId || c.arteVerso || c.arteLombada) ? ' movel' : '')} draggable={false} onPointerDown={pegar} onPointerMove={arrastar} onPointerUp={() => { pega.current = null }} onPointerCancel={() => { pega.current = null }} src={previa} alt={vista === 'aberta' ? 'Prévia da capa aberta, com as guias de corte, dobra e área segura' : 'Prévia da capa'} />}
         {msg && <div className="aviso" role="status">{msg}</div>}
         {em3d && <Livro3D livro={livro} paginas={paginas} onClose={() => setEm3d(false)} />}
         {marca && <MarcaPaginaTela livro={livro} editavel={editavel} onClose={() => setMarca(false)} />}

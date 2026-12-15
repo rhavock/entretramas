@@ -224,3 +224,11 @@ export function Paginacao(ctx: { current: Contexto | null }) {
 
 /** Pede ao editor que refaça a paginação (a configuração da página mudou). */
 export const repaginar = (view: EditorView) => view.dispatch(view.state.tr.setMeta('repaginar', true).setMeta('addToHistory', false))
+
+/** Onde começa, no texto, a página em que está a posição `pos` (0 = a primeira página do capítulo). */
+export function inicioDaPagina(state: import('@tiptap/pm/state').EditorState, pos: number): number {
+  const fim = state.doc.content.size
+  let inicio = 0
+  for (const d of chave.getState(state)?.find(0, pos) ?? []) if (d.from <= pos && d.from < fim && d.from > inicio) inicio = d.from
+  return inicio
+}

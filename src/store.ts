@@ -3,6 +3,7 @@ import { del, get, set } from 'idb-keyval'
 import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 import { apagarVersoes, guardarVersao, vigiarPartes } from './historico'
+import { artesDoLivro } from './artes'
 
 const CHAVE = 'entretramas:estado'
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -52,7 +53,7 @@ export const DIAS_LIXEIRA = 30
 /** tira de vez o que um livro guardava fora do estado: imagens, arquivo original e histórico de versões */
 function limparRestos(livro: Livro) {
   livro.imagens.forEach(i => apagarImagem(i.id))
-  for (const id of new Set([livro.capa?.imagemId, ...(livro.capaVersoes ?? []).map(v => v.capa.imagemId)])) if (id) void apagarImagem(id)
+  for (const id of artesDoLivro(livro)) void apagarImagem(id)
   void apagarDocx(livro.id)
   void apagarVersoes(livro.id)
 }

@@ -230,6 +230,30 @@ export interface MarcaPagina {
   arte: boolean
 }
 
+/**
+ * Como uma imagem é encaixada na sua área da capa. É só uma receita de desenho: o arquivo original nunca é alterado.
+ * Uma capa sem enquadre usa o encaixe antigo (cobre a área, cortando por igual dos dois lados).
+ */
+export interface Enquadre {
+  /** ajustar: a imagem inteira, sem corte; preencher: cobre a área toda, cortando o que sobra; manual: o autor decide */
+  modo: 'ajustar' | 'preencher' | 'manual'
+  /** manual: escala (1 = a imagem inteira cabendo na área) */
+  escala?: number
+  /** manual, com a proporção destravada: escala própria da altura */
+  escalaY?: number
+  /** preencher: qual parte fica, de -100 a 100 (0 = centro); manual: deslocamento do centro, em % da área */
+  x?: number
+  y?: number
+  /** manual: giro em graus */
+  giro?: number
+  /** manual: proporção travada (é o padrão) */
+  travar?: boolean
+  /** cor das áreas que a imagem não cobre; sem ela, o fundo da capa */
+  cor?: string
+}
+/** Imagem própria da contracapa ou da lombada, com o seu enquadramento. */
+export interface ArteExtra { imagemId: string; nome?: string; enquadre?: Enquadre; /** véu escuro sobre a imagem, em % */ escurecer?: number }
+
 export interface Capa {
   /** desenho da frente; 'branco' não escreve nada: o autor monta com textos livres */
   modelo: 'classica' | 'faixa' | 'moderna' | 'branco'
@@ -246,6 +270,11 @@ export interface Capa {
   imagemId?: string
   /** a arte cobre a primeira capa, a capa aberta inteira, ou fica em uma janela */
   imagemEm: 'capa' | 'aberta' | 'janela'
+  /** enquadramento da arte principal */
+  enquadre?: Enquadre
+  /** imagens próprias da contracapa e da lombada (quando a arte principal não cobre a capa aberta inteira) */
+  arteVerso?: ArteExtra
+  arteLombada?: ArteExtra
   /** véu escuro sobre a arte, em %, para o título ler bem */
   escurecer: number
   papel: string
@@ -351,6 +380,8 @@ export interface Livro {
   capa?: Capa
   /** marca-página do livro, desenhado com as cores, a fonte e a arte da capa */
   marcaPagina?: MarcaPagina
+  /** títulos no padrão "Capítulo N": 'auto' (padrão) refaz os números quando a ordem muda; 'manual' não mexe em título nenhum */
+  numeracaoCaps?: 'auto' | 'manual'
   /** modo leitura: o autor travou o livro para ler e consultar sem mudar nada por engano */
   somenteLeitura?: boolean
   capaVersoes?: VersaoCapa[]
