@@ -6,9 +6,37 @@ import type { Livro, Pagina } from './types'
 import { tabsEmRecuo } from './busca'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
-import { ENTRE_WORD, nomeFonte, paginaDe } from './pagina'
+import { EMB_H, ENTRE_WORD, ORNAMENTOS, ORN_H, ORN_W, emblemaProprio, nomeFonte, paginaDe } from './pagina'
 import { partesNota } from './notas'
 import { assinaturaLivro, blocosDe, importarDocx, lerNotas, origemDe, W, type Original } from './docx'
+
+/**
+ * O emblema que abre os capítulos, como PNG: na tela ele é um desenho vetorial, e o Word não o mostraria.
+ * Devolve também o tamanho em que ele entra na página, o mesmo da tela.
+ */
+export async function emblemaDocx(pg: Pagina): Promise<{ b64: string; ext: 'png' | 'jpg'; w: number; h: number } | null> {
+  const ler = (src: string) => new Promise<HTMLImageElement | null>(pronto => { const im = new Image(); im.onload = () => pronto(im); im.onerror = () => pronto(null); im.src = src })
+  const proprio = emblemaProprio(pg)
+  if (proprio) {
+    const m = proprio.match(/^data:image\/(png|jpe?g);base64,(.+)$/i)
+    const im = m && (await ler(proprio))
+    if (!m || !im) return null
+    const k = Math.min(ORN_W / im.width, EMB_H / im.height, 1)
+    return { b64: m[2], ext: m[1].toLowerCase().startsWith('jp') ? 'jpg' : 'png', w: Math.round(im.width * k), h: Math.round(im.height * k) }
+  }
+  const orn = ORNAMENTOS[pg.abertura.ornamento]
+  if (!orn) return null
+  const esc = 4 // desenha grande e mostra pequeno, para sair nítido na impressão
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}" width="${ORN_W * esc}" height="${ORN_H * esc}"><path d="${orn.d}" fill="#000000"/></svg>`
+  const im = await ler('data:image/svg+xml,' + encodeURIComponent(svg))
+  if (!im) return null
+  const tela = document.createElement('canvas')
+  tela.width = ORN_W * esc; tela.height = ORN_H * esc
+  const ctx = tela.getContext('2d')
+  if (!ctx) return null
+  ctx.drawImage(im, 0, 0, tela.width, tela.height)
+  return { b64: tela.toDataURL('image/png').split(',')[1], ext: 'png', w: ORN_W, h: ORN_H }
+}
 
 /** Tamanho em que cada imagem do texto entra no Word, em pixels de tela (96 por polegada), sem passar da área útil da página. */
 export async function tamanhosImg(livro: Livro): Promise<Map<string, { w: number; h: number }>> {
@@ -238,13 +266,14 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     return serie.serializeToString(p)
   }
   /** Parágrafo novo, escrito pelo autor aqui. */
-  const novo = (origem: Element | string, opcoes: { estilo?: string; novaPagina?: boolean; centro?: boolean } = {}): string => {
+  const novo = (origem: Element | string, opcoes: { estilo?: string; novaPagina?: boolean; centro?: boolean; italico?: boolean; espaco?: { antes?: number; depois?: number } } = {}): string => {
     const p = abrir('<w:p/>')
     const pPr = p.appendChild(p.ownerDocument.createElementNS(W, 'w:pPr'))
     if (opcoes.estilo) por(posto(pPr, 'pStyle', ORDEM_P), 'val', opcoes.estilo)
     if (opcoes.novaPagina) posto(pPr, 'pageBreakBefore', ORDEM_P)
-    if (opcoes.centro) por(posto(pPr, 'jc', ORDEM_P), 'val', 'center')
-    if (typeof origem === 'string') { const s = document.createElement('span'); s.textContent = origem; corridas(p, s, null, true) }
+    if (opcoes.espaco) { const sp = posto(pPr, 'spacing', ORDEM_P); if (opcoes.espaco.antes != null) por(sp, 'before', opcoes.espaco.antes); if (opcoes.espaco.depois != null) por(sp, 'after', opcoes.espaco.depois) }
+    if (opcoes.centro) { por(posto(pPr, 'jc', ORDEM_P), 'val', 'center'); por(posto(pPr, 'ind', ORDEM_P), 'firstLine', 0) }
+    if (typeof origem === 'string') { const s = document.createElement('span'); if (opcoes.italico) { const it = document.createElement('i'); it.textContent = origem; s.append(it) } else s.textContent = origem; corridas(p, s, null, true) }
     else { layout(pPr, origem); corridas(p, origem, null, /^H\d$/.test(origem.tagName)) }
     if (!pPr.children.length) pPr.remove()
     return serie.serializeToString(p)
@@ -252,13 +281,23 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
 
   // imagens inseridas aqui: entram no arquivo como figura do Word, com o arquivo da imagem, a ligação e o tipo declarados
   const tamanhos = await tamanhosImg(livro), figuras: { nome: string; dados: string; rid: string; ext: string }[] = []
+  const figuraXml = (b64: string, ext: string, w: number, h: number, alt = ''): string | null => {
+    if (!ligas || !tipos) return null
+    let f = figuras.find(x => x.dados === b64)
+    if (!f) { f = { nome: `entretramas${figuras.length + 1}.${ext}`, dados: b64, rid: `rIdFigEntretramas${figuras.length + 1}`, ext }; figuras.push(f) }
+    const cx = Math.round(w * 9525), cy = Math.round(h * 9525), id = 90000 + saida.length
+    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Figura ${id}" descr="${alt}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${f.nome}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${f.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+  }
+  /** Imagem posta no texto aqui. */
   const figura = (el: Element): string | null => {
     const src = el.getAttribute('src') ?? '', m = src.match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(src)
-    if (!m || !t || !ligas || !tipos) return null
-    let f = figuras.find(x => x.dados === m[2])
-    if (!f) { const ext = m[1].toLowerCase().replace('jpeg', 'jpg'); f = { nome: `entretramas${figuras.length + 1}.${ext}`, dados: m[2], rid: `rIdFigEntretramas${figuras.length + 1}`, ext }; figuras.push(f) }
-    const cx = t.w * 9525, cy = t.h * 9525, id = 90000 + saida.length, alt = (el.getAttribute('alt') ?? '').replace(/[<>&"]/g, '')
-    return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Figura ${id}" descr="${alt}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${f.nome}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="${f.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+    return m && t ? figuraXml(m[2], m[1].toLowerCase().replace('jpeg', 'jpg'), t.w, t.h, (el.getAttribute('alt') ?? '').replace(/[<>&"]/g, '')) : null
+  }
+  const emblema = await emblemaDocx(paginaDe(livro))
+  /** A linha abaixo do título e o emblema, como aparecem na abertura do capítulo. */
+  const cabeca = (c: { sub?: string }) => {
+    if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true, italico: true, espaco: { depois: 120 } }))
+    if (emblema) { const x = figuraXml(emblema.b64, emblema.ext, emblema.w, emblema.h); if (x) saida.push(x) }
   }
 
   const presentes = new Set<number>()
@@ -278,10 +317,10 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
       const igual = orig.titulos[c.o] === c.titulo
       if (livre(c.o)) { ate(c.o); saida.push(igual ? filhos[c.o] : refazer(c.o, c.titulo)) }
       else saida.push(refazer(c.o, c.titulo))
-      if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true }))
+      if (!c.avulsa) cabeca(c)
     } else if (!els.some(el => origemDe(el) != null)) {
       // capítulo ou página criados aqui (os que vieram do arquivo já trazem as suas quebras e títulos)
-      if (!c.avulsa) { saida.push(novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true })); if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true })) }
+      if (!c.avulsa) { saida.push(novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true })); cabeca(c) }
       else if (saida.length) saida.push(QUEBRA)
     }
 

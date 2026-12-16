@@ -4,7 +4,7 @@ import JSZip from 'jszip'
 import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
 import { nomeFonte, numeroCap, paginaDe } from './pagina'
-import { docxSobreOriginal, tamanhosImg } from './docxSaida'
+import { docxSobreOriginal, emblemaDocx, tamanhosImg } from './docxSaida'
 import type { Original } from './docx'
 import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
@@ -70,6 +70,9 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
   const tamanhos = await tamanhosImg(livro)
+  const emb = await emblemaDocx(pg)
+  // o emblema da abertura do capítulo, igual ao da tela e ao do PDF
+  const emblema = () => emb ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: emb.ext === 'jpg' ? 'jpg' : 'png', data: Uint8Array.from(atob(emb.b64), ch => ch.charCodeAt(0)), transformation: { width: emb.w, height: emb.h }, altText: { title: '', description: '', name: 'emblema' } })] })] : []
   const filhos: (Paragraph | Table)[] = livro.capitulos[0]?.avulsa || !rosto ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
@@ -82,7 +85,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     // a seção nova já começa em outra página: o título que a abre não pede mais uma quebra
     const novaPagina = !(abreTexto && pg.num.ativa && pg.num.ocultas > 0) && filhos.length > 0 && (pg.capNova || cap.avulsa || !!livro.capitulos[k - 1]?.avulsa || k === 0)
     const ft = cap.tit
-    if (!cap.avulsa) filhos.push(new Paragraph({ ...(ft ? { children: [new TextRun({ text: cap.titulo, font: ft.fonte, size: ft.tam ? Math.round(ft.tam * 2) : undefined, bold: ft.b, italics: ft.i })] } : { text: cap.titulo }), heading: HeadingLevel.HEADING_1, alignment: ft?.alinha === 'left' ? AlignmentType.LEFT : ft?.alinha === 'right' ? AlignmentType.RIGHT : AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: 360 } })] : []))
+    if (!cap.avulsa) filhos.push(new Paragraph({ ...(ft ? { children: [new TextRun({ text: cap.titulo, font: ft.fonte, size: ft.tam ? Math.round(ft.tam * 2) : undefined, bold: ft.b, italics: ft.i })] } : { text: cap.titulo }), heading: HeadingLevel.HEADING_1, alignment: ft?.alinha === 'left' ? AlignmentType.LEFT : ft?.alinha === 'right' ? AlignmentType.RIGHT : AlignmentType.CENTER, pageBreakBefore: novaPagina, spacing: { after: cap.sub?.trim() || emb ? 80 : 360 } }), ...(cap.sub?.trim() ? [new Paragraph({ children: [new TextRun({ text: cap.sub.trim(), italics: true })], alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { after: emb ? 120 : 360 } })] : []), ...emblema())
     else if (novaPagina) filhos.push(new Paragraph({ children: [new PageBreak()] }))
     for (const b of blocos(cap.html)) {
       if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
