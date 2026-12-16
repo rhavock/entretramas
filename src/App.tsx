@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useApp } from './store'
-import { creditos } from './planos'
 import Admin from './Admin'
 import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
@@ -51,7 +50,6 @@ export default function App() {
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
   if (sub.conta?.aceite === false) return <PedirAceite />
 
-  const cr = creditos(sub)
   const fora = tela.nome === 'conta' || tela.nome === 'portal' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
 
   return (
@@ -70,7 +68,7 @@ export default function App() {
         <SinoDeAvisos irComunidade={() => setTela({ nome: 'comunidade' })} />
         <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">
           {sub.conta && <FotoDePerfil nome={meuPerfil?.pseudonimo || sub.conta.nome} foto={meuPerfil?.foto} />}
-          {sub.conta?.nome || 'Minha conta'} · {cr.saldo} {cr.saldo === 1 ? 'crédito' : 'créditos'} de imagem
+          {sub.conta?.nome || 'Minha conta'}
         </button>
       </header>
       {erro && <div className="aviso erro">{erro}</div>}
