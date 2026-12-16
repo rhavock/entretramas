@@ -26,7 +26,7 @@ export function BotaoConvites() {
   if (!STRELLA || !EXIGE_CONVITE || !conta) return null
   return (
     <>
-      <button className="sino" onClick={() => setAberto(true)} title="Convidar alguém para a oficina" aria-label="Convites">
+      <button data-novo="convites" className="sino" onClick={() => setAberto(true)} title="Convidar alguém para a oficina" aria-label="Convites">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 7 8.5 6 8.5-6" /></svg>
       </button>
       {aberto && <PainelConvites nome={conta.nome} onClose={() => setAberto(false)} />}

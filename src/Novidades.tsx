@@ -9,6 +9,7 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'convites', em: '2026-12-16', titulo: 'Convide quem você quiser', texto: 'O envelope ao lado do sininho guarda os seus cinco convites para o Entretramas. Crie um quando quiser e entregue do jeito que preferir: a mensagem já sai pronta para copiar, para o WhatsApp ou para o e-mail — quem envia é você, pelo seu próprio aplicativo. Cada convite vale para uma conta só, e a lista mostra quem entrou com cada um.', alvo: '[data-novo="convites"]' },
   { id: 'estante-3d', em: '2026-12-16', titulo: 'Os seus livros em pé na estante', texto: 'Em “Ver na estante”, a sua biblioteca vira uma prateleira de verdade: os livros ficam em pé, de lombada para fora. A altura vem do formato da página e a espessura, do tamanho do texto — quanto mais você escreve, mais grossa a lombada. Passe o mouse para levantar um livro e ver o nome, as palavras e os capítulos; clique para abrir. O botão volta para as capas quando você quiser, e a escolha fica guardada.', alvo: '.vista-estante' },
   { id: 'mural-ficha', em: '2026-12-16', titulo: 'A ficha do personagem no mural', texto: 'Os cards do Painel ficaram maiores, com a foto em destaque e o nome inteiro, e vêm em três tamanhos, à escolha de cada quadro. Um clique abre a ficha completa sobre o mural: dá para editar tudo ali mesmo, ver os vínculos e os capítulos em que o personagem aparece, e fechar sem perder o zoom.', alvo: '.pn-quadro' },
   { id: 'mural-capitulos', em: '2026-12-16', titulo: 'O mural ganhou os capítulos', texto: 'No Painel, “+ Capítulos” traz os capítulos do manuscrito para o mural: cada card mostra o tamanho e os personagens presentes, e abre o capítulo no editor. As ferramentas Cursor e Mão separam editar de navegar.', alvo: '.pn-barra' },
@@ -52,7 +53,8 @@ export function AvisosDeNovidade({ veterano }: { veterano: boolean }) {
         const el = document.querySelector<HTMLElement>(n.alvo!)
         if (!el || el.offsetParent === null) continue
         const r = el.getBoundingClientRect()
-        if (r.width < 2 || r.bottom < 60 || r.top > innerHeight - 40 || r.right < 0 || r.left > innerWidth) continue
+        // o botão fica inteiro na tela (os do alto do cabeçalho inclusive, que quase encostam no topo)
+        if (r.width < 2 || r.bottom < 24 || r.top > innerHeight - 40 || r.right < 0 || r.left > innerWidth) continue
         // só aparece depois que o ponto ficou parado na tela por um instante
         if (candidato.current !== n.id) { candidato.current = n.id; setAtual(null); return }
         setAtual(a => a && a.n.id === n.id && a.r.top === r.top && a.r.left === r.left && a.r.width === r.width ? a : { n, r })
