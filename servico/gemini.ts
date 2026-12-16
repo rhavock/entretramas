@@ -3,6 +3,7 @@
 // Só usa fetch; a chave nunca vai para o navegador.
 import { z } from 'zod'
 import { Esquema, Revisao, SISTEMA, SISTEMA_REVISAO } from '../src/esquema'
+import { mesclar } from '../src/mesclar'
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
 // Tenta do melhor para o mais disponível: se um modelo estiver sobrecarregado ou fora do plano, passa para o próximo.
@@ -70,16 +71,43 @@ Além do básico, preencha a ficha técnica de cada item com o que o texto suste
 
 Liste todos os personagens que têm nome e alguma participação, não só os principais, e registre pelo menos uma cena para cada capítulo que tenha acontecimentos. Um apelido ou codinome de alguém é personagem (ou apelido de um personagem), nunca objeto. Bairros, cidades e países são lugares. Responda somente com o JSON.`
 
-export async function extrair(chave: string, titulo: string, texto: string, modelos = UNIVERSO) {
+/**
+ * Um livro inteiro em um pedido só demora minutos: o modelo ainda está escrevendo o JSON de todas as fichas
+ * quando o prazo estoura, e a tentativa seguinte começa do zero. Acima deste tamanho, o livro é lido em trechos,
+ * todos ao mesmo tempo, e as fichas são juntadas aqui — o autor espera o trecho mais lento, não a soma deles.
+ */
+const PEDACO = 70_000 // caracteres por trecho (~12 mil palavras)
+
+/** Divide o manuscrito em trechos, sempre em troca de capítulo quando dá. */
+export function trechos(texto: string, tamanho = PEDACO) {
+  if (texto.length <= tamanho * 1.25) return [texto]
+  const out: string[] = []
+  let atual = ''
+  for (const p of texto.split(/(?==== Capítulo )/)) {
+    if (atual && atual.length + p.length > tamanho) { out.push(atual); atual = '' }
+    atual += p
+  }
+  if (atual.trim()) out.push(atual)
+  return out
+}
+
+async function umTrecho(chave: string, titulo: string, texto: string, modelos: string[], parte?: { i: number; n: number }) {
+  const onde = parte ? `<manuscrito titulo="${titulo.replace(/"/g, "'")}" trecho="${parte.i + 1} de ${parte.n}">` : `<manuscrito titulo="${titulo.replace(/"/g, "'")}">`
+  const pedido = parte
+    ? `\n\nExtraia o universo deste trecho do manuscrito. Registre só quem e o que aparece aqui; as fichas dos outros trechos são juntadas depois.`
+    : `\n\nExtraia o universo deste manuscrito.`
   const corpo = (comEsquema: boolean) => ({
     systemInstruction: { parts: [{ text: SISTEMA + INSTRUCOES + (comEsquema ? '' : '\n\nFormato do JSON (JSON Schema):\n' + JSON.stringify(z.toJSONSchema(Esquema))) }] },
-    contents: [{ role: 'user', parts: [{ text: `<manuscrito titulo="${titulo.replace(/"/g, "'")}">\n${texto}\n</manuscrito>\n\nExtraia o universo deste manuscrito.` }] }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 65536, responseMimeType: 'application/json', ...(comEsquema ? { responseJsonSchema: z.toJSONSchema(Esquema) } : {}) },
+    contents: [{ role: 'user', parts: [{ text: `${onde}\n${texto}\n</manuscrito>${pedido}` }] }],
+    // raciocínio baixo: o trabalho aqui é listar o que está escrito, e com ele a leitura sai em menos da metade do tempo
+    generationConfig: { temperature: 0.2, maxOutputTokens: 65536, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' }, ...(comEsquema ? { responseJsonSchema: z.toJSONSchema(Esquema) } : {}) },
   })
+  // prazo por tentativa: o bastante para um trecho deste tamanho, com folga, até o teto de 3 minutos
+  const prazo = Math.min(180_000, 60_000 + Math.round(texto.length * 1.2))
   let r: Awaited<ReturnType<typeof gerar>>
-  try { r = await gerar(chave, modelos, corpo(true)) } catch (e) {
+  try { r = await gerar(chave, modelos, corpo(true), prazo) } catch (e) {
     if (!(e instanceof Falha) || e.status !== 400) throw e
-    r = await gerar(chave, modelos, corpo(false)) // o modelo não aceitou o esquema: pede o mesmo formato por escrito
+    r = await gerar(chave, modelos, corpo(false), prazo) // o modelo não aceitou o esquema: pede o mesmo formato por escrito
   }
   if (r.fim === 'MAX_TOKENS') throw new Falha(413, 'O livro rendeu fichas demais para uma análise só.')
   const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
@@ -89,6 +117,13 @@ export async function extrair(chave: string, titulo: string, texto: string, mode
   } catch {
     throw new Falha(502, 'A análise veio incompleta. Tente de novo.')
   }
+}
+
+export async function extrair(chave: string, titulo: string, texto: string, modelos = UNIVERSO) {
+  const partes = trechos(texto)
+  if (partes.length === 1) return umTrecho(chave, titulo, texto, modelos)
+  const lidos = await Promise.all(partes.map((t, i) => umTrecho(chave, titulo, t, modelos, { i, n: partes.length })))
+  return { ...mesclar(lidos), modelo: lidos[0].modelo }
 }
 
 /** Revisão de um capítulo: devolve trechos e correções; quem aplica (ou não) é o autor, no editor. */
