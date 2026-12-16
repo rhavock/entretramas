@@ -206,6 +206,8 @@ export interface Painel {
   pos: Record<string, { x: number; y: number }>
   notas: NotaPainel[]
   fios: { id: string; nota: string; alvo: string }[]
+  /** tamanho dos cards de personagem neste quadro; sem ele, o padrão */
+  cards?: 'compacto' | 'padrao' | 'expandido'
 }
 
 export interface Mapa {

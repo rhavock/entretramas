@@ -11,7 +11,14 @@ import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinc
 // Painel narrativo: um quadro livre com os personagens em cards, as relações em setas e anotações soltas.
 // As posições, as cores e as anotações são do autor: a análise do manuscrito só acrescenta sugestões.
 
-const LC = 248, AC = 88, FOTO = 64 // tamanho do card de personagem e do retrato nele
+/** Os três tamanhos de card de personagem, à escolha de cada quadro. O do meio é o padrão. */
+const TAM_CARD = {
+  compacto: { w: 200, h: 68, foto: 44 },
+  padrao: { w: 248, h: 88, foto: 64 },
+  expandido: { w: 284, h: 124, foto: 76 },
+} as const
+const TAM_NOMES: Record<keyof typeof TAM_CARD, string> = { compacto: 'Cards compactos', padrao: 'Cards padrão', expandido: 'Cards expandidos' }
+const LC = TAM_CARD.padrao.w, AC = TAM_CARD.padrao.h // a arrumação inicial é feita no tamanho padrão
 const CORES_NOTA = ['#fdf0a6', '#fbd3c4', '#cfe8d4', '#cfe0f3', '#e6d6f2', '#f3eee3']
 const CORES_GRUPO = ['#e3ecd9', '#f3e3d3', '#dde6f1', '#ecdff0', '#f1ead2', '#e4e1da']
 const CORES_FIO = ['#2f6b4f', '#b0436a', '#3a66a0', '#b23a2e', '#c08a1e', '#6b4fa0', '#3f3a34']
@@ -73,6 +80,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const alvoEm = (l: Livro): Dados => l.quadros?.find(q => q.id === quadroId) ?? (l.painel ??= { pos: {}, notas: [], fios: [] })
   const psDe = (l: Livro, d: Dados) => l.fichas.filter(f => f.tipo === 'personagem' && (!d.membros || d.membros.includes(f.id)))
   const notas = dados?.notas ?? []
+  const tamCard = dados?.cards ?? 'padrao'
+  const tc = TAM_CARD[tamCard]
   const pos = useMemo(() => arrumar(ps, vivas(livro), dados?.pos ?? {}), [ps, livro.relacoes, dados?.pos])
   // a primeira arrumação fica gravada: daí em diante os cards só saem do lugar pela mão do autor
   useEffect(() => {
@@ -156,7 +165,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const movendo = gesto.current?.tipo === 'mover' && delta, redim = gesto.current?.tipo === 'redim' && delta ? gesto.current.chave : null
   // onde cada coisa está guardada, antes de qualquer arrasto em curso
   const base = new Map<string, Caixa>()
-  for (const p of ps) base.set('f:' + p.id, { ...pos[p.id], w: LC, h: AC })
+  for (const p of ps) base.set('f:' + p.id, { ...pos[p.id], w: tc.w, h: tc.h })
   for (const n of notas) base.set('n:' + n.id, { x: n.x, y: n.y, w: n.w, h: n.h })
   const ehGrupo = (k: string) => k.startsWith('n:') && notas.find(n => n.id === k.slice(2))?.tipo === 'grupo'
   /** Um grupo leva junto o que está dentro dele (o centro do item dentro da área). */
@@ -603,19 +612,22 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
         caixa(c, 14); x.lineWidth = central ? 2.5 : 1; x.strokeStyle = central ? '#b89b55' : '#cdbfa6'; x.stroke()
-        const r = FOTO / 2, cx = c.x + 12 + r, cy = c.y + AC / 2, tx = c.x + 12 + FOTO + 12, larg = LC - (tx - c.x) - 14
+        const foto = tc.foto, r = foto / 2, cx = c.x + 12 + r, cy = c.y + c.h / 2, tx = c.x + 12 + foto + 12, larg = c.w - (tx - c.x) - 14
         const im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
         x.save(); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.clip()
-        if (im) { const k = Math.max(FOTO / im.naturalWidth, FOTO / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
-        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - r, cy - r, FOTO, FOTO); x.font = `600 ${Math.round(FOTO * 0.42)}px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + FOTO * 0.15); x.textAlign = 'left' }
+        if (im) { const k = Math.max(foto / im.naturalWidth, foto / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
+        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - r, cy - r, foto, foto); x.font = `600 ${Math.round(foto * 0.42)}px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + foto * 0.15); x.textAlign = 'left' }
         x.restore()
         // o nome cabe em duas linhas, como no card da tela, e o papel narrativo vem embaixo
-        x.font = `600 17px ${TITULO}`; x.fillStyle = '#231d16'
+        const comPapel = papel && tamCard !== 'compacto'
+        const tamNome = tamCard === 'compacto' ? 15 : tamCard === 'expandido' ? 18 : 17, entre = tamNome + 3
+        x.font = `600 ${tamNome}px ${TITULO}`; x.fillStyle = '#231d16'
         const linhas = linhasDe(p.nome, larg).slice(0, 2)
-        const alto = linhas.length * 20 + (papel ? 17 : 0)
-        let y = cy - alto / 2 + 15
-        for (const l of linhas) { x.fillText(l, tx, y); y += 20 }
-        if (papel) { x.font = `12px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, larg), tx, y + 1) }
+        const alto = linhas.length * entre + (comPapel ? 17 : 0) + (tamCard === 'expandido' ? 18 : 0)
+        let y = cy - alto / 2 + tamNome - 2
+        for (const l of linhas) { x.fillText(l, tx, y); y += entre }
+        if (comPapel) { x.font = `12px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, larg), tx, y + 1); y += 17 }
+        if (tamCard === 'expandido') { x.font = `600 12px ${UI}`; x.fillStyle = '#7a2f3a'; x.fillText('Ver ficha', tx, y + 13) }
       }
       x.globalAlpha = 1
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
@@ -647,6 +659,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         {editavel && <><button onClick={() => campoImagem.current?.click()} title="Imagem de referência solta no quadro; pode ser ligada a personagens">+ Imagem</button><input ref={campoImagem} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { void novaImagem(e.target.files?.[0]); e.target.value = '' }} /></>}
         {editavel && <button className={ligar !== null ? 'ativo' : ''} aria-pressed={ligar !== null} onClick={() => setLigar(ligar !== null ? null : unico ?? true)} title="Liga dois itens sem arrastar: escolha a origem e depois o destino">↗ Ligar</button>}
         {editavel && <span className="pn-grupo"><button className="icone" disabled={!hist.current.des.length} onClick={() => voltar('des')} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button className="icone" disabled={!hist.current.ref.length} onClick={() => voltar('ref')} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></span>}
+        {editavel && <select className="pn-tam" value={tamCard} aria-label="Tamanho dos cards de personagem" title="Tamanho dos cards de personagem neste quadro" onChange={e => gravar((_l, d) => { d.cards = e.target.value as typeof tamCard })}>{(Object.keys(TAM_CARD) as (keyof typeof TAM_CARD)[]).map(t => <option key={t} value={t}>{TAM_NOMES[t]}</option>)}</select>}
         <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><button className="pn-zoom" onClick={() => zoom(1 / vista.z)} title="Voltar a 100%" aria-label={`Zoom de ${Math.round(vista.z * 100)}%. Voltar a 100%`}>{Math.round(vista.z * 100)}%</button><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Centraliza e mostra todos os elementos do mural">Centralizar</button></span>
         <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title={sel.length ? 'Baixa só os itens selecionados como imagem' : 'Baixa o quadro inteiro como imagem. Com itens selecionados, sai só a seleção.'}>{exportando === 'png' ? 'Gerando…' : sel.length ? 'PNG da seleção' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title={sel.length ? 'Baixa só os itens selecionados em uma página de PDF' : 'Baixa o quadro inteiro em uma página de PDF. Com itens selecionados, sai só a seleção.'}>{exportando === 'pdf' ? 'Gerando…' : sel.length ? 'PDF da seleção' : 'PDF'}</button></span>
         {livro.capitulos.length > 1 && <select className={'pn-ate' + (ate ? ' ativo' : '')} value={ate} aria-label="Mostrar o quadro até um capítulo" title="Mostra os vínculos que já existem até o capítulo escolhido e apaga quem ainda não foi citado" onChange={e => setAte(e.target.value)}><option value="">Livro inteiro</option>{livro.capitulos.map((c, i) => <option key={c.id} value={c.id}>Até: {c.titulo || 'Capítulo ' + (i + 1)}</option>)}</select>}
@@ -747,9 +760,9 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {ps.map(p => {
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
-                <div key={p.id} data-no={k} className={'pn-card' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: LC, height: AC }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
-                  <Retrato id={p.retratoId} nome={p.nome} tam={FOTO} />
-                  <span><b>{p.nome}</b>{papel && <small>{papel}</small>}</span>
+                <div key={p.id} data-no={k} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: tc.w, height: tc.h }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                  <Retrato id={p.retratoId} nome={p.nome} tam={tc.foto} />
+                  <span><b>{p.nome}</b>{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">Ver ficha</small>}</span>
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
                 </div>
               )

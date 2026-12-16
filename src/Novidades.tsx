@@ -9,7 +9,7 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
-  { id: 'mural-ficha', em: '2026-12-16', titulo: 'A ficha do personagem no mural', texto: 'Os cards do Painel ficaram maiores, com a foto em destaque e o nome inteiro. Um clique abre a ficha completa sobre o mural: dá para editar tudo ali mesmo, ver os vínculos e os capítulos em que o personagem aparece, e fechar sem perder o zoom.', alvo: '.pn-quadro' },
+  { id: 'mural-ficha', em: '2026-12-16', titulo: 'A ficha do personagem no mural', texto: 'Os cards do Painel ficaram maiores, com a foto em destaque e o nome inteiro, e vêm em três tamanhos, à escolha de cada quadro. Um clique abre a ficha completa sobre o mural: dá para editar tudo ali mesmo, ver os vínculos e os capítulos em que o personagem aparece, e fechar sem perder o zoom.', alvo: '.pn-quadro' },
   { id: 'mural-capitulos', em: '2026-12-16', titulo: 'O mural ganhou os capítulos', texto: 'No Painel, “+ Capítulos” traz os capítulos do manuscrito para o mural: cada card mostra o tamanho e os personagens presentes, e abre o capítulo no editor. As ferramentas Cursor e Mão separam editar de navegar.', alvo: '.pn-barra' },
   { id: 'comunidade-avisos', em: '2026-12-15', titulo: 'Avisos e marcações', texto: 'O sininho mostra quem curtiu, comentou ou marcou você na Comunidade. Para marcar alguém, digite @ e escolha a pessoa na lista.', alvo: '[data-novo="avisos"]' },
   { id: 'comunidade', em: '2026-12-15', titulo: 'Comunidade', texto: 'Um mural para trocar ideias com outros escritores: publique, curta, comente e busque por assunto, autor ou hashtag.', alvo: '[data-novo="comunidade"]' },
