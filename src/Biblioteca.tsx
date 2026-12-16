@@ -40,11 +40,10 @@ export function medidasDoLivro(livro: Livro, palavras: number) {
   return { altura, espessura }
 }
 
-/** Um livro em pé na prateleira: a lombada de frente e a capa na face, que aparece ao passar o mouse. */
+/** Um livro em pé na prateleira: a lombada de frente, que se levanta um pouco ao passar o mouse. */
 function LivroEmPe({ livro, abrir }: { livro: Livro; abrir(): void }) {
   const palavras = palavrasLivro(livro)
   const { altura, espessura } = medidasDoLivro(livro, palavras)
-  const src = useMiniatura(livro)
   const dados = `${palavras.toLocaleString('pt-BR')} palavras · ${livro.capitulos.length} cap.`
   return (
     <button className="livro3d" onClick={abrir} title={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''} — ${dados}`}
@@ -53,7 +52,6 @@ function LivroEmPe({ livro, abrir }: { livro: Livro; abrir(): void }) {
         <span className="lombada-tit">{livro.titulo}</span>
         {livro.autor && espessura >= 30 && <span className="lombada-autor">{livro.autor}</span>}
       </span>
-      <span className="face3d">{src ? <img src={src} alt="" /> : <span className="face-lisa"><strong>{livro.titulo}</strong><em>{livro.autor}</em></span>}</span>
       <span className="etiqueta3d">{livro.titulo}<small>{dados}</small></span>
     </button>
   )
@@ -205,10 +203,10 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           const editavel = true
           return (
             <article key={l.id} className="livro">
-              <CapaEstante livro={l} abrir={() => setFicha(l.id)} />
+              <CapaEstante livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />
               <div className="progresso" role="progressbar" aria-label="Progresso em relação à meta de palavras" aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(n, l.meta)} title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
               <p className="meta">
-                {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap.
+                {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap. <button className="link" onClick={() => setFicha(l.id)}>Ficha</button>
                 {!editavel && <span className="etiqueta">Leitura</span>}
               </p>
               <p className="meta">Editado em {new Date(l.atualizadoEm).toLocaleDateString('pt-BR')} <button className="link perigo" onClick={() => setExcluir(l.id)}>Excluir</button></p>
