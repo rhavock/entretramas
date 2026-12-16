@@ -1,7 +1,7 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { fonteGuardada } from './fontesLocais'
-import { PDFDocument, StandardFonts, concatTransformationMatrix, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, concatTransformationMatrix, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
@@ -15,6 +15,22 @@ import ebN from '@fontsource/eb-garamond/files/eb-garamond-latin-400-normal.woff
 import ebB from '@fontsource/eb-garamond/files/eb-garamond-latin-700-normal.woff?url'
 import ebI from '@fontsource/eb-garamond/files/eb-garamond-latin-400-italic.woff?url'
 import ebBI from '@fontsource/eb-garamond/files/eb-garamond-latin-700-italic.woff?url'
+import arN from '@fontsource/arimo/files/arimo-latin-400-normal.woff?url'
+import arB from '@fontsource/arimo/files/arimo-latin-700-normal.woff?url'
+import arI from '@fontsource/arimo/files/arimo-latin-400-italic.woff?url'
+import arBI from '@fontsource/arimo/files/arimo-latin-700-italic.woff?url'
+import tiN from '@fontsource/tinos/files/tinos-latin-400-normal.woff?url'
+import tiB from '@fontsource/tinos/files/tinos-latin-700-normal.woff?url'
+import tiI from '@fontsource/tinos/files/tinos-latin-400-italic.woff?url'
+import tiBI from '@fontsource/tinos/files/tinos-latin-700-italic.woff?url'
+import cuN from '@fontsource/cousine/files/cousine-latin-400-normal.woff?url'
+import cuB from '@fontsource/cousine/files/cousine-latin-700-normal.woff?url'
+import cuI from '@fontsource/cousine/files/cousine-latin-400-italic.woff?url'
+import cuBI from '@fontsource/cousine/files/cousine-latin-700-italic.woff?url'
+import geN from '@fontsource/gelasio/files/gelasio-latin-400-normal.woff?url'
+import geB from '@fontsource/gelasio/files/gelasio-latin-700-normal.woff?url'
+import geI from '@fontsource/gelasio/files/gelasio-latin-400-italic.woff?url'
+import geBI from '@fontsource/gelasio/files/gelasio-latin-700-italic.woff?url'
 import caN from '@fontsource/carlito/files/carlito-latin-400-normal.woff?url'
 import caB from '@fontsource/carlito/files/carlito-latin-700-normal.woff?url'
 import caI from '@fontsource/carlito/files/carlito-latin-400-italic.woff?url'
@@ -33,20 +49,27 @@ export const EMBUTIDAS: Record<string, Record<Variante, string>> = {
   literata: { n: litN, b: litB, i: litI, bi: litBI },
   'eb garamond': { n: ebN, b: ebB, i: ebI, bi: ebBI },
   'cormorant garamond': { n: coN, b: coB, i: coI, bi: coBI },
-  // equivalentes livres de fontes do Word, com as mesmas medidas (não entram na lista de fontes do livro)
+  // equivalentes livres de fontes do Word e do Windows, com as mesmas medidas (não aparecem na lista de fontes do livro)
   carlito: { n: caN, b: caB, i: caI, bi: caBI },
   caladea: { n: cdN, b: cdB, i: cdI, bi: cdBI },
+  arimo: { n: arN, b: arB, i: arI, bi: arBI },
+  tinos: { n: tiN, b: tiB, i: tiI, bi: tiBI },
+  cousine: { n: cuN, b: cuB, i: cuI, bi: cuBI },
+  gelasio: { n: geN, b: geB, i: geI, bi: geBI },
 }
 /**
- * Fontes da Microsoft que não podem ser distribuídas, mas têm substituta livre desenhada com as mesmas larguras de letra:
- * o texto sai igualzinho ao da tela, linha por linha, em vez de cair numa fonte padrão do PDF de outro peso e outra largura.
+ * Fontes da Microsoft e da Apple que não podem ser distribuídas, mas têm substituta livre desenhada com as mesmas larguras
+ * de letra: o texto sai igualzinho ao da tela, linha por linha. Sem isso o PDF guardaria só o nome de uma fonte padrão, e
+ * cada leitor desenharia à sua maneira — no visualizador do Chrome, por exemplo, com o traço bem mais escuro.
  */
-export const EQUIVALENTES: Record<string, string> = { calibri: 'carlito', cambria: 'caladea' }
-const PADRAO: Record<'serif' | 'sans' | 'mono', Record<Variante, StandardFonts>> = {
-  serif: { n: StandardFonts.TimesRoman, b: StandardFonts.TimesRomanBold, i: StandardFonts.TimesRomanItalic, bi: StandardFonts.TimesRomanBoldItalic },
-  sans: { n: StandardFonts.Helvetica, b: StandardFonts.HelveticaBold, i: StandardFonts.HelveticaOblique, bi: StandardFonts.HelveticaBoldOblique },
-  mono: { n: StandardFonts.Courier, b: StandardFonts.CourierBold, i: StandardFonts.CourierOblique, bi: StandardFonts.CourierBoldOblique },
+export const EQUIVALENTES: Record<string, string> = {
+  calibri: 'carlito', cambria: 'caladea', georgia: 'gelasio',
+  arial: 'arimo', helvetica: 'arimo', 'liberation sans': 'arimo',
+  'times new roman': 'tinos', times: 'tinos', 'liberation serif': 'tinos',
+  'courier new': 'cousine', courier: 'cousine',
 }
+/** Quando a fonte pedida não existe aqui nem tem equivalente: a do mesmo feitio que vai dentro do arquivo. */
+const FAMILIA_PADRAO: Record<'serif' | 'sans' | 'mono', string> = { serif: 'tinos', sans: 'arimo', mono: 'cousine' }
 
 export const SANGRIA_MM = 5
 const PT = 0.75 // pontos por px de tela
@@ -85,9 +108,7 @@ const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt
 interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: Color }
 
 /** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
-export const avisoFontes = (fontes: string[], grafica: boolean) => !fontes.length ? '' : grafica
-  ? `; fontes que não puderam ser embutidas saíram em Literata: ${fontes.join(', ')}`
-  : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} na fonte padrão equivalente do PDF (Times, Helvetica ou Courier). Para a fonte ir de verdade no arquivo, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
+export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.length ? '' : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} numa fonte livre do mesmo feitio, embutida no arquivo. Para a fonte ir de verdade no PDF, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
 /**
  * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
  * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
@@ -144,10 +165,11 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const fonte = (fam: string, b: boolean, i: boolean) => {
     const v: Variante = b && i ? 'bi' : b ? 'b' : i ? 'i' : 'n'
     const nome = fam.toLowerCase()
-    const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
-    // para gráfica, toda fonte precisa ir dentro do arquivo: a que não temos embutida sai em Literata
+    const generica = /arial|helvet|calibri|verdana|tahoma|segoe|aptos|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
+    // Toda fonte vai dentro do arquivo: a do livro, a equivalente livre de mesma medida, ou a do mesmo feitio. Assim o PDF
+    // se desenha igual em qualquer leitor e serve para gráfica.
     const equiv = EQUIVALENTES[nome] ?? ''
-    const embutida = EMBUTIDAS[nome] ? nome : equiv || (grafica ? 'literata' : '')
+    const embutida = EMBUTIDAS[nome] ? nome : equiv || FAMILIA_PADRAO[generica]
     const chave = (EMBUTIDAS[nome] ? nome : 'pc:' + nome) + '|' + v
     let p = fontes.get(chave)
     if (!p) {
@@ -158,9 +180,9 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         if (doPc || url) {
           if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
           try { f = await pdf.embedFont(doPc ?? await woffParaSfnt(await (await fetch(url!)).arrayBuffer()), { features: SEM_LIGADURAS }) }
-          catch (e) { if (!doPc) throw e; substituidas.add(fam); f = await pdf.embedFont(grafica ? await woffParaSfnt(await (await fetch(EMBUTIDAS.literata[v])).arrayBuffer()) : PADRAO[generica][v], grafica ? { features: SEM_LIGADURAS } : undefined) }
+          catch (e) { if (!doPc) throw e; substituidas.add(fam); f = await pdf.embedFont(await woffParaSfnt(await (await fetch(EMBUTIDAS[embutida][v])).arrayBuffer()), { features: SEM_LIGADURAS }) }
           if (!doPc && !EMBUTIDAS[nome] && !equiv) substituidas.add(fam)
-        } else { substituidas.add(fam); f = await pdf.embedFont(PADRAO[generica][v]) }
+        } else { substituidas.add(fam); f = await pdf.embedFont(await woffParaSfnt(await (await fetch(EMBUTIDAS[embutida][v])).arrayBuffer()), { features: SEM_LIGADURAS }) }
         return { f, tem: new Set(f.getCharacterSet()) }
       })()
       fontes.set(chave, p)
