@@ -99,7 +99,8 @@ function Miniatura({ id }: { id: string }) {
   return src ? <img src={src} alt="" /> : <div className="img-vazia" />
 }
 
-function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha: Ficha; editavel: boolean; aoExcluir(): void }) {
+/** A ficha inteira, como se vê e se edita no Universo. O Painel narrativo usa a mesma, na janela sobre o mural. */
+export function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro; ficha: Ficha; editavel: boolean; aoExcluir(): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const [gerando, setGerando] = useState<{ refId?: string; base?: Imagem } | null>(null)
   const [erro, setErro] = useState('')

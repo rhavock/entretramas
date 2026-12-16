@@ -4,14 +4,14 @@ import { palavras, uid, useApp } from './store'
 import { PALAVRAS_PAGINA } from './penasRegras'
 import { avisar, baixar, arquivoSeguro, confirmar, Modal, Retrato } from './ui'
 import { carregarImagem } from './store'
-import { Resumo } from './Manuscrito'
+import { FichaView } from './Universo'
 import { mesmoNome } from './extracao'
 import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinculos'
 
 // Painel narrativo: um quadro livre com os personagens em cards, as relações em setas e anotações soltas.
 // As posições, as cores e as anotações são do autor: a análise do manuscrito só acrescenta sugestões.
 
-const LC = 184, AC = 64 // tamanho do card de personagem
+const LC = 248, AC = 88, FOTO = 64 // tamanho do card de personagem e do retrato nele
 const CORES_NOTA = ['#fdf0a6', '#fbd3c4', '#cfe8d4', '#cfe0f3', '#e6d6f2', '#f3eee3']
 const CORES_GRUPO = ['#e3ecd9', '#f3e3d3', '#dde6f1', '#ecdff0', '#f1ead2', '#e4e1da']
 const CORES_FIO = ['#2f6b4f', '#b0436a', '#3a66a0', '#b23a2e', '#c08a1e', '#6b4fa0', '#3f3a34']
@@ -428,13 +428,12 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       if (g.moveu && delta) mover(delta.x, delta.y, sel.includes(g.chave!) ? sel : [g.chave!])
       else if (!e.shiftKey) {
         const t = Date.now()
-        if (clique.current.chave === g.chave && t - clique.current.t < 450) {
-          // dois cliques: a ficha do personagem, ou o capítulo no editor
-          if (g.chave!.startsWith('f:')) setFichaAberta(g.chave!.slice(2))
-          else { const n = notas.find(x => 'n:' + x.id === g.chave); if (n?.tipo === 'capitulo' && infoCap(n)) abrirCapitulo(n.capitulo!) }
-        }
+        const duplo = clique.current.chave === g.chave && t - clique.current.t < 450
         clique.current = { chave: g.chave!, t }
         setSel([g.chave!])
+        // um clique no personagem abre a ficha (com Ctrl, só seleciona); no card de capítulo, dois cliques abrem o capítulo
+        if (g.chave!.startsWith('f:')) { if (!e.ctrlKey && !e.metaKey) setFichaAberta(g.chave!.slice(2)) }
+        else if (duplo) { const n = notas.find(x => 'n:' + x.id === g.chave); if (n?.tipo === 'capitulo' && infoCap(n)) abrirCapitulo(n.capitulo!) }
       }
       setDelta(null)
     }
@@ -514,6 +513,19 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const mudarNota = (id: string, fn: (n: NotaPainel) => void, chave = '') => gravar((_l, p) => { const n = p.notas.find(x => x.id === id); if (n) fn(n) }, chave && chave + id)
   const selecionarFio = (r: Relacao) => { setFio(r.id); setSel([]); const a = caixas.get('f:' + r.a), b = caixas.get('f:' + r.b), el = quadro.current; if (a && b && el) { const o = { x: (meio(a).x + meio(b).x) / 2, y: (meio(a).y + meio(b).y) / 2 }, z = Math.max(vista.z, 0.6); setVista({ z, x: el.clientWidth / 2 - o.x * z, y: el.clientHeight / 2 - o.y * z }) } }
   const ficha = fichaAberta ? livro.fichas.find(f => f.id === fichaAberta) : undefined
+  const nomeFicha = (id: string) => livro.fichas.find(f => f.id === id)?.nome ?? '?'
+  /** Os vínculos do personagem, com quem está do outro lado. */
+  const ligacoesDe = (id: string) => vivas(livro).filter(r => r.a === id || r.b === id).map(r => ({ r, outro: r.a === id ? r.b : r.a }))
+  /** Capítulos em que o nome (ou um apelido) do personagem aparece no manuscrito. */
+  const capsDaFicha = useMemo(() => {
+    if (!ficha) return []
+    const nomes = [ficha.nome, ficha.nome.trim().split(/\s+/)[0], ...ficha.apelidos.split(',')].map(n => n.trim().toLowerCase()).filter(n => n.length > 2)
+    if (!nomes.length) return []
+    return livro.capitulos.filter(c => {
+      const baixo = ' ' + c.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').toLowerCase() + ' '
+      return nomes.some(n => { for (let j = baixo.indexOf(n); j >= 0; j = baixo.indexOf(n, j + 1)) if (!/\p{L}/u.test(baixo[j - 1] ?? '') && !/\p{L}/u.test(baixo[j + n.length] ?? '')) return true; return false })
+    })
+  }, [ficha?.id, ficha?.nome, ficha?.apelidos, livro.capitulos])
 
   // ---------- exportar o quadro inteiro, como está (com os filtros de categoria em uso) ----------
   const [exportando, setExportando] = useState<'png' | 'pdf' | null>(null)
@@ -591,13 +603,19 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
         caixa(c, 14); x.lineWidth = central ? 2.5 : 1; x.strokeStyle = central ? '#b89b55' : '#cdbfa6'; x.stroke()
-        const cx = c.x + 10 + 22, cy = c.y + AC / 2, im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
-        x.save(); x.beginPath(); x.arc(cx, cy, 22, 0, Math.PI * 2); x.clip()
-        if (im) { const k = Math.max(44 / im.naturalWidth, 44 / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
-        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - 22, cy - 22, 44, 44); x.font = `600 19px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + 6.5); x.textAlign = 'left' }
+        const r = FOTO / 2, cx = c.x + 12 + r, cy = c.y + AC / 2, tx = c.x + 12 + FOTO + 12, larg = LC - (tx - c.x) - 14
+        const im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
+        x.save(); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.clip()
+        if (im) { const k = Math.max(FOTO / im.naturalWidth, FOTO / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
+        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - r, cy - r, FOTO, FOTO); x.font = `600 ${Math.round(FOTO * 0.42)}px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + FOTO * 0.15); x.textAlign = 'left' }
         x.restore()
-        x.font = `600 16px ${TITULO}`; x.fillStyle = '#231d16'; x.fillText(cabe(p.nome, LC - 78), c.x + 64, cy + (papel ? -2 : 5))
-        if (papel) { x.font = `11px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, LC - 78), c.x + 64, cy + 14) }
+        // o nome cabe em duas linhas, como no card da tela, e o papel narrativo vem embaixo
+        x.font = `600 17px ${TITULO}`; x.fillStyle = '#231d16'
+        const linhas = linhasDe(p.nome, larg).slice(0, 2)
+        const alto = linhas.length * 20 + (papel ? 17 : 0)
+        let y = cy - alto / 2 + 15
+        for (const l of linhas) { x.fillText(l, tx, y); y += 20 }
+        if (papel) { x.font = `12px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, larg), tx, y + 1) }
       }
       x.globalAlpha = 1
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
@@ -730,7 +748,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
                 <div key={p.id} data-no={k} className={'pn-card' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: LC, height: AC }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
-                  <Retrato id={p.retratoId} nome={p.nome} tam={44} />
+                  <Retrato id={p.retratoId} nome={p.nome} tam={FOTO} />
                   <span><b>{p.nome}</b>{papel && <small>{papel}</small>}</span>
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
                 </div>
@@ -961,12 +979,26 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         )
       })()}
       {ficha && (
-        <Modal titulo={ficha.nome} onClose={() => setFichaAberta(null)}>
-          <div className="ficha-janela">
-            <Retrato id={ficha.retratoId} nome={ficha.nome} tam={96} />
-            <div><small className="tipo">{ficha.tipo}</small><Resumo f={ficha} /></div>
-          </div>
-          <div className="rodape"><button className="link" onClick={() => abrirFicha(ficha.id)} title="Sai do painel e abre a ficha na aba Universo, para editar">Editar no Universo →</button><button className="primario" onClick={() => setFichaAberta(null)}>Fechar</button></div>
+        <Modal titulo={ficha.nome} largo onClose={() => setFichaAberta(null)}>
+          {/* a mesma ficha do Universo, com tudo o que ela tem: o que se edita aqui é gravado no cadastro do livro */}
+          <FichaView livro={livro} ficha={ficha} editavel={editavel} aoExcluir={() => setFichaAberta(null)} />
+          <section className="pn-ficha-mais">
+            <h3>Vínculos</h3>
+            {ligacoesDe(ficha.id).length
+              ? ligacoesDe(ficha.id).map(({ r, outro }) => (
+                <p key={r.id} className="pn-item">
+                  <i style={{ background: corDe(r) }} /><em>{r.rotulo}</em>{' '}
+                  <button className="link" disabled={!caixas.has('f:' + outro)} title={caixas.has('f:' + outro) ? 'Ir até o card no mural' : 'Não está neste quadro'} onClick={() => { setFichaAberta(null); setSel(['f:' + outro]); centrar('f:' + outro) }}>{nomeFicha(outro)}</button>
+                  {r.estado === 'sugerida' && <small> (sugestão da análise)</small>}
+                </p>
+              ))
+              : <p className="dica">Nenhum vínculo ainda. No mural, arraste a bolinha da borda deste card até outro personagem.</p>}
+            <h3>Capítulos em que aparece</h3>
+            {capsDaFicha.length
+              ? <p className="pn-presentes">{capsDaFicha.map(c => <button key={c.id} className="link" title="Abrir o capítulo no editor" onClick={() => { setFichaAberta(null); abrirCapitulo(c.id) }}>{c.titulo || 'Sem título'}</button>)}</p>
+              : <p className="dica">O nome não foi encontrado no manuscrito.</p>}
+          </section>
+          <div className="rodape"><button className="link" onClick={() => abrirFicha(ficha.id)} title="Sai do painel e abre esta ficha na aba Universo">Abrir no Universo →</button><button className="primario" onClick={() => setFichaAberta(null)}>Fechar</button></div>
         </Modal>
       )}
     </div>
