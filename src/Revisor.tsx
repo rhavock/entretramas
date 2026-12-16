@@ -102,7 +102,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
           {botaoLocal}</>}
         </>
       )}
-      {ocupado && <Progresso rotulo={ocupado} {...andamento} estimativa={Math.round(Math.max(15, Math.min(90, 10 + palavras / 60)))} />}
+      {ocupado && <Progresso rotulo={ocupado} {...andamento} estimativa={Math.round(Math.max(15, Math.min(150, 15 + palavras / 35)))} />}
       {erro && <div className="aviso">{erro}</div>}
       {lista && !ocupado && (
         <>

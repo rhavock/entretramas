@@ -9,8 +9,11 @@ const API = 'https://generativelanguage.googleapis.com/v1beta/models/'
 // Os melhores aparecem duas vezes: a sobrecarga costuma passar em segundos, e vale insistir antes de cair para o modelo leve.
 const TEXTO = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest']
 const IMAGEM = ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
-// Revisão de um capítulo: resposta curta, o autor está olhando para a tela. Prazo curto no modelo principal e o modelo leve (rápido e estável) logo em seguida.
-const REVISAO = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest']
+// Revisão de um capítulo: o autor está olhando para a tela, com a barra de andamento. Medido em dez. 2026 no nível gratuito,
+// um capítulo de 2,3 mil palavras levou 62 s com o raciocínio no nível baixo (e 85 a 150 s sem ele), achando os mesmos erros:
+// por isso a revisão pede raciocínio baixo e dá ao modelo um prazo proporcional ao tamanho do capítulo. O modelo leve entra
+// como reserva, para o caso de o principal estar sobrecarregado.
+const REVISAO = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.5-flash']
 // Montar universo: o modelo leve vai primeiro. No teste com um livro de gabarito conhecido (dez. 2026) ele respondeu em ~25 s e achou
 // mais personagens e lugares do que a fila principal no nível gratuito, que levou mais de 3 min. A fila principal fica de reserva.
 const UNIVERSO = ['gemini-flash-lite-latest', ...TEXTO]
@@ -23,12 +26,18 @@ interface Parte { text?: string; inlineData?: { mimeType: string; data: string }
 // a vez passa para o próximo modelo da lista, em vez de deixar o autor esperando.
 async function gerar(chave: string, modelos: string[], corpo: unknown, limite = 180_000): Promise<{ partes: Parte[]; modelo: string; fim: string }> {
   let ultima = new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
+  let demorou = false
   for (const [i, modelo] of modelos.entries()) {
     if (modelos.indexOf(modelo) < i) await new Promise(ok => setTimeout(ok, 4000))
     let r: Response
     try {
       r = await fetch(API + modelo + ':generateContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(limite) })
-    } catch { continue }
+    } catch {
+      // o prazo estourou (ou a rede falhou): a vez passa para o próximo modelo, mas isso não é "indisponível"
+      demorou = true
+      ultima = new Falha(504, 'A Strella demorou mais do que o esperado e não terminou a tempo. Tente de novo em instantes.')
+      continue
+    }
     if (r.ok) {
       const j = (await r.json().catch(() => null)) as { candidates?: { content?: { parts?: Parte[] }; finishReason?: string }[] } | null
       if (!j) continue // o prazo estourou no meio da resposta
@@ -39,9 +48,16 @@ async function gerar(chave: string, modelos: string[], corpo: unknown, limite = 
     }
     const msg = ((await r.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? ''
     if (r.status === 400 && /API key/i.test(msg)) throw new Falha(401, 'A chave do serviço de IA não foi aceita.')
+    // um modelo mais antigo pode não conhecer o nível de raciocínio: refaz o mesmo pedido sem ele, em vez de desistir
+    if (r.status === 400 && /thinking/i.test(msg) && corpo && typeof corpo === 'object' && 'generationConfig' in corpo) {
+      const g = (corpo as { generationConfig?: Record<string, unknown> }).generationConfig
+      if (g && 'thinkingConfig' in g) { const { thinkingConfig: _fora, ...resto } = g; return gerar(chave, [modelo, ...modelos.slice(i + 1)], { ...corpo, generationConfig: resto }, limite) }
+    }
     if (r.status === 400) throw new Falha(400, msg) // pedido malformado: outro modelo não resolveria
-    ultima = r.status === 429 ? new Falha(429, /limit: 0/.test(msg) ? 'sem-cota' : 'A Strella está muito ocupada agora. Tente de novo em um minuto.') : new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
+    ultima = r.status === 429 ? new Falha(429, /limit: 0/.test(msg) ? 'sem-cota' : /quota/i.test(msg) ? 'A cota de hoje do serviço de IA acabou. A Strella volta amanhã.' : 'A Strella está muito ocupada agora. Tente de novo em um minuto.') : new Falha(503, 'A Strella está indisponível no momento. Tente de novo em instantes.')
+    demorou = false
   }
+  if (demorou && ultima.status === 503) ultima = new Falha(504, 'A Strella demorou mais do que o esperado e não terminou a tempo. Tente de novo em instantes.')
   throw ultima
 }
 
@@ -77,11 +93,13 @@ export async function extrair(chave: string, titulo: string, texto: string, mode
 
 /** Revisão de um capítulo: devolve trechos e correções; quem aplica (ou não) é o autor, no editor. */
 export async function revisar(chave: string, texto: string) {
+  // prazo por tentativa: o bastante para um capítulo deste tamanho, com folga, até o teto de 3 minutos
+  const prazo = Math.min(150_000, 40_000 + Math.round(texto.length * 5.5))
   const r = await gerar(chave, REVISAO, {
     systemInstruction: { parts: [{ text: SISTEMA_REVISAO }] },
     contents: [{ role: 'user', parts: [{ text: `<capitulo>\n${texto}\n</capitulo>\n\nRevise este capítulo.` }] }],
-    generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(Revisao) },
-  }, 25_000)
+    generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', responseJsonSchema: z.toJSONSchema(Revisao), thinkingConfig: { thinkingLevel: 'low' } },
+  }, prazo)
   const bruto = r.partes.map(p => p.text ?? '').join('').replace(/```json|```/g, '')
   try {
     return { ...Revisao.parse(JSON.parse(bruto.slice(bruto.indexOf('{'), bruto.lastIndexOf('}') + 1))), modelo: r.modelo }
