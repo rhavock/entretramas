@@ -58,6 +58,25 @@ export async function quemE(db: Banco, sessao: string | null): Promise<Quem | nu
 }
 
 /** Conta um pedido de IA no dia de uma conta sem convite; recusa quando passa do limite. */
+/**
+ * Põe uma senha nova na conta e encerra todas as sessões dela. Usada pela própria pessoa (rota "senha")
+ * e pelo painel de administração, quando alguém perde a senha e precisa de uma provisória para entrar.
+ */
+export async function trocarSenha(db: Banco, conta: string, nova: string) {
+  const sal = sorteio(16)
+  await db.batch([
+    db.prepare('UPDATE contas SET sal = ?, hash = ?, voltas = ? WHERE id = ?').bind(sal, await derivar(nova, sal, VOLTAS), VOLTAS, conta),
+    db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(conta),
+  ])
+}
+
+/** Senha provisória fácil de ditar: três blocos de quatro, sem letras que se confundem. */
+export function senhaProvisoria() {
+  const letras = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  const bloco = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => letras[b % letras.length]).join('')
+  return `${bloco()}-${bloco()}-${bloco()}`
+}
+
 export async function contarIA(db: Banco, dono: string) {
   const dia = new Date().toISOString().slice(0, 10)
   const l = await db.prepare('INSERT INTO uso (dono, dia, n) VALUES (?, ?, 1) ON CONFLICT(dono, dia) DO UPDATE SET n = n + 1 RETURNING n').bind(dono, dia).first<{ n: number }>()

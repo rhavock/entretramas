@@ -121,9 +121,13 @@ async function umTrecho(chave: string, titulo: string, texto: string, modelos: s
 
 export async function extrair(chave: string, titulo: string, texto: string, modelos = UNIVERSO) {
   const partes = trechos(texto)
-  if (partes.length === 1) return umTrecho(chave, titulo, texto, modelos)
-  const lidos = await Promise.all(partes.map((t, i) => umTrecho(chave, titulo, t, modelos, { i, n: partes.length })))
-  return { ...mesclar(lidos), modelo: lidos[0].modelo }
+  if (partes.length === 1) return { ...(await umTrecho(chave, titulo, texto, modelos)), trechos: { lidos: 1, total: 1 } }
+  const saidas = await Promise.allSettled(partes.map((t, i) => umTrecho(chave, titulo, t, modelos, { i, n: partes.length })))
+  const lidos = saidas.flatMap(s => (s.status === 'fulfilled' ? [s.value] : []))
+  // um trecho que o serviço de IA recusou não joga fora o que os outros leram: vale mais um universo
+  // quase inteiro do que nenhum. Quantos trechos entraram vai na resposta, para o autor saber.
+  if (!lidos.length) throw (saidas.find(s => s.status === 'rejected') as PromiseRejectedResult).reason
+  return { ...mesclar(lidos), modelo: lidos[0].modelo, trechos: { lidos: lidos.length, total: partes.length } }
 }
 
 /** Revisão de um capítulo: devolve trechos e correções; quem aplica (ou não) é o autor, no editor. */

@@ -64,9 +64,10 @@ export async function trazerUso() {
 /** O autor ligou ou desligou a Strella: a conta guarda a escolha, e o serviço passa a recusar os pedidos quando desligada. */
 export const gravarDesligada = (desligada: boolean) => uso('desligar', { desligada })
 
-export async function extrairNuvem(livro: Livro): Promise<Extracao> {
+export async function extrairNuvem(livro: Livro): Promise<Extracao & { trechos?: { lidos: number; total: number } }> {
   try {
-    return Esquema.parse(await pedir('/extrair', { titulo: livro.titulo, texto: textoDoLivro(livro) }))
+    const bruto = await pedir<{ trechos?: { lidos: number; total: number } }>('/extrair', { titulo: livro.titulo, texto: textoDoLivro(livro) })
+    return { ...Esquema.parse(bruto), trechos: bruto.trechos }
   } catch (e) {
     throw e instanceof z.ZodError ? new Error('A análise veio incompleta. Tente de novo.') : e
   }

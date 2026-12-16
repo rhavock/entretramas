@@ -19,6 +19,16 @@ async function pedir(rota: string, corpo: Record<string, unknown> = {}): Promise
   return j as Dados
 }
 
+/** Pedido ao painel cuja resposta não é a tela inteira (a senha provisória, por exemplo). */
+async function pedirOutro<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
+  let resp: Response
+  try { resp = await fetch(`${STRELLA}/admin/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) }) }
+  catch { throw new Error('Sem conexão com o serviço. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j) throw new Error(j?.erro || 'O painel não respondeu agora.')
+  return j as T
+}
+
 const dia = (t: number | null) => (t ? new Date(t).toLocaleDateString('pt-BR') : '—')
 const formatar = (c: string) => c.match(/.{1,4}/g)?.join('-') ?? c
 const situacao = (c: Convite) => (c.usadoEm ? 'usado' : c.revogadoEm ? 'cancelado' : 'pendente')
@@ -124,6 +134,12 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
   const [ordem, setOrdem] = useState<Ordem>('recentes')
   const [so, setSo] = useState<'todos' | 'ativos' | 'parados' | 'sem-aceite'>('todos')
   const [aberta, setAberta] = useState<ContaAdm | null>(null)
+  /** troca de senha pelo painel: a conta escolhida, e depois a senha provisória, que aparece uma vez só */
+  const [resetar, setResetar] = useState<ContaAdm | null>(null)
+  const [provisoria, setProvisoria] = useState<{ nome: string; email: string; senha: string } | null>(null)
+  const [trocando, setTrocando] = useState(false)
+  const [copiada, setCopiada] = useState(false)
+  const [erroSenha, setErroSenha] = useState('')
   if (!dados) return <div className="bloco"><p className="dica">Carregando…</p></div>
   const agora = Date.now(), sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   const paginas = (c: ContaAdm) => Math.floor((c.palavras ?? 0) / 250)
@@ -179,7 +195,39 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
             <dt>Comunidade</dt><dd>{aberta.publicacoes} {aberta.publicacoes === 1 ? 'publicação' : 'publicações'} · {aberta.comentarios} {aberta.comentarios === 1 ? 'comentário' : 'comentários'}</dd>
             <dt>Strella</dt><dd>{aberta.strellaDesligada ? 'desligada pela pessoa' : 'ligada'}</dd>
           </dl>
-          <div className="acoes"><a href={'mailto:' + aberta.email}>Escrever para a pessoa</a><button className="primario" onClick={() => setAberta(null)}>Fechar</button></div>
+          <div className="acoes">
+            <a href={'mailto:' + aberta.email}>Escrever para a pessoa</a>
+            {aberta.voce
+              ? <button disabled title="A sua própria senha se troca em Minha conta, com a senha atual">Resetar a senha</button>
+              : <button className="perigo" onClick={() => { setResetar(aberta); setAberta(null) }}>Resetar a senha</button>}
+            <button className="primario" onClick={() => setAberta(null)}>Fechar</button>
+          </div>
+        </Modal>
+      )}
+      {resetar && (
+        <Modal titulo="Resetar a senha" onClose={() => setResetar(null)}>
+          <p>Pôr uma senha provisória na conta de <strong>{resetar.nome}</strong> ({resetar.email})?</p>
+          <p className="dica">A senha provisória aparece aqui <strong>uma vez só</strong>, para você entregar à pessoa por um caminho seguro. Todas as sessões dessa conta caem na hora, em todos os aparelhos: ela entra com a senha provisória e troca por uma sua em Minha conta. Os livros, as fichas e o que está na nuvem não são tocados.</p>
+          {erroSenha && <div className="aviso">{erroSenha}</div>}
+          <div className="rodape">
+            <button onClick={() => setResetar(null)}>Cancelar</button>
+            <button className="perigo" disabled={trocando} onClick={async () => {
+              setTrocando(true); setErroSenha('')
+              try {
+                const r = await pedirOutro<{ nome: string; email: string; senha: string }>('senha', { email: resetar.email })
+                setProvisoria(r); setResetar(null); setCopiada(false)
+                atualizar()
+              } catch (e) { setErroSenha((e as Error).message) } finally { setTrocando(false) }
+            }}>{trocando ? 'Trocando…' : 'Pôr senha provisória'}</button>
+          </div>
+        </Modal>
+      )}
+      {provisoria && (
+        <Modal titulo="Senha provisória" onClose={() => setProvisoria(null)}>
+          <p>A conta de <strong>{provisoria.nome}</strong> ({provisoria.email}) está com esta senha:</p>
+          <p className="senha-provisoria"><code>{provisoria.senha}</code><button onClick={() => { void navigator.clipboard.writeText(provisoria.senha).then(() => setCopiada(true)).catch(() => {}) }}>{copiada ? 'Copiada' : 'Copiar'}</button></p>
+          <p className="dica">Ela não aparece de novo: se sair desta janela sem anotar, é só resetar outra vez. Entregue à pessoa por um caminho seguro e peça que troque em <strong>Minha conta → Senha</strong> assim que entrar.</p>
+          <div className="rodape"><button className="primario" onClick={() => setProvisoria(null)}>Pronto</button></div>
         </Modal>
       )}
     </>

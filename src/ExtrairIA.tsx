@@ -49,11 +49,11 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
     if (resumo) setFeito({ resumo, ex, motor, aviso })
   }
   /** A IA dá o conteúdo; a varredura acrescenta o que é contagem (onde aparece, quantas menções, com quem). */
-  function gravarIA(ex: Extracao, motor: Motor) {
+  function gravarIA(ex: Extracao, motor: Motor, aviso = '') {
     const campos = camposDaIA(ex), contagens = varrer(atual()).campos
     for (const [k, lista] of Object.entries(contagens)) if (campos[k]) campos[k] = [...campos[k], ...lista.filter(c => !campos[k].some(x => x.rotulo === c.rotulo))]
     // o que a varredura tinha deduzido sozinha (ex.: Tipo = "Cidade") cede lugar ao que a IA leu; o que o autor escreveu fica
-    gravar(ex, campos, motor, '', l => {
+    gravar(ex, campos, motor, aviso, l => {
       for (const f of l.fichas) {
         const maquina = contagens[f.tipo + '|' + f.nome], ia = campos[f.tipo + '|' + f.nome]
         if (!maquina || !ia) continue
@@ -73,7 +73,10 @@ export default function ExtrairIA({ livro, onClose }: { livro: Livro; onClose():
         setProgresso('A Strella está lendo o livro inteiro; costuma levar de um a três minutos.')
         // a leitura é um pedido só, sem andamento informado: a estimativa cresce com o tamanho do livro
         setAndamento({ rotulo: 'A Strella está lendo o livro inteiro', estimativa: Math.round(Math.max(30, Math.min(180, 30 + n / 500))) })
-        return gravarIA(await extrairNuvem(atual()), 'nuvem')
+        const lido = await extrairNuvem(atual())
+        // o livro grande é lido em trechos ao mesmo tempo; se algum não voltou, o resto entra assim mesmo
+        const faltou = lido.trechos && lido.trechos.lidos < lido.trechos.total ? lido.trechos.total - lido.trechos.lidos : 0
+        return gravarIA(lido, 'nuvem', faltou ? `${faltou === 1 ? 'Um trecho do livro não foi lido' : `${faltou} trechos do livro não foram lidos`} (o serviço de IA estava ocupado). O que veio dos outros trechos já está aqui; ler de novo completa o que faltou.` : '')
       }
       if (motor === 'local') {
         const modelo = modelos.includes(config.iaModelo) ? config.iaModelo : modelos[0]

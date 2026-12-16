@@ -2,6 +2,7 @@
 // Os códigos criados no painel ficam no banco; os do começo do teste fechado continuam no segredo CONVITES do serviço.
 // Só as contas cujo e-mail está no segredo ADMINS abrem o painel.
 import { Recusa, type Banco } from './portal'
+import { senhaProvisoria, trocarSenha } from './conta'
 
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sem 0/O, 1/I/L: códigos fáceis de ditar
 const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
@@ -62,6 +63,17 @@ export async function admin(db: Banco, rota: string, eu: string, corpo: Record<s
     const feito = await db.prepare('UPDATE convites SET revogadoEm = ? WHERE codigo = ? AND usadoEm = 0 RETURNING codigo').bind(rota === 'revogar' ? agora : 0, codigo).first()
     if (!feito) throw new Recusa(409, 'Este convite já virou conta (ou não existe): não dá para cancelá-lo.')
     return ver()
+  }
+
+  // Alguém perdeu a senha: o painel põe uma provisória, que aparece uma vez só para o administrador entregar à pessoa.
+  // Todas as sessões daquela conta caem; o texto dos livros não é tocado.
+  if (rota === 'senha') {
+    const email = String(corpo.email ?? '').trim().toLowerCase()
+    const c = await db.prepare('SELECT id, nome, email FROM contas WHERE email = ?').bind(email).first<{ id: string; nome: string; email: string }>()
+    if (!c) throw new Recusa(404, 'Não há conta com esse e-mail.')
+    const senha = senhaProvisoria()
+    await trocarSenha(db, c.id, senha)
+    return { senha, nome: c.nome, email: c.email }
   }
 
   if (rota === 'nota') {
