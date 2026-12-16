@@ -270,9 +270,9 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
           <p className="dica">Contam as {rotulo}. Em empate, fica à frente quem chegou primeiro ao total. {r.participantes} {r.participantes === 1 ? 'escritor participa' : 'escritores participam'}.</p>
         </>)}
       {r && (r.participo
-        ? <p className="minha-posicao">{r.posicao ? <>Você está em <strong>{r.posicao}º lugar</strong>, como <strong>{r.nome}</strong>, com {num(r.minhasPaginas)} {r.minhasPaginas === 1 ? 'página' : 'páginas'}.</> : <>Você participa como <strong>{r.nome}</strong>, mas ainda não tem página validada neste período.</>} <button className="link" disabled={ocupado} onClick={() => pedir('sair')}>Sair do ranking</button></p>
+        ? <p className="minha-posicao">{r.posicao ? <>Você está em <strong>{r.posicao}º lugar</strong>, como <strong>{r.nome}</strong>, com {num(r.minhasPaginas)} {r.minhasPaginas === 1 ? 'página' : 'páginas'}.</> : <>Você participa como <strong>{r.nome}</strong>, mas ainda não tem página validada neste período.</>}</p>
         : <form className="entrar-ranking" onSubmit={e => { e.preventDefault(); void pedir({ participar: nome || nomeSugerido }) }}>
-            <p>A participação é opcional. Se você entrar, os outros escritores veem o nome abaixo e o seu número de páginas validadas; nada mais. Suas conquistas continuam valendo se preferir ficar de fora, e você pode sair quando quiser.</p>
+            <p>A participação é opcional. Se você entrar, os outros escritores veem o nome abaixo e o seu número de páginas validadas; nada mais. Suas conquistas continuam valendo se preferir ficar de fora.</p>
             <label>Nome no ranking <input value={nome} placeholder={nomeSugerido} maxLength={40} onChange={e => setNome(e.target.value)} /></label>
             <button className="primario" disabled={ocupado}>Participar do ranking</button>
           </form>)}
