@@ -72,14 +72,15 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 /* Estante de verdade: os livros em pé na prateleira, a lombada mais grossa quanto maior o texto.
    Cada fileira tem a mesma altura (--fileira), para a tábua de madeira do fundo cair sempre no mesmo lugar. */
 .estante3d { --fileira: 300px; --tabua: 16px; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; margin-top: 36px; padding: 0 26px;
-  perspective: 1600px; perspective-origin: 50% 30%;
   background:
     repeating-linear-gradient(180deg, transparent 0 var(--fileira), #7b5836 var(--fileira) calc(var(--fileira) + 6px), #5e4228 calc(var(--fileira) + 6px) calc(var(--fileira) + var(--tabua))),
     repeating-linear-gradient(180deg, transparent 0 calc(var(--fileira) - 26px), rgba(0,0,0,.16) calc(var(--fileira) - 26px) var(--fileira));
   border-radius: 4px; }
 .estante3d .livro3d { flex: none; display: flex; align-items: flex-end; justify-content: center; width: var(--esp); height: var(--fileira); margin-bottom: var(--tabua); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transform-style: preserve-3d; transition: transform .35s ease; cursor: pointer; }
 .estante3d .livro3d { transform-origin: 50% 100%; }
-.estante3d .livro3d:hover, .estante3d .livro3d:focus-visible { transform: translateY(-22px) rotateY(-7deg) translateZ(4px); outline: 0; z-index: 3; }
+/* puxar pela lombada: o livro vem para a frente, levanta um pouco e mostra a quina da capa */
+.estante3d .livro3d:hover, .estante3d .livro3d:focus-visible { transform: perspective(900px) translateZ(50px) translateY(-10px) rotateY(-16deg); outline: 0; z-index: 3; }
+.estante3d .livro3d:hover .lombada, .estante3d .livro3d:focus-visible .lombada { box-shadow: 0 20px 30px -12px rgba(0,0,0,.62); }
 .livro3d .lombada { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: var(--alt); padding: 12px 2px; box-sizing: border-box; border-radius: 1px 3px 3px 1px; color: #f7efdd;
   background: linear-gradient(90deg, rgba(0,0,0,.5) 0 2px, rgba(255,255,255,.16) 3px 5px, rgba(255,255,255,.05) 6px 60%, rgba(0,0,0,.4) 100%), var(--cor);
   box-shadow: 0 10px 16px -8px rgba(0,0,0,.55); }
