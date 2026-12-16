@@ -68,6 +68,37 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 
 /* estante */
 .estante { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 44px 34px; margin-top: 36px; }
+
+/* Estante de verdade: os livros em pé na prateleira, a lombada mais grossa quanto maior o texto.
+   Cada fileira tem a mesma altura (--fileira), para a tábua de madeira do fundo cair sempre no mesmo lugar. */
+.estante3d { --fileira: 300px; --tabua: 16px; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; margin-top: 36px; padding: 0 26px;
+  perspective: 1600px; perspective-origin: 50% 30%;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 var(--fileira), #7b5836 var(--fileira) calc(var(--fileira) + 6px), #5e4228 calc(var(--fileira) + 6px) calc(var(--fileira) + var(--tabua))),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--fileira) - 26px), rgba(0,0,0,.16) calc(var(--fileira) - 26px) var(--fileira));
+  border-radius: 4px; }
+.estante3d .livro3d { flex: none; display: flex; align-items: flex-end; justify-content: center; width: var(--esp); height: var(--fileira); margin-bottom: var(--tabua); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transform-style: preserve-3d; transition: transform .35s ease; cursor: pointer; }
+.estante3d .livro3d { transform-origin: 50% 100%; }
+.estante3d .livro3d:hover, .estante3d .livro3d:focus-visible { transform: translateY(-22px) rotateY(-7deg) translateZ(4px); outline: 0; z-index: 3; }
+.livro3d .lombada { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: var(--alt); padding: 12px 2px; box-sizing: border-box; border-radius: 1px 3px 3px 1px; color: #f7efdd;
+  background: linear-gradient(90deg, rgba(0,0,0,.5) 0 2px, rgba(255,255,255,.16) 3px 5px, rgba(255,255,255,.05) 6px 60%, rgba(0,0,0,.4) 100%), var(--cor);
+  box-shadow: 0 10px 16px -8px rgba(0,0,0,.55); }
+.livro3d .lombada::after { content: ''; position: absolute; inset: 7px 4px; border: 1px solid rgba(247,239,221,.28); border-radius: 1px; pointer-events: none; }
+.livro3d .lombada-tit { writing-mode: vertical-rl; text-orientation: mixed; max-height: calc(var(--alt) - 56px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--titulo); font-size: clamp(12px, calc(var(--esp) * .32), 17px); line-height: 1.05; letter-spacing: .2px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.livro3d .lombada-autor { writing-mode: vertical-rl; max-height: 86px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; font-style: italic; opacity: .8; }
+/* a capa, na face do livro: só aparece quando ele gira */
+.livro3d .face3d { position: absolute; right: 0; bottom: 0; width: calc(var(--alt) * .68); height: var(--alt); transform-origin: 100% 50%; transform: rotateY(90deg); backface-visibility: hidden; overflow: hidden; border-radius: 1px 3px 3px 1px; background: var(--cor); box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.livro3d .face3d img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.livro3d .face-lisa { display: flex; flex-direction: column; justify-content: center; gap: 8px; height: 100%; padding: 16px; box-sizing: border-box; text-align: center; color: #fbf4e4; font-family: var(--titulo); }
+.livro3d .face-lisa strong { font-size: 17px; font-weight: 600; line-height: 1.15; } .livro3d .face-lisa em { font-size: 11px; opacity: .85; }
+/* o nome do livro, só ao passar o mouse */
+.livro3d .etiqueta3d { position: absolute; left: 50%; bottom: calc(var(--alt) + var(--tabua) + 8px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 2px; min-width: 150px; max-width: 230px; padding: 6px 10px; border-radius: 8px; background: var(--cartao); border: 1px solid var(--borda-forte); box-shadow: 0 12px 24px -12px rgba(0,0,0,.5); color: var(--texto); font: 600 13px/1.25 var(--ui); text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2; }
+.livro3d .etiqueta3d small { font-weight: 400; font-size: 11px; color: var(--suave); }
+.livro3d:hover .etiqueta3d, .livro3d:focus-visible .etiqueta3d { opacity: 1; }
+button.vista-estante { font-size: 13px; }
+.senha-provisoria { display: flex; align-items: center; gap: 12px; }
+.senha-provisoria code { flex: 1; padding: 10px 14px; border: 1px dashed var(--borda-forte); border-radius: 8px; background: var(--mesa); font-size: 20px; letter-spacing: 2px; text-align: center; }
+@media (max-width: 720px) { .estante3d { --fileira: 230px; } .livro3d .lombada-autor { display: none; } }
 .livro { position: relative; }
 .livro .capa { position: relative; width: 100%; aspect-ratio: 2/3; border: 0; border-radius: 2px 5px 5px 2px; color: #fbf4e4; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 22px 18px; text-align: center; font-family: var(--titulo);
   box-shadow: inset 7px 0 0 rgba(0,0,0,.22), inset 9px 0 0 rgba(255,255,255,.08), 0 10px 18px -6px rgba(42,33,28,.45); transition: transform .2s, box-shadow .2s; }

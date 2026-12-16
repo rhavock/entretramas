@@ -449,6 +449,8 @@ export interface Inspiracao { id: string; texto: string; fonte: string }
 export interface Portal { pseudonimo: string; bio: string; trechos: Trecho[] }
 
 export interface Config {
+  /** como a estante mostra os livros: as capas lado a lado ou os livros em pé, como numa estante de verdade */
+  vistaEstante?: 'capas' | 'estante'
   provedor: 'demo' | 'externo'
   endpoint: string
   modelo: string

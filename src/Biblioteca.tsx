@@ -15,8 +15,9 @@ import { ResumoPenas } from './Conquistas'
 import { RitmoCurto } from './Ritmo'
 
 const miniaturas = new Map<string, string>()
-/** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
-function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
+
+/** A miniatura da capa, quando o livro tem arte: a mesma para a capa e para a estante em 3D. */
+function useMiniatura(livro: Livro) {
   const chave = livro.capa ? JSON.stringify([livro.id, livro.capa, livro.titulo, livro.autor, livro.pagina?.largura, livro.pagina?.altura]) : ''
   const [src, setSrc] = useState(miniaturas.get(chave))
   useEffect(() => {
@@ -25,6 +26,41 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
     void capaMiniatura(livro).then(d => { miniaturas.set(chave, d); if (vivo) setSrc(d) }).catch(() => {})
     return () => { vivo = false }
   }, [chave])
+  return chave ? src : undefined
+}
+
+/** Altura da lombada (do formato da página) e espessura (do tamanho do texto), como num livro impresso. */
+export function medidasDoLivro(livro: Livro, palavras: number) {
+  const altMm = livro.pagina?.altura || PAGINA_PADRAO.altura
+  // 1 mm da página vale 1,15 px na prateleira: um A5 fica baixinho ao lado de um A4
+  const altura = Math.round(Math.min(286, Math.max(150, altMm * 1.15)))
+  // 320 palavras por página e 14 páginas por milímetro de lombada, como num livro de bolso; a escala da
+  // espessura é exagerada ao lado da altura, para o nome caber na lombada mesmo num livro fininho
+  const espessura = Math.round(Math.min(96, Math.max(22, 9 + palavras / 320 / 14 * 4)))
+  return { altura, espessura }
+}
+
+/** Um livro em pé na prateleira: a lombada de frente e a capa na face, que aparece ao passar o mouse. */
+function LivroEmPe({ livro, abrir }: { livro: Livro; abrir(): void }) {
+  const palavras = palavrasLivro(livro)
+  const { altura, espessura } = medidasDoLivro(livro, palavras)
+  const src = useMiniatura(livro)
+  const dados = `${palavras.toLocaleString('pt-BR')} palavras · ${livro.capitulos.length} cap.`
+  return (
+    <button className="livro3d" onClick={abrir} title={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''} — ${dados}`}
+      style={{ '--alt': altura + 'px', '--esp': espessura + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
+      <span className="lombada">
+        <span className="lombada-tit">{livro.titulo}</span>
+        {livro.autor && espessura >= 30 && <span className="lombada-autor">{livro.autor}</span>}
+      </span>
+      <span className="face3d">{src ? <img src={src} alt="" /> : <span className="face-lisa"><strong>{livro.titulo}</strong><em>{livro.autor}</em></span>}</span>
+      <span className="etiqueta3d">{livro.titulo}<small>{dados}</small></span>
+    </button>
+  )
+}
+/** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
+function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
+  const src = useMiniatura(livro)
   if (src) return <button className="capa com-arte" onClick={abrir} aria-label={`${livro.titulo}, de ${livro.autor}`}><img src={src} alt="" /></button>
   return (
     <button className="capa" style={{ background: livro.cor }} onClick={abrir}>
@@ -35,7 +71,8 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
 }
 
 export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
-  const { livros, sub, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes } = useApp()
+  const { livros, sub, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes, config, setConfig } = useApp()
+  const emPe = config.vistaEstante === 'estante'
   const donoLocal = useApp(s => s.donoLocal), lixeira = useApp(s => s.lixeira).filter(x => x.dono === donoLocal)
   const [verLixeira, setVerLixeira] = useState(false)
   const [apagar, setApagar] = useState<string | null>(null)
@@ -91,6 +128,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
           {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
           {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
+          {livros.length > 0 && <button className="vista-estante" title={emPe ? 'Ver as capas lado a lado' : 'Ver os livros em pé, como numa estante de verdade'} aria-pressed={emPe} onClick={() => setConfig({ vistaEstante: emPe ? 'capas' : 'estante' })}>{emPe ? 'Ver as capas' : 'Ver na estante'}</button>}
           {nuvemLigada() && <button className="botao-nuvem" title="Seus livros ficam guardados na nuvem da conta e se atualizam sozinhos" onClick={() => setNuvem(true)}><EstadoNuvem /></button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
           <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
@@ -102,6 +140,11 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
 
       {!livros.length && <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>}
       {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}
+      {emPe ? (
+        <div className="estante3d">
+          {livros.map(l => <LivroEmPe key={l.id} livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />)}
+        </div>
+      ) : (
       <div className="estante">
         {livros.map(l => {
           const n = palavrasLivro(l)
@@ -119,6 +162,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           )
         })}
       </div>
+      )}
 
       <details className="bloco inspiracoes">
         <summary>Inspirações ({inspiracoes.length})</summary>
