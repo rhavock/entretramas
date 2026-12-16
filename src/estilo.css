@@ -176,6 +176,8 @@ button.vista-estante { font-size: 13px; }
 .menu-ficha small { font: 11px var(--ui); color: var(--suave); }
 .pn-card .pn-gaveta { color: var(--ouro); font-variant: small-caps; letter-spacing: .06em; }
 .pn-card.outra-gaveta { border-style: dashed; }
+.trocar-nome { display: inline-flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 6px; }
+.trocar-nome label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--suave); }
 .troca-gaveta { font: 600 17px var(--titulo); color: var(--tinta); margin: 10px 0 2px; }
 .troca-gaveta span { color: var(--ouro); margin: 0 8px; }
 .guardados summary { font-family: var(--titulo); }

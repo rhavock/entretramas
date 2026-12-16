@@ -213,7 +213,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
         </div>
       </div>
 
-      <div className="bloco recompensas">
+      {MOSTRAR_RECOMPENSAS && <div className="bloco recompensas">
         <h3>Recompensas do pódio mensal</h3>
         <ul className="tabela-podio">{RECOMPENSAS.map(x => <li key={x.lugar}><strong>{x.lugar}º lugar</strong><span>{x.creditos} créditos de imagem</span></li>)}</ul>
         <p className="dica">Vale para os três primeiros do ranking mensal, quando o mês fecha. Os créditos de imagem entram na hora do resgate, neste aparelho, e não vencem. Os valores podem ser ajustados.</p>
@@ -224,7 +224,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
                 <div><strong>{x.lugar}º lugar em {nomeMes(x.mes)}</strong><small>{x.paginas ? `${num(x.paginas)} páginas validadas no mês · ` : ''}{x.creditos} créditos de imagem</small></div>
                 {x.resgatadaEm ? <span className="resgatada">Resgatada em {data(x.resgatadaEm)}</span> : <button className="primario" disabled={resgatando} onClick={async () => { setFalha(''); setResgatando(true); try { const r = await resgatar(x.mes); if (r) void avisar(`Recompensa resgatada: ${r.creditos} créditos de imagem já estão na sua conta.`) } catch (e) { setFalha((e as Error).message) } setResgatando(false) }}>Resgatar</button>}
               </li>))}</ul>}
-      </div>
+      </div>}
 
       {estado && estado.conquistas.length > 0 && (
         <div className="bloco">
@@ -243,6 +243,8 @@ function TabelaPenas() {
   return <div className="penas">{PENAS.map(p => <div key={p.tipo} className="pena-cartao"><Pena tipo={p.tipo} /><div><strong>{p.nome}</strong><span>{num(p.paginas)} páginas validadas · {num(p.pontos)} pontos</span></div></div>)}</div>
 }
 
+/** As recompensas do pódio ficam fora da tela enquanto os valores não estão fechados. */
+const MOSTRAR_RECOMPENSAS = false
 const PERIODOS: [Ranking['periodo'], string, string][] = [['mes', 'Mensal', 'páginas validadas neste mês'], ['ano', 'Anual', 'páginas validadas neste ano'], ['historico', 'Histórico', 'páginas validadas desde o cadastro']]
 /** Ranking de escritores: mensal, anual e histórico. Só aparece nele quem escolhe participar. `marca` muda quando há páginas novas. */
 function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: number }) {
@@ -251,12 +253,16 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
   const [nome, setNome] = useState('')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  /** o campo para trocar o nome que os outros veem, escondido até alguém pedir */
+  const [trocarNome, setTrocarNome] = useState(false)
   const pedir = async (acao?: { participar: string } | 'sair') => {
     setErro(''); setOcupado(true)
     try { const x = await pedirRanking(periodo, acao); setR(x); setNome(n => x.nome || n) } catch (e) { setErro((e as Error).message) }
     setOcupado(false)
   }
   useEffect(() => { void pedir() }, [periodo, marca]) // eslint-disable-line react-hooks/exhaustive-deps
+  // quem escreve no Entretramas está no ranking: a entrada é feita na primeira visita, com o nome da conta
+  useEffect(() => { if (r && !r.participo && !ocupado) void pedir({ participar: nomeSugerido }) }, [r?.participo]) // eslint-disable-line react-hooks/exhaustive-deps
   const rotulo = PERIODOS.find(p => p[0] === periodo)![2]
   return (
     <div className="bloco ranking">
@@ -269,13 +275,21 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
           <ol className="linhas-ranking">{r.lista.map(x => <li key={x.pos} className={'p' + Math.min(x.pos, 4) + (x.eu ? ' eu' : '')}><Louros pequeno coroa={x.pos === 1} /><span>{x.pos}º</span><strong>{x.nome}</strong><em>{num(x.paginas)} {x.paginas === 1 ? 'página' : 'páginas'}</em></li>)}</ol>
           <p className="dica">Contam as {rotulo}. Em empate, fica à frente quem chegou primeiro ao total. {r.participantes} {r.participantes === 1 ? 'escritor participa' : 'escritores participam'}.</p>
         </>)}
-      {r && (r.participo
-        ? <p className="minha-posicao">{r.posicao ? <>Você está em <strong>{r.posicao}º lugar</strong>, como <strong>{r.nome}</strong>, com {num(r.minhasPaginas)} {r.minhasPaginas === 1 ? 'página' : 'páginas'}.</> : <>Você participa como <strong>{r.nome}</strong>, mas ainda não tem página validada neste período.</>}</p>
-        : <form className="entrar-ranking" onSubmit={e => { e.preventDefault(); void pedir({ participar: nome || nomeSugerido }) }}>
-            <p>A participação é opcional. Se você entrar, os outros escritores veem o nome abaixo e o seu número de páginas validadas; nada mais. Suas conquistas continuam valendo se preferir ficar de fora.</p>
-            <label>Nome no ranking <input value={nome} placeholder={nomeSugerido} maxLength={40} onChange={e => setNome(e.target.value)} /></label>
-            <button className="primario" disabled={ocupado}>Participar do ranking</button>
-          </form>)}
+      {r?.participo && (
+        <p className="minha-posicao">
+          {r.posicao
+            ? <>Você está em <strong>{r.posicao}º lugar</strong>, como <strong>{r.nome}</strong>, com {num(r.minhasPaginas)} {r.minhasPaginas === 1 ? 'página' : 'páginas'}.</>
+            : <>Você aparece como <strong>{r.nome}</strong>, e entra na lista assim que validar a primeira página do período.</>}
+          {' '}
+          {trocarNome
+            ? <form className="trocar-nome" onSubmit={e => { e.preventDefault(); setTrocarNome(false); void pedir({ participar: nome.trim() || r.nome }) }}>
+                <label>Nome que os outros veem <input value={nome} placeholder={r.nome} maxLength={40} autoFocus onChange={e => setNome(e.target.value)} /></label>
+                <button disabled={ocupado}>Guardar</button>
+                <button type="button" className="link" onClick={() => setTrocarNome(false)}>Cancelar</button>
+              </form>
+            : <button className="link" onClick={() => { setNome(r.nome); setTrocarNome(true) }}>Trocar o nome</button>}
+        </p>
+      )}
     </div>
   )
 }

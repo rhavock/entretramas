@@ -18,8 +18,8 @@ export type Estacao = (typeof ESTACOES)[number]['id']
 
 /** Cada estação tem o seu volume de fábrica, para que a troca não dê susto. */
 const NIVEL: Record<Estacao, number> = {
-  chuva: 0.9, tempestade: 0.6, lareira: 1, mar: 1.5, vento: 1.5,
-  floresta: 2.4, grilos: 3, cafe: 2.1, lofi: 0.45,
+  chuva: 0.62, tempestade: 0.5, lareira: 1, mar: 1.5, vento: 1.15,
+  floresta: 2.1, grilos: 3, cafe: 2.1, lofi: 0.45,
 }
 
 type Tipo = 'branco' | 'rosa' | 'marrom'
@@ -72,14 +72,17 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
   const daqui = (ms: number, f: () => void) => espera.push(setTimeout(f, ms))
   const parar = () => { relogios.forEach(clearInterval); espera.forEach(clearTimeout) }
 
-  /** Chuva em três camadas: o chiado fino, o corpo do aguaceiro e o grave do telhado. */
+  /**
+   * Chuva em três camadas: o corpo do aguaceiro, o grave do telhado e, bem por baixo, um fio de
+   * chiado. O agudo é o que soa como estática, então ele entra baixo e com o topo cortado.
+   */
   const chuva = (forte: boolean) => {
-    const fino = ganho(forte ? 0.5 : 0.42)
-    ruido('branco').connect(filtro('highpass', 900)).connect(filtro('lowpass', forte ? 9500 : 7000)).connect(fino).connect(saida)
-    const corpo = ganho(forte ? 0.5 : 0.36)
-    ruido('rosa').connect(filtro('bandpass', 1100, 0.6)).connect(corpo).connect(saida)
-    const grave = ganho(forte ? 0.55 : 0.3)
-    ruido('marrom').connect(filtro('lowpass', forte ? 300 : 240)).connect(grave).connect(saida)
+    const fino = ganho(forte ? 0.17 : 0.12)
+    ruido('branco').connect(filtro('highpass', 700)).connect(filtro('lowpass', forte ? 5200 : 4200)).connect(fino).connect(saida)
+    const corpo = ganho(forte ? 0.5 : 0.4)
+    ruido('rosa').connect(filtro('lowpass', 1400, 0.9)).connect(filtro('highpass', 260)).connect(corpo).connect(saida)
+    const grave = ganho(forte ? 0.6 : 0.42)
+    ruido('marrom').connect(filtro('lowpass', forte ? 320 : 260)).connect(grave).connect(saida)
     // a chuva aperta e afrouxa, nunca fica na mesma intensidade
     balanco(fino.gain, 0.045, 0.1)
     balanco(corpo.gain, 0.031, 0.08)
@@ -88,9 +91,9 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
     cada(130, () => {
       if (Math.random() > (forte ? 0.5 : 0.33)) return
       const t = ctx.currentTime + Math.random() * 0.1
-      const e = ganho(0), f = filtro('bandpass', sorte(1400, 4200), 7)
+      const e = ganho(0), f = filtro('bandpass', sorte(900, 2600), 7)
       e.gain.setValueAtTime(0, t)
-      e.gain.linearRampToValueAtTime(sorte(0.04, 0.16), t + 0.003)
+      e.gain.linearRampToValueAtTime(sorte(0.03, 0.1), t + 0.003)
       e.gain.exponentialRampToValueAtTime(0.0001, t + sorte(0.03, 0.09))
       pingos.connect(f).connect(e).connect(lado(sorte(-0.8, 0.8))).connect(saida)
       daqui(400, () => { try { pingos.disconnect(f); e.disconnect() } catch { /* já saiu */ } })
@@ -173,7 +176,7 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
 
   else if (estacao === 'vento') {
     // três faixas que derivam em velocidades diferentes: é o que tira o som de "chiado parado"
-    for (const [f0, q, v, seg, p] of [[260, 1.1, 0.3, 7, -0.5], [620, 1.6, 0.22, 5, 0.4], [1500, 2.2, 0.12, 4, 0]] as const) {
+    for (const [f0, q, v, seg, p] of [[240, 1.1, 0.34, 7, -0.5], [560, 1.6, 0.2, 5, 0.4], [1300, 2.6, 0.05, 4, 0]] as const) {
       const g = ganho(v), f = filtro('bandpass', f0, q)
       ruido('rosa').connect(f).connect(g).connect(lado(p)).connect(saida)
       relogios.push(deriva(f.frequency, f0 * 0.5, f0 * 1.9, seg))
@@ -184,7 +187,7 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
     // rajadas: o vento cresce de repente e passa
     const rajada = () => {
       const t = ctx.currentTime, dur = sorte(3, 7)
-      const g = ganho(0), f = filtro('bandpass', sorte(500, 1100), 1.3)
+      const g = ganho(0), f = filtro('bandpass', sorte(380, 820), 1.3)
       const ar = ruido('rosa')
       g.gain.setValueAtTime(0.0001, t)
       g.gain.linearRampToValueAtTime(sorte(0.15, 0.4), t + dur * 0.4)
@@ -198,11 +201,11 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
   }
 
   else if (estacao === 'floresta') {
-    const folhas = ganho(0.16)
-    const ff = filtro('bandpass', 2200, 0.9)
+    const folhas = ganho(0.1)
+    const ff = filtro('bandpass', 1500, 0.9)
     ruido('rosa').connect(ff).connect(folhas).connect(saida)
-    relogios.push(deriva(folhas.gain, 0.06, 0.26, 5))
-    relogios.push(deriva(ff.frequency, 1400, 3400, 6))
+    relogios.push(deriva(folhas.gain, 0.04, 0.16, 5))
+    relogios.push(deriva(ff.frequency, 1000, 2300, 6))
     const ar = ganho(0.18)
     ruido('marrom').connect(filtro('lowpass', 320)).connect(ar).connect(saida)
     /** Um canto: três a seis notinhas que sobem e descem, cada pássaro no seu canto do estéreo. */
