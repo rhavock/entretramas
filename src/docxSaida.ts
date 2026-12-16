@@ -8,7 +8,7 @@ import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
 import { EMB_H, ENTRE_WORD, ORNAMENTOS, ORN_H, ORN_W, emblemaProprio, nomeFonte, paginaDe } from './pagina'
 import { partesNota } from './notas'
-import { assinaturaLivro, blocosDe, importarDocx, lerNotas, origemDe, W, type Original } from './docx'
+import { assinaturaLivro, blocosDe, importarDocx, lerNotas, MARCA_EMBLEMA, origemDe, W, type Original } from './docx'
 
 /**
  * O emblema que abre os capítulos, como PNG: na tela ele é um desenho vetorial, e o Word não o mostraria.
@@ -294,10 +294,10 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     return m && t ? figuraXml(m[2], m[1].toLowerCase().replace('jpeg', 'jpg'), t.w, t.h, (el.getAttribute('alt') ?? '').replace(/[<>&"]/g, '')) : null
   }
   const emblema = await emblemaDocx(paginaDe(livro))
-  /** A linha abaixo do título e o emblema, como aparecem na abertura do capítulo. */
+  /** A linha abaixo do título e o emblema, como aparecem na abertura do capítulo. O emblema vai marcado: ao reabrir o arquivo aqui, ele volta para a abertura em vez de virar uma figura do texto. */
   const cabeca = (c: { sub?: string }) => {
     if (c.sub?.trim()) saida.push(novo(c.sub.trim(), { centro: true, italico: true, espaco: { depois: 120 } }))
-    if (emblema) { const x = figuraXml(emblema.b64, emblema.ext, emblema.w, emblema.h); if (x) saida.push(x) }
+    if (emblema) { const x = figuraXml(emblema.b64, emblema.ext, emblema.w, emblema.h, MARCA_EMBLEMA); if (x) saida.push(x) }
   }
 
   const presentes = new Set<number>()
@@ -308,7 +308,8 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
   const usados = new Set<number>()
   let prox = 0
   /** o que o importador não transformou em texto (linhas vazias de espaçamento, quebras, seções) segue no lugar */
-  const passivo = (k: number) => !(k in orig.ativos) && !(k in orig.titulos)
+  const cabecas = new Set(orig.cabecas ?? [])
+  const passivo = (k: number) => !(k in orig.ativos) && !(k in orig.titulos) && !cabecas.has(k)
   const livre = (k: number | null | undefined): k is number => k != null && k >= prox && k < filhos.length && !usados.has(k)
   const ate = (k: number) => { for (let j = prox; j < k; j++) if (passivo(j)) saida.push(filhos[j]); prox = k + 1; usados.add(k) }
 

@@ -19,6 +19,9 @@ const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;')
 const arred = (v: number, casas = 2) => Math.round(v * 10 ** casas) / 10 ** casas
 
 /** O DOCX de origem, guardado junto ao livro, e o que é preciso para saber o que mudou desde a importação. */
+/** Marca que o Entretramas põe no emblema do capítulo ao exportar, para reconhecê-lo ao reabrir o arquivo. */
+export const MARCA_EMBLEMA = 'entretramas:emblema'
+
 export interface Original {
   nome: string
   bytes: ArrayBuffer
@@ -28,6 +31,8 @@ export interface Original {
   ativos: Record<number, string>
   /** parágrafos do arquivo que viraram título de capítulo: posição → título */
   titulos: Record<number, string>
+  /** parágrafos do arquivo que viraram a abertura do capítulo (linha abaixo do título, emblema) */
+  cabecas?: number[]
   /** estilos de título do arquivo, por nível */
   estilosTitulo: Record<number, string>
   /** tamanho e margens lidos do arquivo */
@@ -141,7 +146,7 @@ interface Bloco {
   quebraDepois: boolean
   /** o Word registrou que este parágrafo caiu no alto de uma página nova (sem quebra manual) */
   paginaAntes?: boolean
-  imagens: { src: string; w: number; h: number }[]
+  imagens: { src: string; w: number; h: number; alt?: string }[]
   tabela?: string
 }
 
@@ -206,7 +211,9 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
           const blip = c.getElementsByTagName('a:blip')[0]
           const src = blip && L.midia.get(blip.getAttributeNS(R, 'embed') ?? blip.getAttribute('r:embed') ?? '')
           const ext = c.getElementsByTagName('wp:extent')[0]
-          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0 })
+          const dp = c.getElementsByTagName('wp:docPr')[0]
+          const alt = (dp?.getAttribute('descr') || dp?.getAttribute('name') || '').trim()
+          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0, alt })
           break
         }
       }
@@ -396,8 +403,10 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   }
   const AVULSAS = /^(sinopse|resumo|dedicat[óo]ria|ep[íi]grafe|sum[áa]rio|[íi]ndice|agradecimentos?|nota d[oa]s? autor[ae]?s?|sobre [oa] autora?)( |:|$)/i
   const SECOES = /^(sinopse|resumo|dedicat[óo]ria|ep[íi]grafe|pr[óo]logo|pref[áa]cio|sum[áa]rio|[íi]ndice|agradecimentos?|apresenta[çc][ãa]o|introdu[çc][ãa]o|nota d[oa]s? autor[ae]?s?|sobre [oa] autora?|cap[íi]tulo( |$))/i
-  interface Parte { titulo: string; itens: Item[]; avulsa: boolean; o?: number; /** letras de texto já postas nesta parte */ chars: number; /** o título foi dado pelo app ("Capítulo N") */ alt: number; auto?: boolean; /** a linha que virou título, caso a parte se revele a capa */ cabeca?: Item }
+  interface Parte { titulo: string; sub?: string; itens: Item[]; avulsa: boolean; o?: number; /** letras de texto já postas nesta parte */ chars: number; /** o título foi dado pelo app ("Capítulo N") */ alt: number; auto?: boolean; /** a linha que virou título, caso a parte se revele a capa */ cabeca?: Item }
   const partes: Parte[] = []
+  /** parágrafos do arquivo que viraram a abertura do capítulo, e por isso não entram no texto */
+  const cabecas: number[] = []
   let atual = null as Parte | null
   let antesDoH1 = temH1, vazios = 0
   const temConteudo = (p: Parte) => p.itens.some(ehTexto)
@@ -425,6 +434,13 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
         // sem Título 1: uma primeira linha curta e destacada é o título do capítulo
         if (!temH1 && !atual.avulsa && curto && (b.nivel || b.titulo || b.jc === 'center' || b.trechos.every(t => t.b || !t.t.trim()))) { atual.titulo = b.texto; atual.o = b.o; atual.auto = false; atual.cabeca = item(b); atual.chars += b.texto.length; atual.alt += altura(b); continue }
       }
+      // abertura escrita pelo próprio Entretramas numa exportação anterior: a linha abaixo do título e o
+      // emblema voltam para o cabeçalho do capítulo, em vez de entrarem no texto como parágrafo e figura
+      if (atual && !atual.avulsa && !temConteudo(atual)) {
+        if (!b.texto && b.imagens.length && b.imagens.some(i => i.alt === MARCA_EMBLEMA)) { cabecas.push(b.o); continue }
+        const linhaDeAbertura = !atual.sub && b.texto.length > 0 && b.texto.length < 80 && b.jc === 'center' && !b.nivel && !b.titulo && b.trechos.every(t => t.i || !t.t.trim())
+        if (linhaDeAbertura) { atual.sub = b.texto; cabecas.push(b.o); atual.alt += altura(b); continue }
+      }
       atual.itens.push(item(b))
       atual.chars += b.texto.length
       atual.alt += altura(b)
@@ -444,14 +460,14 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   const prontas = partes.map(p => ({ ...p, itens: limpar(p.itens) })).filter(p => !p.avulsa || p.itens.length)
   if (!prontas.length) throw new Error('O arquivo não contém texto para importar.')
   const htmls = canonizar(prontas.map(p => paraHtml(p.itens) || '<p></p>'))
-  const capitulos: Capitulo[] = prontas.map((p, k) => ({ id: uid(), titulo: p.titulo, html: htmls[k], ...(p.avulsa ? { avulsa: true } : {}), ...(p.o != null ? { o: p.o } : {}) }))
+  const capitulos: Capitulo[] = prontas.map((p, k) => ({ id: uid(), titulo: p.titulo, html: htmls[k], ...(p.sub ? { sub: p.sub } : {}), ...(p.avulsa ? { avulsa: true } : {}), ...(p.o != null ? { o: p.o } : {}) }))
 
   const ativos: Record<number, string> = {}, titulos: Record<number, string> = {}
   for (const c of capitulos) {
     if (c.o != null) titulos[c.o] = c.titulo
     for (const el of blocosDe(c.html)) { const o = origemDe(el); if (o != null && el.tagName !== 'HR') ativos[o] = assinar(el.outerHTML) }
   }
-  const original: Original = { nome: nomeArquivo, bytes, assinatura: assinaturaLivro({ capitulos, pagina: pagina as Pagina }), ativos, titulos, estilosTitulo: est.titulos, pagina }
+  const original: Original = { nome: nomeArquivo, bytes, assinatura: assinaturaLivro({ capitulos, pagina: pagina as Pagina }), ativos, titulos, ...(cabecas.length ? { cabecas } : {}), estilosTitulo: est.titulos, pagina }
   return { capitulos, imagens: L.imagens, pagina, original }
 }
 

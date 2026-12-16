@@ -506,7 +506,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
             ? <input className="sub-cap" value={cap.sub ?? ''} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
                 onChange={e => editarLivro(livro.id, l => { const c = l.capitulos.find(c => c.id === cap.id)!; if (e.target.value) c.sub = e.target.value; else delete c.sub })}
                 onBlur={() => setSubAberta(false)} />
-            : editavel && <button className="mais-sub" onClick={() => setSubAberta(true)} title="Escrever uma linha abaixo do título: o autor do conto ou um subtítulo">+ linha abaixo do título</button>}
+            : editavel && <button className="mais-sub" onClick={() => setSubAberta(true)} title="Escrever uma linha abaixo do título: o autor do conto ou um subtítulo">+ subtítulo</button>}
           <div className={'ornamento' + (emblemaProprio(pg) ? ' proprio' : '')}>
             {editavel
               ? <button className={'trocar-emblema' + (desenhoEmblema(pg) ? '' : ' vazio')} onClick={aoEmblema} title="Trocar ou tirar o emblema dos capítulos" aria-label="Trocar ou tirar o emblema dos capítulos">{desenhoEmblema(pg) ?? '+ emblema'}</button>

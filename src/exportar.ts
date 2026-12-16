@@ -5,6 +5,7 @@ import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
 import { nomeFonte, numeroCap, paginaDe } from './pagina'
 import { docxSobreOriginal, emblemaDocx, tamanhosImg } from './docxSaida'
+import { MARCA_EMBLEMA } from './docx'
 import type { Original } from './docx'
 import { capaJpeg } from './capa'
 import { arquivoSeguro } from './ui'
@@ -72,7 +73,7 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   const tamanhos = await tamanhosImg(livro)
   const emb = await emblemaDocx(pg)
   // o emblema da abertura do capítulo, igual ao da tela e ao do PDF
-  const emblema = () => emb ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: emb.ext === 'jpg' ? 'jpg' : 'png', data: Uint8Array.from(atob(emb.b64), ch => ch.charCodeAt(0)), transformation: { width: emb.w, height: emb.h }, altText: { title: '', description: '', name: 'emblema' } })] })] : []
+  const emblema = () => emb ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: emb.ext === 'jpg' ? 'jpg' : 'png', data: Uint8Array.from(atob(emb.b64), ch => ch.charCodeAt(0)), transformation: { width: emb.w, height: emb.h }, altText: { title: MARCA_EMBLEMA, description: MARCA_EMBLEMA, name: MARCA_EMBLEMA } })] })] : []
   const filhos: (Paragraph | Table)[] = livro.capitulos[0]?.avulsa || !rosto ? [] : [
     new Paragraph({ text: livro.titulo, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
     new Paragraph({ text: livro.autor, alignment: AlignmentType.CENTER }),
