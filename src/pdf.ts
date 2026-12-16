@@ -1,11 +1,11 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { fonteGuardada } from './fontesLocais'
-import { PDFDocument, StandardFonts, grayscale, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, StandardFonts, concatTransformationMatrix, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
-import { margemDe, medirLivro, montar, naPagina } from './medir'
+import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
 import litB from '@fontsource/literata/files/literata-latin-700-normal.woff?url'
@@ -80,7 +80,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const pg = paginaDe(livro), g = geoDe(pg)
   // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
   // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
-  const fora = [pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? '')].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
+  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)])].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
   let locais: { family: string; style: string; blob(): Promise<Blob> }[] = []
   if (fora.length && 'queryLocalFonts' in window) {
     try { locais = await (window as unknown as { queryLocalFonts(): Promise<typeof locais> }).queryLocalFonts() } catch { /* o autor não deixou: segue com a fonte padrão */ }
@@ -217,8 +217,19 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const k = qual((r.top + r.bottom) / 2 - cy)
         const d = ponto(r.left, r.top + baseDe(e), k)
         const size = e.px * PT
+        // Cada palavra vai no lugar e na largura que tem na tela. Quando a fonte do PDF nao e a mesma que o navegador
+        // mediu (a do autor nao pode ir embutida, ou as letras tem largura um pouco diferente), a palavra sai apertada
+        // ou folgada o tanto que falta para caber no espaco dela: sem isso, uma fonte mais larga empurra cada palavra
+        // por cima da seguinte e o texto sai com palavras grudadas.
+        const medida = r.width * PT
+        let larg = 0
+        try { larg = f.widthOfTextAtSize(s, size) } catch { /* letra que a fonte nao sabe medir: fica como esta */ }
+        const ajuste = larg > 0.1 && medida > 0.1 ? Math.min(2, Math.max(0.5, medida / larg)) : 1
+        const encaixar = Math.abs(ajuste - 1) > 0.002
+        if (encaixar) d.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(ajuste, 0, 0, 1, d.x * (1 - ajuste), 0))
         d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor })
-        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + r.width * PT, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor })
+        if (encaixar) d.p.pushOperators(popGraphicsState())
+        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor })
       }
 
       const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)

@@ -165,10 +165,16 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   return { folha, raiz, desmontar: () => host.remove() }
 }
 
+/** Fontes pedidas dentro do texto do livro (vêm do Word, no DOCX importado), fora a do corpo. */
+export function fontesNoTexto(livro: Livro) {
+  const usadas = new Set<string>()
+  for (const c of livro.capitulos) for (const m of c.html.matchAll(/font-family:\s*(?:&quot;|["'])?([^;"'&,]+)/g)) usadas.add(m[1].trim())
+  return [...usadas]
+}
+
 /** Garante que as fontes do livro já carregaram antes de medir. */
 export async function fontesProntas(livro: Livro) {
-  const usadas = new Set([paginaDe(livro).fonte, 'Cormorant Garamond'])
-  for (const c of livro.capitulos) for (const m of c.html.matchAll(/font-family:\s*(?:&quot;|["'])?([^;"'&,]+)/g)) usadas.add(m[1].trim())
+  const usadas = new Set([paginaDe(livro).fonte, 'Cormorant Garamond', ...fontesNoTexto(livro)])
   const pedidos = [...usadas].flatMap(f => ['400', '700', 'italic 400', 'italic 700', '600'].map(v => document.fonts.load(`${v} 16px "${f}"`).catch(() => [])))
   await Promise.all(pedidos)
   await document.fonts.ready
