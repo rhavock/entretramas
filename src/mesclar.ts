@@ -3,14 +3,23 @@
 // que divide o livro grande em trechos e os lê ao mesmo tempo.
 import type { Extracao } from './esquema'
 
-export const igual = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+/** Sem acento, sem maiúscula, sem pontuação: "Glória" e "Gloria" são a mesma pessoa. */
+const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.,;:'"()]/g, ' ').replace(/\s+/g, ' ').trim()
+
+export const igual = (a: string, b: string) => semAcento(a) === semAcento(b)
+
+// tratamentos e palavrinhas de ligação não distinguem ninguém: "Casa de Pádua" e "Casa do Pádua",
+// "Igreja de S. Antônio" e "Igreja de Santo Antônio", "D. Glória" e "Glória" são o mesmo item.
+const VAZIAS = new Set(['de', 'do', 'da', 'dos', 'das', 'e', 'd', 'dom', 'dona', 'sr', 'sra', 'srta', 's', 'sao', 'santo', 'santa'])
+const palavras = (s: string) => semAcento(s).split(' ').filter(p => p && !VAZIAS.has(p))
 
 /** Mesmo nome, ou um deles é só a primeira palavra do outro ("Helena" e "Helena Duarte"). */
 export function mesmoNome(a: string, b: string) {
-  const x = a.trim().toLowerCase(), y = b.trim().toLowerCase()
-  if (x === y) return true
+  const x = palavras(a), y = palavras(b)
+  if (!x.length || !y.length) return semAcento(a) === semAcento(b)
+  if (x.join(' ') === y.join(' ')) return true
   const [curto, longo] = x.length < y.length ? [x, y] : [y, x]
-  return curto.length > 2 && !curto.includes(' ') && longo.startsWith(curto + ' ')
+  return curto.length === 1 && curto[0].length > 2 && longo.length > 1 && longo[0] === curto[0]
 }
 
 /** Uma extração só a partir das de cada trecho: quem aparece em mais de um trecho entra uma vez, com o que cada um soube. */
