@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Livro } from './types'
 import { fontesNoTexto } from './medir'
 import { fonteTitulo, paginaDe } from './pagina'
-import { EMBUTIDAS } from './pdf'
+import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { esquecerFonte, guardarFontes, NOME_VARIANTE, variantesGuardadas, type Variante } from './fontesLocais'
 
 const ARQUIVOS: Record<string, string> = {
@@ -14,7 +14,7 @@ const ARQUIVOS: Record<string, string> = {
 
 export function FontesPdf({ livro }: { livro: Livro }) {
   const pg = paginaDe(livro)
-  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)].filter(f => f && !EMBUTIDAS[f.toLowerCase()]))]
+  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)].filter(f => f && !EMBUTIDAS[f.toLowerCase()] && !EQUIVALENTES[f.toLowerCase()]))]
   const [tem, setTem] = useState<Record<string, Variante[]>>({})
   const [msg, setMsg] = useState('')
   const campo = useRef<HTMLInputElement>(null), alvo = useRef('')

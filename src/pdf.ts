@@ -15,6 +15,14 @@ import ebN from '@fontsource/eb-garamond/files/eb-garamond-latin-400-normal.woff
 import ebB from '@fontsource/eb-garamond/files/eb-garamond-latin-700-normal.woff?url'
 import ebI from '@fontsource/eb-garamond/files/eb-garamond-latin-400-italic.woff?url'
 import ebBI from '@fontsource/eb-garamond/files/eb-garamond-latin-700-italic.woff?url'
+import caN from '@fontsource/carlito/files/carlito-latin-400-normal.woff?url'
+import caB from '@fontsource/carlito/files/carlito-latin-700-normal.woff?url'
+import caI from '@fontsource/carlito/files/carlito-latin-400-italic.woff?url'
+import caBI from '@fontsource/carlito/files/carlito-latin-700-italic.woff?url'
+import cdN from '@fontsource/caladea/files/caladea-latin-400-normal.woff?url'
+import cdB from '@fontsource/caladea/files/caladea-latin-700-normal.woff?url'
+import cdI from '@fontsource/caladea/files/caladea-latin-400-italic.woff?url'
+import cdBI from '@fontsource/caladea/files/caladea-latin-700-italic.woff?url'
 import coN from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-400-normal.woff?url'
 import coB from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-700-normal.woff?url'
 import coI from '@fontsource/cormorant-garamond/files/cormorant-garamond-latin-400-italic.woff?url'
@@ -25,7 +33,15 @@ export const EMBUTIDAS: Record<string, Record<Variante, string>> = {
   literata: { n: litN, b: litB, i: litI, bi: litBI },
   'eb garamond': { n: ebN, b: ebB, i: ebI, bi: ebBI },
   'cormorant garamond': { n: coN, b: coB, i: coI, bi: coBI },
+  // equivalentes livres de fontes do Word, com as mesmas medidas (não entram na lista de fontes do livro)
+  carlito: { n: caN, b: caB, i: caI, bi: caBI },
+  caladea: { n: cdN, b: cdB, i: cdI, bi: cdBI },
 }
+/**
+ * Fontes da Microsoft que não podem ser distribuídas, mas têm substituta livre desenhada com as mesmas larguras de letra:
+ * o texto sai igualzinho ao da tela, linha por linha, em vez de cair numa fonte padrão do PDF de outro peso e outra largura.
+ */
+export const EQUIVALENTES: Record<string, string> = { calibri: 'carlito', cambria: 'caladea' }
 const PADRAO: Record<'serif' | 'sans' | 'mono', Record<Variante, StandardFonts>> = {
   serif: { n: StandardFonts.TimesRoman, b: StandardFonts.TimesRomanBold, i: StandardFonts.TimesRomanItalic, bi: StandardFonts.TimesRomanBoldItalic },
   sans: { n: StandardFonts.Helvetica, b: StandardFonts.HelveticaBold, i: StandardFonts.HelveticaOblique, bi: StandardFonts.HelveticaBoldOblique },
@@ -80,7 +96,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const pg = paginaDe(livro), g = geoDe(pg)
   // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
   // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
-  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)])].filter(f => f && !EMBUTIDAS[f.toLowerCase()])
+  const fora = [...new Set([pg.fonte, fonteTitulo(pg), ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)])].filter(f => f && !EMBUTIDAS[f.toLowerCase()] && !EQUIVALENTES[f.toLowerCase()])
   let locais: { family: string; style: string; blob(): Promise<Blob> }[] = []
   if (fora.length && 'queryLocalFonts' in window) {
     try { locais = await (window as unknown as { queryLocalFonts(): Promise<typeof locais> }).queryLocalFonts() } catch { /* o autor não deixou: segue com a fonte padrão */ }
@@ -130,7 +146,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const nome = fam.toLowerCase()
     const generica = /arial|helvet|calibri|verdana|tahoma|segoe|sans/.test(nome) ? 'sans' : /courier|mono|consolas/.test(nome) ? 'mono' : 'serif'
     // para gráfica, toda fonte precisa ir dentro do arquivo: a que não temos embutida sai em Literata
-    const embutida = EMBUTIDAS[nome] ? nome : grafica ? 'literata' : ''
+    const equiv = EQUIVALENTES[nome] ?? ''
+    const embutida = EMBUTIDAS[nome] ? nome : equiv || (grafica ? 'literata' : '')
     const chave = (EMBUTIDAS[nome] ? nome : 'pc:' + nome) + '|' + v
     let p = fontes.get(chave)
     if (!p) {
@@ -142,7 +159,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
           if (!comFontkit) { pdf.registerFontkit((await import('@pdf-lib/fontkit')).default as any); comFontkit = true }
           try { f = await pdf.embedFont(doPc ?? await woffParaSfnt(await (await fetch(url!)).arrayBuffer()), { features: SEM_LIGADURAS }) }
           catch (e) { if (!doPc) throw e; substituidas.add(fam); f = await pdf.embedFont(grafica ? await woffParaSfnt(await (await fetch(EMBUTIDAS.literata[v])).arrayBuffer()) : PADRAO[generica][v], grafica ? { features: SEM_LIGADURAS } : undefined) }
-          if (!doPc && !EMBUTIDAS[nome]) substituidas.add(fam)
+          if (!doPc && !EMBUTIDAS[nome] && !equiv) substituidas.add(fam)
         } else { substituidas.add(fam); f = await pdf.embedFont(PADRAO[generica][v]) }
         return { f, tem: new Set(f.getCharacterSet()) }
       })()
