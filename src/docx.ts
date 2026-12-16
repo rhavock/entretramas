@@ -21,6 +21,14 @@ const arred = (v: number, casas = 2) => Math.round(v * 10 ** casas) / 10 ** casa
 /** O DOCX de origem, guardado junto ao livro, e o que é preciso para saber o que mudou desde a importação. */
 /** Marca que o Entretramas põe no emblema do capítulo ao exportar, para reconhecê-lo ao reabrir o arquivo. */
 export const MARCA_EMBLEMA = 'entretramas:emblema'
+/**
+ * O emblema que o Entretramas desenha na abertura do capítulo, quando ele volta dentro de um .docx.
+ * As exportações novas vêm com a marca no texto alternativo; as antigas (e as que passaram pelo Word ou
+ * pelo Google Docs, que perdem a marca) são reconhecidas pelo nome do arquivo ou pelo formato: uma
+ * figura sozinha, larga e baixa, bem onde a abertura desenha o ornamento.
+ */
+const ehEmblema = (i: { alt?: string; arquivo?: string; w: number; h: number }) =>
+  i.alt === MARCA_EMBLEMA || /^entretramas\d*\.(png|jpe?g|gif|svg)$/i.test(i.arquivo ?? '') || (i.h > 0 && i.h <= 60 && i.w >= i.h * 2)
 
 export interface Original {
   nome: string
@@ -146,11 +154,11 @@ interface Bloco {
   quebraDepois: boolean
   /** o Word registrou que este parágrafo caiu no alto de uma página nova (sem quebra manual) */
   paginaAntes?: boolean
-  imagens: { src: string; w: number; h: number; alt?: string }[]
+  imagens: { src: string; w: number; h: number; alt?: string; arquivo?: string }[]
   tabela?: string
 }
 
-interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; imagens: number; notas: Map<string, string> }
+interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; /** nome do arquivo de cada imagem dentro do .docx, pelo mesmo identificador */ arquivos: Map<string, string>; imagens: number; notas: Map<string, string> }
 
 /** Texto de cada nota de rodapé (prefixo "f") ou de fim (prefixo "e") do arquivo, pela referência que o texto usa. */
 export function lerNotas(xml: Document | null, prefixo: 'f' | 'e', em = new Map<string, string>()): Map<string, string> {
@@ -213,7 +221,8 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
           const ext = c.getElementsByTagName('wp:extent')[0]
           const dp = c.getElementsByTagName('wp:docPr')[0]
           const alt = (dp?.getAttribute('descr') || dp?.getAttribute('name') || '').trim()
-          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0, alt })
+          const id = blip ? blip.getAttributeNS(R, 'embed') ?? blip.getAttribute('r:embed') ?? '' : ''
+          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0, alt, arquivo: L.arquivos.get(id) })
           break
         }
       }
@@ -299,11 +308,12 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
 
   // imagens do arquivo, pelo identificador que o texto usa para apontá-las
   const midia = new Map<string, string>()
+  const arquivos = new Map<string, string>()
   const rels = await ler('word/_rels/document.xml.rels')
   for (const r of rels?.getElementsByTagName('Relationship') ?? []) {
     const alvo = r.getAttribute('Target') ?? '', tipo = MIME[alvo.split('.').pop()?.toLowerCase() ?? '']
     const f = tipo && !/^https?:/i.test(alvo) ? zip.file(alvo.startsWith('/') ? alvo.slice(1) : 'word/' + alvo) : null
-    if (f) midia.set(r.getAttribute('Id') ?? '', `data:${tipo};base64,${await f.async('base64')}`)
+    if (f) { midia.set(r.getAttribute('Id') ?? '', `data:${tipo};base64,${await f.async('base64')}`); arquivos.set(r.getAttribute('Id') ?? '', alvo.split('/').pop() ?? '') }
   }
 
   // página do Word: tamanho e margens
@@ -329,7 +339,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   }
   const numeracao = achados.find(a => a.onde === 'rodape') ?? achados[0]
 
-  const L: Leitura = { est, midia, imagens: 0, notas: lerNotas(await ler('word/endnotes.xml'), 'e', lerNotas(await ler('word/footnotes.xml'), 'f')) }
+  const L: Leitura = { est, midia, arquivos, imagens: 0, notas: lerNotas(await ler('word/endnotes.xml'), 'e', lerNotas(await ler('word/footnotes.xml'), 'f')) }
   const blocos: Bloco[] = []
   ;[...corpo.children].forEach((c, o) => {
     if (c.localName === 'p') blocos.push(lerParagrafo(c, o, L))
@@ -410,7 +420,8 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   let atual = null as Parte | null
   let antesDoH1 = temH1, vazios = 0
   const temConteudo = (p: Parte) => p.itens.some(ehTexto)
-  for (const b of blocos) {
+  for (let bi = 0; bi < blocos.length; bi++) {
+    const b = blocos[bi]
     const cheio = !!b.texto || b.imagens.length > 0
     if (!cheio && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) { atual.itens.push({ tipo: 'vazio', o: b.o }); atual.alt += altura(b) } continue }
     // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
@@ -437,8 +448,12 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
       // abertura escrita pelo próprio Entretramas numa exportação anterior: a linha abaixo do título e o
       // emblema voltam para o cabeçalho do capítulo, em vez de entrarem no texto como parágrafo e figura
       if (atual && !atual.avulsa && !temConteudo(atual)) {
-        if (!b.texto && b.imagens.length && b.imagens.some(i => i.alt === MARCA_EMBLEMA)) { cabecas.push(b.o); continue }
-        const linhaDeAbertura = !atual.sub && b.texto.length > 0 && b.texto.length < 80 && b.jc === 'center' && !b.nivel && !b.titulo && b.trechos.every(t => t.i || !t.t.trim())
+        if (!b.texto && b.imagens.length === 1 && ehEmblema(b.imagens[0])) { cabecas.push(b.o); continue }
+        // a linha de abertura vem centralizada, ou então em itálico logo antes do emblema — é assim que o
+        // Entretramas a escreve, e é assim que ela volta do Word e do Google Docs, que nem sempre guardam o centro
+        const prox = blocos[bi + 1]
+        const antesDoEmblema = !!prox && !prox.texto && prox.imagens.length === 1 && ehEmblema(prox.imagens[0])
+        const linhaDeAbertura = !atual.sub && b.texto.length > 0 && b.texto.length < 80 && (b.jc === 'center' || antesDoEmblema) && !b.nivel && !b.titulo && b.trechos.every(t => t.i || !t.t.trim())
         if (linhaDeAbertura) { atual.sub = b.texto; cabecas.push(b.o); atual.alt += altura(b); continue }
       }
       atual.itens.push(item(b))
