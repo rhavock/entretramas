@@ -22,12 +22,23 @@ export function mensagemDeConvite(nome: string, codigo: string) {
 /** O botão ao lado do sininho. Só aparece para quem está com a conta aberta no serviço. */
 export function BotaoConvites() {
   const conta = useApp(s => s.sub.conta)
+  const sessao = conta?.sessao
   const [aberto, setAberto] = useState(false)
-  if (!STRELLA || !EXIGE_CONVITE || !conta) return null
+  /** quantos convites ainda dá para criar: vai no número sobre o envelope */
+  const [restam, setRestam] = useState<number | null>(null)
+  const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
+  useEffect(() => {
+    if (!ligado) { setRestam(null); return }
+    let vivo = true
+    pedirConta<Resposta>('convites').then(r => { if (vivo) setRestam(r.limite - r.convites.length) }).catch(() => {})
+    return () => { vivo = false }
+  }, [ligado, sessao, aberto])
+  if (!ligado || !conta) return null
   return (
     <>
-      <button data-novo="convites" className="sino" onClick={() => setAberto(true)} title="Convidar alguém para a oficina" aria-label="Convites">
+      <button data-novo="convites" className={'sino' + (restam ? ' novo' : '')} onClick={() => setAberto(true)} title={restam === null ? 'Convidar alguém para a oficina' : restam ? `Convidar alguém para a oficina · ${restam} ${restam === 1 ? 'convite' : 'convites'} para dar` : 'Convites: os seus acabaram'} aria-label={restam ? `Convites: ${restam} para dar` : 'Convites'}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3.5 7 8.5 6 8.5-6" /></svg>
+        {!!restam && <span className="nav-conta">{restam}</span>}
       </button>
       {aberto && <PainelConvites nome={conta.nome} onClose={() => setAberto(false)} />}
     </>

@@ -100,6 +100,31 @@ button.vista-estante { font-size: 13px; }
 .senha-provisoria { display: flex; align-items: center; gap: 12px; }
 .senha-provisoria code { flex: 1; padding: 10px 14px; border: 1px dashed var(--borda-forte); border-radius: 8px; background: var(--mesa); font-size: 20px; letter-spacing: 2px; text-align: center; }
 @media (max-width: 720px) { .estante3d { --fileira: 230px; } .livro3d .lombada-autor { display: none; } }
+/* o livro como objeto: capa, lombada e corte das folhas */
+.l3d { display: inline-block; width: calc(var(--alt) * .66); perspective: 900px; perspective-origin: 68% 50%; }
+.capa-livro .l3d { width: 100%; }
+.l3d-corpo { display: block; position: relative; width: 100%; aspect-ratio: 2 / 3; transform-style: preserve-3d; transform: rotateY(-22deg) translateX(calc(var(--esp) / -2)); transition: transform .4s ease; }
+.capa-livro:hover .l3d-corpo, .capa-livro:focus-visible .l3d-corpo { transform: rotateY(-13deg) translateZ(16px); }
+.l3d-frente { display: block; position: absolute; inset: 0; transform: translateZ(calc(var(--esp) / 2)); overflow: hidden; border-radius: 2px 6px 6px 2px; background: var(--cor);
+  box-shadow: inset 7px 0 0 rgba(0,0,0,.22), inset 9px 0 0 rgba(255,255,255,.08), 14px 18px 28px -14px rgba(28,22,18,.6); }
+.l3d-frente img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.l3d-lisa { display: flex; flex-direction: column; justify-content: center; gap: 12px; height: 100%; padding: 10% 12%; box-sizing: border-box; text-align: center; color: #fbf4e4; font-family: var(--titulo); }
+.l3d-lisa strong { font-size: calc(var(--alt) * .078); font-weight: 600; line-height: 1.12; } .l3d-lisa em { font-size: calc(var(--alt) * .042); opacity: .85; }
+.l3d-lisa::before { content: ''; position: absolute; inset: 7% 6% 7% 12%; border: 1px solid rgba(217,191,138,.6); }
+.l3d-lombada { position: absolute; top: 0; left: 0; width: var(--esp); height: 100%; transform-origin: 0 50%; transform: rotateY(-90deg) translateZ(calc(var(--esp) / 2));
+  background: linear-gradient(90deg, rgba(0,0,0,.45), rgba(255,255,255,.12) 40%, rgba(0,0,0,.4)), var(--cor); display: flex; align-items: center; justify-content: center; }
+.l3d-lomb-tit { display: block; writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 86%; color: #f7efdd; font-family: var(--titulo); font-size: calc(var(--esp) * .42); letter-spacing: .3px; }
+.l3d-folhas { display: block; position: absolute; top: 1.5%; bottom: 1.5%; right: 0; width: var(--esp); transform-origin: 100% 50%; transform: rotateY(90deg) translateZ(calc(var(--esp) / 2));
+  background: repeating-linear-gradient(90deg, #fdfaf1 0 2px, #e0d6bf 2px 3px); border-radius: 2px; }
+/* a janela com as informações do livro */
+.ficha-livro { display: flex; gap: 26px; align-items: flex-start; padding: 6px 0 4px; }
+.ficha-livro-dados { flex: 1; min-width: 0; }
+.ficha-livro .autoria { margin: 2px 0 2px; font: 500 17px var(--titulo); color: var(--texto); }
+.numeros-livro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; margin: 18px 0 16px; }
+.numeros-livro div { display: flex; flex-direction: column; }
+.numeros-livro b { font: 600 22px var(--titulo); color: var(--tinta); line-height: 1.1; }
+.numeros-livro span { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--suave); }
+.capa-livro { display: block; width: 100%; padding: 0; border: 0; background: none; box-shadow: none; }
 .livro { position: relative; }
 .livro .capa { position: relative; width: 100%; aspect-ratio: 2/3; border: 0; border-radius: 2px 5px 5px 2px; color: #fbf4e4; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 22px 18px; text-align: center; font-family: var(--titulo);
   box-shadow: inset 7px 0 0 rgba(0,0,0,.22), inset 9px 0 0 rgba(255,255,255,.08), 0 10px 18px -6px rgba(42,33,28,.45); transition: transform .2s, box-shadow .2s; }

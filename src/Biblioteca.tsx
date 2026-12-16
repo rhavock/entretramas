@@ -58,15 +58,67 @@ function LivroEmPe({ livro, abrir }: { livro: Livro; abrir(): void }) {
     </button>
   )
 }
+/**
+ * O livro como objeto: a capa de frente, a lombada à esquerda e o corte das folhas à direita, de leve
+ * perfil. Serve na estante e, maior, na janela de informações.
+ */
+export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: number }) {
+  const src = useMiniatura(livro)
+  const { espessura } = medidasDoLivro(livro, palavrasLivro(livro))
+  // a espessura da lombada acompanha o tamanho em que o livro aparece na tela
+  const esp = Math.max(12, Math.round((espessura * 0.42 * altura) / 300))
+  return (
+    <span className="l3d" style={{ '--alt': altura + 'px', '--esp': esp + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
+      <span className="l3d-corpo">
+        <span className="l3d-folhas" />
+        <span className="l3d-lombada"><span className="l3d-lomb-tit">{livro.titulo}</span></span>
+        <span className="l3d-frente">
+          {src ? <img src={src} alt="" /> : <span className="l3d-lisa"><strong>{livro.titulo}</strong><em>{livro.autor}</em></span>}
+        </span>
+      </span>
+    </span>
+  )
+}
+
 /** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
 function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
-  const src = useMiniatura(livro)
-  if (src) return <button className="capa com-arte" onClick={abrir} aria-label={`${livro.titulo}, de ${livro.autor}`}><img src={src} alt="" /></button>
   return (
-    <button className="capa" style={{ background: livro.cor }} onClick={abrir}>
-      <strong>{livro.titulo}</strong>
-      <span>{livro.autor}</span>
+    <button className="capa-livro" onClick={abrir} aria-label={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''}`}>
+      <LivroTridimensional livro={livro} altura={300} />
     </button>
+  )
+}
+
+/** A janela do livro: o livro em 3D, os números e por onde continuar. */
+function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; ir(t: Tela): void }) {
+  const palavras = palavrasLivro(livro)
+  const cenas = livro.cenas.length, mundo = livro.fichas.length
+  const numero = (n: number) => n.toLocaleString('pt-BR')
+  const comMeta = livro.meta > 0
+  return (
+    <Modal titulo={livro.titulo} onClose={onClose}>
+      <div className="ficha-livro">
+        <LivroTridimensional livro={livro} altura={230} />
+        <div className="ficha-livro-dados">
+          <p className="autoria">{livro.autor || <em>sem nome de autor(a)</em>}</p>
+          {livro.genero && <p className="dica">{livro.genero}</p>}
+          <dl className="numeros-livro">
+            <div><b>{numero(palavras)}</b><span>palavras</span></div>
+            <div><b>{numero(livro.capitulos.length)}</b><span>{livro.capitulos.length === 1 ? 'capítulo' : 'capítulos'}</span></div>
+            <div><b>{cenas || '—'}</b><span>{cenas === 1 ? 'cena' : 'cenas'}</span></div>
+            <div><b>{mundo || '—'}</b><span>mundo</span></div>
+          </dl>
+          <div className="progresso" role="progressbar" aria-label="Progresso em relação à meta de palavras" aria-valuemin={0} aria-valuemax={livro.meta} aria-valuenow={Math.min(palavras, livro.meta)}>
+            <i style={{ width: comMeta ? Math.min(100, (palavras / livro.meta) * 100) + '%' : 0 }} />
+          </div>
+          <p className="dica">{comMeta ? `${numero(palavras)} de ${numero(livro.meta)} palavras` : 'sem meta'} · editado em {data(livro.atualizadoEm)} · começado em {data(livro.criadoEm)}</p>
+        </div>
+      </div>
+      <div className="rodape">
+        <button onClick={() => { location.hash = `#/livro/${encodeURIComponent(livro.id)}/exportar`; ir({ nome: 'livro', id: livro.id }) }}>Exportar</button>
+        <button className="primario" onClick={() => ir({ nome: 'livro', id: livro.id })}>Continuar escrevendo</button>
+      </div>
+    </Modal>
   )
 }
 
@@ -75,6 +127,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const emPe = config.vistaEstante === 'estante'
   const donoLocal = useApp(s => s.donoLocal), lixeira = useApp(s => s.lixeira).filter(x => x.dono === donoLocal)
   const [verLixeira, setVerLixeira] = useState(false)
+  /** o livro cuja janela de informações está aberta */
+  const [ficha, setFicha] = useState<string | null>(null)
   const [apagar, setApagar] = useState<string | null>(null)
   const [insp, setInsp] = useState({ texto: '', fonte: '' })
   // uma inspiração por dia, em rodízio
@@ -142,7 +196,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}
       {emPe ? (
         <div className="estante3d">
-          {livros.map(l => <LivroEmPe key={l.id} livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />)}
+          {livros.map(l => <LivroEmPe key={l.id} livro={l} abrir={() => setFicha(l.id)} />)}
         </div>
       ) : (
       <div className="estante">
@@ -151,7 +205,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           const editavel = true
           return (
             <article key={l.id} className="livro">
-              <CapaEstante livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />
+              <CapaEstante livro={l} abrir={() => setFicha(l.id)} />
               <div className="progresso" role="progressbar" aria-label="Progresso em relação à meta de palavras" aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(n, l.meta)} title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
               <p className="meta">
                 {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap.
@@ -163,6 +217,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
         })}
       </div>
       )}
+
+      {ficha && livros.some(l => l.id === ficha) && <FichaDoLivro livro={livros.find(l => l.id === ficha)!} onClose={() => setFicha(null)} ir={ir} />}
 
       <details className="bloco inspiracoes">
         <summary>Inspirações ({inspiracoes.length})</summary>
