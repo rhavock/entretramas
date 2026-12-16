@@ -10,6 +10,8 @@ export interface Traco {
 export interface Ficha {
   id: string
   tipo: 'personagem' | 'lugar' | 'objeto'
+  /** a gaveta foi escolhida pelo autor: a Strella não troca mais o tipo desta ficha */
+  tipoManual?: boolean
   nome: string
   apelidos: string
   descricao: string

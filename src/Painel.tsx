@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
+import { UM_TIPO } from './fichas'
 import type { CategoriaVinculo, Ficha, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
 import { palavras, uid, useApp } from './store'
 import { PALAVRAS_PAGINA } from './penasRegras'
@@ -75,10 +76,11 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const [quadroId, setQuadroId] = useState<string | null>(null)
   const extra = livro.quadros?.find(q => q.id === quadroId)
   const dados = extra ?? livro.painel
-  const todos = useMemo(() => livro.fichas.filter(f => f.tipo === 'personagem'), [livro.fichas])
+  // os personagens e quem já estava no quadro: uma ficha reclassificada continua onde o autor a deixou
+  const todos = useMemo(() => livro.fichas.filter(f => f.tipo === 'personagem' || dados?.pos[f.id]), [livro.fichas, dados?.pos])
   const ps = useMemo(() => (extra ? todos.filter(f => extra.membros?.includes(f.id)) : todos), [todos, extra?.membros])
   const alvoEm = (l: Livro): Dados => l.quadros?.find(q => q.id === quadroId) ?? (l.painel ??= { pos: {}, notas: [], fios: [] })
-  const psDe = (l: Livro, d: Dados) => l.fichas.filter(f => f.tipo === 'personagem' && (!d.membros || d.membros.includes(f.id)))
+  const psDe = (l: Livro, d: Dados) => l.fichas.filter(f => (f.tipo === 'personagem' || d.pos[f.id]) && (!d.membros || d.membros.includes(f.id)))
   const notas = dados?.notas ?? []
   const tamCard = dados?.cards ?? 'padrao'
   const tc = TAM_CARD[tamCard]
@@ -768,9 +770,9 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {ps.map(p => {
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
-                <div key={p.id} data-no={k} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: tc.w, height: tc.h }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                <div key={p.id} data-no={k} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '') + (p.tipo !== 'personagem' ? ' outra-gaveta' : '')} style={{ left: c.x, top: c.y, width: tc.w, height: tc.h }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   <Retrato id={p.retratoId} nome={p.nome} tam={tc.foto} larg={tc.larg} />
-                  <span><b>{p.nome}</b>{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">Consultar ficha</small>}</span>
+                  <span><b>{p.nome}</b>{p.tipo !== 'personagem' && tamCard !== 'compacto' && <small className="pn-gaveta">{UM_TIPO[p.tipo]}</small>}{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">Consultar ficha</small>}</span>
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
                 </div>
               )

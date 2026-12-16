@@ -158,6 +158,28 @@ button.vista-estante { font-size: 13px; }
 .capitulos li { display: flex; align-items: center; border-left: 2px solid transparent; } .capitulos li.ativo { background: #f4ebd9; border-left-color: var(--vinho); }
 .capitulos .nome { flex: 1; text-align: left; border: 0; background: none; padding: 7px 10px; min-width: 0; font: 500 17px/1.2 var(--titulo); } .capitulos .nome.linha { display: flex; align-items: center; gap: 10px; }
 .capitulos small { display: block; color: var(--suave); font: 11px var(--ui); margin-top: 2px; }
+/* gavetas do Universo: arrastar para ordenar e o menu de cada ficha */
+.gaveta li { position: relative; }
+.gaveta .pegador { flex: none; width: 18px; padding: 6px 0; border: 0; background: none; color: var(--suave); font-size: 13px; line-height: 1; cursor: grab; opacity: 0; touch-action: none; }
+.gaveta li:hover .pegador, .gaveta li.ativo .pegador, .gaveta .pegador:focus-visible { opacity: 1; }
+.gaveta li.pega { background: var(--cartao); outline: 1px dashed var(--ouro); cursor: grabbing; }
+.gaveta.arrastando .nome { pointer-events: none; }
+.gaveta .mais-ficha { flex: none; border: 0; background: none; color: var(--suave); padding: 4px 6px; font-size: 14px; letter-spacing: 1px; opacity: 0; }
+.gaveta li:hover .mais-ficha, .gaveta li.ativo .mais-ficha, .gaveta .mais-ficha[aria-expanded=true], .gaveta .mais-ficha:focus-visible { opacity: 1; }
+/* sem mouse não há hover: no celular o pegador e o menu ficam sempre à vista */
+@media (hover: none), (max-width: 900px) { .gaveta .pegador, .gaveta .mais-ficha { opacity: 1; } }
+.menu-ficha { position: fixed; z-index: 60; width: 200px; padding: 8px; border: 1px solid var(--borda-forte); border-radius: var(--raio); background: var(--papel); box-shadow: 0 16px 34px -14px rgba(28,22,18,.5); }
+.menu-ficha p { margin: 2px 6px 6px; font: 600 12px var(--ui); color: var(--suave); text-transform: uppercase; letter-spacing: .08em; }
+.menu-ficha button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; border: 0; border-top: 1px solid var(--borda); border-radius: 0; background: none; text-align: left; padding: 7px 6px; font: 15px var(--titulo); }
+.menu-ficha button:first-of-type { border-top: 0; }
+.menu-ficha button:disabled { color: var(--suave); opacity: 1; }
+.menu-ficha small { font: 11px var(--ui); color: var(--suave); }
+.pn-card .pn-gaveta { color: var(--ouro); font-variant: small-caps; letter-spacing: .06em; }
+.pn-card.outra-gaveta { border-style: dashed; }
+.troca-gaveta { font: 600 17px var(--titulo); color: var(--tinta); margin: 10px 0 2px; }
+.troca-gaveta span { color: var(--ouro); margin: 0 8px; }
+.guardados summary { font-family: var(--titulo); }
+.guardados ul { margin: 6px 0 2px; padding-left: 18px; } .guardados li { margin: 2px 0; }
 .capitulos > button { width: 100%; border-style: dashed; color: var(--suave); }
 .mini { display: flex; gap: 2px; } .mini button { padding: 0 5px; border: 0; background: none; color: var(--suave); }
 .mini-mais { padding: 0 7px; margin-left: 6px; line-height: 1.4; }

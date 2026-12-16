@@ -1,5 +1,6 @@
 import Linguas from './Linguas'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Ficha, Imagem, Livro } from './types'
 import { apagarImagem, carregarImagem, salvarImagem, uid, useApp } from './store'
 import { analisar, chaveTexto, FICHA_TECNICA, TRACOS } from './analise'
@@ -7,8 +8,7 @@ import { converter, desenhar, ESTILOS, EXPRESSOES, gerar, importarArquivo, monta
 import { consumirCredito, creditos, data } from './planos'
 import { arquivoSeguro, baixar, confirmar, Modal, Progresso, Retrato, useImagem } from './ui'
 import { chavePar, juntar, suspeitas } from './juntar'
-
-const TIPOS = { personagem: 'Personagens', lugar: 'Lugares', objeto: 'Objetos' } as const
+import { desreclassificar, mover, PARA_TIPO, reclassificar, TIPOS, UM_TIPO } from './fichas'
 const ORIGEM = { manuscrito: 'Do manuscrito', autor: 'Definido pelo autor', criativa: 'Escolha criativa' }
 
 export default function Universo({ livro, editavel, inicial }: { livro: Livro; editavel: boolean; inicial?: string }) {
@@ -16,6 +16,20 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
   const [sel, setSel] = useState<string | null>((livro.fichas.find(f => f.id === inicial) ?? livro.fichas[0])?.id ?? null)
   const [galeria, setGaleria] = useState(false)
   const [linguas, setLinguas] = useState(false)
+  /** menu "···" aberto, troca de gaveta à espera de confirmação e a última troca, para desfazer */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [troca, setTroca] = useState<{ ficha: Ficha; para: Ficha['tipo'] } | null>(null)
+  const [voltar, setVoltar] = useState<{ id: string; nome: string; de: Ficha['tipo']; para: Ficha['tipo']; eraManual: boolean } | null>(null)
+  useEffect(() => {
+    if (!menu) return
+    const fora = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.menu-ficha, .mais-ficha')) setMenu(null) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    // o menu fica preso à tela, então sai de cena quando a página rola — menos no instante em que abriu
+    const abriu = Date.now()
+    const rolou = () => { if (Date.now() - abriu > 400) setMenu(null) }
+    document.addEventListener('mousedown', fora); document.addEventListener('keydown', tecla); document.addEventListener('scroll', rolou, true)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla); document.removeEventListener('scroll', rolou, true) }
+  }, [menu])
   const ficha = livro.fichas.find(f => f.id === sel)
   const parecidas = useMemo(() => (editavel ? suspeitas(livro) : []), [livro.fichas, livro.distintas, editavel])
 
@@ -30,21 +44,38 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
     <div className="universo">
       <aside className="capitulos">
         {(Object.keys(TIPOS) as Ficha['tipo'][]).map(tipo => (
-          <div key={tipo}>
-            <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={() => nova(tipo)} title={`Nova ficha em ${TIPOS[tipo]}`} aria-label={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
-            <ol>
-              {livro.fichas.filter(f => f.tipo === tipo).map(f => (
-                <li key={f.id} className={!galeria && !linguas && f.id === sel ? 'ativo' : ''}>
-                  <button className="nome linha" onClick={() => { setSel(f.id); setGaleria(false); setLinguas(false) }}><Retrato id={f.retratoId} nome={f.nome} tam={28} /> {f.nome}</button>
-                </li>
-              ))}
-            </ol>
-          </div>
+          <Gaveta key={tipo} livro={livro} tipo={tipo} editavel={editavel} sel={!galeria && !linguas ? sel : null} menu={menu} setMenu={setMenu}
+            nova={() => nova(tipo)} abrir={id => { setSel(id); setGaleria(false); setLinguas(false) }}
+            pedirTroca={(ficha, para) => setTroca({ ficha, para })} />
         ))}
         <button className={'navegar' + (linguas ? ' ativo' : '')} aria-pressed={linguas} onClick={() => { setLinguas(true); setGaleria(false) }}>Línguas e alfabetos ({livro.linguas?.length ?? 0})</button>
         <button className={'navegar' + (galeria && !linguas ? ' ativo' : '')} aria-pressed={galeria && !linguas} onClick={() => { setGaleria(true); setLinguas(false) }}>Galeria do livro ({livro.imagens.length})</button>
       </aside>
       <div className="conteudo">
+        {voltar && (
+          <div className="aviso">
+            <span><strong>{voltar.nome}</strong> agora está em {PARA_TIPO[voltar.para]}. Nada foi apagado.</span>
+            <span className="acoes">
+              <button className="link" onClick={() => { editarLivro(livro.id, l => desreclassificar(l, voltar.id, voltar.de, voltar.eraManual)); setVoltar(null) }}>Desfazer</button>
+              <button className="icone" title="Fechar" onClick={() => setVoltar(null)}>×</button>
+            </span>
+          </div>
+        )}
+        {troca && (
+          <Modal titulo="Alterar classificação da ficha?" onClose={() => setTroca(null)}>
+            <p>A ficha <strong>{troca.ficha.nome}</strong> será transferida para <strong>{PARA_TIPO[troca.para]}</strong>. Tudo o que está preenchido continua na ficha: retrato, descrição, campos, características, imagens, relações e cenas.</p>
+            <p className="troca-gaveta">{UM_TIPO[troca.ficha.tipo]} <span aria-hidden="true">→</span> {UM_TIPO[troca.para]}</p>
+            <div className="rodape">
+              <button onClick={() => setTroca(null)}>Cancelar</button>
+              <button className="primario" onClick={() => {
+                const { ficha, para } = troca
+                editarLivro(livro.id, l => reclassificar(l, ficha.id, para))
+                setVoltar({ id: ficha.id, nome: ficha.nome, de: ficha.tipo, para, eraManual: !!ficha.tipoManual })
+                setTroca(null); setSel(ficha.id); setGaleria(false); setLinguas(false)
+              }}>Confirmar</button>
+            </div>
+          </Modal>
+        )}
         {parecidas.length > 0 && !galeria && !linguas && (
           <details className="bloco repetidas">
             <summary>Fichas que parecem repetidas ({parecidas.length})</summary>
@@ -90,6 +121,63 @@ export default function Universo({ livro, editavel, inicial }: { livro: Livro; e
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Uma gaveta da barra lateral (Personagens, Lugares ou Objetos): a lista na ordem que o autor
+ * quiser — arrastando pelo pegador, ou com as setas quando ele está no teclado — e o menu "···"
+ * de cada ficha, que leva à troca de gaveta.
+ */
+function Gaveta({ livro, tipo, sel, editavel, menu, setMenu, nova, abrir, pedirTroca }: {
+  livro: Livro; tipo: Ficha['tipo']; sel: string | null; editavel: boolean
+  menu: { id: string; x: number; y: number } | null; setMenu(m: { id: string; x: number; y: number } | null): void
+  nova(): void; abrir(id: string): void; pedirTroca(f: Ficha, para: Ficha['tipo']): void
+}) {
+  const editarLivro = useApp(s => s.editarLivro)
+  const lista = livro.fichas.filter(f => f.tipo === tipo)
+  const ol = useRef<HTMLOListElement>(null)
+  const [pega, setPega] = useState<string | null>(null)
+  const levar = (id: string, destino: number) => editarLivro(livro.id, l => mover(l, id, destino))
+  const aoArrastar = (e: React.PointerEvent) => {
+    if (!pega) return
+    const itens = [...(ol.current?.children ?? [])] as HTMLElement[]
+    const atual = itens.findIndex(li => li.dataset.id === pega)
+    let destino = atual
+    itens.forEach((li, i) => { const r = li.getBoundingClientRect(); if (e.clientY >= r.top && e.clientY <= r.bottom) destino = i })
+    if (atual >= 0 && destino !== atual) levar(pega, destino)
+  }
+  return (
+    <div className={'gaveta' + (pega ? ' arrastando' : '')}>
+      <h4>{TIPOS[tipo]} {editavel && <button className="mini-mais" onClick={nova} title={`Nova ficha em ${TIPOS[tipo]}`} aria-label={`Nova ficha em ${TIPOS[tipo]}`}>+</button>}</h4>
+      <ol ref={ol}>
+        {lista.map((f, i) => (
+          <li key={f.id} data-id={f.id} className={(f.id === sel ? 'ativo' : '') + (f.id === pega ? ' pega' : '')}>
+            {editavel && lista.length > 1 && (
+              <button className="pegador" title="Arrastar para mudar a ordem (ou use as setas)" aria-label={`Mudar a ordem de ${f.nome}`}
+                onPointerDown={e => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ponteiro que o navegador não captura */ } setPega(f.id) }}
+                onPointerMove={aoArrastar}
+                onPointerUp={() => setPega(null)} onPointerCancel={() => setPega(null)}
+                onKeyDown={e => { if (e.key === 'ArrowUp') { e.preventDefault(); levar(f.id, i - 1) } if (e.key === 'ArrowDown') { e.preventDefault(); levar(f.id, i + 1) } }}>⠿</button>
+            )}
+            <button className="nome linha" onClick={() => abrir(f.id)}><Retrato id={f.retratoId} nome={f.nome} tam={28} /> {f.nome}</button>
+            {editavel && (
+              <button className="mais-ficha" title="Opções da ficha" aria-label={`Opções de ${f.nome}`} aria-haspopup="menu" aria-expanded={menu?.id === f.id}
+                onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === f.id ? null : { id: f.id, x: r.right, y: r.bottom }) }}>···</button>
+            )}
+            {menu?.id === f.id && createPortal(
+              <div className="menu-ficha" role="menu" style={{ top: Math.min(menu.y + 4, innerHeight - 170), left: Math.max(8, Math.min(menu.x - 200, innerWidth - 208)) }}>
+                <p>Alterar classificação para</p>
+                {(Object.keys(TIPOS) as Ficha['tipo'][]).map(t => (
+                  <button key={t} role="menuitem" disabled={t === f.tipo} onClick={() => { setMenu(null); pedirTroca(f, t) }}>
+                    {UM_TIPO[t]}{t === f.tipo && <small>(atual)</small>}
+                  </button>
+                ))}
+              </div>, document.body)}
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }
@@ -188,6 +276,14 @@ export function FichaView({ livro, ficha, editavel, aoExcluir }: { livro: Livro;
             </tbody>
           </table>
         </section>
+      )}
+
+      {!personagem && preenchidos > 0 && (
+        <details className="bloco guardados">
+          <summary>Características físicas guardadas ({preenchidos})</summary>
+          <p className="dica">Ficaram de quando esta ficha era um personagem. Nada foi apagado: se ela voltar para Personagens, voltam para o lugar de sempre.</p>
+          <ul>{TRACOS.filter(t => ficha.tracos[t.chave]?.valor).map(t => <li key={t.chave}><strong>{t.rotulo}:</strong> {ficha.tracos[t.chave].valor}</li>)}</ul>
+        </details>
       )}
 
       <section>

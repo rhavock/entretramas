@@ -196,7 +196,8 @@ function completar(f: Ficha, lista: Campo[] = []) {
 
 export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<string, Campo[]> = {}) {
   // ficha criada pela varredura e que o autor não tocou: pode mudar de gaveta se a leitura melhorar ("Capão Redondo" é lugar)
-  const intocada = (f: Ficha) => (!f.descricao || AUTOMATICA.test(f.descricao)) && !f.retratoId && !Object.keys(f.tracos).length && !l.imagens.some(i => i.fichaId === f.id)
+  // ficha que o autor classificou na mão nunca muda de gaveta aqui; a decisão dele manda
+  const intocada = (f: Ficha) => !f.tipoManual && (!f.descricao || AUTOMATICA.test(f.descricao)) && !f.retratoId && !Object.keys(f.tracos).length && !l.imagens.some(i => i.fichaId === f.id)
   const mudarTipo = (f: Ficha, tipo: Ficha['tipo']) => {
     if (f.tipo === 'personagem') { l.relacoes = l.relacoes.filter(r => r.a !== f.id && r.b !== f.id); l.cenas.forEach(c => { c.personagens = c.personagens.filter(p => p !== f.id) }) }
     f.tipo = tipo
@@ -212,6 +213,8 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
     let f = achar(p.nome) ?? p.apelidos.filter(n => !ex.personagens.some(q => q !== p && igual(q.nome, n))).map(achar).find(Boolean)
     const deOutroTipo = f ? undefined : l.fichas.find(x => x.tipo !== 'personagem' && igual(x.nome, p.nome) && intocada(x))
     if (deOutroTipo) { mudarTipo(deOutroTipo, 'personagem'); f = deOutroTipo }
+    // o autor já guardou este nome em outra gaveta: completa aquela ficha em vez de criar uma repetida
+    if (!f) f = l.fichas.find(x => x.tipoManual && igual(x.nome, p.nome))
     if (f) resumo.completadas++
     else {
       f = { id: uid(), tipo: 'personagem', nome: p.nome, apelidos: '', descricao: '', campos: [], tracos: {} }
@@ -248,6 +251,8 @@ export function aplicar(l: Livro, ex: Extracao, sel: Selecao, campos: Record<str
       let f = l.fichas.find(y => y.tipo === tipo && igual(y.nome, x.nome)) ?? l.fichas.find(y => y.tipo === tipo && mesmoNome(y.nome, x.nome))
       const deOutroTipo = f ? undefined : l.fichas.find(y => igual(y.nome, x.nome) && intocada(y))
       if (deOutroTipo) { mudarTipo(deOutroTipo, tipo); f = deOutroTipo }
+      // mesma regra: a gaveta escolhida pelo autor manda, e a ficha dele é completada
+      if (!f) f = l.fichas.find(y => y.tipoManual && igual(y.nome, x.nome))
       if (f) { if (!f.descricao || AUTOMATICA.test(f.descricao)) f.descricao = x.descricao; resumo.completadas++ }
       else { f = { id: uid(), tipo, nome: x.nome, apelidos: '', descricao: x.descricao, campos: [], tracos: {} }; l.fichas.push(f); resumo.fichas++ }
       completar(f, campos[tipo + '|' + x.nome])
