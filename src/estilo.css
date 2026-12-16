@@ -1142,8 +1142,7 @@ button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce)
 .pn-ferramentas button:hover:not(:disabled) { background: rgba(243, 236, 216, .14); }
 .pn-ferramentas button.ativo, .pn-ferramentas button.ativo:hover:not(:disabled) { background: #b08d57; color: #16110a; }
 .pn-ferramentas button:focus-visible { outline: 2px solid #f0c869; outline-offset: 1px; }
-.pn-menu { position: absolute; z-index: 4; display: flex; flex-direction: column; min-width: 220px; padding: 5px; border-radius: 10px; background: var(--papel); border: 1px solid var(--borda-forte); box-shadow: 0 16px 36px -14px rgba(0, 0, 0, .7); cursor: default; }
-[data-tom=escuro] .pn-menu { background: var(--mesa); }
+.pn-menu { position: absolute; z-index: 4; display: flex; flex-direction: column; min-width: 220px; padding: 5px; border-radius: 10px; background: var(--papel); color: var(--texto); border: 1px solid var(--borda-forte); box-shadow: 0 16px 36px -14px rgba(0, 0, 0, .55); cursor: default; }
 .pn-menu button, .pn-menu button:hover:not(:disabled) { text-align: left; padding: 7px 10px; border: 0; border-radius: 7px; background: none; background-image: none; box-shadow: none; color: var(--texto); font-weight: 400; }
 .pn-menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--vinho) 12%, transparent); } .pn-menu button.perigo { color: #a4372b; }
 .pn-barra button.pn-zoom { min-width: 54px; padding: 4px 6px; border-color: transparent; background: none; font-variant-numeric: tabular-nums; }
