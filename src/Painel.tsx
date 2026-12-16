@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
 import type { CategoriaVinculo, Ficha, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
-import { uid, useApp } from './store'
+import { palavras, uid, useApp } from './store'
+import { PALAVRAS_PAGINA } from './penasRegras'
 import { avisar, baixar, arquivoSeguro, confirmar, Modal, Retrato } from './ui'
 import { carregarImagem } from './store'
 import { Resumo } from './Manuscrito'
@@ -14,6 +15,9 @@ const LC = 184, AC = 64 // tamanho do card de personagem
 const CORES_NOTA = ['#fdf0a6', '#fbd3c4', '#cfe8d4', '#cfe0f3', '#e6d6f2', '#f3eee3']
 const CORES_GRUPO = ['#e3ecd9', '#f3e3d3', '#dde6f1', '#ecdff0', '#f1ead2', '#e4e1da']
 const CORES_FIO = ['#2f6b4f', '#b0436a', '#3a66a0', '#b23a2e', '#c08a1e', '#6b4fa0', '#3f3a34']
+const CAP_W = 240, CAP_H = 150, COR_CAP = '#e9dcbb' // card de capítulo: uma ficha de papel
+const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const milhar = (n: number) => n.toLocaleString('pt-BR')
 const TAMANHOS: [string, number, number][] = [['P', 160, 110], ['M', 220, 150], ['G', 300, 220]]
 
 type Ponto = { x: number; y: number }
@@ -56,7 +60,7 @@ function arrumar(ps: Ficha[], rel: Relacao[], ja: Record<string, Ponto>) {
   return pos
 }
 
-interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca'; x0: number; y0: number; vista: { x: number; y: number; z: number }; moveu: boolean; chave?: string; d0?: number }
+interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca' | 'laco'; x0: number; y0: number; vista: { x: number; y: number; z: number }; moveu: boolean; chave?: string; d0?: number; /** arrasto com a Mão: não mexe na seleção */ mao?: boolean }
 
 export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCapitulo }: { livro: Livro; editavel: boolean; analisar(): void; abrirFicha(id: string): void; abrirCapitulo(id: string, trecho?: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
@@ -88,6 +92,33 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   const [nome, setNome] = useState<string | null>(null) // campo "novo personagem"
   const [, redesenhar] = useState(0)
+  // ferramentas: o Cursor seleciona e edita; a Mão só percorre o mural (a barra de espaço a empresta enquanto estiver apertada)
+  const [ferramenta, setFerramenta] = useState<'cursor' | 'mao'>('cursor')
+  const [espaco, setEspaco] = useState(false)
+  const comMao = ferramenta === 'mao' || espaco
+  const [laco, setLaco] = useState<{ a: Ponto; b: Ponto } | null>(null) // retângulo de seleção, em coordenadas do mural
+  const [caps, setCaps] = useState<{ busca: string; marcados: string[] } | null>(null) // janela "Adicionar capítulos"
+  const [menu, setMenu] = useState<{ x: number; y: number; chave?: string; em: Ponto } | null>(null) // menu de contexto
+  useEffect(() => {
+    const campo = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName))
+    const desce = (e: KeyboardEvent) => { if (e.code !== 'Space' || campo(e.target) || document.querySelector('.modal')) return; e.preventDefault(); if (!e.repeat) setEspaco(true) }
+    const sobe = (e: KeyboardEvent) => { if (e.code === 'Space') setEspaco(false) }
+    const sai = () => setEspaco(false)
+    addEventListener('keydown', desce); addEventListener('keyup', sobe); addEventListener('blur', sai)
+    return () => { removeEventListener('keydown', desce); removeEventListener('keyup', sobe); removeEventListener('blur', sai) }
+  }, [])
+
+  // ---------- cards de capítulo: sempre lidos do manuscrito, nunca copiados ----------
+  const capsNumerados = useMemo(() => { let n = 0; return livro.capitulos.map(c => ({ c, num: c.avulsa ? 0 : ++n })) }, [livro.capitulos])
+  const infoCap = (n: NotaPainel) => {
+    const a = capsNumerados.find(x => x.c.id === n.capitulo)
+    if (!a) return null
+    const p = palavras(a.c.html)
+    return { cap: a.c, rotulo: a.num ? 'Capítulo ' + a.num : 'Página avulsa', titulo: a.c.titulo || 'Sem título', palavras: p, paginas: Math.max(1, Math.ceil(p / PALAVRAS_PAGINA)) }
+  }
+  const medidaCap = (i: NonNullable<ReturnType<typeof infoCap>>) => `≈ ${i.paginas} ${i.paginas === 1 ? 'página' : 'páginas'} · ${milhar(i.palavras)} ${i.palavras === 1 ? 'palavra' : 'palavras'}`
+  /** O título que um item solto mostra: o do capítulo vem do manuscrito. */
+  const tituloNota = (n: NotaPainel) => { if (n.tipo !== 'capitulo') return n.titulo; const i = infoCap(n); return i ? `${i.rotulo} · ${i.titulo}` : 'Capítulo (vínculo indisponível)' }
   const gesto = useRef<Gesto | null>(null)
   const dedos = useRef(new Map<number, Ponto>())
   const clique = useRef({ chave: '', t: 0 })
@@ -166,10 +197,25 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     const p = em ?? { x: el.clientWidth / 2, y: el.clientHeight / 2 }
     setVista(v => { const z = Math.max(0.2, Math.min(2.5, v.z * fator)); return { z, x: p.x - ((p.x - v.x) * z) / v.z, y: p.y - ((p.y - v.y) * z) / v.z } })
   }
+  // a posição e o zoom de cada quadro ficam guardados neste navegador, para o mural reabrir onde estava
+  const chaveVista = `entretramas:mural:${livro.id}:${quadroId ?? 'principal'}`
+  const lerVista = () => { try { const v = JSON.parse(localStorage.getItem(chaveVista) ?? 'null') as { x: number; y: number; z: number } | null; return v && [v.x, v.y, v.z].every(Number.isFinite) ? { x: v.x, y: v.y, z: Math.max(0.2, Math.min(2.5, v.z)) } : null } catch { return null } }
+  const abrirVista = () => { const v = lerVista(); if (v) setVista(v); else ajustar() }
   const pronto = useRef(false)
-  useLayoutEffect(() => { if (!pronto.current && quadro.current) { pronto.current = true; ajustar() } })
+  useLayoutEffect(() => { if (!pronto.current && quadro.current) { pronto.current = true; abrirVista() } })
+  useEffect(() => {
+    if (!pronto.current) return
+    const t = setTimeout(() => { try { localStorage.setItem(chaveVista, JSON.stringify(vista)) } catch { /* sem espaço: a posição só não fica guardada */ } }, 400)
+    return () => clearTimeout(t)
+  }, [vista, chaveVista])
   const roda = useRef((_e: WheelEvent) => {})
-  roda.current = e => { e.preventDefault(); const r = quadro.current!.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * 0.0015), { x: e.clientX - r.left, y: e.clientY - r.top }) }
+  // a roda percorre o mural; com Ctrl (ou o gesto de pinça do touchpad) aproxima e afasta
+  roda.current = e => {
+    e.preventDefault(); setMenu(null)
+    const r = quadro.current!.getBoundingClientRect(), k = e.deltaMode === 1 ? 32 : 1
+    if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * k * 0.0025), { x: e.clientX - r.left, y: e.clientY - r.top })
+    else { const lado = e.shiftKey && !e.deltaX; setVista(v => ({ ...v, x: v.x - (lado ? e.deltaY : e.deltaX) * k, y: v.y - (lado ? 0 : e.deltaY) * k })) }
+  }
   useEffect(() => {
     const el = quadro.current!, f = (e: WheelEvent) => roda.current(e)
     el.addEventListener('wheel', f, { passive: false })
@@ -210,15 +256,18 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   }
   /** Duplica anotações, imagens e grupos selecionados (personagem não se duplica: a ficha é uma só). A cópia entra um pouco deslocada e fica selecionada. */
   function duplicar(chaves = sel) {
-    const ids = chaves.filter(k => k.startsWith('n:')).map(k => k.slice(2)), novas: string[] = []
+    const ids = chaves.filter(k => k.startsWith('n:')).map(k => k.slice(2)).filter(i => notas.find(n => n.id === i)?.tipo !== 'capitulo'), novas: string[] = []
     if (!ids.length) return
     gravar((_l, p) => { for (const n of p.notas.filter(n => ids.includes(n.id))) { const id = uid(); novas.push('n:' + id); p.notas.push({ ...n, id, x: n.x + 28, y: n.y + 28 }) } })
     setSel(novas); setFio(null)
   }
-  function novoGrupo() {
-    const c = centroDaTela(), id = uid()
-    gravar((_l, p) => { p.notas.push({ id, tipo: 'grupo', titulo: 'Grupo', texto: '', cor: CORES_GRUPO[p.notas.filter(n => n.tipo === 'grupo').length % CORES_GRUPO.length], x: Math.round(c.x - 230), y: Math.round(c.y - 160), w: 460, h: 320 }) })
-    setSel(['n:' + id]); setFio(null)
+  /** Um card para cada capítulo escolhido, em fileiras a partir do centro da tela. */
+  function adicionarCapitulos(ids: string[]) {
+    const c = centroDaTela(), novas: string[] = [], porLinha = Math.min(4, ids.length), x0 = c.x - (porLinha * (CAP_W + 30) - 30) / 2
+    gravar((_l, p) => {
+      ids.forEach((cid, i) => { const id = uid(); novas.push('n:' + id); p.notas.push({ id, tipo: 'capitulo', capitulo: cid, titulo: '', texto: '', cor: COR_CAP, x: Math.round(x0 + (i % 4) * (CAP_W + 30)), y: Math.round(c.y - CAP_H / 2 + Math.floor(i / 4) * (CAP_H + 30)), w: CAP_W, h: CAP_H }) })
+    })
+    setSel(novas); setFio(null); setCaps(null)
   }
   const campoImagem = useRef<HTMLInputElement>(null)
   /** Imagem de referência: entra reduzida (até 640 px), guardada no próprio livro. */
@@ -241,8 +290,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       setSel(['n:' + id]); setFio(null)
     } catch { void avisar('Não consegui ler essa imagem. Use um arquivo PNG ou JPG.') } finally { URL.revokeObjectURL(url) }
   }
-  function novaNota() {
-    const c = centroDaTela(), id = uid()
+  function novaNota(em?: Ponto) {
+    const c = em ?? centroDaTela(), id = uid()
     // entra no centro da tela; se ali já houver alguma coisa, desce até achar um espaço livre
     const n = { x: Math.round(c.x - 110), y: Math.round(c.y - 75), w: 220, h: 150 }
     const cobre = () => [...caixas.values()].some(q => q.x < n.x + n.w && q.x + q.w > n.x && q.y < n.y + n.h && q.y + q.h > n.y)
@@ -296,7 +345,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     // o quadro ativo já é o principal quando a alteração é gravada; Ctrl+Z traz o quadro de volta
     setTimeout(() => { const antes = foto(agora()); editarLivro(livro.id, l => { l.quadros = l.quadros?.filter(q => q.id !== id) }); const h = hist.current; h.des.push(antes); h.ref = []; h.marca = foto(agora()); h.chave = ''; redesenhar(n => n + 1) })
   }
-  useEffect(() => { if (pronto.current) ajustar() }, [quadroId])
+  useEffect(() => { if (pronto.current) abrirVista() }, [quadroId])
 
   // ---------- mouse e toque ----------
   function escolher(chave: string) { // modo "Ligar": primeiro a origem, depois o destino
@@ -304,6 +353,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     else { criarLigacao(ligar, chave); setLigar(null) }
   }
   function aoApertar(e: PonteiroReact<HTMLDivElement>) {
+    setMenu(null)
     if (e.button !== 0) return
     const alvo = e.target as Element, el = quadro.current!
     dedos.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -315,6 +365,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       return
     }
     const base = { x0: e.clientX, y0: e.clientY, vista, moveu: false }
+    // com a Mão, qualquer arrasto percorre o mural e nada é selecionado nem deslocado
+    if (comMao) { gesto.current = { ...base, tipo: 'pan', mao: true }; return }
     const chave = alvo.closest('[data-no]')?.getAttribute('data-no') ?? undefined
     if (chave && ligar !== null) { escolher(chave); gesto.current = null; return }
     if (chave && editavel && alvo.closest('.pn-ancora')) { gesto.current = { ...base, tipo: 'puxar', chave }; return }
@@ -328,7 +380,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     }
     const f = alvo.closest('[data-fio]')?.getAttribute('data-fio')
     if (f) { setFio(f); setSel([]); gesto.current = null; return }
-    gesto.current = { ...base, tipo: 'pan' }
+    // com o Cursor, arrastar o fundo desenha um retângulo de seleção; no toque (sem teclado nem roda) o dedo continua percorrendo
+    gesto.current = { ...base, tipo: e.pointerType === 'touch' ? 'pan' : 'laco' }
   }
   function aoMover(e: PonteiroReact<HTMLDivElement>) {
     const g = gesto.current
@@ -345,6 +398,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (!g.moveu && Math.hypot(dx, dy) < 4) return
     g.moveu = true
     if (g.tipo === 'pan') setVista({ ...g.vista, x: g.vista.x + dx, y: g.vista.y + dy })
+    else if (g.tipo === 'laco') setLaco({ a: noMundo(g.x0, g.y0), b: noMundo(e.clientX, e.clientY) })
     else if (g.tipo === 'puxar') setPuxando({ de: g.chave!, ...noMundo(e.clientX, e.clientY) })
     else if (editavel) setDelta({ x: dx / vista.z, y: dy / vista.z })
   }
@@ -354,7 +408,15 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (!g) return
     if (g.tipo === 'pinca') { if (!dedos.current.size) gesto.current = null; return }
     gesto.current = null
-    if (g.tipo === 'pan') { if (!g.moveu) { setSel([]); setFio(null); setLigar(null) } }
+    if (g.tipo === 'pan') { if (!g.moveu && !g.mao) { setSel([]); setFio(null); setLigar(null) } }
+    else if (g.tipo === 'laco') {
+      if (g.moveu && laco) {
+        const x0 = Math.min(laco.a.x, laco.b.x), x1 = Math.max(laco.a.x, laco.b.x), y0 = Math.min(laco.a.y, laco.b.y), y1 = Math.max(laco.a.y, laco.b.y)
+        const dentro = [...caixas].filter(([, c]) => c.x < x1 && c.x + c.w > x0 && c.y < y1 && c.y + c.h > y0).map(([k]) => k)
+        setSel(s => (e.shiftKey ? [...new Set([...s, ...dentro])] : dentro)); setFio(null)
+      } else { setSel([]); setFio(null); setLigar(null) }
+      setLaco(null)
+    }
     else if (g.tipo === 'puxar') {
       const para = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-no]')?.getAttribute('data-no')
       if (g.moveu && para) criarLigacao(g.chave!, para)
@@ -366,7 +428,11 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       if (g.moveu && delta) mover(delta.x, delta.y, sel.includes(g.chave!) ? sel : [g.chave!])
       else if (!e.shiftKey) {
         const t = Date.now()
-        if (clique.current.chave === g.chave && t - clique.current.t < 450 && g.chave!.startsWith('f:')) setFichaAberta(g.chave!.slice(2))
+        if (clique.current.chave === g.chave && t - clique.current.t < 450) {
+          // dois cliques: a ficha do personagem, ou o capítulo no editor
+          if (g.chave!.startsWith('f:')) setFichaAberta(g.chave!.slice(2))
+          else { const n = notas.find(x => 'n:' + x.id === g.chave); if (n?.tipo === 'capitulo' && infoCap(n)) abrirCapitulo(n.capitulo!) }
+        }
         clique.current = { chave: g.chave!, t }
         setSel([g.chave!])
       }
@@ -381,14 +447,17 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       const passo = e.shiftKey ? 64 : 16
       if (sel.length && editavel) mover(seta[0] * passo, seta[1] * passo)
       else setVista(v => ({ ...v, x: v.x - seta[0] * 60, y: v.y - seta[1] * 60 }))
-    } else if ((e.key === 'Enter' || e.key === ' ') && chave) {
+    } else if (e.key === 'Enter' && chave) {
       e.preventDefault()
       if (ligar !== null) escolher(chave)
       else if (chave.startsWith('f:')) setFichaAberta(chave.slice(2))
+      else { const n = notas.find(x => 'n:' + x.id === chave); if (n?.tipo === 'capitulo' && infoCap(n)) abrirCapitulo(n.capitulo!) }
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && editavel) {
       if (fio) tirarFio(fio)
       else if (sel.some(k => k.startsWith('n:'))) tirarNotas(sel.filter(k => k.startsWith('n:')).map(k => k.slice(2)))
-    } else if (e.key === 'Escape') { setLigar(null); setSel([]); setFio(null) }
+    } else if (e.key === 'Escape') { setLigar(null); setSel([]); setFio(null); setMenu(null) }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') setFerramenta('cursor')
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'h') setFerramenta('mao')
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); voltar(e.shiftKey ? 'ref' : 'des') }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); voltar('ref') }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && editavel) { e.preventDefault(); duplicar() }
@@ -400,7 +469,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const acha = (k: string) => {
     if (!termo) return true
     if (k.startsWith('f:')) { const f = ps.find(p => p.id === k.slice(2)); return !!f && (f.nome + ' ' + f.apelidos + ' ' + papelDe(f)).toLowerCase().includes(termo) }
-    const n = notas.find(x => x.id === k.slice(2)); return !!n && (n.titulo + ' ' + n.texto).toLowerCase().includes(termo)
+    const n = notas.find(x => x.id === k.slice(2)); return !!n && (tituloNota(n) + ' ' + n.texto).toLowerCase().includes(termo)
   }
   // visão "até o capítulo": some o vínculo que nasce depois, e fica apagado quem ainda não foi citado
   const ordemCap = new Map(livro.capitulos.map((c, i) => [c.id, i])), limite = ate ? ordemCap.get(ate) : undefined
@@ -436,7 +505,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const pendentes = livro.relacoes.filter(r => estadoDe(r) === 'sugerida' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const rejeitadas = livro.relacoes.filter(r => estadoDe(r) === 'rejeitada' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const nomeDe = (id: string) => ps.find(p => p.id === id)?.nome ?? '?'
-  const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => n?.titulo || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
+  const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => (n && tituloNota(n)) || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
   const relSel = fio && !fio.startsWith('fio:') ? livro.relacoes.find(r => r.id === fio) : undefined
   const fioSel = fio?.startsWith('fio:') ? dados?.fios.find(f => 'fio:' + f.id === fio) : undefined
   const unico = sel.length === 1 ? sel[0] : null
@@ -508,8 +577,10 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           if (im) { const k = Math.min(c.w / im.naturalWidth, (c.h - pe) / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.drawImage(im, c.x + (c.w - w) / 2, c.y + (c.h - pe - h) / 2, w, h) }
           if (n.titulo) { x.font = `600 13px ${TITULO}`; x.fillStyle = '#2a241c'; x.textAlign = 'center'; x.fillText(cabe(n.titulo, c.w - 12), c.x + c.w / 2, c.y + c.h - 8); x.textAlign = 'left' }
         } else {
-          x.font = `600 15px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo, c.w - 24), c.x + 12, c.y + 25)
-          x.font = `13px ${UI}`; linhasDe(n.texto, c.w - 24).forEach((l, i) => x.fillText(l, c.x + 12, c.y + 46 + i * 17.5))
+          const ic = n.tipo === 'capitulo' ? infoCap(n) : null
+          const txt = n.tipo === 'capitulo' ? [ic ? medidaCap(ic) : 'O capítulo foi excluído do manuscrito.', n.texto].filter(Boolean).join('\n') : n.texto
+          x.font = `600 15px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(tituloNota(n), c.w - 24), c.x + 12, c.y + 25)
+          x.font = `13px ${UI}`; linhasDe(txt, c.w - 24).forEach((l, i) => x.fillText(l, c.x + 12, c.y + 46 + i * 17.5))
         }
         x.restore()
       }
@@ -553,12 +624,12 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         {editavel && (nome === null
           ? <button onClick={() => setNome('')} title="Cria a ficha e o card. Quem já tem ficha não é duplicado.">+ Personagem</button>
           : <form onSubmit={e => { e.preventDefault(); novoPersonagem() }}><input autoFocus value={nome} placeholder="Nome do personagem" aria-label="Nome do personagem" onChange={e => setNome(e.target.value)} onBlur={() => !nome.trim() && setNome(null)} onKeyDown={e => e.key === 'Escape' && setNome(null)} /><button className="primario">Criar</button></form>)}
-        {editavel && <button onClick={novaNota} title="Post-it solto no quadro; pode ser ligado a personagens">+ Anotação</button>}
-        {editavel && <button onClick={novoGrupo} title="Área com nome para reunir um núcleo (família, delegacia…). Mover o grupo leva junto o que está dentro.">+ Grupo</button>}
+        {editavel && <button onClick={() => novaNota()} title="Post-it solto no quadro; pode ser ligado a personagens">+ Anotação</button>}
+        {editavel && <button onClick={() => setCaps({ busca: '', marcados: [] })} title="Traz capítulos do manuscrito para o mural, como cards ligados a eles">+ Capítulos</button>}
         {editavel && <><button onClick={() => campoImagem.current?.click()} title="Imagem de referência solta no quadro; pode ser ligada a personagens">+ Imagem</button><input ref={campoImagem} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e => { void novaImagem(e.target.files?.[0]); e.target.value = '' }} /></>}
         {editavel && <button className={ligar !== null ? 'ativo' : ''} aria-pressed={ligar !== null} onClick={() => setLigar(ligar !== null ? null : unico ?? true)} title="Liga dois itens sem arrastar: escolha a origem e depois o destino">↗ Ligar</button>}
         {editavel && <span className="pn-grupo"><button className="icone" disabled={!hist.current.des.length} onClick={() => voltar('des')} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button className="icone" disabled={!hist.current.ref.length} onClick={() => voltar('ref')} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></span>}
-        <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><span className="pn-zoom">{Math.round(vista.z * 100)}%</span><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Mostra o quadro inteiro">Ajustar à tela</button></span>
+        <span className="pn-grupo"><button className="icone" onClick={() => zoom(1 / 1.2)} aria-label="Afastar" title="Afastar">−</button><button className="pn-zoom" onClick={() => zoom(1 / vista.z)} title="Voltar a 100%" aria-label={`Zoom de ${Math.round(vista.z * 100)}%. Voltar a 100%`}>{Math.round(vista.z * 100)}%</button><button className="icone" onClick={() => zoom(1.2)} aria-label="Aproximar" title="Aproximar">+</button><button onClick={ajustar} title="Centraliza e mostra todos os elementos do mural">Centralizar</button></span>
         <span className="pn-grupo"><button disabled={!caixas.size || !!exportando} onClick={() => exportar('png')} title={sel.length ? 'Baixa só os itens selecionados como imagem' : 'Baixa o quadro inteiro como imagem. Com itens selecionados, sai só a seleção.'}>{exportando === 'png' ? 'Gerando…' : sel.length ? 'PNG da seleção' : 'PNG'}</button><button disabled={!caixas.size || !!exportando} onClick={() => exportar('pdf')} title={sel.length ? 'Baixa só os itens selecionados em uma página de PDF' : 'Baixa o quadro inteiro em uma página de PDF. Com itens selecionados, sai só a seleção.'}>{exportando === 'pdf' ? 'Gerando…' : sel.length ? 'PDF da seleção' : 'PDF'}</button></span>
         {livro.capitulos.length > 1 && <select className={'pn-ate' + (ate ? ' ativo' : '')} value={ate} aria-label="Mostrar o quadro até um capítulo" title="Mostra os vínculos que já existem até o capítulo escolhido e apaga quem ainda não foi citado" onChange={e => setAte(e.target.value)}><option value="">Livro inteiro</option>{livro.capitulos.map((c, i) => <option key={c.id} value={c.id}>Até: {c.titulo || 'Capítulo ' + (i + 1)}</option>)}</select>}
         <input className="pn-busca" type="search" value={busca} placeholder="Buscar no quadro…" aria-label="Buscar no quadro" onChange={e => setBusca(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { const k = [...caixas.keys()].find(acha); if (k && termo) { setSel([k]); setFio(null); centrar(k) } } }} />
@@ -575,16 +646,24 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
 
       <div className="pn-meio">
         <div
-          className={'pn-quadro' + (ligar !== null ? ' ligando' : '') + (gesto.current?.tipo === 'pan' ? ' arrastando' : '')} ref={quadro} tabIndex={0} role="application"
-          aria-label="Quadro do painel narrativo. Arraste a área vazia para percorrer; use as setas para mover o que estiver selecionado."
-          style={{ backgroundPosition: `${vista.x}px ${vista.y}px`, backgroundSize: `${24 * vista.z}px ${24 * vista.z}px` }}
+          className={'pn-quadro lousa' + (comMao ? ' mao' : '') + (ligar !== null ? ' ligando' : '') + (gesto.current?.tipo === 'pan' ? ' arrastando' : '')} ref={quadro} tabIndex={0} role="application"
+          aria-label="Mural do painel narrativo. Com o Cursor, selecione e mova os itens; com a Mão ou a barra de espaço, arraste para percorrer. As setas movem o que estiver selecionado."
+          style={{ '--gx': vista.x + 'px', '--gy': vista.y + 'px', '--gs': 24 * vista.z + 'px' } as CSSProperties}
           onPointerDown={aoApertar} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoSoltar} onKeyDown={aoTeclar}
+          onContextMenu={e => {
+            const alvo = e.target as Element
+            if (alvo.closest('.pn-ferramentas, .pn-mini, .pn-menu')) return
+            e.preventDefault()
+            const r = quadro.current!.getBoundingClientRect(), chave = alvo.closest('[data-no]')?.getAttribute('data-no') ?? undefined
+            if (chave && !sel.includes(chave)) setSel([chave])
+            setFio(null); setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, chave, em: noMundo(e.clientX, e.clientY) })
+          }}
         >
           <div className="pn-mundo" style={{ transform: `translate(${vista.x}px, ${vista.y}px) scale(${vista.z})` }}>
             {notas.filter(n => n.tipo === 'grupo').map(n => {
               const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
               return (
-                <div key={n.id} data-no={k} className={'pn-area' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }}>
+                <div key={n.id} data-no={k} className={'pn-area' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, '--cor': n.cor } as CSSProperties}>
                   <strong tabIndex={0} role="button" aria-label={`Grupo: ${n.titulo}. As setas movem o grupo com o que está dentro.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>{n.titulo || 'Grupo'}</strong>
                   {editavel && <i className="pn-canto" title="Arraste para mudar o tamanho" />}
                 </div>
@@ -603,7 +682,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 const cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
                 const apagado = termo && !acha('f:' + r.a) && !acha('f:' + r.b)
                 return (
-                  <g key={r.id} className={'pn-fio' + (fio === r.id ? ' sel' : '') + (sug ? ' sugerida' : '') + (apagado ? ' apagado' : '')} style={{ color: cor }}>
+                  <g key={r.id} className={'pn-fio' + (fio === r.id ? ' sel' : '') + (sug ? ' sugerida' : '') + (apagado ? ' apagado' : '')} style={{ '--cor': cor } as CSSProperties}>
                     <path d={d} strokeDasharray={tracoDe(r) || undefined} />
                     {dir !== 'sem' && <polygon points={ponta(p1, desvio ? c : p0)} />}
                     {dir === 'dupla' && <polygon points={ponta(p0, desvio ? c : p1)} />}
@@ -614,6 +693,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               })}
               {puxando && caixas.get(puxando.de) && (() => { const o = meio(caixas.get(puxando.de)!); return <path className="pn-puxando" d={`M${o.x},${o.y} L${puxando.x},${puxando.y}`} /> })()}
             </svg>
+            {laco && <div className="pn-laco" style={{ left: Math.min(laco.a.x, laco.b.x), top: Math.min(laco.a.y, laco.b.y), width: Math.abs(laco.a.x - laco.b.x), height: Math.abs(laco.a.y - laco.b.y) }} />}
             {notas.filter(n => n.tipo !== 'grupo').map(n => {
               const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
               if (n.tipo === 'imagem') return (
@@ -624,6 +704,19 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   {editavel && <i className="pn-canto" title="Arraste para mudar o tamanho" />}
                 </div>
               )
+              if (n.tipo === 'capitulo') {
+                const i = infoCap(n)
+                return (
+                  <div key={n.id} data-no={k} className={'pn-nota pn-cap' + (i ? '' : ' sem-vinculo') + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h }} tabIndex={0} role="button" aria-label={i ? `${i.rotulo}: ${i.titulo}. ${medidaCap(i)}. Enter abre o capítulo no editor.` : 'Card de capítulo com vínculo indisponível: o capítulo foi excluído do manuscrito.'} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                    <small>{i ? i.rotulo : 'Capítulo'}</small>
+                    <strong>{i ? i.titulo : 'Vínculo indisponível'}</strong>
+                    <em>{i ? medidaCap(i) : 'O capítulo foi excluído do manuscrito.'}</em>
+                    {n.texto && <p>{n.texto}</p>}
+                    {editavel && <i className="pn-ancora" title="Arraste até outro item para ligar" />}
+                    {editavel && <i className="pn-canto" title="Arraste para mudar o tamanho" />}
+                  </div>
+                )
+              }
               return (
                 <div key={n.id} data-no={k} className={'pn-nota' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }} tabIndex={0} role="button" aria-label={`Anotação: ${n.titulo}. ${n.texto}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   <strong>{n.titulo}</strong>
@@ -660,6 +753,28 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {ps.map(p => { const c = caixas.get('f:' + p.id)!; return <rect key={p.id} x={c.x} y={c.y} width={c.w} height={c.h} rx="14" className={'card' + (sel.includes('f:' + p.id) ? ' sel' : '')} /> })}
                 <rect className="vista" x={v.x} y={v.y} width={v.w} height={v.h} vectorEffect="non-scaling-stroke" />
               </svg>
+            )
+          })()}
+          <div className="pn-ferramentas" role="toolbar" aria-label="Ferramentas do mural" aria-orientation="vertical" onPointerDown={e => e.stopPropagation()}>
+            <button className={!comMao ? 'ativo' : ''} aria-pressed={!comMao} onClick={() => setFerramenta('cursor')} title="Cursor: selecionar e editar (V)" aria-label="Cursor: selecionar e editar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 3l14 7.5-6 1.8L16.5 19l-2.6 1.3L10.5 13 6 17z" fill="currentColor" /></svg></button>
+            <button className={comMao ? 'ativo' : ''} aria-pressed={comMao} onClick={() => setFerramenta('mao')} title="Mão: navegar pelo mural (H, ou segure a barra de espaço)" aria-label="Mão: navegar pelo mural"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0-5.5v-1a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.500a6 6 0 0 1-4.900-2.500L4.300 14a1.600 1.600 0 0 1 2.500-2L8 13" /></svg></button>
+            {editavel && <button onClick={() => setCaps({ busca: '', marcados: [] })} title="Capítulos: trazer cards do manuscrito" aria-label="Capítulos: trazer cards do manuscrito"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 6c-2-1.400-4.600-1.600-7-1v13c2.400-.600 5-.400 7 1 2-1.400 4.600-1.600 7-1V5c-2.400-.600-5-.400-7 1Zm0 0v13" /></svg></button>}
+          </div>
+          {menu && (() => {
+            const k = menu.chave, n = k?.startsWith('n:') ? notas.find(x => 'n:' + x.id === k) : undefined, el = quadro.current
+            const fazer = (f: () => void) => () => { setMenu(null); f() }
+            return (
+              <div className="pn-menu" role="menu" style={{ left: Math.max(8, Math.min(menu.x, (el?.clientWidth ?? 0) - 240)), top: Math.max(8, Math.min(menu.y, (el?.clientHeight ?? 0) - 190)) }} onPointerDown={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}>
+                {k?.startsWith('f:') && <button role="menuitem" onClick={fazer(() => setFichaAberta(k.slice(2)))}>Abrir a ficha</button>}
+                {n?.tipo === 'capitulo' && infoCap(n) && <button role="menuitem" onClick={fazer(() => abrirCapitulo(n.capitulo!))}>Abrir o capítulo no editor</button>}
+                {k && editavel && <button role="menuitem" onClick={fazer(() => setLigar(k))}>Ligar a outro item…</button>}
+                {n && n.tipo !== 'capitulo' && editavel && <button role="menuitem" onClick={fazer(() => duplicar([k!]))}>Duplicar</button>}
+                {n && editavel && <button role="menuitem" className="perigo" onClick={fazer(() => tirarNotas(sel.includes(k!) ? sel.filter(s => s.startsWith('n:')).map(s => s.slice(2)) : [n.id]))}>{n.tipo === 'capitulo' ? 'Tirar do mural (o capítulo fica)' : 'Excluir'}</button>}
+                {!k && editavel && <button role="menuitem" onClick={fazer(() => novaNota(menu.em))}>Nova anotação aqui</button>}
+                {!k && editavel && <button role="menuitem" onClick={fazer(() => setCaps({ busca: '', marcados: [] }))}>Adicionar capítulos…</button>}
+                {!k && <button role="menuitem" onClick={fazer(ajustar)}>Centralizar tudo</button>}
+                {!k && <button role="menuitem" onClick={fazer(() => zoom(1 / vista.z))}>Zoom de 100%</button>}
+              </div>
             )
           })()}
           {ligar !== null && <p className="pn-aviso">{ligar === true ? 'Escolha o item de origem.' : <>Origem: <strong>{rotuloDaChave(ligar)}</strong>. Agora escolha o destino.</>} <button className="link" onClick={() => setLigar(null)}>Cancelar</button></p>}
@@ -706,7 +821,36 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               <p>{rotuloDaChave('n:' + fioSel.nota)} — {rotuloDaChave(fioSel.alvo)}</p>
               {editavel && <p><button className="link perigo" onClick={() => tirarFio(fio!)}>Remover a ligação</button></p>}
             </>
-          ) : notaSel ? (
+          ) : notaSel?.tipo === 'capitulo' ? (() => {
+            const i = infoCap(notaSel)
+            const texto = i ? i.cap.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : ''
+            const baixo = ' ' + texto.toLowerCase() + ' '
+            const citado = (nm: string) => { for (let j = baixo.indexOf(nm); j >= 0; j = baixo.indexOf(nm, j + 1)) if (!/\p{L}/u.test(baixo[j - 1] ?? '') && !/\p{L}/u.test(baixo[j + nm.length] ?? '')) return true; return false }
+            const presentes = i ? todos.filter(p => [p.nome, p.nome.trim().split(/\s+/)[0], ...p.apelidos.split(',')].map(x => x.trim().toLowerCase()).some(x => x.length > 2 && citado(x))) : []
+            return (
+              <>
+                <h4>{i ? i.rotulo : 'Capítulo'}</h4>
+                {i ? (
+                  <>
+                    <p><strong>{i.titulo}</strong></p>
+                    <p className="dica">{medidaCap(i)}</p>
+                    <p><button className="primario" onClick={() => abrirCapitulo(i.cap.id)}>Abrir o capítulo no editor →</button></p>
+                    <h5>Começo do capítulo</h5>
+                    <p className="pn-resumo">{texto ? texto.slice(0, 260) + (texto.length > 260 ? '…' : '') : 'O capítulo ainda está em branco.'}</p>
+                    <h5>Personagens presentes</h5>
+                    {presentes.length ? <p className="pn-presentes">{presentes.map(p => <button key={p.id} className="link" disabled={!caixas.has('f:' + p.id)} title={caixas.has('f:' + p.id) ? 'Ir até o card' : 'Não está neste quadro'} onClick={() => { setSel(['f:' + p.id]); centrar('f:' + p.id) }}>{p.nome}</button>)}</p> : <p className="dica">Nenhum personagem com ficha é citado neste capítulo.</p>}
+                  </>
+                ) : <p className="aviso">Vínculo indisponível: o capítulo deste card foi excluído do manuscrito. As suas anotações continuam aqui.</p>}
+                <fieldset disabled={!editavel}>
+                  <label>Anotações<textarea rows={5} value={notaSel.texto} placeholder="O que este capítulo precisa resolver, pistas, pendências…" onChange={e => mudarNota(notaSel.id, n => { n.texto = e.target.value }, 'texto')} /></label>
+                  <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{rotuloDaChave('n:' + n.id)}</option>)}</select></label>
+                </fieldset>
+                {(dados?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
+                <p className="dica">O card acompanha o manuscrito: se o título ou o texto do capítulo mudar, ele muda junto.</p>
+                {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>Tirar o card do mural (o capítulo continua no livro)</button></p>}
+              </>
+            )
+          })() : notaSel ? (
             <>
               <h4>{notaSel.tipo === 'grupo' ? 'Grupo' : notaSel.tipo === 'imagem' ? 'Imagem de referência' : 'Anotação'}</h4>
               <fieldset disabled={!editavel}>
@@ -715,7 +859,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {notaSel.tipo !== 'imagem' && <div className="pn-cores" role="group" aria-label="Cor">{(notaSel.tipo === 'grupo' ? CORES_GRUPO : CORES_NOTA).map(c => <button key={c} className={notaSel.cor === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={notaSel.cor === c} onClick={() => mudarNota(notaSel.id, n => { n.cor = c })} />)}</div>}
                 {!notaSel.tipo && <div className="chips pequenos" role="group" aria-label="Tamanho">{TAMANHOS.map(([r, w, h]) => <button key={r} className={notaSel.w === w && notaSel.h === h ? 'ativo' : ''} onClick={() => mudarNota(notaSel.id, n => { n.w = w; n.h = h })}>{r}</button>)}</div>}
                 {notaSel.tipo === 'grupo' && <p className="dica">Arraste o grupo por qualquer ponto vazio dele para movê-lo com tudo o que está dentro; o canto muda o tamanho.</p>}
-                {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: {n.titulo || 'sem título'}</option>)}</select></label>}
+                {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'capitulo' ? tituloNota(n) : `${n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: ${n.titulo || 'sem título'}`}</option>)}</select></label>}
               </fieldset>
               {(dados?.fios ?? []).filter(f => f.nota === notaSel.id || f.alvo === 'n:' + notaSel.id).map(f => <p key={f.id} className="pn-item">↔ {rotuloDaChave(f.nota === notaSel.id ? f.alvo : 'n:' + f.nota)} {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p>)}
               {editavel && <p><button onClick={() => duplicar()} title="Cria uma cópia ao lado (Ctrl+D)">Duplicar</button></p>}
@@ -780,12 +924,42 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   {rejeitadas.map(r => <p key={r.id} className="pn-item">{nomeDe(r.a)} <em>{r.rotulo}</em> {nomeDe(r.b)} {editavel && <button className="link" onClick={() => mudarFio(r.id, x => { x.estado = 'confirmada' })}>Trazer de volta</button>}</p>)}
                 </details>
               )}
-              <p className="dica">Arraste a área vazia para percorrer o quadro e a roda do mouse para aproximar. {editavel && 'Para ligar dois personagens, arraste a bolinha da borda de um card até o outro, ou use “↗ Ligar”. '}Dois cliques em um card abrem a ficha.</p>
+              <p className="dica">Com o <strong>Cursor</strong>, clique para selecionar e arraste o fundo para selecionar vários itens. Para percorrer o mural, use a <strong>Mão</strong>, segure a barra de espaço ou gire a roda do mouse; Ctrl + roda aproxima e afasta. O botão direito abre um menu. {editavel && 'Para ligar dois personagens, arraste a bolinha da borda de um card até o outro, ou use “↗ Ligar”. '}Dois cliques em um card abrem a ficha.</p>
             </>
           )}
         </aside>
       </div>
 
+      {caps && (() => {
+        const noMural = new Set(notas.filter(n => n.tipo === 'capitulo').map(n => n.capitulo)), t = semAcento(caps.busca.trim())
+        const lista = capsNumerados.filter(({ c, num }) => !t || semAcento(c.titulo).includes(t) || (num > 0 && (String(num) === t || semAcento('capitulo ' + num).includes(t))))
+        const alternar = (id: string) => setCaps(a => a && { ...a, marcados: a.marcados.includes(id) ? a.marcados.filter(x => x !== id) : [...a.marcados, id] })
+        return (
+          <Modal titulo="Adicionar capítulos ao mural" onClose={() => setCaps(null)}>
+            <input type="search" autoFocus value={caps.busca} placeholder="Buscar capítulo pelo nome ou número…" aria-label="Buscar capítulo" onChange={e => setCaps({ ...caps, busca: e.target.value })} />
+            <p className="dica" role="status">{lista.length} de {capsNumerados.length} {capsNumerados.length === 1 ? 'capítulo' : 'capítulos'}{quadroId ? ' · os cards entram no quadro aberto' : ''}</p>
+            <ul className="pn-caps">
+              {lista.map(({ c, num }) => {
+                const ja = noMural.has(c.id)
+                return (
+                  <li key={c.id}>
+                    <label className={caps.marcados.includes(c.id) ? 'marcado' : ''}>
+                      <input type="checkbox" disabled={ja} checked={ja || caps.marcados.includes(c.id)} onChange={() => alternar(c.id)} />
+                      <span>{num ? `Capítulo ${num}` : 'Página avulsa'} · {c.titulo || 'Sem título'}</span>
+                      {ja && <small>já está no mural</small>}
+                    </label>
+                  </li>
+                )
+              })}
+              {!lista.length && <li className="dica">{capsNumerados.length ? 'Nenhum capítulo corresponde à busca.' : 'O manuscrito ainda não tem capítulos.'}</li>}
+            </ul>
+            <div className="rodape">
+              <button onClick={() => setCaps(null)}>Cancelar</button>
+              <button className="primario" disabled={!caps.marcados.length} onClick={() => adicionarCapitulos(capsNumerados.filter(x => caps.marcados.includes(x.c.id)).map(x => x.c.id))}>Adicionar ao mural ({caps.marcados.length})</button>
+            </div>
+          </Modal>
+        )
+      })()}
       {ficha && (
         <Modal titulo={ficha.nome} onClose={() => setFichaAberta(null)}>
           <div className="ficha-janela">

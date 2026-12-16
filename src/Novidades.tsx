@@ -9,6 +9,7 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'mural-capitulos', em: '2026-12-16', titulo: 'O mural ganhou os capítulos', texto: 'No Painel, “+ Capítulos” traz os capítulos do manuscrito para o mural: cada card mostra o tamanho e os personagens presentes, e abre o capítulo no editor. As ferramentas Cursor e Mão separam editar de navegar.', alvo: '.pn-barra' },
   { id: 'comunidade-avisos', em: '2026-12-15', titulo: 'Avisos e marcações', texto: 'O sininho mostra quem curtiu, comentou ou marcou você na Comunidade. Para marcar alguém, digite @ e escolha a pessoa na lista.', alvo: '[data-novo="avisos"]' },
   { id: 'comunidade', em: '2026-12-15', titulo: 'Comunidade', texto: 'Um mural para trocar ideias com outros escritores: publique, curta, comente e busque por assunto, autor ou hashtag.', alvo: '[data-novo="comunidade"]' },
   { id: 'capitulos-organizar', em: '2026-12-15', titulo: 'Organize os capítulos', texto: 'Arraste um capítulo para mudar a ordem ou use o botão ··· para inserir acima ou abaixo, renomear, duplicar e excluir. As setas ↶ ↷ desfazem e refazem a organização.', alvo: '.capitulos h4' },
