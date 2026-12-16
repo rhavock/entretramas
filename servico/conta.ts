@@ -6,7 +6,7 @@ import { apagarSinc } from './sinc'
 import { apagarPenas } from './penas'
 import { apagarComunidade } from './comunidade'
 import { Recusa, type Banco } from './portal'
-import { ehAdmin, limparCodigo } from './admin'
+import { ehAdmin, limparCodigo, sortear } from './admin'
 
 /** o máximo que a plataforma do serviço aceita para PBKDF2 */
 const VOLTAS = 100_000
@@ -15,6 +15,11 @@ const SENHA_MIN = 8
 /** depois de tantas senhas erradas para o mesmo e-mail, a entrada fica suspensa por um tempo */
 const MAX_ERROS = 8
 const ESPERA = 15 * 60_000
+/** convites que cada conta pode dar a outras pessoas */
+export const CONVITES_POR_CONTA = 5
+/** marca dos convites dados por uma pessoa, para separá-los dos que saem do painel de administração */
+const MARCA_PESSOAL = 'Convite pessoal'
+
 /** pedidos de IA por dia para contas sem convite */
 export const IA_POR_DIA = 40
 
@@ -148,6 +153,23 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
 
   // aceite dos Termos e condições por quem já tinha conta (ou quando sai uma versão nova)
   if (rota === 'aceitar') { conferirTermos(); await aceitar(eu.conta, agora).run(); return { conta: await publico(await minha()) } }
+
+  // Os convites que esta conta tem para dar. Cada pessoa pode chamar outras cinco para a oficina;
+  // o código sai daqui e quem convida entrega como quiser (o serviço não manda nada por e-mail).
+  if (rota === 'convites' || rota === 'convidar') {
+    const meus = () => db
+      .prepare(`SELECT c.codigo, c.criadoEm, c.usadoEm, a.nome AS quem FROM convites c LEFT JOIN contas a ON a.id = c.conta
+                WHERE c.criadoPor = ? AND c.revogadoEm = 0 AND c.nota LIKE '${MARCA_PESSOAL}%' ORDER BY c.criadoEm`)
+      .bind(eu.email).all<{ codigo: string; criadoEm: number; usadoEm: number; quem: string | null }>()
+    if (rota === 'convidar') {
+      const antes = await meus()
+      if (antes.results.length >= CONVITES_POR_CONTA) throw new Recusa(409, `Você já criou os seus ${CONVITES_POR_CONTA} convites.`)
+      const c = await minha()
+      await db.prepare('INSERT INTO convites (codigo, rotulo, nota, criadoPor, criadoEm) VALUES (?, ?, ?, ?, ?)')
+        .bind(sortear(12), 'Convite ' + sortear(6), `${MARCA_PESSOAL} de ${c.nome}`, eu.email, agora).run()
+    }
+    return { convites: (await meus()).results, limite: CONVITES_POR_CONTA }
+  }
 
   if (rota === 'sair') { await db.prepare('DELETE FROM sessoes WHERE hash = ?').bind(await sha(sessao!)).run(); return { ok: true } }
 

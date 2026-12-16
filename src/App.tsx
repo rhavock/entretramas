@@ -6,6 +6,7 @@ import Oficina from './Oficina'
 import Conta from './Conta'
 import Portal from './Portal'
 import Comunidade, { FotoDePerfil, SinoDeAvisos, useMeuPerfil } from './Comunidade'
+import { BotaoConvites } from './Convites'
 import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
 import { Dialogos } from './ui'
@@ -65,6 +66,7 @@ export default function App() {
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
         <Ambiente />
+        <BotaoConvites />
         <SinoDeAvisos irComunidade={() => setTela({ nome: 'comunidade' })} />
         <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">
           {sub.conta && <FotoDePerfil nome={meuPerfil?.pseudonimo || sub.conta.nome} foto={meuPerfil?.foto} />}

@@ -9,7 +9,7 @@ import { TERMOS_VERSAO } from './Termos'
 export const SENHA_MIN = 8
 interface ContaServico { aceite?: boolean; email: string; nome: string; convidado: boolean; rotulo: string; criadoEm: number; admin?: boolean }
 
-async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
+export async function pedirConta<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
   const sessao = useApp.getState().sub.conta?.sessao
   let resp: Response
   try { resp = await fetch(`${STRELLA}/conta/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(sessao ? { 'X-Sessao': sessao } : {}) }, body: JSON.stringify(corpo) }) }
@@ -18,6 +18,7 @@ async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Prom
   if (!resp.ok || !j) throw Object.assign(new Error(j?.erro || 'O serviço de contas não respondeu agora. Tente de novo em instantes.'), { status: resp.status })
   return j as T
 }
+const pedir = pedirConta
 
 /** Guarda a conta neste navegador. */
 const guardar = async (sessao: string, c: ContaServico) => {

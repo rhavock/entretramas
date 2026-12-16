@@ -5,7 +5,7 @@ import { Recusa, type Banco } from './portal'
 import { senhaProvisoria, trocarSenha } from './conta'
 
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sem 0/O, 1/I/L: códigos fáceis de ditar
-const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
+export const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
 export const limparCodigo = (c: unknown) => String(c ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 60)
 export const ehAdmin = (admins: string | undefined, email: string) => !!email && (admins ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean).includes(email.toLowerCase())
 
