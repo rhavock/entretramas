@@ -13,9 +13,9 @@ import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinc
 
 /** Os três tamanhos de card de personagem, à escolha de cada quadro. O do meio é o padrão. */
 const TAM_CARD = {
-  compacto: { w: 200, h: 68, foto: 44 },
-  padrao: { w: 248, h: 88, foto: 64 },
-  expandido: { w: 284, h: 124, foto: 76 },
+  compacto: { w: 168, h: 112, foto: 46, larg: 46 },
+  padrao: { w: 200, h: 176, foto: 84, larg: 84 },
+  expandido: { w: 236, h: 296, foto: 150, larg: 212 },
 } as const
 const TAM_NOMES: Record<keyof typeof TAM_CARD, string> = { compacto: 'Cards compactos', padrao: 'Cards padrão', expandido: 'Cards expandidos' }
 const LC = TAM_CARD.padrao.w, AC = TAM_CARD.padrao.h // a arrumação inicial é feita no tamanho padrão
@@ -612,22 +612,30 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
         caixa(c, 14); x.lineWidth = central ? 2.5 : 1; x.strokeStyle = central ? '#b89b55' : '#cdbfa6'; x.stroke()
-        const foto = tc.foto, r = foto / 2, cx = c.x + 12 + r, cy = c.y + c.h / 2, tx = c.x + 12 + foto + 12, larg = c.w - (tx - c.x) - 14
+        // o retrato em cima e o nome embaixo, como no card da tela
+        const grande = tamCard === 'expandido', foto = tc.foto, fw = tc.larg
+        const topo = c.y + (grande ? 10 : 12), fx = c.x + (c.w - fw) / 2
         const im = await carregar(p.retratoId ? await carregarImagem(p.retratoId) : undefined)
-        x.save(); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.clip()
-        if (im) { const k = Math.max(foto / im.naturalWidth, foto / im.naturalHeight); x.drawImage(im, cx - (im.naturalWidth * k) / 2, cy - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
-        else { x.fillStyle = '#e6dcc8'; x.fillRect(cx - r, cy - r, foto, foto); x.font = `600 ${Math.round(foto * 0.42)}px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', cx, cy + foto * 0.15); x.textAlign = 'left' }
+        x.save()
+        if (tamCard === 'compacto') { x.beginPath(); x.arc(fx + fw / 2, topo + foto / 2, foto / 2, 0, Math.PI * 2) } else caixa({ x: fx, y: topo, w: fw, h: foto }, grande ? 10 : 12)
+        x.clip()
+        if (im) { const k = Math.max(fw / im.naturalWidth, foto / im.naturalHeight); x.drawImage(im, fx + fw / 2 - (im.naturalWidth * k) / 2, topo + foto / 2 - (im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k) }
+        else { x.fillStyle = '#e6dcc8'; x.fillRect(fx, topo, fw, foto); x.font = `600 ${Math.round(foto * 0.42)}px ${TITULO}`; x.fillStyle = '#5d5345'; x.textAlign = 'center'; x.fillText(p.nome.trim()[0]?.toUpperCase() ?? '?', fx + fw / 2, topo + foto / 2 + foto * 0.15); x.textAlign = 'left' }
         x.restore()
-        // o nome cabe em duas linhas, como no card da tela, e o papel narrativo vem embaixo
         const comPapel = papel && tamCard !== 'compacto'
-        const tamNome = tamCard === 'compacto' ? 15 : tamCard === 'expandido' ? 18 : 17, entre = tamNome + 3
+        const larg = c.w - 28, tx = grande ? c.x + 14 : c.x + c.w / 2
+        const tamNome = tamCard === 'compacto' ? 14 : grande ? 18 : 17, entre = tamNome + 3
+        x.textAlign = grande ? 'left' : 'center'
         x.font = `600 ${tamNome}px ${TITULO}`; x.fillStyle = '#231d16'
-        const linhas = linhasDe(p.nome, larg).slice(0, 2)
-        const alto = linhas.length * entre + (comPapel ? 17 : 0) + (tamCard === 'expandido' ? 18 : 0)
-        let y = cy - alto / 2 + tamNome - 2
-        for (const l of linhas) { x.fillText(l, tx, y); y += entre }
-        if (comPapel) { x.font = `12px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, larg), tx, y + 1); y += 17 }
-        if (tamCard === 'expandido') { x.font = `600 12px ${UI}`; x.fillStyle = '#7a2f3a'; x.fillText('Ver ficha', tx, y + 13) }
+        let y = topo + foto + tamNome + 8
+        for (const l of linhasDe(p.nome, larg).slice(0, 2)) { x.fillText(l, tx, y); y += entre }
+        if (comPapel) { x.font = `12px ${UI}`; x.fillStyle = '#6f6557'; x.fillText(cabe(papel, larg), tx, y + 2) }
+        if (grande) {
+          const yl = c.y + c.h - 28
+          x.beginPath(); x.moveTo(c.x + 14, yl); x.lineTo(c.x + c.w - 14, yl); x.lineWidth = 1; x.strokeStyle = '#e0d6c2'; x.stroke()
+          x.font = `12px ${UI}`; x.fillStyle = '#4a4036'; x.fillText('Consultar ficha', tx, yl + 17)
+        }
+        x.textAlign = 'left'
       }
       x.globalAlpha = 1
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
@@ -761,8 +769,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
                 <div key={p.id} data-no={k} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '')} style={{ left: c.x, top: c.y, width: tc.w, height: tc.h }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : undefined} aria-label={`${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
-                  <Retrato id={p.retratoId} nome={p.nome} tam={tc.foto} />
-                  <span><b>{p.nome}</b>{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">Ver ficha</small>}</span>
+                  <Retrato id={p.retratoId} nome={p.nome} tam={tc.foto} larg={tc.larg} />
+                  <span><b>{p.nome}</b>{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">Consultar ficha</small>}</span>
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
                 </div>
               )

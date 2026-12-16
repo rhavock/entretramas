@@ -74,9 +74,9 @@ export function useImagem(id?: string) {
   return src
 }
 
-export function Retrato({ id, nome, tam = 48 }: { id?: string; nome: string; tam?: number }) {
+export function Retrato({ id, nome, tam = 48, larg }: { id?: string; nome: string; tam?: number; /** largura, quando o retrato nao e quadrado */ larg?: number }) {
   const src = useImagem(id)
-  const estilo = { width: tam, height: tam, fontSize: tam * 0.4 }
+  const estilo = { width: larg ?? tam, height: tam, fontSize: tam * 0.4 }
   return src ? <img className="retrato" style={estilo} src={src} alt={nome} /> : <span className="retrato vazio" style={estilo}>{nome.trim()[0]?.toUpperCase() ?? '?'}</span>
 }
 
