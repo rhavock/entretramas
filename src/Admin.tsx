@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { identidade, STRELLA } from './extracao'
 import { useApp } from './store'
 import { confirmar, Modal } from './ui'
+import { ModeracaoCatalogo } from './Catalogo'
 
 interface Convite { codigo: string; rotulo: string; nota: string; criadoPor: string; criadoEm: number; revogadoEm: number; usadoEm: number; nome: string | null; email: string | null }
 interface Antigo { rotulo: string; nome: string | null; email: string | null; usadoEm: number }
@@ -43,7 +44,7 @@ export default function Admin() {
   const [filtro, setFiltro] = useState<'todos' | 'pendente' | 'usado' | 'cancelado'>('todos')
   const [ocupado, setOcupado] = useState(false)
   const [copiado, setCopiado] = useState('')
-  const [aba, setAba] = useState<'usuarios' | 'convites'>('usuarios')
+  const [aba, setAba] = useState<'usuarios' | 'convites' | 'catalogo'>('usuarios')
 
   const fazer = async (rota: string, corpo: Record<string, unknown> = {}) => { setOcupado(true); setErro(''); try { setDados(await pedir(rota, corpo)); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) } }
   useEffect(() => { if (admin) void fazer('ver') }, [admin])
@@ -72,6 +73,7 @@ export default function Admin() {
       <div className="capa-modelos abas-admin" role="tablist" aria-label="Áreas da administração">
         <button role="tab" aria-selected={aba === 'usuarios'} className={aba === 'usuarios' ? 'ativo' : ''} onClick={() => setAba('usuarios')}>Usuários</button>
         <button role="tab" aria-selected={aba === 'convites'} className={aba === 'convites' ? 'ativo' : ''} onClick={() => setAba('convites')}>Convites</button>
+        <button role="tab" aria-selected={aba === 'catalogo'} className={aba === 'catalogo' ? 'ativo' : ''} onClick={() => setAba('catalogo')}>Catálogo</button>
       </div>
 
       {aba === 'convites' && <>
@@ -120,6 +122,8 @@ export default function Admin() {
       </div>
 
       </>}
+
+      {aba === 'catalogo' && <ModeracaoCatalogo />}
 
       {aba === 'usuarios' && <Usuarios dados={dados} ocupado={ocupado} atualizar={() => fazer('ver')} />}
     </section>

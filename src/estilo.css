@@ -1246,3 +1246,80 @@ button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce)
 .pn-caps label.marcado { border-color: var(--ouro); background: color-mix(in srgb, var(--ouro) 12%, transparent); font-weight: 600; }
 .pn-caps label span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .pn-caps small { color: var(--suave); white-space: nowrap; } .pn-caps input { flex: none; width: auto; margin: 0; }
 .pn-resumo { font-size: 13px; line-height: 1.45; color: var(--suave); font-style: italic; } .pn-presentes { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+
+/* ---------- Catálogo literário ---------- */
+.catalogo .cat-busca { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.catalogo .cat-campo { flex: 1 1 320px; margin: 0; }
+.catalogo .cat-campo input { font: 16px/1.4 var(--leitura); padding: 10px 12px; }
+.catalogo .cat-busca > label:not(.cat-campo) { margin: 0; flex: 0 0 auto; }
+.cat-filtros summary { cursor: pointer; font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); }
+.cat-grade-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 14px; margin-top: 10px; }
+.cat-grade-filtros label.caixa, label.caixa { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--texto); grid-column: 1 / -1; }
+label.caixa input[type=checkbox] { flex: 0 0 auto; }
+
+.cat-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 22px 16px; margin: 18px 0; }
+.cat-card { border: 0; background: none; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 3px; }
+.cat-card:hover:not(:disabled) { background: none; }
+.cat-card strong { font: 600 14px/1.25 var(--titulo); color: var(--tinta); margin-top: 6px; }
+.cat-card em { font: italic 12px var(--leitura); color: var(--suave); }
+.cat-card .etiqueta { margin: 2px 0 0; align-self: flex-start; }
+.cat-card-nota { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--suave); }
+.cat-card:hover .cat-capa { box-shadow: 0 6px 18px rgba(42,33,28,.22); transform: translateY(-2px); }
+
+.cat-capa { display: block; object-fit: cover; border-radius: 2px; box-shadow: 0 2px 8px rgba(42,33,28,.16); background: var(--mesa); transition: transform .15s, box-shadow .15s; }
+.cat-capa.lisa { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 10px; box-sizing: border-box; background: linear-gradient(160deg, var(--tinta), #4a3a30); color: #f3e9d6; overflow: hidden; }
+.cat-capa.lisa strong { font: 600 13px/1.2 var(--titulo); color: #fdf6e6; margin: 0; }
+.cat-capa.lisa em { font: italic 11px var(--leitura); color: rgba(243,233,214,.75); }
+
+.cat-estrelas { color: var(--ouro); letter-spacing: 1px; white-space: nowrap; }
+.cat-estrelas i { font-style: normal; color: var(--borda-forte); }
+.cat-estrelas i.cheia { color: var(--ouro); }
+.cat-estrelas i.meia { background: linear-gradient(90deg, var(--ouro) 50%, var(--borda-forte) 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.cat-estrelas.grande { font-size: 22px; }
+.cat-estrelas.interativa button { border: 0; background: none; padding: 0 2px; font-size: inherit; color: var(--borda-forte); line-height: 1; }
+.cat-estrelas.interativa button.cheia { color: var(--ouro); }
+.cat-estrelas.interativa button:hover:not(:disabled) { background: none; }
+
+.cat-obra .voltar { margin-bottom: 14px; display: inline-block; }
+.cat-cabecalho { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 18px; }
+.cat-dados { flex: 1 1 320px; min-width: 260px; }
+.cat-sub { font: italic 17px var(--titulo); color: var(--suave); margin: -4px 0 6px; }
+.cat-media { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.cat-media strong { font: 600 36px/1 var(--titulo); color: var(--vinho); }
+.cat-media span { color: var(--suave); }
+.cat-media small { flex-basis: 100%; color: var(--suave); }
+.cat-ficha { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 12px 0; font-size: 13px; }
+.cat-ficha dt { color: var(--suave); } .cat-ficha dd { margin: 0; }
+.cat-acoes { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-top: 14px; }
+.cat-acoes label { margin: 0; } .cat-acoes select { min-width: 180px; }
+.cat-comprar summary { cursor: pointer; font-size: 13px; color: var(--vinho); }
+.cat-comprar ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.cat-sinopse { font: 15px/1.7 var(--leitura); white-space: pre-wrap; }
+
+.cat-edicoes, .cat-externos ul, .cat-moderacao { list-style: none; margin: 10px 0 0; padding: 0; }
+.cat-edicoes li, .cat-externos li, .cat-moderacao li { display: flex; gap: 14px; align-items: center; border-top: 1px solid var(--borda); padding: 10px 0; }
+.cat-edicoes li > div, .cat-externos li > div, .cat-moderacao li > div:not(.acoes) { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cat-edicoes small, .cat-externos small, .cat-moderacao small { color: var(--suave); font-size: 12px; }
+.cat-edicoes li.atual { background: rgba(168,132,63,.07); }
+.cat-moderacao li .acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+.cat-avaliar .cat-dist { max-width: 420px; margin-top: 14px; }
+.cat-dist > div { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--suave); }
+.cat-dist .progresso { flex: 1; height: 8px; margin: 3px 0; }
+.cat-dist small { width: 38px; text-align: right; }
+
+.cat-resenhas { list-style: none; margin: 10px 0 0; padding: 0; }
+.cat-resenhas > li { border-top: 1px solid var(--borda); padding: 14px 0; }
+.cat-quem { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cat-quem strong { font-family: var(--titulo); font-size: 16px; }
+.cat-texto { font: 15px/1.7 var(--leitura); white-space: pre-wrap; margin: 8px 0; }
+.cat-spoiler { font-style: italic; color: var(--suave); background: var(--mesa); padding: 10px 14px; border-radius: 2px; margin: 8px 0; }
+.cat-resenhas .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.cat-resenhas .acoes button { font-size: 12px; padding: 3px 10px; }
+.cat-comentarios { list-style: none; margin: 10px 0 0 18px; padding: 0 0 0 14px; border-left: 2px solid var(--borda); }
+.cat-comentarios li { padding: 6px 0; font-size: 13px; } .cat-comentarios p { margin: 2px 0; }
+
+.cat-prateleiras { margin: 18px 0 4px; }
+.cat-item-estante .dica { font-size: 12px; margin: 2px 0 0; }
+.cat-paginas { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 22px 0; font-size: 13px; color: var(--suave); }
+.cat-cadastro textarea { font: 14px/1.6 var(--leitura); }

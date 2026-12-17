@@ -13,6 +13,7 @@ import type { Livro } from './types'
 import type { Tela } from './App'
 import { ResumoPenas } from './Conquistas'
 import { RitmoCurto } from './Ritmo'
+import { publicarNoCatalogo } from './Catalogo'
 
 const miniaturas = new Map<string, string>()
 
@@ -89,6 +90,8 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
 
 /** A janela do livro: o livro em 3D, os números e por onde continuar. */
 function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; ir(t: Tela): void }) {
+  /** o autor pediu para pôr este livro no catálogo público: o catálogo é só de obra já publicada */
+  const [catalogo, setCatalogo] = useState(false)
   const palavras = palavrasLivro(livro)
   const cenas = livro.cenas.length, mundo = livro.fichas.length
   const numero = (n: number) => n.toLocaleString('pt-BR')
@@ -113,9 +116,20 @@ function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; i
         </div>
       </div>
       <div className="rodape">
+        <button title="O catálogo literário do Entretramas é exclusivo para livros já publicados" onClick={() => setCatalogo(true)}>Publicar no catálogo</button>
         <button onClick={() => { location.hash = `#/livro/${encodeURIComponent(livro.id)}/exportar`; ir({ nome: 'livro', id: livro.id }) }}>Exportar</button>
         <button className="primario" onClick={() => ir({ nome: 'livro', id: livro.id })}>Continuar escrevendo</button>
       </div>
+      {catalogo && (
+        <Modal titulo="Publicar no catálogo" onClose={() => setCatalogo(false)}>
+          <p>O catálogo literário é exclusivo para <strong>livros já publicados</strong>. O que está no editor — manuscritos, rascunhos e obras em desenvolvimento — fica aqui na sua oficina e nunca vai para o catálogo público sozinho.</p>
+          <p className="dica">Se <strong>{livro.titulo}</strong> já saiu por uma editora ou em publicação independente, cadastre a obra no catálogo com o link oficial que comprova a publicação. A moderação confere antes de ela aparecer para os leitores.</p>
+          <div className="rodape">
+            <button onClick={() => setCatalogo(false)}>Entendi</button>
+            <button className="primario" onClick={() => { onClose(); publicarNoCatalogo({ titulo: livro.titulo, autores: livro.autor, genero: livro.genero }) }}>Minha obra já foi publicada</button>
+          </div>
+        </Modal>
+      )}
     </Modal>
   )
 }

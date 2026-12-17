@@ -1,0 +1,657 @@
+// Catálogo literário: a biblioteca pública do Entretramas, onde se descobre, avalia e resenha livros já publicados.
+// Fica separada do ambiente de escrita: manuscrito do editor não entra aqui, e só obras publicadas são cadastradas.
+// A busca, os filtros e a paginação acontecem no serviço; esta tela recebe só a página pedida.
+import { useEffect, useRef, useState } from 'react'
+import { useApp } from './store'
+import { Modal, avisar, confirmar } from './ui'
+import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
+import { haQuanto } from './Comunidade'
+
+export interface FichaLivro {
+  id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
+  sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
+  independente: boolean; nacional: boolean; fonte: string; compra: string[]; estado: string; motivo: string; criadoEm: number
+}
+interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
+interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[] }
+interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
+interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
+interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; souAutor: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
+interface NaEstante extends FichaLivro { prateleira: string; media: number; quantas: number; dist: number[]; minhaNota: number }
+
+export const PRATELEIRAS = [
+  { id: 'quero', nome: 'Quero ler', dica: 'Lista de interesse' },
+  { id: 'lendo', nome: 'Estou lendo', dica: 'Leitura em andamento' },
+  { id: 'li', nome: 'Já li', dica: 'Leitura concluída' },
+  { id: 'favorito', nome: 'Favoritos', dica: 'Obras favoritas' },
+  { id: 'abandonei', nome: 'Abandonei', dica: 'Leitura interrompida' },
+  { id: 'pausado', nome: 'Pausados', dica: 'Retomar depois' },
+] as const
+
+const ORDENS: { id: string; nome: string }[] = [
+  { id: 'relevancia', nome: 'relevância' }, { id: 'avaliados', nome: 'mais avaliados' }, { id: 'melhores', nome: 'melhores avaliados' },
+  { id: 'populares', nome: 'mais populares' }, { id: 'lancamentos', nome: 'lançamentos recentes' }, { id: 'alfabetica', nome: 'ordem alfabética' },
+]
+const IDIOMAS: { id: string; nome: string }[] = [{ id: 'pt', nome: 'português' }, { id: 'por', nome: 'português (fonte externa)' }, { id: 'eng', nome: 'inglês' }, { id: 'spa', nome: 'espanhol' }, { id: 'fre', nome: 'francês' }]
+
+async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
+  let resp: Response
+  try { resp = await fetch(`${STRELLA}/catalogo/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) }) }
+  catch { throw new Error('Não foi possível falar com o catálogo. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j) throw new Error(j?.erro || 'O catálogo não respondeu agora. Tente de novo em instantes.')
+  return j as T
+}
+
+const nota1 = (n: number) => n.toFixed(1).replace('.', ',')
+const numero = (n: number) => n.toLocaleString('pt-BR')
+
+/** Estrelas de uma obra: só para ver, ou para dar a nota, quando `avaliar` vem junto. */
+function Estrelas({ nota, avaliar, tam = 'normal' }: { nota: number; avaliar?(n: number): void; tam?: 'normal' | 'grande' }) {
+  const [sobre, setSobre] = useState(0)
+  const mostrar = sobre || nota
+  if (!avaliar) return (
+    <span className={'cat-estrelas ' + tam} aria-label={nota ? `${nota1(nota)} de 5` : 'sem avaliações'}>
+      {[1, 2, 3, 4, 5].map(i => <i key={i} className={nota >= i ? 'cheia' : nota >= i - 0.5 ? 'meia' : ''}>★</i>)}
+    </span>
+  )
+  return (
+    <span className={'cat-estrelas interativa ' + tam} onMouseLeave={() => setSobre(0)} role="radiogroup" aria-label="Sua nota para este livro">
+      {[1, 2, 3, 4, 5].map(i => (
+        <button key={i} role="radio" aria-checked={nota === i} aria-label={`${i} ${i === 1 ? 'estrela' : 'estrelas'}`} className={mostrar >= i ? 'cheia' : ''}
+          onMouseEnter={() => setSobre(i)} onClick={() => avaliar(nota === i ? 0 : i)}>★</button>
+      ))}
+    </span>
+  )
+}
+
+/** A capa do catálogo: a arte original, quando a fonte permite, ou uma capa lisa com título e autor. */
+function Capa({ livro, altura = 190 }: { livro: { capa: string; titulo: string; autores: string }; altura?: number }) {
+  const [falhou, setFalhou] = useState(false)
+  const estilo = { height: altura, width: Math.round(altura * 0.66) }
+  if (!livro.capa || falhou) return <span className="cat-capa lisa" style={estilo}><strong>{livro.titulo}</strong><em>{livro.autores}</em></span>
+  return <img className="cat-capa" style={estilo} src={livro.capa} alt={`Capa de ${livro.titulo}`} loading="lazy" onError={() => setFalhou(true)} />
+}
+
+/** Um livro no resultado da busca. */
+function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
+  const prateleira = PRATELEIRAS.find(p => p.id === livro.naEstante)
+  return (
+    <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}`}>
+      <Capa livro={livro} />
+      <strong>{livro.titulo}</strong>
+      <em>{livro.autores || 'autoria não informada'}</em>
+      <span className="cat-card-nota">
+        {livro.quantas ? <><Estrelas nota={livro.media} /> <small>{nota1(livro.media)} · {numero(livro.quantas)}</small></> : <small className="dica">ainda sem avaliações</small>}
+      </span>
+      {prateleira && <span className="etiqueta">{prateleira.nome}</span>}
+    </button>
+  )
+}
+
+/** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
+function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMudar?(): void }) {
+  const [o, setO] = useState<Obra | null>(null)
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [resenha, setResenha] = useState<{ texto: string; spoiler: boolean } | null>(null)
+  const [abertas, setAbertas] = useState<string[]>([])
+  const [comentando, setComentando] = useState<Record<string, string>>({})
+  const [vincular, setVincular] = useState(false)
+  const [evidencia, setEvidencia] = useState('')
+  /** a resenha que está sendo denunciada e o motivo que a pessoa escreve */
+  const [denuncia, setDenuncia] = useState<{ id: string; motivo: string } | null>(null)
+
+  // quase todo pedido devolve a obra inteira e a tela se redesenha com ela; os que não devolvem (guardar na estante,
+  // denunciar) não mexem no que está na tela, e quem chamou pede a obra de novo se precisar
+  const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
+    setOcupado(true); setErro('')
+    try { const v = await pedir<Obra>(rota, { livro: id, ...corpo }); if (v?.livro) { setO(v); aoMudar?.() } } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  useEffect(() => { void agir('obra', { id }) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (erro && !o) return <div className="bloco"><div className="aviso erro" role="alert">{erro}</div><div className="rodape"><button onClick={voltar}>Voltar ao catálogo</button></div></div>
+  if (!o) return <div className="bloco"><p className="dica">Abrindo a obra…</p></div>
+  const l = o.livro
+  const minha = o.resenhas.find(r => r.meu)
+  const maior = Math.max(1, ...o.dist)
+
+  return (
+    <div className="cat-obra">
+      <button className="link voltar" onClick={voltar}>← Voltar ao catálogo</button>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      {l.estado === 'pendente' && <div className="aviso">Esta obra está aguardando a validação da moderação. Enquanto isso, ela aparece só para você.</div>}
+      {l.estado === 'recusado' && <div className="aviso erro">O cadastro desta obra foi recusado.{l.motivo ? ` Motivo: ${l.motivo}` : ''}</div>}
+
+      <div className="cat-cabecalho">
+        <Capa livro={l} altura={300} />
+        <div className="cat-dados">
+          <h2>{l.titulo}</h2>
+          {l.subtitulo && <p className="cat-sub">{l.subtitulo}</p>}
+          <p className="autoria">{l.autores || <em>autoria não informada</em>}{l.genero ? ` · ${l.genero}` : ''}</p>
+          <div className="cat-media">
+            <strong>{o.quantas ? nota1(o.media) : '—'}</strong><span>/ 5</span>
+            <Estrelas nota={o.media} tam="grande" />
+            <small>{o.quantas ? `${numero(o.quantas)} ${o.quantas === 1 ? 'avaliação' : 'avaliações'}` : 'ainda sem avaliações'} · {numero(o.resenhas.length)} {o.resenhas.length === 1 ? 'resenha' : 'resenhas'}</small>
+          </div>
+          <dl className="cat-ficha">
+            {l.editora && <><dt>Editora</dt><dd>{l.editora}</dd></>}
+            {l.independente && <><dt>Publicação</dt><dd>independente</dd></>}
+            {l.isbn && <><dt>ISBN</dt><dd>{l.isbn}</dd></>}
+            {l.asin && <><dt>ASIN</dt><dd>{l.asin}</dd></>}
+            {!!l.ano && <><dt>Publicado em</dt><dd>{l.ano}</dd></>}
+            {!!l.paginas && <><dt>Páginas</dt><dd>{numero(l.paginas)}</dd></>}
+            {l.idioma && <><dt>Idioma</dt><dd>{IDIOMAS.find(i => i.id === l.idioma)?.nome ?? l.idioma}</dd></>}
+            <dt>Formato</dt><dd>{l.formato === 'digital' ? 'digital' : 'físico'}</dd>
+            {l.fonte !== 'manual' && <><dt>Origem dos dados</dt><dd>{l.fonte === 'autor' ? 'cadastrada pelo autor(a)' : l.fonte === 'openlibrary' ? 'Open Library' : l.fonte === 'brasilapi' ? 'BrasilAPI' : l.fonte}</dd></>}
+          </dl>
+          <div className="cat-acoes">
+            <label>Minha estante
+              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value }).then(() => agir('obra', { id }))}>
+                <option value="">não está na estante</option>
+                {PRATELEIRAS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
+              </select>
+            </label>
+            {!!l.compra.length && <details className="cat-comprar"><summary>Onde comprar</summary><ul>{l.compra.map((u, i) => <li key={i}><a href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').slice(0, 60)}</a></li>)}</ul></details>}
+            {!o.souAutor && l.estado === 'publicado' && (o.pedidoAutoria === 'pendente'
+              ? <span className="etiqueta">Vinculação de autoria em análise</span>
+              : <button onClick={() => setVincular(true)}>Esta obra é minha</button>)}
+            {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
+          </div>
+        </div>
+      </div>
+
+      {l.sinopse && <div className="bloco"><h3>Sinopse</h3><p className="cat-sinopse">{l.sinopse}</p></div>}
+
+      {o.edicoes.length > 1 && (
+        <div className="bloco">
+          <h3>Edições ({o.edicoes.length})</h3>
+          <p className="dica">As edições da mesma obra compartilham a avaliação geral; cada uma guarda a própria capa, o ISBN e as demais características.</p>
+          <ul className="cat-edicoes">{o.edicoes.map(e => (
+            <li key={e.id} className={e.atual ? 'atual' : ''}>
+              <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: '' }} altura={84} />
+              <div><strong>{e.editora || 'editora não informada'}</strong><small>{[e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null, e.paginas ? e.paginas + ' p.' : null, e.formato === 'digital' ? 'digital' : null].filter(Boolean).join(' · ')}</small></div>
+              {e.atual ? <span className="etiqueta">edição aberta</span> : <button className="link" onClick={() => { location.hash = `#/catalogo/obra/${encodeURIComponent(e.id)}` }}>Abrir</button>}
+            </li>))}</ul>
+        </div>
+      )}
+
+      <div className="bloco cat-avaliar">
+        <h3>Como você avalia este livro?</h3>
+        {o.souAutor ? <p className="dica">As estrelas são dos leitores: quem assina a obra não avalia o próprio livro.</p> : (
+          <>
+            <Estrelas nota={o.minhaNota} tam="grande" avaliar={n => agir('avaliar', { nota: n })} />
+            <p className="dica">{o.minhaNota ? `Sua nota: ${o.minhaNota} de 5. Clique na mesma estrela para retirá-la.` : 'Escolha de 1 a 5 estrelas. Você pode mudar ou retirar a nota depois.'}</p>
+          </>
+        )}
+        <div className="cat-dist">
+          {[5, 4, 3, 2, 1].map(n => { const q = o.dist[n - 1] ?? 0; return (
+            <div key={n}><span>{n}</span><div className="progresso"><i style={{ width: (q / maior) * 100 + '%' }} /></div><small>{o.quantas ? Math.round((q / o.quantas) * 100) + '%' : '0%'}</small></div>
+          ) })}
+        </div>
+      </div>
+
+      <div className="bloco">
+        <div className="secao-topo">
+          <h3>Resenhas ({o.resenhas.length})</h3>
+          {l.estado === 'publicado' && <button className="primario" onClick={() => setResenha({ texto: minha?.texto ?? '', spoiler: minha?.spoiler ?? false })}>{minha ? 'Editar minha resenha' : 'Escrever resenha'}</button>}
+        </div>
+        {!o.resenhas.length && <p className="dica">Nenhuma resenha ainda. A primeira pode ser a sua.</p>}
+        <ul className="cat-resenhas">{o.resenhas.map(r => {
+          const aberta = abertas.includes(r.id) || r.meu
+          return (
+            <li key={r.id}>
+              <div className="cat-quem">
+                <strong>{r.autor}{r.meu ? ' (você)' : ''}</strong>
+                {!!r.nota && <Estrelas nota={r.nota} />}
+                <span className="dica">{haQuanto(r.criadoEm)}{r.editadoEm ? ' · editada' : ''}</span>
+              </div>
+              {r.spoiler && !aberta
+                ? <p className="cat-spoiler">Esta resenha contém spoilers. <button className="link" onClick={() => setAbertas([...abertas, r.id])}>Mostrar mesmo assim</button></p>
+                : <p className="cat-texto">{r.spoiler && <span className="etiqueta">spoiler</span>}{r.texto}</p>}
+              <div className="acoes">
+                <button className={r.curti ? 'ativo' : ''} disabled={ocupado} onClick={() => agir('curtir-resenha', { id: r.id })}>♥ {r.curtidas || ''} Curtir</button>
+                <button onClick={() => setComentando({ ...comentando, [r.id]: comentando[r.id] ?? '' })}>Comentar{r.comentarios.length ? ` (${r.comentarios.length})` : ''}</button>
+                {r.meu
+                  ? <button className="link perigo" onClick={async () => { if (await confirmar('Excluir a sua resenha? Os comentários e as curtidas dela saem junto.', 'Excluir')) void agir('apagar-resenha', { id: r.id }) }}>Excluir</button>
+                  : <button className="link" onClick={() => setDenuncia({ id: r.id, motivo: '' })}>Denunciar</button>}
+              </div>
+              {!!r.comentarios.length && <ul className="cat-comentarios">{r.comentarios.map(c => (
+                <li key={c.id}><strong>{c.autor}</strong> <span className="dica">{haQuanto(c.criadoEm)}</span><p>{c.texto}</p>
+                  {c.meu && <button className="link perigo" onClick={() => agir('apagar-comentario', { id: c.id })}>Excluir</button>}
+                </li>))}</ul>}
+              {comentando[r.id] !== undefined && (
+                <form className="comentar" onSubmit={e => { e.preventDefault(); const t = comentando[r.id].trim(); if (!t) return; void agir('comentar-resenha', { id: r.id, texto: t }).then(() => setComentando({ ...comentando, [r.id]: '' })) }}>
+                  <input value={comentando[r.id]} maxLength={1000} placeholder="Comentar a resenha" aria-label="Comentário" onChange={e => setComentando({ ...comentando, [r.id]: e.target.value })} />
+                  <button disabled={ocupado || !comentando[r.id].trim()}>Enviar</button>
+                </form>
+              )}
+            </li>
+          )
+        })}</ul>
+      </div>
+
+      {resenha && (
+        <Modal titulo={minha ? 'Editar resenha' : 'Escrever resenha'} onClose={() => setResenha(null)}>
+          <form onSubmit={e => { e.preventDefault(); void agir('resenhar', { texto: resenha.texto, spoiler: resenha.spoiler }).then(() => setResenha(null)) }}>
+            <label>Sua resenha de <strong>{l.titulo}</strong>
+              <textarea autoFocus rows={10} maxLength={6000} value={resenha.texto} onChange={e => setResenha({ ...resenha, texto: e.target.value })} placeholder="O que você achou da leitura?" />
+            </label>
+            <label className="caixa"><input type="checkbox" checked={resenha.spoiler} onChange={e => setResenha({ ...resenha, spoiler: e.target.checked })} /> Contém spoilers (o texto fica escondido até o leitor escolher ver)</label>
+            <p className="dica">{resenha.texto.length} de 6000 caracteres. Você pode editar ou excluir a sua resenha quando quiser.</p>
+            <div className="rodape"><button type="button" onClick={() => setResenha(null)}>Cancelar</button><button className="primario" disabled={ocupado || resenha.texto.trim().length < 10}>{minha ? 'Salvar' : 'Publicar resenha'}</button></div>
+          </form>
+        </Modal>
+      )}
+
+      {denuncia && (
+        <Modal titulo="Denunciar resenha" onClose={() => setDenuncia(null)}>
+          <p>A moderação do catálogo analisa o conteúdo denunciado e remove o que for inadequado. Crítica negativa, por si só, não é motivo de remoção.</p>
+          <label>O que há de errado nesta resenha?<textarea autoFocus rows={3} maxLength={300} value={denuncia.motivo} onChange={e => setDenuncia({ ...denuncia, motivo: e.target.value })} /></label>
+          <div className="rodape">
+            <button onClick={() => setDenuncia(null)}>Cancelar</button>
+            <button className="perigo" disabled={ocupado} onClick={async () => {
+              setOcupado(true)
+              try { await pedir('denunciar', { resenha: denuncia.id, motivo: denuncia.motivo.trim() }); setDenuncia(null); await avisar('Denúncia enviada à moderação. Obrigado por avisar.') }
+              catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+            }}>Enviar denúncia</button>
+          </div>
+        </Modal>
+      )}
+
+      {vincular && (
+        <Modal titulo="Vincular ao meu perfil" onClose={() => setVincular(false)}>
+          <p>Você assina <strong>{l.titulo}</strong>? Informe um link oficial que comprove a autoria — a página da obra na Amazon, no site da editora ou em outra plataforma. A moderação confere antes de vincular.</p>
+          <label>Evidência de autoria / link oficial<input autoFocus value={evidencia} maxLength={400} placeholder="https://" onChange={e => setEvidencia(e.target.value)} /></label>
+          <p className="dica">Depois de validada, a obra aparece no seu perfil e você pode pedir correções bibliográficas e atualizar os links de venda. As avaliações e resenhas dos leitores continuam como estão: ninguém retira crítica legítima sobre a própria obra.</p>
+          <div className="rodape"><button onClick={() => setVincular(false)}>Cancelar</button><button className="primario" disabled={ocupado || !evidencia.trim()} onClick={() => void agir('vincular', { evidencia: evidencia.trim() }).then(() => { setVincular(false); setEvidencia('') })}>Enviar para validação</button></div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
+type Filtros = typeof FILTROS_VAZIOS
+
+/** Explorar: a busca, os filtros, a ordenação e o resultado paginado. */
+function Explorar({ abrir }: { abrir(id: string): void }) {
+  const [campo, setCampo] = useState('')
+  const [busca, setBusca] = useState('')
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS)
+  const [ordem, setOrdem] = useState('')
+  const [pagina, setPagina] = useState(1)
+  const [r, setR] = useState<Resultado | null>(null)
+  const [erro, setErro] = useState('')
+  const [carregando, setCarregando] = useState(false)
+  const [importando, setImportando] = useState('')
+  const vez = useRef(0)
+
+  // a busca espera a pessoa parar de digitar
+  useEffect(() => { const t = setTimeout(() => { setBusca(campo.trim()); setPagina(1) }, 350); return () => clearTimeout(t) }, [campo])
+  const chave = JSON.stringify([busca, filtros, ordem, pagina])
+  useEffect(() => {
+    const n = ++vez.current
+    setCarregando(true)
+    pedir<Resultado>('explorar', { busca, filtros: { ...filtros, nota: Number(filtros.nota) || 0, anoDe: Number(filtros.anoDe) || 0, anoAte: Number(filtros.anoAte) || 0, paginasDe: Number(filtros.paginasDe) || 0, paginasAte: Number(filtros.paginasAte) || 0 }, ordem, pagina })
+      .then(v => { if (n === vez.current) { setR(v); setErro('') } })
+      .catch(e => { if (n === vez.current) setErro((e as Error).message) })
+      .finally(() => { if (n === vez.current) setCarregando(false) })
+  }, [chave]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const usados = Object.entries(filtros).filter(([, v]) => v !== '' && v !== false).length
+  async function importar(e: Externo) {
+    setImportando(e.chave); setErro('')
+    try {
+      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: e })
+      if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
+      abrir(livro.id)
+    } catch (err) { setErro((err as Error).message) } finally { setImportando('') }
+  }
+
+  return (
+    <>
+      <div className="bloco cat-busca">
+        <label className="cat-campo">
+          <span className="dica">Buscar por título, autor, ISBN, editora ou palavra-chave</span>
+          <input type="search" autoFocus value={campo} maxLength={120} placeholder="O Iluminado, Mary Shelley, 9788576570000…" aria-label="Buscar no catálogo" onChange={e => setCampo(e.target.value)} />
+        </label>
+        <label>Ordenar por
+          <select value={ordem || (busca ? 'relevancia' : 'populares')} onChange={e => { setOrdem(e.target.value); setPagina(1) }}>
+            {ORDENS.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <details className="bloco cat-filtros">
+        <summary>Filtros{usados ? ` (${usados})` : ''}</summary>
+        <div className="cat-grade-filtros">
+          <label>Gênero<input value={filtros.genero} maxLength={80} placeholder="terror, romance…" onChange={e => { setFiltros({ ...filtros, genero: e.target.value }); setPagina(1) }} /></label>
+          <label>Autor(a)<input value={filtros.autor} maxLength={120} onChange={e => { setFiltros({ ...filtros, autor: e.target.value }); setPagina(1) }} /></label>
+          <label>Editora<input value={filtros.editora} maxLength={120} onChange={e => { setFiltros({ ...filtros, editora: e.target.value }); setPagina(1) }} /></label>
+          <label>Idioma<select value={filtros.idioma} onChange={e => { setFiltros({ ...filtros, idioma: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
+          <label>Autoria<select value={filtros.nacional} onChange={e => { setFiltros({ ...filtros, nacional: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="sim">nacional</option><option value="nao">internacional</option></select></label>
+          <label>Formato<select value={filtros.formato} onChange={e => { setFiltros({ ...filtros, formato: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="fisico">físico</option><option value="digital">digital</option></select></label>
+          <label>Avaliação mínima<select value={filtros.nota} onChange={e => { setFiltros({ ...filtros, nota: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{[4.5, 4, 3.5, 3, 2].map(n => <option key={n} value={n}>{nota1(n)} ou mais</option>)}</select></label>
+          <label>Ano de<input type="number" min={0} max={2100} value={filtros.anoDe} onChange={e => { setFiltros({ ...filtros, anoDe: e.target.value }); setPagina(1) }} /></label>
+          <label>Ano até<input type="number" min={0} max={2100} value={filtros.anoAte} onChange={e => { setFiltros({ ...filtros, anoAte: e.target.value }); setPagina(1) }} /></label>
+          <label>Páginas de<input type="number" min={0} max={9999} value={filtros.paginasDe} onChange={e => { setFiltros({ ...filtros, paginasDe: e.target.value }); setPagina(1) }} /></label>
+          <label>Páginas até<input type="number" min={0} max={9999} value={filtros.paginasAte} onChange={e => { setFiltros({ ...filtros, paginasAte: e.target.value }); setPagina(1) }} /></label>
+          <label className="caixa"><input type="checkbox" checked={filtros.independente} onChange={e => { setFiltros({ ...filtros, independente: e.target.checked }); setPagina(1) }} /> só autores independentes</label>
+        </div>
+        {!!usados && <div className="rodape"><button onClick={() => { setFiltros(FILTROS_VAZIOS); setPagina(1) }}>Limpar filtros</button></div>}
+      </details>
+
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      <p className="dica" role="status">{carregando ? 'Procurando…' : r ? (r.total ? `${numero(r.total)} ${r.total === 1 ? 'obra encontrada' : 'obras encontradas'}` : busca || usados ? 'Nenhuma obra do catálogo corresponde à busca.' : 'O catálogo ainda está vazio. Busque uma obra para trazê-la de uma base bibliográfica.') : ''}</p>
+
+      {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
+
+      {!!r?.sugestoes.length && (
+        <div className="bloco">
+          <h3>Você quis dizer…</h3>
+          <p className="dica">Obras do catálogo com nome parecido com o que você digitou.</p>
+          <div className="cat-grade">{r.sugestoes.map(l => <CardLivro key={l.id} livro={{ ...l, media: 0, quantas: 0, resenhas: 0, naEstante: '' }} abrir={() => abrir(l.id)} />)}</div>
+        </div>
+      )}
+
+      {!!r?.externos.length && (
+        <div className="bloco cat-externos">
+          <h3>Encontradas em bases bibliográficas</h3>
+          <p className="dica">Estas obras ainda não estão no Entretramas. Importar traz os dados permitidos pela fonte e cria a página da obra, com as avaliações e resenhas daqui.</p>
+          <ul>{r.externos.map(e => (
+            <li key={e.chave}>
+              <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={96} />
+              <div>
+                <strong>{e.titulo}</strong>
+                <small>{[e.autores, e.editora, e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null].filter(Boolean).join(' · ')}</small>
+                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : 'Open Library'}</small>
+              </div>
+              <button className="primario" disabled={!!importando} onClick={() => importar(e)}>{importando === e.chave ? 'Importando…' : 'Importar'}</button>
+            </li>))}</ul>
+        </div>
+      )}
+
+      {!!r && r.paginas > 1 && (
+        <div className="cat-paginas">
+          <button disabled={r.pagina <= 1 || carregando} onClick={() => setPagina(r.pagina - 1)}>← Anterior</button>
+          <span>Página {r.pagina} de {r.paginas}</span>
+          <button disabled={r.pagina >= r.paginas || carregando} onClick={() => setPagina(r.pagina + 1)}>Próxima →</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** A estante virtual: os livros do catálogo arrumados por prateleira. */
+function Estante({ abrir }: { abrir(id: string): void }) {
+  const [livros, setLivros] = useState<NaEstante[] | null>(null)
+  const [erro, setErro] = useState('')
+  const [so, setSo] = useState('')
+  useEffect(() => { pedir<{ livros: NaEstante[] }>('estante').then(v => setLivros(v.livros)).catch(e => setErro((e as Error).message)) }, [])
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!livros) return <p className="dica">Abrindo a sua estante…</p>
+  const conta = (p: string) => livros.filter(l => l.prateleira === p).length
+  const lista = so ? livros.filter(l => l.prateleira === so) : livros
+  return (
+    <>
+      <div className="chips cat-prateleiras">
+        <button className={!so ? 'ativo' : ''} onClick={() => setSo('')}>Todos ({livros.length})</button>
+        {PRATELEIRAS.map(p => <button key={p.id} className={so === p.id ? 'ativo' : ''} title={p.dica} onClick={() => setSo(p.id)}>{p.nome} ({conta(p.id)})</button>)}
+      </div>
+      {!livros.length && <p className="dica">A sua estante está vazia. Guarde um livro do catálogo em “Quero ler”, “Estou lendo” ou em outra prateleira, e ele aparece aqui.</p>}
+      {!!livros.length && !lista.length && <p className="dica">Nenhum livro nesta prateleira.</p>}
+      <div className="cat-grade">{lista.map(l => (
+        <div key={l.id} className="cat-item-estante">
+          <CardLivro livro={{ ...l, resenhas: 0, naEstante: l.prateleira }} abrir={() => abrir(l.id)} />
+          {!!l.minhaNota && <p className="dica">Sua nota: {l.minhaNota} de 5</p>}
+        </div>
+      ))}</div>
+    </>
+  )
+}
+
+const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
+
+/** Cadastrar uma obra já publicada (inclusive independente, sem ISBN, com comprovação). */
+function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { titulo: string; autores: string; genero: string } }) {
+  const [f, setF] = useState({ ...OBRA_VAZIA, ...inicial })
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [repetida, setRepetida] = useState<FichaLivro | null>(null)
+  const [pronta, setPronta] = useState<FichaLivro | null>(null)
+  const campo = (k: keyof typeof OBRA_VAZIA, rotulo: string, extra: Record<string, unknown> = {}) => (
+    <label>{rotulo}<input value={String(f[k])} onChange={e => setF({ ...f, [k]: e.target.value })} {...extra} /></label>
+  )
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault()
+    setOcupado(true); setErro(''); setRepetida(null)
+    try {
+      const r = await pedir<{ livro: FichaLivro; repetido: boolean }>('cadastrar', { ...f, ano: Number(f.ano) || 0, paginas: Number(f.paginas) || 0 })
+      if (r.repetido) setRepetida(r.livro)
+      else { setPronta(r.livro); setF({ ...OBRA_VAZIA }) }
+    } catch (err) { setErro((err as Error).message) } finally { setOcupado(false) }
+  }
+
+  return (
+    <div className="bloco cat-cadastro">
+      <h3>Cadastrar minha obra</h3>
+      <p className="dica">O catálogo é exclusivo para livros <strong>já publicados</strong>. Manuscritos, rascunhos e obras em desenvolvimento continuam no editor do Entretramas e não entram aqui. Obras independentes podem ser cadastradas sem ISBN, desde que a publicação seja comprovada. Todo cadastro manual passa por validação antes de aparecer no catálogo.</p>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      {repetida && (
+        <div className="aviso">
+          <p>Esta obra já está no catálogo: <strong>{repetida.titulo}</strong>{repetida.autores ? `, de ${repetida.autores}` : ''}. Em vez de criar um registro repetido, abra a página dela e peça a vinculação ao seu perfil.</p>
+          <div className="rodape"><button className="primario" onClick={() => abrir(repetida.id)}>Abrir a obra existente</button></div>
+        </div>
+      )}
+      {pronta && (
+        <div className="aviso">
+          <p><strong>{pronta.titulo}</strong> foi enviada para validação. Assim que a moderação conferir a publicação e a autoria, a obra entra no catálogo público.</p>
+          <div className="rodape"><button onClick={() => abrir(pronta.id)}>Ver o cadastro</button></div>
+        </div>
+      )}
+      <form onSubmit={enviar}>
+        <div className="cat-grade-filtros">
+          {campo('titulo', 'Título', { autoFocus: true, maxLength: 220, required: true })}
+          {campo('subtitulo', 'Subtítulo', { maxLength: 220 })}
+          {campo('autores', 'Autor(es)', { maxLength: 300, required: true, placeholder: 'separe por vírgula' })}
+          {campo('editora', 'Editora', { maxLength: 120, placeholder: 'em branco, se for independente' })}
+          {campo('isbn', 'ISBN', { maxLength: 20, placeholder: 'informe quando disponível' })}
+          {campo('asin', 'ASIN', { maxLength: 20, placeholder: 'informe quando disponível' })}
+          {campo('genero', 'Gênero', { maxLength: 80, placeholder: 'terror e suspense…' })}
+          {campo('ano', 'Ano de publicação', { type: 'number', min: 0, max: 2100 })}
+          {campo('paginas', 'Páginas', { type: 'number', min: 0, max: 9999 })}
+          <label>Idioma<select value={f.idioma} onChange={e => setF({ ...f, idioma: e.target.value })}>{IDIOMAS.filter(i => i.id !== 'por').map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
+          <label>Formato<select value={f.formato} onChange={e => setF({ ...f, formato: e.target.value })}><option value="fisico">físico</option><option value="digital">digital</option></select></label>
+          {campo('capa', 'Link da capa', { maxLength: 400, placeholder: 'https://' })}
+        </div>
+        <label>Sinopse<textarea rows={4} maxLength={4000} value={f.sinopse} onChange={e => setF({ ...f, sinopse: e.target.value })} /></label>
+        <label>Links de compra (um por linha)<textarea rows={2} maxLength={600} value={f.compra} placeholder="https://" onChange={e => setF({ ...f, compra: e.target.value })} /></label>
+        <label>Evidência de publicação / link oficial<input value={f.evidencia} maxLength={400} placeholder="Amazon, editora ou outra plataforma" onChange={e => setF({ ...f, evidencia: e.target.value })} /></label>
+        <label className="caixa"><input type="checkbox" checked={f.independente} onChange={e => setF({ ...f, independente: e.target.checked })} /> publicação independente</label>
+        <label className="caixa"><input type="checkbox" checked={!f.nacional} onChange={e => setF({ ...f, nacional: !e.target.checked })} /> autor(a) internacional</label>
+        <label className="caixa"><input type="checkbox" required checked={f.declaro} onChange={e => setF({ ...f, declaro: e.target.checked })} /> Declaro que a obra foi publicada e que posso fornecer os materiais.</label>
+        <div className="rodape"><button className="primario" disabled={ocupado || !f.titulo.trim() || !f.autores.trim() || !f.declaro}>{ocupado ? 'Enviando…' : 'Enviar para validação'}</button></div>
+      </form>
+    </div>
+  )
+}
+
+/** O livro do editor que o autor quis publicar: o catálogo explica que só obra publicada entra, e já preenche o cadastro. */
+export let doEditor: { titulo: string; autores: string; genero: string } | null = null
+export const publicarNoCatalogo = (dados: { titulo: string; autores: string; genero: string }) => { doEditor = dados; location.hash = '#/catalogo/cadastrar' }
+
+type Aba = 'explorar' | 'estante' | 'cadastrar'
+const abaDoEndereco = (): { aba: Aba; obra: string } => {
+  const [, , b, c] = location.hash.split('/')
+  if (b === 'obra' && c) return { aba: 'explorar', obra: decodeURIComponent(c) }
+  return { aba: b === 'estante' || b === 'cadastrar' ? b : 'explorar', obra: '' }
+}
+
+export default function Catalogo() {
+  const sessao = useApp(s => s.sub.conta?.sessao)
+  const ligado = !!STRELLA && EXIGE_CONVITE && !!sessao
+  const [{ aba, obra }, setOnde] = useState(abaDoEndereco)
+  const [vindoDoEditor] = useState(() => { const d = doEditor; doEditor = null; return d })
+  useEffect(() => {
+    const mudou = () => setOnde(abaDoEndereco())
+    window.addEventListener('hashchange', mudou)
+    return () => window.removeEventListener('hashchange', mudou)
+  }, [])
+  const ir = (a: Aba) => { location.hash = a === 'explorar' ? '#/catalogo' : `#/catalogo/${a}` }
+  const abrir = (id: string) => { location.hash = `#/catalogo/obra/${encodeURIComponent(id)}` }
+
+  return (
+    <section className="pagina larga catalogo">
+      <div className="cabecalho">
+        <div>
+          <h1>Catálogo literário</h1>
+          <p className="sub">Descubra, avalie e compartilhe livros já publicados. A biblioteca pública do Entretramas, aberta a quem escreve e a quem lê.</p>
+        </div>
+      </div>
+
+      {!ligado ? (
+        <div className="bloco"><p>O catálogo literário funciona com a sua conta do Entretramas. {sessao ? 'Ele ainda não foi ligado nesta cópia do app.' : 'Entre na sua conta para explorar, avaliar e guardar livros na estante.'}</p></div>
+      ) : (
+        <>
+          <div className="capa-modelos abas-admin" role="tablist" aria-label="Áreas do catálogo">
+            <button role="tab" aria-selected={aba === 'explorar'} className={aba === 'explorar' ? 'ativo' : ''} onClick={() => ir('explorar')}>Explorar livros</button>
+            <button role="tab" aria-selected={aba === 'estante'} className={aba === 'estante' ? 'ativo' : ''} onClick={() => ir('estante')}>Minha estante</button>
+            <button role="tab" aria-selected={aba === 'cadastrar'} className={aba === 'cadastrar' ? 'ativo' : ''} onClick={() => ir('cadastrar')}>Cadastrar minha obra</button>
+          </div>
+          {obra
+            ? <PaginaObra id={obra} voltar={() => ir('explorar')} />
+            : aba === 'estante' ? <Estante abrir={abrir} />
+            : aba === 'cadastrar' ? <Cadastrar abrir={abrir} inicial={vindoDoEditor ?? undefined} />
+            : <Explorar abrir={abrir} />}
+        </>
+      )}
+    </section>
+  )
+}
+
+// ---------- Moderação do catálogo (abre no painel de administração) ----------
+
+interface Pendente extends FichaLivro { evidencia: string; porQuem: string }
+interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
+interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
+interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number> }
+
+/** Validar cadastros e autorias, unificar obras repetidas, corrigir dados e analisar denúncias (RF12). */
+export function ModeracaoCatalogo() {
+  const [m, setM] = useState<Moderacao | null>(null)
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [recusar, setRecusar] = useState<{ tipo: string; id: string; titulo: string; motivo: string } | null>(null)
+  const [unir, setUnir] = useState<{ de: string; para: string } | null>(null)
+
+  const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
+    setOcupado(true); setErro('')
+    try { setM(await pedir<Moderacao>(rota, corpo)) } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  useEffect(() => { void agir('moderar') }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (erro && !m) return <div className="bloco"><div className="aviso erro" role="alert">{erro}</div></div>
+  if (!m) return <div className="bloco"><p className="dica">Carregando o catálogo…</p></div>
+  const n = m.numeros
+  return (
+    <>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      <div className="bloco placar-admin">
+        <div><strong>{numero(n.livros ?? 0)}</strong><small>livros no catálogo</small></div>
+        <div><strong>{numero(n.obras ?? 0)}</strong><small>obras (edições agrupadas)</small></div>
+        <div><strong>{numero(n.notas ?? 0)}</strong><small>avaliações</small></div>
+        <div><strong>{numero(n.resenhas ?? 0)}</strong><small>resenhas</small></div>
+        <div><strong>{numero(n.leitores ?? 0)}</strong><small>leitores com estante</small></div>
+        <div><strong>{numero(n.autores ?? 0)}</strong><small>autorias vinculadas</small></div>
+        <div><strong>{numero(n.buscasComResultado ?? 0)}</strong><small>buscas com resultado (30 dias)</small></div>
+        <div><strong>{numero(n.buscasSemResultado ?? 0)}</strong><small>buscas sem resultado (30 dias)</small></div>
+      </div>
+
+      <div className="bloco">
+        <h3>Cadastros aguardando validação ({m.pendentes.length})</h3>
+        {!m.pendentes.length && <p className="dica">Nenhum cadastro manual na fila.</p>}
+        <ul className="cat-moderacao">{m.pendentes.map(l => (
+          <li key={l.id}>
+            <Capa livro={l} altura={96} />
+            <div>
+              <strong>{l.titulo}</strong>
+              <small>{[l.autores, l.editora || (l.independente ? 'publicação independente' : ''), l.ano || null, l.isbn ? 'ISBN ' + l.isbn : null, l.asin ? 'ASIN ' + l.asin : null].filter(Boolean).join(' · ')}</small>
+              <small className="dica">cadastrada por {l.porQuem} · {haQuanto(l.criadoEm)}</small>
+              {l.evidencia && <small>Evidência: <a href={l.evidencia} target="_blank" rel="noreferrer noopener">{l.evidencia.slice(0, 70)}</a></small>}
+            </div>
+            <div className="acoes">
+              <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'livro', id: l.id, ok: true })}>Publicar</button>
+              <button className="perigo" disabled={ocupado} onClick={() => setRecusar({ tipo: 'livro', id: l.id, titulo: l.titulo, motivo: '' })}>Recusar</button>
+              <button disabled={ocupado} onClick={() => setUnir({ de: l.id, para: '' })}>Unificar com outra</button>
+            </div>
+          </li>))}</ul>
+      </div>
+
+      <div className="bloco">
+        <h3>Vinculações de autoria ({m.autorias.length})</h3>
+        <p className="dica">A vinculação é validada antes de valer: depois de aceita, a pessoa passa a constar como autor(a) da obra e deixa de poder avaliá-la por estrelas.</p>
+        {!m.autorias.length && <p className="dica">Nenhum pedido aguardando.</p>}
+        <ul className="cat-moderacao">{m.autorias.map(a => (
+          <li key={a.id}>
+            <div>
+              <strong>{a.nome}</strong>
+              <small>pede a autoria de <strong>{a.titulo}</strong>{a.autores ? ` (creditada a ${a.autores})` : ''}</small>
+              <small className="dica">{haQuanto(a.criadoEm)}</small>
+              {a.evidencia && <small>Evidência: <a href={a.evidencia} target="_blank" rel="noreferrer noopener">{a.evidencia.slice(0, 70)}</a></small>}
+            </div>
+            <div className="acoes">
+              <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'autoria', id: a.id, ok: true })}>Aceitar</button>
+              <button className="perigo" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'autoria', id: a.id, ok: false })}>Recusar</button>
+            </div>
+          </li>))}</ul>
+      </div>
+
+      <div className="bloco">
+        <h3>Denúncias ({m.denuncias.length})</h3>
+        {!m.denuncias.length && <p className="dica">Nenhuma denúncia aguardando análise.</p>}
+        <ul className="cat-moderacao">{m.denuncias.map(d => (
+          <li key={d.id}>
+            <div>
+              <strong>{d.comentario ? 'Comentário' : 'Resenha'}{d.obra ? ` em ${d.obra}` : ''}</strong>
+              <small className="dica">{haQuanto(d.criadoEm)}</small>
+              {d.texto ? <p className="cat-texto">{d.texto.length > 600 ? d.texto.slice(0, 600) + '…' : d.texto}</p> : <small className="dica">(o conteúdo já foi removido)</small>}
+              {d.motivo && <small>Motivo informado: {d.motivo}</small>}
+            </div>
+            <div className="acoes">
+              <button disabled={ocupado} title="O conteúdo fica no ar e a denúncia sai da lista" onClick={() => agir('decidir', { tipo: 'denuncia', id: d.id, ok: false })}>Manter o conteúdo</button>
+              <button className="perigo" disabled={ocupado} onClick={async () => { if (await confirmar('Remover este conteúdo do catálogo? Não tem volta.', 'Remover')) void agir('decidir', { tipo: 'denuncia', id: d.id, ok: true }) }}>Remover</button>
+            </div>
+          </li>))}</ul>
+      </div>
+
+      <div className="rodape"><button disabled={ocupado} onClick={() => agir('moderar')}>Atualizar</button></div>
+
+      {recusar && (
+        <Modal titulo="Recusar cadastro" onClose={() => setRecusar(null)}>
+          <p>Recusar o cadastro de <strong>{recusar.titulo}</strong>? A obra não entra no catálogo público e quem a cadastrou vê o motivo.</p>
+          <label>Motivo<textarea autoFocus rows={3} maxLength={300} value={recusar.motivo} onChange={e => setRecusar({ ...recusar, motivo: e.target.value })} placeholder="ex.: a evidência não comprova a publicação" /></label>
+          <div className="rodape">
+            <button onClick={() => setRecusar(null)}>Cancelar</button>
+            <button className="perigo" disabled={ocupado} onClick={() => void agir('decidir', { tipo: recusar.tipo, id: recusar.id, ok: false, motivo: recusar.motivo.trim() }).then(() => setRecusar(null))}>Recusar</button>
+          </div>
+        </Modal>
+      )}
+
+      {unir && (
+        <Modal titulo="Unificar obras" onClose={() => setUnir(null)}>
+          <p>Informe o código do livro que fica com a obra. As duas edições passam a compartilhar a mesma página de avaliação; as capas, os ISBNs e as demais características de cada edição continuam separadas.</p>
+          <label>Código do livro que fica<input autoFocus value={unir.para} maxLength={60} placeholder="cole o código da obra que permanece" onChange={e => setUnir({ ...unir, para: e.target.value })} /></label>
+          <p className="dica">As notas repetidas da mesma pessoa são descartadas, para que ninguém fique com duas avaliações da mesma obra.</p>
+          <div className="rodape">
+            <button onClick={() => setUnir(null)}>Cancelar</button>
+            <button className="primario" disabled={ocupado || !unir.para.trim()} onClick={() => void agir('unificar', { de: unir.de, para: unir.para.trim() }).then(() => setUnir(null))}>Unificar</button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}

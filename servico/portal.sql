@@ -68,3 +68,39 @@ CREATE TABLE IF NOT EXISTS com_pessoas (dono TEXT PRIMARY KEY, pid TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS com_marcados (post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, nome TEXT NOT NULL, PRIMARY KEY (post, comentario, dono));
 CREATE TABLE IF NOT EXISTS com_avisos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, tipo TEXT NOT NULL, de TEXT NOT NULL, post TEXT NOT NULL, comentario TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, lidoEm INTEGER NOT NULL DEFAULT 0, UNIQUE (dono, tipo, de, post, comentario));
 CREATE INDEX IF NOT EXISTS com_avisos_dono ON com_avisos (dono, criadoEm DESC);
+
+-- ---------- Catálogo literário ----------
+-- Só livros já publicados entram aqui (RN01): manuscritos do editor nunca sobem sozinhos (RN02).
+-- A obra agrupa as edições de um mesmo livro; a nota e as resenhas são da obra, e as edições as compartilham (RN09).
+CREATE TABLE IF NOT EXISTS cat_obras (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, autores TEXT NOT NULL DEFAULT '', chave TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS cat_obras_chave ON cat_obras (chave);
+-- Cada edição: os dados bibliográficos, de onde vieram e em que pé está a validação ('publicado', 'pendente', 'recusado')
+CREATE TABLE IF NOT EXISTS cat_livros (
+  id TEXT PRIMARY KEY, obra TEXT NOT NULL, titulo TEXT NOT NULL, subtitulo TEXT NOT NULL DEFAULT '', autores TEXT NOT NULL DEFAULT '',
+  editora TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '', asin TEXT NOT NULL DEFAULT '', sinopse TEXT NOT NULL DEFAULT '',
+  genero TEXT NOT NULL DEFAULT '', idioma TEXT NOT NULL DEFAULT '', paginas INTEGER NOT NULL DEFAULT 0, ano INTEGER NOT NULL DEFAULT 0,
+  capa TEXT NOT NULL DEFAULT '', formato TEXT NOT NULL DEFAULT 'fisico', independente INTEGER NOT NULL DEFAULT 0, nacional INTEGER NOT NULL DEFAULT 1,
+  fonte TEXT NOT NULL DEFAULT 'manual', externo TEXT NOT NULL DEFAULT '', compra TEXT NOT NULL DEFAULT '', evidencia TEXT NOT NULL DEFAULT '',
+  dono TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'publicado', motivo TEXT NOT NULL DEFAULT '', busca TEXT NOT NULL DEFAULT '',
+  criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cat_livros_obra ON cat_livros (obra);
+CREATE INDEX IF NOT EXISTS cat_livros_estado ON cat_livros (estado, criadoEm DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS cat_livros_externo ON cat_livros (externo) WHERE externo != '';
+-- Avaliação por estrelas: uma por pessoa e obra (RN05), nunca importada de outras plataformas (RN06)
+CREATE TABLE IF NOT EXISTS cat_notas (obra TEXT NOT NULL, dono TEXT NOT NULL, nota INTEGER NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (obra, dono));
+CREATE INDEX IF NOT EXISTS cat_notas_obra ON cat_notas (obra);
+-- Resenhas, com marca de spoiler (RN12), curtidas e comentários
+CREATE TABLE IF NOT EXISTS cat_resenhas (id TEXT PRIMARY KEY, obra TEXT NOT NULL, dono TEXT NOT NULL, texto TEXT NOT NULL, spoiler INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, editadoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cat_resenhas_obra ON cat_resenhas (obra, criadoEm DESC);
+CREATE TABLE IF NOT EXISTS cat_curtidas (resenha TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (resenha, dono));
+CREATE TABLE IF NOT EXISTS cat_comentarios (id TEXT PRIMARY KEY, resenha TEXT NOT NULL, dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS cat_comentarios_resenha ON cat_comentarios (resenha, criadoEm);
+CREATE TABLE IF NOT EXISTS cat_denuncias (id TEXT PRIMARY KEY, resenha TEXT NOT NULL DEFAULT '', comentario TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
+-- Estante virtual: 'quero', 'lendo', 'li', 'favorito', 'abandonei', 'pausado'
+CREATE TABLE IF NOT EXISTS cat_estante (dono TEXT NOT NULL, livro TEXT NOT NULL, obra TEXT NOT NULL, estado TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
+CREATE INDEX IF NOT EXISTS cat_estante_dono ON cat_estante (dono, em DESC);
+-- Vinculação de autoria: o pedido passa por validação (RN07) e, depois de aceito, bloqueia a autoavaliação (RN08)
+CREATE TABLE IF NOT EXISTS cat_autorias (id TEXT PRIMARY KEY, livro TEXT NOT NULL, dono TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', evidencia TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'pendente', criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS cat_autorias_pedido ON cat_autorias (livro, dono);
+-- Buscas sem resultado: alimenta os indicadores do catálogo
+CREATE TABLE IF NOT EXISTS cat_buscas (dia TEXT NOT NULL, achou INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, achou));
