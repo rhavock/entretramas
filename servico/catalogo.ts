@@ -87,7 +87,7 @@ const fichaDe = (l: Livro) => ({
 
 // ---------- Fontes externas (RF04): só os campos que os fornecedores permitem ----------
 // Documentação: openlibrary.org/dev/docs/api/search · openlibrary.org/dev/docs/api/covers · brasilapi.com.br/docs
-export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
 
 const buscarJson = async (url: string) => { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null }
 
@@ -111,7 +111,7 @@ async function porIsbn(isbn: string): Promise<Externo[]> {
     autores: (Array.isArray(j.authors) ? j.authors : []).map(a => cortar(a, 80)).filter(Boolean).join(', ').slice(0, 300),
     editora: cortar(j.publisher, 120), isbn, idioma: 'pt', paginas: inteiro(j.page_count, 9999), ano: inteiro(j.year, 2100),
     capa: typeof j.cover_url === 'string' && j.cover_url.startsWith('https://') ? j.cover_url : '',
-    sinopse: texto(j.synopsis, 4000),
+    sinopse: texto(j.synopsis, 4000), colecao: '', // a BrasilAPI não informa a coleção
   }]
 }
 
@@ -131,7 +131,7 @@ async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
       autores: lista('author_name').map(a => cortar(a, 80)).join(', ').slice(0, 300), editora: cortar(lista('publisher')[0], 120),
       isbn: soIsbn(lista('isbn').find(x => soIsbn(x).length === 13) ?? lista('isbn')[0]), idioma: cortar(lista('language')[0], 8),
       paginas: inteiro(d.number_of_pages_median, 9999), ano: inteiro(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '',
+      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '', // a série vem das edições, que o navegador consulta ao importar
     }
   }).filter(e => !!e.titulo)
 }
@@ -269,7 +269,7 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
 }
 
 /**
- * Os livros aparentados a uma obra: do mesmo autor, da mesma coleção, da mesma editora, do mesmo gênero — nesta
+ * Os livros aparentados a uma obra: da mesma coleção, do mesmo autor, da mesma editora, do mesmo gênero — nesta
  * ordem, do laço mais estreito ao mais largo. O autor vem num texto só, com vários nomes: casa-se o primeiro deles
  * contra a coluna de busca, que já está sem acentos. Nunca sai a própria obra, nem a mesma obra duas vezes.
  */
@@ -286,8 +286,8 @@ async function parecidas(db: Banco, l: Livro, naEstante: Map<string, string>) {
 
   const autor = cortar(l.autores.split(/[,;]/)[0], 120)
   const chaves = [
-    autor.length >= 4 ? { motivo: 'autor', termo: autor, onde: "l.busca LIKE ? ESCAPE '\\'", args: ['%' + escaparLike(sem(autor)) + '%'] } : null,
     l.colecao ? { motivo: 'colecao', termo: l.colecao, onde: 'l.colecao = ? COLLATE NOCASE', args: [l.colecao] } : null,
+    autor.length >= 4 ? { motivo: 'autor', termo: autor, onde: "l.busca LIKE ? ESCAPE '\\'", args: ['%' + escaparLike(sem(autor)) + '%'] } : null,
     l.editora ? { motivo: 'editora', termo: l.editora, onde: 'l.editora = ? COLLATE NOCASE', args: [l.editora] } : null,
     l.genero ? { motivo: 'genero', termo: l.genero, onde: 'l.genero = ? COLLATE NOCASE', args: [l.genero] } : null,
   ].filter((x): x is { motivo: string; termo: string; onde: string; args: string[] } => !!x)
@@ -412,7 +412,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (repetido) return { livro: fichaDe(repetido), repetido: true }
     const sinopse = texto(e.sinopse, 4000) || (chave.startsWith('ol:/works/') || chave.startsWith('ol:/books/') ? await sinopseOl(chave.slice(3)) : '')
     const novo = await gravarLivro(db, {
-      titulo, subtitulo: cortar(e.subtitulo, 220), autores: cortar(e.autores, 300), editora: cortar(e.editora, 120),
+      titulo, subtitulo: cortar(e.subtitulo, 220), autores: cortar(e.autores, 300), editora: cortar(e.editora, 120), colecao: cortar(e.colecao, 120),
       isbn: soIsbn(e.isbn), sinopse, idioma: cortar(e.idioma, 8), paginas: inteiro(e.paginas, 9999), ano: inteiro(e.ano, 2100),
       capa: cortar(e.capa, 400), fonte: cortar(e.fonte, 20), externo: chave, nacional: cortar(e.idioma, 8) === 'por' || cortar(e.idioma, 8) === 'pt' ? 1 : 0,
     }, agora)

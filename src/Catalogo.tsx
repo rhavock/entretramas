@@ -15,7 +15,7 @@ export interface FichaLivro {
   independente: boolean; nacional: boolean; fonte: string; compra: string[]; estado: string; motivo: string; criadoEm: number
 }
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
-interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
 /**
  * A Open Library é consultada pelo navegador, e não pelo serviço: de dentro da rede da Cloudflare o
  * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
@@ -39,9 +39,37 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
       autores: lista('author_name').map(a => txt(a, 80)).join(', ').slice(0, 300), editora: txt(lista('publisher')[0], 120),
       isbn: todosIsbn.find(x => x.length === 13) ?? todosIsbn[0] ?? '', idioma: txt(lista('language')[0], 8),
       paginas: num(d.number_of_pages_median, 9999), ano: num(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '',
+      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '',
     }
   }).filter(e => !!e.titulo)
+}
+
+/** O nome da coleção sem o número do volume: é por ele que os livros de uma mesma série se reconhecem. */
+const semVolume = (t: string) => t.replace(/[,;:]?\s*(#|n[.ºo°]?|bks?\.?|vols?\.?|volumes?|books?|livros?|tomos?|partes?|parts?)?\s*\d+([.,]\d+)?\.?\s*$/i, '').replace(/[\s,;:.–—-]+$/, '').trim()
+
+/**
+ * A coleção de uma obra da Open Library. Nem a busca nem a obra trazem a série: quem a guarda é cada edição.
+ * Então, na hora de importar, o navegador olha as edições e fica com a série da edição do mesmo ISBN; sem ela,
+ * com a mais repetida entre as edições no mesmo idioma — uma saga tem um nome em cada língua, e vale o nosso —
+ * e, em último caso, com a mais repetida de todas. Sempre sem o número do volume.
+ */
+async function colecaoDaOl(chave: string, isbn: string, idioma: string): Promise<string> {
+  try {
+    const r = await fetch(`https://openlibrary.org${chave.slice(3)}/editions.json?limit=50`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) return ''
+    const entradas = ((await r.json()) as { entries?: Record<string, unknown>[] }).entries ?? []
+    const serieDe = (e: Record<string, unknown>) => semVolume(typeof (e.series as unknown[] | undefined)?.[0] === 'string' ? String((e.series as string[])[0]) : '').slice(0, 120)
+    const codigos = (e: Record<string, unknown>, k: string) => (Array.isArray(e[k]) ? (e[k] as unknown[]) : []).map(x => String(x).replace(/[^0-9Xx]/g, '').toUpperCase())
+    const naLingua = (e: Record<string, unknown>) => (Array.isArray(e.languages) ? (e.languages as { key?: string }[]) : []).some(l => String(l?.key ?? '').endsWith('/' + idioma))
+    const minha = isbn ? entradas.find(e => [...codigos(e, 'isbn_13'), ...codigos(e, 'isbn_10')].includes(isbn.toUpperCase())) : undefined
+    if (minha && serieDe(minha)) return serieDe(minha)
+    const maisVista = (lista: Record<string, unknown>[]) => {
+      const quantas = new Map<string, number>()
+      for (const e of lista) { const t = serieDe(e); if (t) quantas.set(t, (quantas.get(t) ?? 0) + 1) }
+      return [...quantas].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+    }
+    return (idioma ? maisVista(entradas.filter(naLingua)) : '') || maisVista(entradas)
+  } catch { return '' }
 }
 
 /** A sinopse da obra, pedida só na hora de importar — também pelo navegador, pelo mesmo motivo. */
@@ -155,7 +183,7 @@ function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
 }
 
 /** Como se apresenta cada parentesco entre as obras sugeridas ao pé da página. */
-const MOTIVOS: Record<string, string> = { autor: 'Do mesmo autor', colecao: 'Na mesma coleção', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
+const MOTIVOS: Record<string, string> = { colecao: 'Na mesma coleção', autor: 'Do mesmo autor', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
 
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
 function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
@@ -427,8 +455,12 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
   async function importar(e: Externo) {
     setImportando(e.chave); setErro('')
     try {
-      const sinopse = e.sinopse || (e.chave.startsWith('ol:/') ? await sinopseDaOl(e.chave) : '')
-      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse } })
+      const daOl = e.chave.startsWith('ol:/')
+      const [sinopse, colecao] = await Promise.all([
+        e.sinopse || (daOl ? sinopseDaOl(e.chave) : ''),
+        e.colecao || (daOl ? colecaoDaOl(e.chave, e.isbn, e.idioma) : ''),
+      ])
+      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse, colecao } })
       if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
       abrir(livro.id)
     } catch (err) { setErro((err as Error).message) } finally { setImportando('') }
