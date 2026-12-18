@@ -307,7 +307,7 @@ export function ResumoPenas({ abrir }: { abrir(): void }) {
     <button className="resumo-penas" onClick={abrir} title="Abrir Minhas conquistas">
       <Pena tipo={ultima?.tipo} tam={34} apagada={!ultima} />
       <span><strong>PenScore {num(penScoreTotal(estado.paginas, estado.pontosLeitura ?? 0))}</strong> · {num(estado.paginas)} {estado.paginas === 1 ? 'página validada' : 'páginas validadas'}</span>
-      <span className="rumo-curto"><i className="trilho"><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%`, background: prox.pena.cor }} /></i>{prox.faltam === 1 ? 'Falta 1 página' : `Faltam ${num(prox.faltam)} páginas`} para a {prox.pena.nome}</span>
+      <span className="rumo-curto"><i className="trilho"><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%`, background: prox.pena.cor }} /></i>{prox.faltam === 1 ? '1 página' : `${num(prox.faltam)} páginas`} para a {prox.pena.nome}</span>
     </button>
   )
 }

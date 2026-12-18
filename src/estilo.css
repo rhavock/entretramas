@@ -1650,8 +1650,8 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 [data-skin=grafite] { --madeira: #5b5f65; --madeira-topo: #80858c; --madeira-sombra: #32363a; }
 
 /* ---------- A estante: o alto em duas colunas, a soleira de pena e os títulos com régua ---------- */
-/* onde a escrita parou de um lado, os números do autor do outro; em tela estreita, um debaixo do outro */
-.biblioteca-topo { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, .95fr); gap: 20px; align-items: stretch; margin: 26px 0 8px; }
+/* onde a escrita parou ocupa 53% da largura; os dois indicadores dividem o resto (US01 RF04) */
+.biblioteca-topo { display: grid; grid-template-columns: 53% minmax(0, 1fr); gap: 16px; align-items: stretch; margin: 26px 0 8px; }
 .biblioteca-topo .retomar { margin: 0; height: 100%; }
 /* os dois cartões dividem a altura do vizinho: as três caixas do alto começam e terminam na mesma linha */
 .biblioteca-topo .biblioteca-progresso { display: grid; gap: 12px; grid-auto-rows: 1fr; margin: 0; }
@@ -1684,7 +1684,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* na coluna da direita, os números do autor viram cartões do mesmo vidro da retomada, e não tarjas */
 .biblioteca-topo .resumo-penas, .biblioteca-topo button.ritmo-curto {
-  width: 100%; height: 100%; margin: 0; padding: 16px 20px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px);
+  width: 100%; height: 100%; min-height: 66px; margin: 0; padding: 16px; border: 1px solid var(--vidro-borda); border-radius: 10px;
   background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); font-size: 14px; }
 /* cada cartão numa linha só: o símbolo, os números, e no fim a barra com o que falta */
 .biblioteca-topo .resumo-penas { flex-wrap: nowrap; gap: 14px; }
@@ -1718,3 +1718,71 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 /* quase de frente na grade de capas: o volume se vê pelo bloco de folhas, não por girar o livro */
 .estante .l3d-corpo { transform: rotateY(-8deg) translateX(calc(var(--esp) / -2)); }
 .estante .capa-livro:hover .l3d-corpo, .estante .capa-livro:focus-visible .l3d-corpo { transform: rotateY(-7deg) translateX(calc(var(--esp) / -2)) translateY(-6px); }
+
+/* ---------- US01: as medidas do painel superior da estante ---------- */
+.biblioteca .pagina-largura, .biblioteca-topo, .biblioteca .cabecalho, .secao-obras { max-width: 1320px; }
+/* a retomada tem a altura dos dois indicadores somados com o vão entre eles: 66 + 12 + 66 */
+.retomar { height: 144px; padding: 16px; border-radius: 10px; gap: 18px; }
+.retomar-dados { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 2px; }
+.retomar-dados h4 { margin: 0; font: italic 400 13px/1.3 var(--titulo); color: var(--suave); letter-spacing: .01em; text-transform: none; }
+.retomar-tit { font-size: 20px; line-height: 1.2; }
+.retomar-caps { display: flex; align-items: center; gap: 7px; margin: 4px 0 0; font-size: 13px; }
+.retomar-caps svg { flex: none; opacity: .8; }
+/* o botão fica no meio da altura do cartão, como no desenho de referência */
+.retomar-botao { align-self: center; display: inline-flex; align-items: center; gap: 9px; height: 40px; flex: none; }
+.retomar-vazio .retomar-dados { flex: 1; }
+.retomar-capa { align-self: center; }
+
+/* a meta do dia: o alvo, o nome, os números e a barra, tudo numa linha só (RF06) */
+.biblioteca-topo .meta-hoje { display: flex; align-items: center; gap: 12px; text-align: left; }
+.meta-hoje .cartao-marca { display: flex; flex: none; color: var(--ouro); }
+.meta-hoje .cartao-nome { flex: none; color: var(--suave); }
+.meta-hoje .cartao-numeros { flex: none; color: var(--texto); white-space: nowrap; }
+.biblioteca-topo .meta-hoje .trilho { flex: 1; width: auto; min-width: 70px; height: 8px; }
+
+/* o PenScore em duas áreas: a pontuação e, depois do filete, o quanto falta para a próxima pena (RF05) */
+.biblioteca-topo .resumo-penas > span:not(.rumo-curto) strong { font-size: 17px; }
+/* os botões do painel têm a mesma altura, e o de importar leva o ícone de documento (RF02) */
+.biblioteca .cabecalho .acoes > button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+.biblioteca .cabecalho .acoes .menu-acoes > button { min-height: 40px; font-size: 17px; line-height: 1; letter-spacing: .06em; }
+
+@media (max-width: 1100px) { .biblioteca-topo { grid-template-columns: 1fr; } .retomar { height: auto; min-height: 144px; } }
+/* as alturas do desenho: 144 na retomada, 66 em cada indicador, 12 entre eles */
+.biblioteca-topo { grid-template-rows: 144px; }
+.biblioteca-topo .biblioteca-progresso { grid-template-rows: 1fr 1fr; }
+/* o rumo da próxima pena cabe numa linha só: a barra é inline e o texto encurta com reticências */
+.biblioteca-topo .resumo-penas .rumo-curto { display: block; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.biblioteca-topo .resumo-penas .rumo-curto .trilho { display: inline-block; vertical-align: middle; margin-right: 10px; }
+@media (max-width: 1100px) { .biblioteca-topo { grid-template-rows: auto; } }
+/* o botão vai para a ponta do cartão, e o rumo da pena ganha o resto da linha */
+.retomar-dados { flex: 1; min-width: 0; }
+.retomar-botao { margin-left: auto; }
+.biblioteca-topo .resumo-penas .rumo-curto { font-size: 12.5px; }
+.biblioteca-topo .resumo-penas .trilho { width: 72px; }
+/* o PenScore em destaque, e o resto da área de pontuação em corpo menor, para o rumo caber inteiro */
+.biblioteca-topo .resumo-penas > span:not(.rumo-curto) { font-size: 12.5px; }
+.biblioteca-topo .resumo-penas { gap: 12px; }
+.biblioteca-topo .resumo-penas .rumo-curto { padding-left: 12px; }
+.biblioteca-topo .resumo-penas .trilho { width: 62px; }
+/* o trilho do PenScore some no escuro se for preto translúcido: acompanha a cor do texto do ambiente */
+.biblioteca-topo .resumo-penas .trilho { background: color-mix(in srgb, var(--texto) 18%, transparent); }
+.biblioteca-topo .resumo-penas .rumo-curto { font-size: 12px; }
+.biblioteca-topo .resumo-penas .trilho { width: 52px; margin-right: 8px; }
+.biblioteca-topo .resumo-penas .trilho { width: 44px; margin-right: 7px; }
+.biblioteca-topo .resumo-penas .trilho { width: 40px; }
+
+/* CA06: em tela estreita os cartões empilham, e nada corre para fora da margem */
+@media (max-width: 1100px) { .biblioteca-topo { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  /* a retomada já vira coluna aqui: nada de quebrar em duas colunas, que jogaria o botão para fora */
+  .retomar { flex-wrap: nowrap; height: auto; align-items: stretch; }
+  .retomar-dados { flex: none; }
+  .retomar-capa { align-self: center; }
+  .retomar-botao { margin-left: 0; width: 100%; justify-content: center; }
+  .biblioteca-topo .biblioteca-progresso { grid-template-rows: auto auto; }
+  .biblioteca-topo .resumo-penas, .biblioteca-topo button.ritmo-curto { height: auto; flex-wrap: wrap; }
+  .biblioteca-topo .resumo-penas .rumo-curto { flex-basis: 100%; padding-left: 0; border-left: 0; }
+  .biblioteca-topo .meta-hoje .trilho { flex-basis: 100%; min-width: 100%; }
+}
+/* um título sem espaços não pode furar a borda do cartão */
+.retomar-tit { overflow-wrap: anywhere; }

@@ -16,6 +16,18 @@ import { ResumoPenas } from './Conquistas'
 import { RitmoCurto } from './Ritmo'
 import { publicarNoCatalogo } from './Catalogo'
 
+/* Os ícones do painel superior (RF02/RF04): traço fino, sem preenchimento, herdando a cor de quem os abriga. */
+const traco = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+const IconeDocumento = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...traco}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
+)
+const IconeLivroAberto = () => (
+  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="M12 7c-1.8-1.3-4-2-6.5-2H3v13h2.5c2.5 0 4.7.7 6.5 2 1.8-1.3 4-2 6.5-2H21V5h-2.5C16 5 13.8 5.7 12 7z" /><path d="M12 7v13" /></svg>
+)
+const IconeSeta = () => (
+  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="M5 12h13" /><path d="m12 6 6 6-6 6" /></svg>
+)
+
 const miniaturas = new Map<string, string>()
 
 /** A miniatura da capa, quando o livro tem arte: a mesma para a capa e para a estante em 3D. */
@@ -148,26 +160,31 @@ function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
  * Retomada da escrita (RF05): a obra editada por último, com a capa, os números e o botão que devolve o autor
  * ao capítulo em que parou. Sem obras, o lugar dele é do convite a começar a primeira.
  */
-function Retomar({ livro, continuar, ficha }: { livro: Livro; continuar(): void; ficha(): void }) {
-  const palavras = palavrasLivro(livro)
-  const comMeta = livro.meta > 0
+function Retomar({ livro, continuar }: { livro: Livro; continuar(): void }) {
+  const caps = livro.capitulos.length
   return (
     <section className="retomar">
-      <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={132} /></button>
+      <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={112} /></button>
       <div className="retomar-dados">
-        <h4>Onde você parou</h4>
+        <h4>Continuar escrevendo</h4>
         <strong className="retomar-tit">{livro.titulo}</strong>
-        <p className="meta">{livro.autor ? `${livro.autor} · ` : ''}{numerosDo(livro)} · editado em {data(livro.atualizadoEm)}</p>
-        <div className="progresso" role="progressbar" aria-label={`Progresso de ${livro.titulo} em relação à meta de palavras`} aria-valuemin={0} aria-valuemax={livro.meta} aria-valuenow={Math.min(palavras, livro.meta)}>
-          <i style={{ width: comMeta ? Math.min(100, (palavras / livro.meta) * 100) + '%' : 0 }} />
-        </div>
-        <p className="meta">{comMeta ? `${numero(palavras)} de ${numero(livro.meta)} palavras` : 'sem meta de palavras'}</p>
+        <p className="meta retomar-caps"><IconeLivroAberto /> {caps} {caps === 1 ? 'capítulo' : 'capítulos'}</p>
       </div>
-      {/* o que se faz com a obra fica na ponta do cartão, à altura dos olhos de quem lê o título */}
-      <div className="acoes retomar-acoes">
-        <button className="primario" onClick={continuar}>Continuar escrevendo</button>
-        <button onClick={ficha}>Ficha da obra</button>
+      <button className="primario retomar-botao" onClick={continuar}>Continuar escrevendo <IconeSeta /></button>
+    </section>
+  )
+}
+
+/** CA04: sem obras, o lugar da retomada é do convite a escrever a primeira — e nunca de números inventados. */
+function RetomarVazio({ criar }: { criar(): void }) {
+  return (
+    <section className="retomar retomar-vazio">
+      <div className="retomar-dados">
+        <h4>Comece por aqui</h4>
+        <strong className="retomar-tit">A sua primeira obra</strong>
+        <p className="meta">Crie um livro em branco ou traga um manuscrito que já existe.</p>
       </div>
+      <button className="primario retomar-botao" onClick={criar}>Criar o primeiro livro <IconeSeta /></button>
     </section>
   )
 }
@@ -289,8 +306,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
         </div>
         <div className="acoes">
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
-          <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
-          <Menu rotulo="Opções" titulo="Backup, restauração e lixeira">
+          <button onClick={exigirVaga(() => docx.current?.click())}><IconeDocumento /> Importar DOCX</button>
+          <Menu rotulo="⋯" titulo="Backup, restauração e lixeira">
             {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={backupDeTudo}>Backup de tudo</button>}
             <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
             {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
@@ -305,20 +322,18 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
 
       {/* o alto da estante: a retomada da escrita e, ao lado, o progresso do autor (RF06) */}
       <div className="biblioteca-topo">
-        {retomar && <Retomar livro={retomar} continuar={() => abrirLivro(retomar)} ficha={() => setFicha(retomar.id)} />}
+        {retomar
+          ? <Retomar livro={retomar} continuar={() => abrirLivro(retomar)} />
+          : <RetomarVazio criar={exigirVaga(() => setNovo(true))} />}
         <div className="biblioteca-progresso">
           <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
-          {livros.length > 0 && <RitmoCurto abrir={() => ir({ nome: 'conquistas' })} />}
+          <RitmoCurto painel abrir={() => ir({ nome: 'conquistas' })} />
         </div>
       </div>
 
       {!livros.length && (
         <div className="estante-vazia">
           <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>
-          <div className="acoes">
-            <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Criar o primeiro livro</button>
-            <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
-          </div>
         </div>
       )}
       {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}

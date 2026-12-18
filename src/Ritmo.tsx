@@ -56,8 +56,26 @@ export function BlocoRitmo({ abrirLivro }: { abrirLivro(id: string): void }) {
 }
 
 /** Versão curta, para a estante e para a barra do livro: quanto da meta do dia já foi e a sequência. */
-export function RitmoCurto({ abrir, barra }: { abrir?(): void; barra?: boolean }) {
+/** O alvo da meta do dia (RF06), no mesmo traço fino dos outros ícones do painel da estante. */
+const IconeAlvo = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+    <circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.4" /><path d="M12 1.8v2.6M12 19.6v2.6M1.8 12h2.6M19.6 12h2.6" />
+  </svg>
+)
+
+export function RitmoCurto({ abrir, barra, painel }: { abrir?(): void; barra?: boolean; painel?: boolean }) {
   const { r } = useRitmo()
-  const texto = <><i className="trilho"><i style={{ width: Math.min(100, (r.hoje / r.meta) * 100) + '%' }} /></i><span><strong>Hoje: {num(r.hoje)}</strong> de {num(r.meta)} palavras{r.bateu ? ' · meta batida' : ''}</span>{r.sequencia > 0 && <span className="seq">{dias(r.sequencia)}</span>}</>
+  const feito = Math.min(100, (r.hoje / r.meta) * 100) + '%'
+  // no painel da estante a meta é um cartão: o alvo, o nome, os números e a barra, na mesma linha
+  if (painel) return (
+    <button className={'ritmo-curto meta-hoje' + (r.bateu ? ' batida' : '')} onClick={abrir} title="Abrir o ritmo de escrita em Minhas conquistas">
+      <span className="cartao-marca"><IconeAlvo /></span>
+      <span className="cartao-nome">Meta de hoje</span>
+      <strong className="cartao-numeros">{num(r.hoje)} / {num(r.meta)} palavras</strong>
+      <i className="trilho"><i style={{ width: feito }} /></i>
+      {r.sequencia > 0 && <span className="seq">{dias(r.sequencia)}</span>}
+    </button>
+  )
+  const texto = <><i className="trilho"><i style={{ width: feito }} /></i><span><strong>Hoje: {num(r.hoje)}</strong> de {num(r.meta)} palavras{r.bateu ? ' · meta batida' : ''}</span>{r.sequencia > 0 && <span className="seq">{dias(r.sequencia)}</span>}</>
   return abrir ? <button className={'ritmo-curto' + (r.bateu ? ' batida' : '')} onClick={abrir} title="Abrir o ritmo de escrita em Minhas conquistas">{texto}</button> : <span className={'ritmo-curto' + (barra ? ' na-barra' : '') + (r.bateu ? ' batida' : '')} title={`Meta do dia: ${num(r.hoje)} de ${num(r.meta)} palavras`}>{texto}</span>
 }
