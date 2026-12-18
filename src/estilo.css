@@ -1648,3 +1648,43 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 [data-skin=lavanda] { --madeira: #6d5a93; --madeira-topo: #9484b8; --madeira-sombra: #3f3159; }
 /* acabamento sóbrio e neutro */
 [data-skin=grafite] { --madeira: #5b5f65; --madeira-topo: #80858c; --madeira-sombra: #32363a; }
+
+/* ---------- A estante: o alto em duas colunas, a soleira de pena e os títulos com régua ---------- */
+/* onde a escrita parou de um lado, os números do autor do outro; em tela estreita, um debaixo do outro */
+.biblioteca-topo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 20px; align-items: start; margin: 26px 0 8px; }
+.biblioteca-topo .retomar { margin: 0; height: 100%; }
+.biblioteca-topo .biblioteca-progresso { display: grid; gap: 12px; align-content: start; }
+@media (max-width: 1100px) { .biblioteca-topo { grid-template-columns: 1fr; } }
+
+/* o título puxa uma régua até a margem: separa sem cortar, como o filete de uma folha de rosto */
+.titulo-regua { display: flex; align-items: center; gap: 18px; }
+.titulo-regua::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--ouro) 55%, transparent), transparent); }
+
+/* a soleira entre o alto da estante e as obras: duas réguas e uma pena no meio */
+.divisor-pena { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 34px 0 26px; color: color-mix(in srgb, var(--ouro) 80%, transparent); }
+.divisor-pena::before, .divisor-pena::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ouro) 45%, transparent)); }
+.divisor-pena::after { background: linear-gradient(90deg, color-mix(in srgb, var(--ouro) 45%, transparent), transparent); }
+.divisor-pena { font-size: 13px; }
+.divisor-pena::marker { content: none; }
+
+/* o título das obras leva consigo a vista e a ordem: a barra de cima fica só com o que cria e importa */
+.secao-obras { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; margin-bottom: 4px; }
+.secao-obras .titulo-regua { flex: 1; min-width: 220px; margin: 0; }
+.secao-obras-ferramentas { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* a capa quase de frente, com só um fio de lombada à vista: a fileira inteira se lê de uma vez */
+.estante .l3d-corpo { transform: rotateY(-11deg) translateX(calc(var(--esp) / -2)); }
+.estante .capa-livro:hover .l3d-corpo, .estante .capa-livro:focus-visible .l3d-corpo { transform: rotateY(-9deg) translateX(calc(var(--esp) / -2)) translateY(-6px); }
+
+/* na estante o cabeçalho se empilha: o título com a régua inteira, e embaixo o que cria, importa e guarda */
+.biblioteca .cabecalho { display: block; border-bottom: 0; padding-bottom: 0; }
+.biblioteca .cabecalho > .acoes { margin-top: 16px; }
+.biblioteca .cabecalho .botao-nuvem { margin-left: auto; }
+
+/* na coluna da direita, os números do autor viram cartões do mesmo vidro da retomada, e não tarjas */
+.biblioteca-topo .resumo-penas, .biblioteca-topo button.ritmo-curto {
+  width: 100%; margin: 0; padding: 16px 18px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px);
+  background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.biblioteca-topo button.ritmo-curto { flex-direction: row-reverse; justify-content: flex-end; gap: 14px; font-size: 14px; }
+.biblioteca-topo .ritmo-curto .trilho { width: 100%; min-width: 90px; height: 8px; }
+.biblioteca-topo .ritmo-curto > span:not(.seq) { flex: none; }

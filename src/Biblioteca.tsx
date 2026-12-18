@@ -283,8 +283,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     <section className="pagina biblioteca">
       <div className="cabecalho">
         <div>
-          <h1>Sua biblioteca</h1>
-          <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'livro guardado' : 'livros guardados'} neste aparelho${nuvemLigada() ? ' e na nuvem da sua conta' : ''}` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
+          <h1 className="titulo-regua">Sua estante</h1>
+          <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'obra' : 'obras'} em seu universo literário` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
         </div>
         <div className="acoes">
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
@@ -294,34 +294,22 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
             <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
             {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
           </Menu>
-          {/* seletor permanente das duas visualizações (RF04): as mesmas obras, sem recarregar a página */}
-          {livros.length > 0 && (
-            <div className="vista-seletor" role="group" aria-label="Visualização da biblioteca">
-              <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}>Capas</button>
-              <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}>Lombadas</button>
-            </div>
-          )}
-          {livros.length > 1 && (
-            <label className="ordem-estante">Ordenar por
-              <select value={ordem} onChange={e => setConfig({ ordemEstante: e.target.value as Ordem })}>
-                {ORDENS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
-              </select>
-            </label>
-          )}
           {nuvemLigada() && <button className="botao-nuvem" title="Seus livros ficam guardados na nuvem da conta e se atualizam sozinhos" onClick={() => setNuvem(true)}><EstadoNuvem /></button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
           <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
         </div>
       </div>
 
-      {/* progresso do escritor (RF06): as penas e a meta do dia lado a lado, com os números de sempre */}
-      <div className="biblioteca-progresso">
-        <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
-        {livros.length > 0 && <RitmoCurto abrir={() => ir({ nome: 'conquistas' })} />}
-      </div>
       {msg && <div className="aviso">{msg}</div>}
 
-      {retomar && <Retomar livro={retomar} continuar={() => abrirLivro(retomar)} ficha={() => setFicha(retomar.id)} />}
+      {/* o alto da estante: a retomada da escrita e, ao lado, o progresso do autor (RF06) */}
+      <div className="biblioteca-topo">
+        {retomar && <Retomar livro={retomar} continuar={() => abrirLivro(retomar)} ficha={() => setFicha(retomar.id)} />}
+        <div className="biblioteca-progresso">
+          <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
+          {livros.length > 0 && <RitmoCurto abrir={() => ir({ nome: 'conquistas' })} />}
+        </div>
+      </div>
 
       {!livros.length && (
         <div className="estante-vazia">
@@ -333,6 +321,29 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
         </div>
       )}
       {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}
+
+      {livros.length > 0 && (
+        <>
+          <div className="divisor-pena" aria-hidden="true">✦</div>
+          <div className="secao-obras">
+            <h2 className="titulo-regua">Minhas obras</h2>
+            <div className="secao-obras-ferramentas">
+              {/* seletor permanente das duas visualizações (RF04): as mesmas obras, sem recarregar a página */}
+              <div className="vista-seletor" role="group" aria-label="Visualização da biblioteca">
+                <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}>Capas</button>
+                <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}>Lombadas</button>
+              </div>
+              {livros.length > 1 && (
+                <label className="ordem-estante">Ordenar por
+                  <select value={ordem} onChange={e => setConfig({ ordemEstante: e.target.value as Ordem })}>
+                    {ORDENS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          </div>
+        </>
+      )}
 
       {livros.length > 0 && (emPe ? (
         <div className="estante3d">
