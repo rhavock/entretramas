@@ -7,6 +7,7 @@ import { apagarPenas } from './penas'
 import { apagarCatalogo } from './catalogo'
 import { apagarComunidade } from './comunidade'
 import { Recusa, type Banco } from './portal'
+import { aparelhoDe, apagarPrivacidade, exclusaoVencida, marcarAparelho, registrar } from './privacidade'
 import { ehAdmin, limparCodigo, sortear } from './admin'
 
 /** o máximo que a plataforma do serviço aceita para PBKDF2 */
@@ -47,13 +48,47 @@ const senhaDe = (v: unknown) => { const s = typeof v === 'string' ? v : ''; if (
 const convidado = (dono: string) => !dono.startsWith('conta:')
 const publicoDe = (c: Conta, admin: boolean, aceite: boolean) => ({ aceite, email: c.email, nome: c.nome, convidado: convidado(c.dono), rotulo: convidado(c.dono) ? c.dono : '', criadoEm: c.criadoEm, ...(admin ? { admin: true } : {}) })
 
-async function abrirSessao(db: Banco, conta: string) {
-  const sessao = sorteio(32), agora = Date.now()
+async function abrirSessao(db: Banco, conta: string, dono: string, agente: string | null) {
+  const sessao = sorteio(32), agora = Date.now(), h = await sha(sessao)
   await db.batch([
     db.prepare('DELETE FROM sessoes WHERE expira < ?').bind(agora),
-    db.prepare('INSERT INTO sessoes (hash, conta, criadoEm, expira) VALUES (?, ?, ?, ?)').bind(await sha(sessao), conta, agora, agora + SESSAO_DIAS * 86_400_000),
+    db.prepare('INSERT INTO sessoes (hash, conta, criadoEm, expira) VALUES (?, ?, ?, ?)').bind(h, conta, agora, agora + SESSAO_DIAS * 86_400_000),
   ])
+  // o aparelho entra na lista da Central de Privacidade, para o autor reconhecê-lo e poder encerrá-lo de longe
+  await marcarAparelho(db, h, dono, conta, agente)
   return sessao
+}
+
+/** Tira do serviço tudo o que uma conta guardou. Serve à exclusão imediata e à que vem do pedido com prazo. */
+export const apagarConta = (db: Banco, conta: string, dono: string) => [
+  db.prepare('DELETE FROM comentarios WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM brilhos WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM trechos WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM comentarios WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM brilhos WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM perfis WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM nuvem_partes WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM nuvem_copias WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM uso WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM uso_ia WHERE dono = ?').bind(dono),
+  ...apagarSinc(db, dono),
+  ...apagarPenas(db, dono),
+  ...apagarComunidade(db, dono),
+  ...apagarCatalogo(db, dono),
+  ...apagarPrivacidade(db, dono, conta),
+  db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(conta),
+  db.prepare('DELETE FROM aceites WHERE conta = ?').bind(conta),
+  db.prepare('DELETE FROM contas WHERE id = ?').bind(conta),
+]
+
+/**
+ * Pedido de exclusão com prazo já vencido: a conta é apagada aqui, no primeiro contato dela com o serviço depois da data.
+ * O Worker não tem relógio próprio, então é este encontro que cumpre o prazo.
+ */
+async function cumprirExclusao(db: Banco, conta: string, dono: string) {
+  if (!(await exclusaoVencida(db, dono))) return
+  await db.batch(apagarConta(db, conta, dono))
+  throw new Recusa(410, 'Esta conta foi apagada, conforme o pedido de exclusão definitiva que você fez. Os livros guardados neste navegador continuam aqui.')
 }
 
 /** De quem é esta sessão? Devolve null quando ela não existe ou venceu. */
@@ -93,7 +128,7 @@ export async function contarIA(db: Banco, dono: string) {
  * Trata um pedido de conta. `sessao` é o código enviado pelo navegador (se houver); `rotuloDe` confere um convite e
  * devolve o rótulo dele.
  */
-export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined, admins?: string) {
+export async function conta(db: Banco, rota: string, sessao: string | null, corpo: Record<string, unknown>, rotuloDe: (codigo: unknown) => string | undefined, admins?: string, agente: string | null = null) {
   // a conta vai sempre com a informação de se já aceitou a versão em vigor dos termos
   const publico = async (c: Conta) => publicoDe(c, ehAdmin(admins, c.email), !!(await db.prepare('SELECT 1 AS x FROM aceites WHERE conta = ? AND versao = ?').bind(c.id, TERMOS_VERSAO).first()))
   const aceitar = (id: string, quando: number) => db.prepare('INSERT OR IGNORE INTO aceites (conta, versao, em) VALUES (?, ?, ?)').bind(id, TERMOS_VERSAO, quando)
@@ -124,7 +159,8 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     const sal = sorteio(16)
     await db.prepare('INSERT INTO contas (id, email, nome, dono, sal, hash, voltas, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, email, nome, dono, sal, await derivar(senha, sal, VOLTAS), VOLTAS, agora).run()
     await aceitar(id, agora).run()
-    return { sessao: await abrirSessao(db, id), conta: await publico({ id, email, nome, dono, sal: '', hash: '', voltas: VOLTAS, criadoEm: agora }) }
+    await registrar(db, dono, 'conta-criada', { alvo: email, detalhe: 'Conta criada com convite' })
+    return { sessao: await abrirSessao(db, id, dono, agente), conta: await publico({ id, email, nome, dono, sal: '', hash: '', voltas: VOLTAS, criadoEm: agora }) }
   }
 
   if (rota === 'entrar') {
@@ -138,10 +174,14 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     const certo = iguais(await derivar(senha, c?.sal ?? '00000000000000000000000000000000', c?.voltas ?? VOLTAS), c?.hash ?? '')
     if (!c || !certo) {
       await db.prepare('INSERT INTO tentativas (chave, n, ate) VALUES (?, 1, ?) ON CONFLICT(chave) DO UPDATE SET n = CASE WHEN ate > ? THEN n + 1 ELSE 1 END, ate = ?').bind(email, agora + ESPERA, agora, agora + ESPERA).run()
+      // a tentativa fica no histórico de quem existe: é assim que o autor fica sabendo que tentaram entrar
+      if (c) await registrar(db, c.dono, 'acesso-negado', { alvo: aparelhoDe(agente), detalhe: 'Senha incorreta' })
       throw recusa
     }
     await db.prepare('DELETE FROM tentativas WHERE chave = ?').bind(email).run()
-    return { sessao: await abrirSessao(db, c.id), conta: await publico(c) }
+    await cumprirExclusao(db, c.id, c.dono)
+    await registrar(db, c.dono, 'acesso', { alvo: aparelhoDe(agente), detalhe: 'Entrada com e-mail e senha' })
+    return { sessao: await abrirSessao(db, c.id, c.dono, agente), conta: await publico(c) }
   }
 
   // daqui em diante, só com sessão válida
@@ -150,7 +190,12 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
   const minha = async () => (await db.prepare('SELECT id, email, nome, dono, sal, hash, voltas, criadoEm FROM contas WHERE id = ?').bind(eu.conta).first<Conta>())!
   const confere = async (c: Conta, senha: unknown) => { if (typeof senha !== 'string' || !iguais(await derivar(senha.slice(0, 200), c.sal, c.voltas), c.hash)) throw new Recusa(403, 'A senha atual não confere.') }
 
-  if (rota === 'eu') return { conta: await publico(await minha()) }
+  if (rota === 'eu') {
+    await cumprirExclusao(db, eu.conta, eu.dono)
+    // a volta ao app renova a data em que este aparelho foi visto
+    if (sessao) await marcarAparelho(db, await sha(sessao), eu.dono, eu.conta, agente)
+    return { conta: await publico(await minha()) }
+  }
 
   // aceite dos Termos e condições por quem já tinha conta (ou quando sai uma versão nova)
   if (rota === 'aceitar') { conferirTermos(); await aceitar(eu.conta, agora).run(); return { conta: await publico(await minha()) } }
@@ -189,7 +234,9 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     await db.batch([
       db.prepare('UPDATE contas SET sal = ?, hash = ?, voltas = ? WHERE id = ?').bind(sal, await derivar(nova, sal, VOLTAS), VOLTAS, c.id),
       db.prepare('DELETE FROM sessoes WHERE conta = ? AND hash <> ?').bind(c.id, await sha(sessao!)),
+      db.prepare('DELETE FROM priv_aparelhos WHERE dono = ? AND hash <> ?').bind(c.dono, await sha(sessao!)),
     ])
+    await registrar(db, c.dono, 'senha-trocada', { alvo: aparelhoDe(agente), detalhe: 'Os outros aparelhos foram desconectados' })
     return { ok: true }
   }
 
@@ -197,24 +244,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
     const c = await minha()
     await confere(c, corpo.senha)
     // sai tudo o que a conta guardou no serviço: Portal, cópia na nuvem, sessões e a própria conta
-    await db.batch([
-      db.prepare('DELETE FROM comentarios WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(c.dono),
-      db.prepare('DELETE FROM brilhos WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(c.dono),
-      db.prepare('DELETE FROM trechos WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM comentarios WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM brilhos WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM perfis WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM nuvem_partes WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM nuvem_copias WHERE dono = ?').bind(c.dono),
-      db.prepare('DELETE FROM uso WHERE dono = ?').bind(c.dono),
-      ...apagarSinc(db, c.dono),
-      ...apagarPenas(db, c.dono),
-      ...apagarComunidade(db, c.dono),
-      ...apagarCatalogo(db, c.dono),
-      db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(c.id),
-      db.prepare('DELETE FROM aceites WHERE conta = ?').bind(c.id),
-      db.prepare('DELETE FROM contas WHERE id = ?').bind(c.id),
-    ])
+    await db.batch(apagarConta(db, c.id, c.dono))
     return { ok: true }
   }
 

@@ -15,17 +15,18 @@ import Entrada, { PedirAceite } from './Entrada'
 import { conferirSessao } from './sessao'
 import { retomarSinc } from './sinc'
 import { LinkPrivacidade } from './Privacidade'
+import Verificar from './Verificar'
 import { LinkTermos } from './Termos'
 import { EXIGE_CONVITE } from './extracao'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'verificar'; chave: string }
 
 /** A tela aberta fica no endereço (#/livro/<id>/<aba>, #/portal, #/conta): voltar do navegador e recarregar funcionam. */
 function telaDoEndereco(): Tela {
   const [, a, b] = location.hash.split('/')
-  return a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
+  return a === 'verificar' ? { nome: 'verificar', chave: decodeURIComponent(b ?? '') } : a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: decodeURIComponent(b) } : { nome: 'biblioteca' }
 }
 
 export default function App() {
@@ -33,7 +34,7 @@ export default function App() {
   const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
   const setTela = (t: Tela) => {
     setTelaEstado(t)
-    const alvo = t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
+    const alvo = t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
     if (!(t.nome === 'livro' && location.hash.startsWith(alvo + '/')) && location.hash !== alvo) location.hash = alvo
   }
   useEffect(() => {
@@ -49,6 +50,8 @@ export default function App() {
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
+  // a verificação de certificado é para quem recebeu o documento: abre sem conta e sem convite
+  if (tela.nome === 'verificar' && tela.chave) return <Verificar chave={tela.chave} sair={() => setTela({ nome: 'biblioteca' })} />
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
   if (sub.conta?.aceite === false) return <PedirAceite />
 

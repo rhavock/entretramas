@@ -1,7 +1,7 @@
 import { Progresso } from './ui'
 import { useEffect, useState } from 'react'
 import type { Editor } from '@tiptap/react'
-import type { Capitulo } from './types'
+import type { Capitulo, Livro } from './types'
 import { useApp } from './store'
 import { textoDe } from './analise'
 import { modelosLocais, pedir, revisarLocal, strellaPronta } from './extracao'
@@ -25,7 +25,7 @@ function localizar(editor: Editor, trecho: string): { from: number; to: number }
 }
 
 /** Revisão com IA: a Strella aponta trechos e propõe a correção; o autor aceita ou ignora cada uma. Nada muda sozinho. */
-export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; editor: Editor | null; editavel: boolean }) {
+export default function Revisor({ livro, cap, editor, editavel }: { livro: Livro; cap: Capitulo; editor: Editor | null; editavel: boolean }) {
   const { config, setConfig } = useApp()
   const [pronta, setPronta] = useState<boolean | null>(null)
   const [autorizo, setAutorizo] = useState(false)
@@ -58,7 +58,7 @@ export default function Revisor({ cap, editor, editavel }: { cap: Capitulo; edit
       for (const [i, texto] of partes.entries()) {
         setOcupado(partes.length > 1 ? `${nome} está revisando a parte ${i + 1} de ${partes.length}` : `${nome} está lendo o capítulo`)
         setAndamento(partes.length > 1 ? { fracao: i / partes.length, passo: 1 / partes.length } : {})
-        const r = Revisao.parse(local ? await revisarLocal(modeloLocal, texto) : await pedir('/revisar', { texto }))
+        const r = Revisao.parse(local ? await revisarLocal(modeloLocal, texto) : await pedir('/revisar', { livro: livro.id, titulo: livro.titulo, texto }))
         // só fica o que existe mesmo no texto e muda alguma coisa
         for (const s of r.sugestoes) if (s.trecho.trim() && s.trecho !== s.correcao && localizar(editor, s.trecho) && !todas.some(x => x.trecho === s.trecho)) todas.push(s)
       }

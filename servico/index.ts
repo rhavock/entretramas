@@ -8,6 +8,7 @@ import { catalogo } from './catalogo'
 import { conta, contarIA, quemE, TERMOS_VERSAO } from './conta'
 import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
+import { privacidade, verificarCertificado } from './privacidade'
 import { penas, marcarAnalise } from './penas'
 import { Falha } from './gemini'
 import { antesDaIA, fimDe, gastarImagem, uso } from './uso'
@@ -42,9 +43,10 @@ export default {
     const noAdmin = caminho.startsWith('/admin/') // o painel só abre para administradores
     const nasPenas = caminho.startsWith('/penas/') // as penas também: só quem entrou na conta, com limite próprio de validações por dia
     const noUso = caminho.startsWith('/uso/') // preferências e saldo da conta: não gastam IA
+    const naPrivacidade = caminho.startsWith('/privacidade/') // a Central de Privacidade: leitura e ajustes da própria conta
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -59,10 +61,17 @@ export default {
         const livre = await conviteLivre(env.PORTAL, nomeDe, corpo?.codigo).catch(() => false)
         return livre ? json(200, { ok: true }) : json(401, { erro: 'Este código de convite não vale: não foi reconhecido, já foi usado ou foi cancelado. Confira se digitou como recebeu.' })
       }
+      // CA08: qualquer pessoa confere um certificado pelo código impresso nele, sem conta e sem ver a obra
+      if (caminho === '/verificar') {
+        const corpo = (await req.json().catch(() => null)) as { chave?: unknown } | null
+        try { return json(200, await verificarCertificado(env.PORTAL, corpo?.chave)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A verificação não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       // contas: cadastro, entrada, sessão e exclusão
       if (caminho.startsWith('/conta/')) {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe, env.ADMINS)) } catch (e) {
+        try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe, env.ADMINS, req.headers.get('User-Agent'))) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O serviço de contas não respondeu agora. Tente de novo em instantes.' })
         }
       }
@@ -91,6 +100,13 @@ export default {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
         try { return json(200, await sinc(env.PORTAL, caminho.slice(6), eu, corpo)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A sincronização não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
+      if (naPrivacidade) {
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        const hashSessao = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(req.headers.get('X-Sessao') ?? '')))].map(x => x.toString(16).padStart(2, '0')).join('')
+        try { return json(200, await privacidade(env.PORTAL, caminho.slice(13), eu, ehAdmin(env.ADMINS, sessao.email), corpo, { conta: sessao.conta, hashSessao, agente: req.headers.get('User-Agent') })) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A Central de Privacidade não respondeu agora. Tente de novo em instantes.' })
         }
       }
       if (noUso) {
@@ -138,7 +154,7 @@ export default {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noUso || noPortal || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noUso || noPortal || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || naPrivacidade || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta

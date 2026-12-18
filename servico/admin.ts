@@ -3,6 +3,7 @@
 // Só as contas cujo e-mail está no segredo ADMINS abrem o painel.
 import { Recusa, type Banco } from './portal'
 import { senhaProvisoria, trocarSenha } from './conta'
+import { registrar } from './privacidade'
 
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sem 0/O, 1/I/L: códigos fáceis de ditar
 export const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
@@ -80,6 +81,27 @@ export async function admin(db: Banco, rota: string, eu: string, corpo: Record<s
     const nota = String(corpo.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
     await db.prepare('UPDATE convites SET nota = ? WHERE codigo = ?').bind(nota, limparCodigo(corpo.codigo)).run()
     return ver()
+  }
+
+  // RF06: nem administração nem colaboradores têm acesso solto às obras. Quando um atendimento técnico precisa olhar um
+  // manuscrito, o pedido fica registrado com justificativa e prazo, e só o dono da obra pode autorizá-lo.
+  if (rota === 'acesso-pedir') {
+    const email = String(corpo.email ?? '').trim().toLowerCase()
+    const justificativa = String(corpo.justificativa ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    const horas = Math.max(1, Math.min(72, Math.floor(Number(corpo.horas) || 24)))
+    if (justificativa.length < 15) throw new Recusa(400, 'Escreva a justificativa do atendimento, com pelo menos 15 caracteres.')
+    const c = await db.prepare('SELECT dono, nome FROM contas WHERE email = ?').bind(email).first<{ dono: string; nome: string }>()
+    if (!c) throw new Recusa(404, 'Não há conta com este e-mail.')
+    const abertos = await db.prepare("SELECT COUNT(*) AS n FROM priv_acessos WHERE dono = ? AND estado = 'pendente'").bind(c.dono).first<{ n: number }>()
+    if ((abertos?.n ?? 0) >= 3) throw new Recusa(409, 'Já há três pedidos de acesso esperando a resposta desta pessoa.')
+    await db.prepare('INSERT INTO priv_acessos (id, dono, livro, titulo, admin, justificativa, horas, estado, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), c.dono, String(corpo.livro ?? '').trim().slice(0, 40), String(corpo.titulo ?? '').trim().slice(0, 120) || 'Obras da conta', eu, justificativa, horas, 'pendente', agora).run()
+    await registrar(db, c.dono, 'acesso-admin', { alvo: eu, detalhe: `Pedido de acesso técnico por ${horas} h, à espera da sua resposta` })
+    return { pedido: true, nome: c.nome }
+  }
+  if (rota === 'acessos') {
+    const l = await db.prepare('SELECT p.id, p.titulo, p.admin, p.justificativa, p.horas, p.estado, p.criadoEm, p.decididoEm, p.expiraEm, p.revogadoEm, c.email AS email, c.nome AS nome FROM priv_acessos p LEFT JOIN contas c ON c.dono = p.dono ORDER BY p.criadoEm DESC LIMIT 100').all()
+    return { acessos: l.results }
   }
 
   throw new Recusa(404, 'Pedido desconhecido.')

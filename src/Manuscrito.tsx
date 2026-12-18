@@ -1060,7 +1060,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.{cap && <> Capítulo: <strong>{cap.titulo || 'Sem título'}</strong>.</>}</p>
           {!alertas.length && <p>Nenhum apontamento.</p>}
           {alertas.map((a, i) => <div key={i} className="alerta"><strong>{a.tipo}</strong>{a.texto && <span> — {a.texto}</span>}<q>{a.trecho}</q></div>)}
-          {cap && <Revisor key={cap.id} cap={cap} editor={editores.current.get(cap.id) ?? null} editavel={editavel} />}
+          {cap && <Revisor key={cap.id} livro={livro} cap={cap} editor={editores.current.get(cap.id) ?? null} editavel={editavel} />}
         </aside>
       )}
 

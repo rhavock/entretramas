@@ -70,7 +70,7 @@ export function comMedidas(dataUrl: string, w: number, h: number) {
   } catch { return dataUrl }
 }
 
-export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string, /** imagem anterior (data URL) usada como referência visual; só a Strella a recebe */ referencia?: string): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean; /** o serviço já descontou o crédito na conta */ contado?: boolean }> {
+export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: () => string, /** imagem anterior (data URL) usada como referência visual; só a Strella a recebe */ referencia?: string, /** manuscrito de que a imagem é: o serviço confere as permissões dele */ obra?: { id: string; titulo: string }): Promise<{ dataUrl: string; ilustracao: boolean; /** feita no próprio navegador: não gasta crédito */ gratis?: boolean; /** o serviço já descontou o crédito na conta */ contado?: boolean }> {
   const motor = await motorDe(cfg)
   if (motor === 'demo') {
     if (!demo) throw new Error(cfg.strellaDesligada ? 'A Strella está desligada nas preferências (Minha conta).' : 'A imagem de lugares e objetos é criada pela Strella, que não está disponível agora.')
@@ -78,7 +78,7 @@ export async function gerar(cfg: Config, prompt: string, alto: boolean, demo?: (
     return { dataUrl: demo(), ilustracao: true, gratis: true }
   }
   if (motor === 'strella') {
-    const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; creditos?: Parameters<typeof guardarCreditos>[0] }>('/imagem', { prompt, alto, ...(referencia ? { referencia: await reduzida(referencia) } : {}) })
+    const r = await pedir<{ dataUrl: string; tipo: 'imagem' | 'ilustracao'; creditos?: Parameters<typeof guardarCreditos>[0] }>('/imagem', { prompt, alto, ...(obra ? { livro: obra.id, titulo: obra.titulo } : {}), ...(referencia ? { referencia: await reduzida(referencia) } : {}) })
     guardarCreditos(r.creditos)
     const contado = !!r.creditos
     if (r.tipo === 'imagem') return { dataUrl: r.dataUrl, ilustracao: false, contado }

@@ -3,6 +3,7 @@
 // e, o que sobrar, pela Strella, que só confere se o trecho tem estrutura de texto literário. Nenhum texto fica guardado:
 // do manuscrito, o banco só recebe uma impressão digital de cada parágrafo, para não contar o mesmo conteúdo duas vezes.
 import { Recusa, type Banco } from './portal'
+import { permiteIA, registrar } from './privacidade'
 import { julgar } from './gemini'
 import { ESPECIAIS, paginasDe, PALAVRAS_PAGINA, penasAte, RECOMPENSAS } from '../src/penasRegras'
 import { pontosDe } from './leitor'
@@ -178,6 +179,9 @@ export async function penas(db: Banco, rota: string, eu: string, corpo: Record<s
     const livro = idDe(corpo.livro)
     const caps = (Array.isArray(corpo.capitulos) ? corpo.capitulos : []).slice(0, MAX_CAPS).map(c => ({ id: idDe((c as { id?: unknown })?.id), texto: String((c as { texto?: unknown })?.texto ?? ''), total: Math.max(0, Math.floor(Number((c as { palavras?: unknown })?.palavras) || 0)) })).filter(c => c.id && c.texto.trim())
     if (!livro || !caps.length) throw new Recusa(400, 'Este manuscrito ainda não tem texto para validar.')
+    // o autor pode ter desligado a validação de páginas neste manuscrito, na Central de Privacidade
+    await permiteIA(db, eu, livro, 'penas')
+    await registrar(db, eu, 'analise', { alvo: livro, detalhe: `Validação de páginas: ${caps.length} ${caps.length === 1 ? 'capítulo enviado' : 'capítulos enviados'}`, juntarMs: 60_000 })
     if (caps.reduce((s, c) => s + c.texto.length, 0) > MAX_PEDIDO) throw new Recusa(413, 'Texto demais para uma validação só.')
 
     // 1. regras automáticas, parágrafo a parágrafo

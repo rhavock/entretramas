@@ -5,6 +5,7 @@ import { useApp } from './store'
 import { gravarChave, lerChave } from './imagens'
 import { MinhaConta } from './MinhaConta'
 import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
+import CentralPrivacidade from './CentralPrivacidade'
 
 export default function Conta() {
   const { sub, config, setConfig } = useApp()
@@ -51,6 +52,8 @@ export default function Conta() {
           </>
         )}
       </div>
+
+      <CentralPrivacidade />
     </section>
   )
 }
