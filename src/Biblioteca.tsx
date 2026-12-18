@@ -106,7 +106,7 @@ function ordenar(livros: Livro[], ordem: Ordem, invertida: boolean) {
 const ultimoCapitulo = (livro: Livro) => [...livro.capitulos].sort((a, b) => (b.em ?? 0) - (a.em ?? 0))[0]?.id
 
 /**
- * Menu de ações secundárias (RF07): nada deixa de existir, só para de disputar espaço com Novo livro e
+ * Menu de ações secundárias (RF07): nada deixa de existir, só para de disputar espaço com Novo manuscrito e
  * Importar DOCX. Fecha no Esc, ao clicar fora e assim que uma ação é escolhida.
  */
 function Menu({ rotulo, titulo, classe, children }: { rotulo: ReactNode; titulo?: string; classe?: string; children: ReactNode }) {
@@ -232,9 +232,9 @@ function RetomarVazio({ criar }: { criar(): void }) {
       <div className="retomar-dados">
         <h4>Comece por aqui</h4>
         <strong className="retomar-tit">A sua primeira obra</strong>
-        <p className="meta">Crie um livro em branco ou traga um manuscrito que já existe.</p>
+        <p className="meta">Comece uma página em branco ou traga um manuscrito que já existe.</p>
       </div>
-      <button className="primario retomar-botao" onClick={criar}>Criar o primeiro livro <IconeSeta /></button>
+      <button className="primario retomar-botao" onClick={criar}>Criar o primeiro manuscrito <IconeSeta /></button>
     </section>
   )
 }
@@ -369,7 +369,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'obra' : 'obras'} em seu universo literário` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
         </div>
         <div className="acoes">
-          <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
+          <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo manuscrito</button>
           <button onClick={exigirVaga(() => docx.current?.click())}><IconeDocumento /> Importar DOCX</button>
           <Menu rotulo="⋯" titulo="Backup, restauração e lixeira">
             {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={backupDeTudo}>Backup de tudo</button>}
@@ -500,12 +500,12 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       </details>
 
       {novo && (
-        <Modal titulo="Novo livro" onClose={() => setNovo(false)}>
+        <Modal titulo="Novo manuscrito" onClose={() => setNovo(false)}>
           <form onSubmit={e => { e.preventDefault(); const id = criarLivro({ ...form, titulo: form.titulo.trim() || 'Livro sem título' }); setNovo(false); setForm({ titulo: '', autor: '', genero: '' }); ir({ nome: 'livro', id }) }}>
             <label>Título<input autoFocus value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} /></label>
             <label>Autor(a)<input value={form.autor} onChange={e => setForm({ ...form, autor: e.target.value })} /></label>
             <label>Gênero<input value={form.genero} onChange={e => setForm({ ...form, genero: e.target.value })} placeholder="Fantasia, romance, suspense…" /></label>
-            <div className="rodape"><button type="button" onClick={() => setNovo(false)}>Cancelar</button><button className="primario">Criar livro</button></div>
+            <div className="rodape"><button type="button" onClick={() => setNovo(false)}>Cancelar</button><button className="primario">Criar manuscrito</button></div>
           </form>
         </Modal>
       )}
