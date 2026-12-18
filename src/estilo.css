@@ -1262,6 +1262,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cat-card:hover:not(:disabled) { background: none; }
 .cat-card strong { font: 600 14px/1.25 var(--titulo); color: var(--tinta); margin-top: 6px; }
 .cat-card em { font: italic 12px var(--leitura); color: var(--suave); }
+.cat-card-colecao { font: 11px var(--leitura); color: var(--suave); letter-spacing: .02em; }
 .cat-card .etiqueta { margin: 2px 0 0; align-self: flex-start; }
 .cat-card-nota { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--suave); }
 .cat-card:hover .cat-capa { box-shadow: 0 6px 18px rgba(42,33,28,.22); transform: translateY(-2px); }

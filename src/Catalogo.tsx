@@ -167,13 +167,14 @@ function Capa({ livro, altura = 190, versao = 0 }: { livro: { id?: string; capa:
 }
 
 /** Um livro no resultado da busca. */
-function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
+function CardLivro({ livro, abrir, semColecao }: { livro: NaBusca; abrir(): void; /** no grupo da própria coleção, repeti-la em cada card seria eco */ semColecao?: boolean }) {
   const prateleira = PRATELEIRAS.find(p => p.id === livro.naEstante)
   return (
-    <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}`}>
+    <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}${livro.colecao ? ' · ' + livro.colecao : ''}`}>
       <Capa livro={livro} />
       <strong>{livro.titulo}</strong>
       <em>{livro.autores || 'autoria não informada'}</em>
+      {livro.colecao && !semColecao && <small className="cat-card-colecao">{livro.colecao}</small>}
       <span className="cat-card-nota">
         {livro.quantas ? <><Estrelas nota={livro.media} /> <small>{nota1(livro.media)} · {numero(livro.quantas)}</small></> : <small className="dica">ainda sem avaliações</small>}
       </span>
@@ -378,7 +379,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           {o.parecidas.map(g => (
             <div key={g.motivo}>
               <h4>{MOTIVOS[g.motivo] ?? 'Parecidos'} <span className="dica">{g.termo}</span></h4>
-              <div className="cat-grade">{g.livros.map(p => <CardLivro key={p.id} livro={{ ...p, resenhas: 0 }} abrir={() => { abrir(p.id); scrollTo({ top: 0 }) }} />)}</div>
+              <div className="cat-grade">{g.livros.map(p => <CardLivro key={p.id} livro={{ ...p, resenhas: 0 }} semColecao={g.motivo === 'colecao'} abrir={() => { abrir(p.id); scrollTo({ top: 0 }) }} />)}</div>
             </div>
           ))}
         </div>
@@ -439,7 +440,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
   )
 }
 
-const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
+const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', colecao: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
 type Filtros = typeof FILTROS_VAZIOS
 
 /** Explorar: a busca, os filtros, a ordenação e o resultado paginado. */
@@ -523,6 +524,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
           <label>Gênero<input value={filtros.genero} maxLength={80} placeholder="terror, romance…" onChange={e => { setFiltros({ ...filtros, genero: e.target.value }); setPagina(1) }} /></label>
           <label>Autor(a)<input value={filtros.autor} maxLength={120} onChange={e => { setFiltros({ ...filtros, autor: e.target.value }); setPagina(1) }} /></label>
           <label>Editora<input value={filtros.editora} maxLength={120} onChange={e => { setFiltros({ ...filtros, editora: e.target.value }); setPagina(1) }} /></label>
+          <label>Coleção<input value={filtros.colecao} maxLength={120} placeholder="o nome da série" onChange={e => { setFiltros({ ...filtros, colecao: e.target.value }); setPagina(1) }} /></label>
           <label>Idioma<select value={filtros.idioma} onChange={e => { setFiltros({ ...filtros, idioma: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
           <label>Autoria<select value={filtros.nacional} onChange={e => { setFiltros({ ...filtros, nacional: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="sim">nacional</option><option value="nao">internacional</option></select></label>
           <label>Formato<select value={filtros.formato} onChange={e => { setFiltros({ ...filtros, formato: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="fisico">físico</option><option value="digital">digital</option></select></label>

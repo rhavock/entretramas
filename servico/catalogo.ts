@@ -217,6 +217,9 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
     const v = cortar(f[campo], 120)
     if (v) { onde.push("l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(v)) + '%') }
   }
+  // a coleção procura na mesma chave, mas só entre os livros que têm uma: assim "fantasia" não traz o gênero junto
+  const colecao = cortar(f.colecao, 120)
+  if (colecao) { onde.push("l.colecao != '' AND l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(colecao)) + '%') }
   if (cortar(f.idioma, 8)) { onde.push('l.idioma = ?'); args.push(cortar(f.idioma, 8)) }
   if (f.formato === 'fisico' || f.formato === 'digital') { onde.push('l.formato = ?'); args.push(f.formato) }
   if (f.independente) onde.push('l.independente = 1')
