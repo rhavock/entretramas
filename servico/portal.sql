@@ -152,3 +152,13 @@ CREATE TABLE IF NOT EXISTS priv_acessos (id TEXT PRIMARY KEY, dono TEXT NOT NULL
 CREATE INDEX IF NOT EXISTS priv_acessos_dono ON priv_acessos (dono, criadoEm DESC);
 -- Pedido de exclusão definitiva da conta, com o prazo em que passa a valer (RF08).
 CREATE TABLE IF NOT EXISTS priv_exclusoes (dono TEXT PRIMARY KEY, conta TEXT NOT NULL, pedidoEm INTEGER NOT NULL, efetivaEm INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', fechadoEm INTEGER NOT NULL DEFAULT 0);
+
+-- ---------- Perfil literário (entrega 1: perfil, endereço próprio e pessoas clicáveis) ----------
+-- O identificador permanente de cada pessoa continua sendo o pid de com_pessoas (RN02): nunca muda e nunca é reusado.
+-- O @usuario é um apelido de endereço, e cada um que já valeu fica guardado aqui para os links antigos não quebrarem
+-- (RF03): a linha do apelido trocado continua apontando para o mesmo dono, com atual = 0.
+CREATE TABLE IF NOT EXISTS perfil_nomes (usuario TEXT PRIMARY KEY, dono TEXT NOT NULL, atual INTEGER NOT NULL DEFAULT 1, em INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS perfil_nomes_dono ON perfil_nomes (dono, atual DESC, em DESC);
+-- O que a pessoa escolhe mostrar: se é leitora, escritora ou as duas coisas, os gêneros que lê e escreve e os links
+-- autorais. Nada daqui vem do manuscrito: é tudo digitado por ela.
+CREATE TABLE IF NOT EXISTS perfil_dados (dono TEXT PRIMARY KEY, tipo TEXT NOT NULL DEFAULT 'ambos', leio TEXT NOT NULL DEFAULT '', escrevo TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);

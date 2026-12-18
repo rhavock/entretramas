@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
 import { Modal } from './ui'
+import { NomeDePessoa } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 const MAX_PALAVRAS = 1500
@@ -9,8 +10,8 @@ const contar = (t: string) => t.split(/\s+/).filter(Boolean).length
 const quando = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
 
 /** O Portal como a tela o mostra, venha ele do serviço (convidados) ou deste navegador (prévia local). */
-interface Comentario { id: string; autor: string; texto: string; criadoEm: number; meu: boolean }
-interface Publicado { id: string; titulo: string; texto: string; livro: string; capitulo: string; autor: string; sobre?: string; criadoEm: number; meu: boolean; brilhos: number; brilhei: boolean; comentarios: Comentario[] }
+interface Comentario { id: string; autor: string; pid?: string; texto: string; criadoEm: number; meu: boolean }
+interface Publicado { id: string; titulo: string; texto: string; livro: string; capitulo: string; autor: string; pid?: string; sobre?: string; criadoEm: number; meu: boolean; brilhos: number; brilhei: boolean; comentarios: Comentario[] }
 interface Visao { pseudonimo: string; bio: string; trechos: Publicado[] }
 type Pedido = (rota: string, corpo?: Record<string, unknown>) => Promise<boolean>
 
@@ -122,7 +123,7 @@ export default function Portal() {
         return (
           <article key={t.id} className="trecho-pub">
             <h3>{t.titulo}</h3>
-            <p className="origem"><strong title={t.sobre || undefined}>{t.autor}</strong>{noAr && t.meu && ' (você)'} · de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · {quando(t.criadoEm)} · {contar(t.texto).toLocaleString('pt-BR')} palavras</p>
+            <p className="origem"><NomeDePessoa nome={t.autor} pid={t.pid} />{noAr && t.meu && ' (você)'} · de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · {quando(t.criadoEm)} · {contar(t.texto).toLocaleString('pt-BR')} palavras</p>
             <div className={'leitura' + (inteiro ? ' inteiro' : '')}>{inteiro || t.texto.length < 900 ? t.texto : t.texto.slice(0, 900).replace(/\s+\S*$/, '') + '…'}</div>
             <div className="acoes-pub">
               {t.texto.length >= 900 && <button className="link" onClick={() => setAberto(inteiro ? null : t.id)}>{inteiro ? 'Recolher' : 'Ler o trecho inteiro'}</button>}
@@ -132,7 +133,7 @@ export default function Portal() {
               <span className="dica">{t.comentarios.length} {t.comentarios.length === 1 ? 'comentário' : 'comentários'}</span>
               {t.meu && <button className="link perigo" style={{ marginLeft: 'auto' }} onClick={() => setExcluir(t.id)}>Retirar do Portal</button>}
             </div>
-            {t.comentarios.map(c => <div key={c.id} className="comentario"><strong>{c.autor}</strong><small>{quando(c.criadoEm)}</small>{c.meu && <button className="link" style={{ marginLeft: 8 }} disabled={servico.ocupado} onClick={() => void pedir('descomentar', { id: c.id })}>Apagar</button>}<div>{c.texto}</div></div>)}
+            {t.comentarios.map(c => <div key={c.id} className="comentario"><NomeDePessoa nome={c.autor} pid={c.pid} /><small>{quando(c.criadoEm)}</small>{c.meu && <button className="link" style={{ marginLeft: 8 }} disabled={servico.ocupado} onClick={() => void pedir('descomentar', { id: c.id })}>Apagar</button>}<div>{c.texto}</div></div>)}
             <form className="comentar" onSubmit={async e => { e.preventDefault(); const texto = (fala[t.id] ?? '').trim(); if (!texto) return; if (await pedir('comentar', { trecho: t.id, texto })) setFala(f => ({ ...f, [t.id]: '' })) }}>
               <input value={fala[t.id] ?? ''} placeholder="Escreva um comentário" aria-label={`Comentar “${t.titulo}”`} maxLength={600} onChange={e => setFala({ ...fala, [t.id]: e.target.value })} />
               <button disabled={!(fala[t.id] ?? '').trim() || servico.ocupado}>Comentar</button>

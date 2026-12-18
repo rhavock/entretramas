@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from './store'
 import { Modal, avisar, confirmar } from './ui'
+import { irParaPerfil } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 interface Marcado { nome: string; pid: string }
@@ -613,7 +614,8 @@ export default function Comunidade() {
           <div className="acoes">
             {autor.eu && <button onClick={() => { setPerfil({ pseudonimo: v?.eu.nome ?? '', bio: v?.eu.bio ?? '', foto: v?.fotos[v.eu.foto] ?? '' }); setAutor(null) }}>Editar meu perfil</button>}
             {v?.eu.admin && !autor.eu && autor.foto && <button className="link perigo" onClick={async () => { if (!(await confirmar('Remover a foto de perfil desta pessoa?', 'Remover'))) return; try { await pedir('tirar-foto', { pid: autor.pid }); setAutor({ ...autor, foto: '' }); await carregar() } catch (e) { void avisar((e as Error).message) } }}>Remover a foto</button>}
-            <button className="primario" onClick={() => { setCampo(''); setFiltro({ ...TUDO, pessoa: autor.pid }); setAutor(null) }}>Ver as publicações</button>
+            <button onClick={() => { setCampo(''); setFiltro({ ...TUDO, pessoa: autor.pid }); setAutor(null) }}>Ver as publicações</button>
+            <button className="primario" onClick={() => { setAutor(null); irParaPerfil(autor.pid) }}>Abrir o perfil literário</button>
           </div>
         </Modal>
       )}

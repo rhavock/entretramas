@@ -16,12 +16,16 @@ export class Recusa extends Error { constructor(public status: number, msg: stri
 
 
 async function ler(db: Banco, eu: string) {
-  const [perfis, trechos, comentarios, brilhos] = await Promise.all([
+  const [perfis, trechos, comentarios, brilhos, pessoas] = await Promise.all([
     db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>(),
     db.prepare('SELECT id, dono, titulo, texto, livro, capitulo, criadoEm FROM trechos ORDER BY criadoEm DESC LIMIT 200').all<{ id: string; dono: string; titulo: string; texto: string; livro: string; capitulo: string; criadoEm: number }>(),
     db.prepare('SELECT id, trecho, dono, texto, criadoEm FROM comentarios ORDER BY criadoEm').all<{ id: string; trecho: string; dono: string; texto: string; criadoEm: number }>(),
     db.prepare('SELECT trecho, dono FROM brilhos').all<{ trecho: string; dono: string }>(),
+    db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>(),
   ])
+  // o código público de quem publicou: é por ele que o nome no Portal leva ao perfil literário (RN04)
+  const pids = new Map(pessoas.results.map(p => [p.dono, p.pid]))
+  const pid = (dono: string) => pids.get(dono) ?? ''
   const perfil = new Map(perfis.results.map(p => [p.dono, p]))
   const nome = (dono: string) => perfil.get(dono)?.pseudonimo || 'Autor(a) convidado(a)'
   return {
@@ -31,9 +35,9 @@ async function ler(db: Banco, eu: string) {
       const b = brilhos.results.filter(x => x.trecho === t.id)
       return {
         id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, criadoEm: t.criadoEm,
-        autor: nome(t.dono), sobre: perfil.get(t.dono)?.bio ?? '', meu: t.dono === eu,
+        autor: nome(t.dono), pid: pid(t.dono), sobre: perfil.get(t.dono)?.bio ?? '', meu: t.dono === eu,
         brilhos: b.length, brilhei: b.some(x => x.dono === eu),
-        comentarios: comentarios.results.filter(c => c.trecho === t.id).map(c => ({ id: c.id, autor: nome(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
+        comentarios: comentarios.results.filter(c => c.trecho === t.id).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
       }
     }),
   }

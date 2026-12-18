@@ -5,6 +5,7 @@ import { useApp } from './store'
 import { gravarChave, lerChave } from './imagens'
 import { MinhaConta } from './MinhaConta'
 import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
+import { irParaPerfil } from './Perfil'
 import CentralPrivacidade from './CentralPrivacidade'
 
 export default function Conta() {
@@ -24,6 +25,7 @@ export default function Conta() {
             <p className="dica">{perfil?.bio || 'É assim que você aparece no Portal do Escritor e na Comunidade. Escolha um nome de autor(a), uma apresentação e uma foto.'}</p>
           </div>
           <button onClick={() => setEditando(true)}>Editar perfil</button>
+          <button className="primario" onClick={() => irParaPerfil('')} title="A sua página literária, com o que você tornou público">Meu perfil literário</button>
           {editando && <EditarPerfil onClose={() => setEditando(false)} />}
         </div>
       )}

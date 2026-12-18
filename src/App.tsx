@@ -19,9 +19,10 @@ import Verificar from './Verificar'
 import { LinkTermos } from './Termos'
 import { EXIGE_CONVITE } from './extracao'
 import Conquistas, { AvisoConquista } from './Conquistas'
+import Perfil from './Perfil'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'verificar'; chave: string }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -29,7 +30,7 @@ const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return
 /** A tela aberta fica no endereço (#/livro/<id>/<aba>, #/portal, #/conta): voltar do navegador e recarregar funcionam. */
 function telaDoEndereco(): Tela {
   const [, a, b] = location.hash.split('/')
-  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
+  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
 export default function App() {
@@ -37,7 +38,7 @@ export default function App() {
   const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
   const setTela = (t: Tela) => {
     setTelaEstado(t)
-    const alvo = t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
+    const alvo = t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'perfil' ? `#/perfil/${encodeURIComponent(t.quem)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
     if (!(t.nome === 'livro' && location.hash.startsWith(alvo + '/')) && location.hash !== alvo) location.hash = alvo
   }
   useEffect(() => {
@@ -90,6 +91,7 @@ export default function App() {
         {tela.nome === 'portal' && <Portal />}
         {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}
+        {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}
         {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}
       </main>
       <Dialogos />

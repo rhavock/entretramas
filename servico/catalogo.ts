@@ -73,6 +73,12 @@ async function perfis(db: Banco) {
   return new Map(r.results.map(p => [p.dono, p.pseudonimo]))
 }
 
+/** O código público de cada pessoa, com que o nome numa resenha vira uma porta para o perfil dela (RN04). */
+async function codigos(db: Banco) {
+  const r = await db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>()
+  return new Map(r.results.map(p => [p.dono, p.pid]))
+}
+
 /** As notas de um grupo de obras: média, quantidade e a distribuição de 1 a 5. */
 async function notasDe(db: Banco, obras: string[]) {
   if (!obras.length) return () => ({ media: 0, quantas: 0, dist: [0, 0, 0, 0, 0] })
@@ -366,6 +372,8 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const ids = rs.results.map(r => r.id)
   const cs = ids.length ? (await db.prepare(`SELECT id, resenha, dono, texto, criadoEm FROM cat_comentarios WHERE resenha IN (${ids.map(() => '?').join(',')}) ORDER BY criadoEm LIMIT 400`).bind(...ids).all<{ id: string; resenha: string; dono: string; texto: string; criadoEm: number }>()).results : []
   const nome = (dono: string) => nomes.get(dono) || SEM_NOME
+  const pids = await codigos(db)
+  const pid = (dono: string) => pids.get(dono) ?? ''
   return {
     // a evidência de publicação é material do cadastro: só o responsável e a moderação a veem
     livro: { ...fichaDe(l), evidencia: souDono || adm ? l.evidencia : '' }, ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '',
@@ -375,9 +383,9 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
     parecidas: aparentadas,
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
-      id: r.id, autor: nome(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
+      id: r.id, autor: nome(r.dono), pid: pid(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
       criadoEm: r.criadoEm, editadoEm: r.editadoEm, curtidas: r.curtidas, curti: !!r.curti,
-      comentarios: cs.filter(c => c.resenha === r.id).map(c => ({ id: c.id, autor: nome(c.dono), meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm })),
+      comentarios: cs.filter(c => c.resenha === r.id).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm })),
     })),
   }
 }

@@ -10,6 +10,7 @@ import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
 import { privacidade, verificarCertificado } from './privacidade'
 import { penas, marcarAnalise } from './penas'
+import { perfil } from './perfil'
 import { Falha } from './gemini'
 import { antesDaIA, fimDe, gastarImagem, uso } from './uso'
 
@@ -45,8 +46,9 @@ export default {
     const noUso = caminho.startsWith('/uso/') // preferências e saldo da conta: não gastam IA
     const naPrivacidade = caminho.startsWith('/privacidade/') // a Central de Privacidade: leitura e ajustes da própria conta
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
+    const noPerfil = caminho.startsWith('/perfil/') // o perfil literário: leitura do que já é público nos outros módulos
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -134,6 +136,13 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O catálogo não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      if (noPerfil) {
+        if (!env.PORTAL) return json(503, { erro: 'O perfil ainda não foi ligado neste serviço.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await perfil(env.PORTAL, caminho.slice(8), eu, corpo)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O perfil não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       if (noPortal) {
         if (!env.PORTAL) return json(503, { erro: 'O Portal ainda não foi ligado neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -154,7 +163,7 @@ export default {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noUso || noPortal || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || naPrivacidade || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noUso || noPortal || noPerfil || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || naPrivacidade || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta

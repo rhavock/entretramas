@@ -2,6 +2,7 @@
 // Fica separada do ambiente de escrita: manuscrito do editor não entra aqui, e só obras publicadas são cadastradas.
 // A busca, os filtros e a paginação acontecem no serviço; esta tela recebe só a página pedida.
 import { useEffect, useRef, useState } from 'react'
+import { NomeDePessoa } from './Perfil'
 import { useApp } from './store'
 import RankingDoCatalogo, { MetaNaEstante } from './Leitor'
 import { Modal, avisar, confirmar } from './ui'
@@ -91,8 +92,8 @@ async function sinopseDaOl(chave: string): Promise<string> {
 }
 
 interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[] }
-interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
-interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
+interface Comentario { id: string; autor: string; pid?: string; meu: boolean; texto: string; criadoEm: number }
+interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
 interface Parecida extends FichaLivro { media: number; quantas: number; naEstante: string }
 interface Grupo { motivo: string; termo: string; livros: Parecida[] }
@@ -377,7 +378,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           return (
             <li key={r.id}>
               <div className="cat-quem">
-                <strong>{r.autor}{r.meu ? ' (você)' : ''}</strong>
+                <NomeDePessoa nome={r.autor + (r.meu ? ' (você)' : '')} pid={r.pid} />
                 {!!r.nota && <Estrelas nota={r.nota} />}
                 <span className="dica">{haQuanto(r.criadoEm)}{r.editadoEm ? ' · editada' : ''}</span>
               </div>
@@ -392,7 +393,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
                   : <button className="link" onClick={() => setDenuncia({ id: r.id, motivo: '' })}>Denunciar</button>}
               </div>
               {!!r.comentarios.length && <ul className="cat-comentarios">{r.comentarios.map(c => (
-                <li key={c.id}><strong>{c.autor}</strong> <span className="dica">{haQuanto(c.criadoEm)}</span><p>{c.texto}</p>
+                <li key={c.id}><NomeDePessoa nome={c.autor} pid={c.pid} /> <span className="dica">{haQuanto(c.criadoEm)}</span><p>{c.texto}</p>
                   {c.meu && <button className="link perigo" onClick={() => agir('apagar-comentario', { id: c.id })}>Excluir</button>}
                 </li>))}</ul>}
               {comentando[r.id] !== undefined && (
