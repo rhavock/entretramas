@@ -38,10 +38,13 @@ export async function pedirCentral<T>(rota: string, corpo: Record<string, unknow
   return j as T
 }
 
+/** Estado de partida: uma resposta parcial que chegue antes do estado inteiro não deixa a tela sem as listas que ela percorre. */
+const VAZIO: EstadoCentral = { obras: [], certificados: [], aparelhos: [], acessos: [], exclusao: null, historico: { registros: [], pagina: 0, mais: false, total: 0, intacto: true } }
+
 /** O que o serviço respondeu por último: a tela toda lê daqui. */
 export const useCentral = create<{ estado: EstadoCentral | null; posto(e: Partial<EstadoCentral>): void }>(set => ({
   estado: null,
-  posto: e => set(s => ({ estado: s.estado ? { ...s.estado, ...e } : (e as EstadoCentral) })),
+  posto: e => set(s => ({ estado: { ...VAZIO, ...s.estado, ...e } })),
 }))
 
 export async function carregarCentral() {

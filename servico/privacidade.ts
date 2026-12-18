@@ -54,11 +54,19 @@ const finsDe = (s: string): Partial<Record<FimIA, boolean>> => { try { const o =
 
 /**
  * Porteiro das permissões por manuscrito (RNF04): recusa o envio à Estrela quando o autor desligou a Estrela naquele
- * manuscrito ou desligou aquele tipo de análise. Sem manuscrito informado ou sem linha gravada, vale o padrão: autorizado.
+ * manuscrito ou desligou aquele tipo de análise. Sem linha gravada, vale o padrão: autorizado.
+ *
+ * Quando o pedido nem diz de que manuscrito é, a resposta depende da conta: quem nunca desligou nada segue (é pedido de
+ * aba antiga, e não há tranca para furar); quem desligou alguma coisa é recusado, senão bastaria omitir o manuscrito
+ * para passar por cima da própria tranca — e a recusa não seria do serviço, como a Central promete ao autor.
  */
 export async function permiteIA(db: Banco, dono: string, livro: unknown, fim: FimIA) {
   const id = typeof livro === 'string' && ID.test(livro) ? livro : ''
-  if (!id) return
+  if (!id) {
+    const tranca = await db.prepare("SELECT 1 AS x FROM priv_obras WHERE dono = ? AND (bloqueada = 1 OR fins <> '{}') LIMIT 1").bind(dono).first().catch(() => null)
+    if (tranca) throw new Recusa(400, 'Este pedido chegou sem dizer de que manuscrito é, e a sua conta tem permissões guardadas por obra. Recarregue a página (Ctrl+F5) e tente de novo.')
+    return
+  }
   const o = await db.prepare('SELECT bloqueada, fins FROM priv_obras WHERE dono = ? AND livro = ?').bind(dono, id).first<{ bloqueada: number; fins: string }>().catch(() => null)
   if (!o) return
   if (o.bloqueada) throw new Recusa(403, 'A Estrela está desligada neste manuscrito. Para voltar a usá-la aqui, mude as permissões na Central de Privacidade.')
@@ -177,10 +185,10 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
     return { obras: await obras() }
   }
 
-  // o que a Estrela deixou: as datas de autorização desta conta saem; o texto nunca foi guardado
+  // o que a Estrela deixou: as datas de autorização saem, e elas são da conta inteira; o texto nunca foi guardado
   if (rota === 'derivados') {
     await db.prepare("UPDATE uso_ia SET autorizou = '{}', atualizadoEm = ? WHERE dono = ?").bind(agora, eu).run()
-    await registrar(db, eu, 'derivados-apagados', { alvo: texto(corpo.titulo, 80), detalhe: 'Datas de autorização de envio apagadas' })
+    await registrar(db, eu, 'derivados-apagados', { alvo: texto(corpo.titulo, 80), detalhe: 'Datas de autorização de envio apagadas, em toda a conta' })
     return { ok: true }
   }
 
@@ -256,6 +264,9 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
 
   // leva os seus dados: tudo o que o serviço guarda desta conta, em um arquivo só (os livros vão no backup da estante)
   if (rota === 'exportar') {
+    // a área da Central fica fora do limitador por IP; esta rota lê a conta inteira, então guarda o próprio compasso
+    const ultima = await db.prepare("SELECT em FROM priv_auditoria WHERE dono = ? AND tipo = 'dados-exportados' ORDER BY em DESC LIMIT 1").bind(eu).first<{ em: number }>().catch(() => null)
+    if (ultima && agora - ultima.em < 60_000) throw new Recusa(429, 'A cópia dos seus dados acabou de ser gerada. Espere um minuto para pedir outra.')
     const uma = async <T>(sql: string, ...v: unknown[]) => (await db.prepare(sql).bind(...v).all<T>().catch(() => ({ results: [] as T[] }))).results
     const dados = {
       geradoEm: agora,
