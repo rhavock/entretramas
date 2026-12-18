@@ -4,6 +4,7 @@
 // de outras plataformas (RN06), e pertencem à obra, de modo que as edições as compartilham (RN09).
 import { Recusa, type Banco } from './portal'
 import { sem } from './comunidade'
+import { apagarLeitor, leitor, pontuar } from './leitor'
 
 export const POR_PAGINA = 24
 const MAX_RESENHA = 6000, MAX_COMENTARIO = 1000
@@ -396,6 +397,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (await autorDaObra(l.obra)) throw new Recusa(403, 'As estrelas são dos leitores: quem assina a obra não avalia o próprio livro.')
     await db.prepare(nota ? 'INSERT INTO cat_notas (obra, dono, nota, em) VALUES (?, ?, ?, ?) ON CONFLICT(obra, dono) DO UPDATE SET nota = excluded.nota, em = excluded.em' : 'DELETE FROM cat_notas WHERE obra = ? AND dono = ?')
       .bind(...(nota ? [l.obra, eu, nota, agora] : [l.obra, eu])).run()
+    if (nota) await pontuar(db, eu, 'nota', l.obra, agora)
     return obra(db, eu, adm, l.id)
   }
 
@@ -410,6 +412,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       ? 'UPDATE cat_resenhas SET texto = ?, spoiler = ?, editadoEm = ? WHERE id = ?'
       : 'INSERT INTO cat_resenhas (id, obra, dono, texto, spoiler, criadoEm) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(...(minha ? [t, spoiler, agora, minha.id] : [id(), l.obra, eu, t, spoiler, agora])).run()
+    await pontuar(db, eu, 'resenha', l.obra, agora)
     return obra(db, eu, adm, l.id)
   }
   if (rota === 'apagar-resenha') {
@@ -463,7 +466,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       ? 'INSERT INTO cat_estante (dono, livro, obra, estado, em) VALUES (?, ?, ?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET estado = excluded.estado, em = excluded.em'
       : 'DELETE FROM cat_estante WHERE dono = ? AND livro = ?')
       .bind(...(estado ? [eu, l.id, l.obra, estado, agora] : [eu, l.id])).run()
-    return { ok: true, naEstante: estado }
+    // a leitura concluída rende pontos de leitor; o mesmo livro paga uma vez só
+    const ganhou = estado === 'li' ? await pontuar(db, eu, 'lido', l.id, agora) : 0
+    return { ok: true, naEstante: estado, ganhou }
   }
 
   // RF12: moderação e administração do catálogo
@@ -509,5 +514,28 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     return moderacao(db)
   }
 
+  // gamificação de leitores: pontos, conquistas de leitura, meta do ano e os dois rankings
+  if (['leitor', 'meta', 'ranking-leitores', 'participar-leitores', 'sair-leitores', 'ranking-livros'].includes(rota)) return leitor(db, rota, eu, corpo)
+
   throw new Recusa(404, 'Pedido desconhecido.')
 }
+
+/**
+ * As instruções que apagam do catálogo o que é de uma conta (na exclusão da conta): a estante, as notas, as resenhas
+ * com as suas curtidas e comentários, os pedidos de autoria e a gamificação de leitura. Os livros que ela cadastrou
+ * ficam no catálogo, já validados e com avaliações de outras pessoas: só deixam de apontar para a conta.
+ */
+export const apagarCatalogo = (db: Banco, dono: string) => [
+  db.prepare('DELETE FROM cat_curtidas WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM cat_comentarios WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM cat_denuncias WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM cat_resenhas WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_curtidas WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_comentarios WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_denuncias WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_notas WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_estante WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_autorias WHERE dono = ?').bind(dono),
+  db.prepare("UPDATE cat_livros SET dono = '' WHERE dono = ?").bind(dono),
+  ...apagarLeitor(db, dono),
+]

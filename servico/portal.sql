@@ -104,3 +104,14 @@ CREATE TABLE IF NOT EXISTS cat_autorias (id TEXT PRIMARY KEY, livro TEXT NOT NUL
 CREATE UNIQUE INDEX IF NOT EXISTS cat_autorias_pedido ON cat_autorias (livro, dono);
 -- Buscas sem resultado: alimenta os indicadores do catálogo
 CREATE TABLE IF NOT EXISTS cat_buscas (dia TEXT NOT NULL, achou INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, achou));
+
+-- Gamificação de leitores: ler, avaliar e resenhar rendem pontos que somam ao PenScore da conta. Cada alvo paga uma
+-- vez só (a chave primária garante), então desmarcar e marcar de novo não rende de novo.
+CREATE TABLE IF NOT EXISTS cat_pontos (dono TEXT NOT NULL, acao TEXT NOT NULL, alvo TEXT NOT NULL, pontos INTEGER NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, acao, alvo));
+CREATE INDEX IF NOT EXISTS cat_pontos_dono ON cat_pontos (dono, em DESC);
+-- Meta de leitura do ano: quantos livros a pessoa quer ler
+CREATE TABLE IF NOT EXISTS cat_metas (dono TEXT NOT NULL, ano TEXT NOT NULL, alvo INTEGER NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, ano));
+-- Ranking de leitores: quem escolheu aparecer, com o nome público, e os pontos de cada período ('2026-12', '2026' ou 'tudo')
+CREATE TABLE IF NOT EXISTS cat_ranking (dono TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS cat_leitor_periodos (dono TEXT NOT NULL, periodo TEXT NOT NULL, pontos INTEGER NOT NULL, atingiuEm INTEGER NOT NULL, PRIMARY KEY (dono, periodo));
+CREATE INDEX IF NOT EXISTS cat_leitor_periodos_periodo ON cat_leitor_periodos (periodo, pontos);

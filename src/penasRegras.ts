@@ -1,4 +1,5 @@
-// Regras das penas (gamificação). Arquivo sem dependências: vale no site e no serviço, para os dois contarem igual.
+// Regras das penas (gamificação). Vale no site e no serviço, para os dois contarem igual.
+import { CONQUISTAS_LEITOR } from './leituraRegras'
 
 /** Uma página equivale a 250 palavras válidas, seja qual for a diagramação. */
 export const PALAVRAS_PAGINA = 250
@@ -36,6 +37,8 @@ export function penScore(paginas: number) {
   const c = contagem(paginas)
   return PENAS.reduce((s, p) => s + c[p.tipo] * p.pontos, 0)
 }
+/** O PenScore que a conta mostra: a escrita validada mais os pontos ganhos como leitora no catálogo. */
+export const penScoreTotal = (paginas: number, pontosLeitura = 0) => penScore(paginas) + pontosLeitura
 /** Onde a conta está rumo à próxima pena de um tipo: quantas já tem, páginas feitas no intervalo e quantas faltam. */
 export function progresso(paginas: number, p: { paginas: number }) {
   const feitas = paginas % p.paginas
@@ -58,6 +61,8 @@ export function nomeConquista(id: string): { nome: string; detalhe: string; pont
   const [tipo, n] = id.split(':')
   const p = PENAS.find(p => p.tipo === tipo)
   if (p) { const k = Number(n) || 1; return { nome: k > 1 ? `${k}ª ${p.nome}` : p.nome, detalhe: `Você alcançou ${(k * p.paginas).toLocaleString('pt-BR')} páginas validadas!`, pontos: p.pontos, tipo: p.tipo } }
+  const l = CONQUISTAS_LEITOR.find(x => x.id === id)
+  if (l) return { nome: l.nome, detalhe: l.como, pontos: l.pontos }
   const e = ESPECIAIS.find(e => e.id === id)
   return { nome: e?.nome ?? id, detalhe: e?.como ?? '', pontos: 0 }
 }

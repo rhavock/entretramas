@@ -5,6 +5,7 @@
 import { Recusa, type Banco } from './portal'
 import { julgar } from './gemini'
 import { ESPECIAIS, paginasDe, PALAVRAS_PAGINA, penasAte, RECOMPENSAS } from '../src/penasRegras'
+import { pontosDe } from './leitor'
 
 const MAX_PEDIDO = 70_000 // caracteres de texto por pedido de validação
 const MAX_CAPS = 80
@@ -107,7 +108,9 @@ async function estado(db: Banco, dono: string) {
   if (!feitos.has(hoje(t))) t -= 86_400_000
   while (feitos.has(hoje(t))) { seguidos++; t -= 86_400_000 }
   const palavras = r?.palavras ?? 0
-  return { palavras, paginas: paginasDe(palavras), analises: r?.analises ?? 0, seguidos, conquistas: conquistas.results, recompensas: recompensas.results, livros: livros.results.map(l => ({ livro: l.livro, palavras: l.palavras, finalizadoEm: l.finalizadoEm ?? 0 })) }
+  // o PenScore da conta soma a escrita validada e os pontos ganhos como leitora no catálogo
+  const pontosLeitura = await pontosDe(db, dono)
+  return { palavras, paginas: paginasDe(palavras), pontosLeitura, analises: r?.analises ?? 0, seguidos, conquistas: conquistas.results, recompensas: recompensas.results, livros: livros.results.map(l => ({ livro: l.livro, palavras: l.palavras, finalizadoEm: l.finalizadoEm ?? 0 })) }
 }
 
 /** Confere quais conquistas a conta já merece e grava as que faltam. Devolve as novas. */

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type React from 'react'
 import { useApp } from './store'
 import type { Livro } from './types'
-import { contagem, ESPECIAIS, nomeConquista, nomeMes, PALAVRAS_PAGINA, PENAS, penScore, progresso, progressoEspecial, proxima, RECOMPENSAS, type TipoPena } from './penasRegras'
+import { contagem, ESPECIAIS, nomeConquista, nomeMes, PALAVRAS_PAGINA, PENAS, penScore, penScoreTotal, progresso, progressoEspecial, proxima, RECOMPENSAS, type TipoPena } from './penasRegras'
+import { BlocoLeitura } from './Leitor'
 import { carregarPenas, finalizarLivro, palavrasDoLivro, pedirRanking, resgatar, tocarConquista, usePenas, validarLivro, type Ranking, type Resultado } from './penas'
 import { avisar, confirmar, Progresso } from './ui'
 import { data } from './planos'
@@ -121,7 +122,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
       <h1>Minhas conquistas</h1>
       {(erro || falha) && <div className="aviso erro">{falha || erro}</div>}
       <div className="bloco placar">
-        <div className="louros"><Louros /><small>PenScore</small><strong>{num(penScore(paginas))}</strong></div>
+        <div className="louros"><Louros /><small>PenScore</small><strong>{num(penScoreTotal(paginas, estado?.pontosLeitura ?? 0))}</strong>{!!estado?.pontosLeitura && <small className="de-onde">{num(penScore(paginas))} da escrita · {num(estado.pontosLeitura)} da leitura</small>}</div>
         <div><small>Páginas validadas</small><strong>{num(paginas)}</strong></div>
         <div title="Dias seguidos em que pelo menos uma página nova foi validada nas penas. A sequência de dias escrevendo, que conta qualquer palavra, aparece em Ritmo de escrita."><small>Dias seguidos com página validada</small><strong>{estado?.seguidos ?? 0}</strong></div>
         <div className="rumo">
@@ -226,6 +227,8 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
               </li>))}</ul>}
       </div>}
 
+      <BlocoLeitura />
+
       {estado && estado.conquistas.length > 0 && (
         <div className="bloco">
           <h3>Histórico</h3>
@@ -303,7 +306,7 @@ export function ResumoPenas({ abrir }: { abrir(): void }) {
   return (
     <button className="resumo-penas" onClick={abrir} title="Abrir Minhas conquistas">
       <Pena tipo={ultima?.tipo} tam={34} apagada={!ultima} />
-      <span><strong>PenScore {num(penScore(estado.paginas))}</strong> · {num(estado.paginas)} {estado.paginas === 1 ? 'página validada' : 'páginas validadas'}</span>
+      <span><strong>PenScore {num(penScoreTotal(estado.paginas, estado.pontosLeitura ?? 0))}</strong> · {num(estado.paginas)} {estado.paginas === 1 ? 'página validada' : 'páginas validadas'}</span>
       <span className="rumo-curto"><i className="trilho"><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%`, background: prox.pena.cor }} /></i>{prox.faltam === 1 ? 'Falta 1 página' : `Faltam ${num(prox.faltam)} páginas`} para a {prox.pena.nome}</span>
     </button>
   )

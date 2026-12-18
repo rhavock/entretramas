@@ -4,6 +4,7 @@
 // livre herda o rótulo do convite como dono (e, com ele, o que já tinha publicado ou guardado).
 import { apagarSinc } from './sinc'
 import { apagarPenas } from './penas'
+import { apagarCatalogo } from './catalogo'
 import { apagarComunidade } from './comunidade'
 import { Recusa, type Banco } from './portal'
 import { ehAdmin, limparCodigo, sortear } from './admin'
@@ -209,6 +210,7 @@ export async function conta(db: Banco, rota: string, sessao: string | null, corp
       ...apagarSinc(db, c.dono),
       ...apagarPenas(db, c.dono),
       ...apagarComunidade(db, c.dono),
+      ...apagarCatalogo(db, c.dono),
       db.prepare('DELETE FROM sessoes WHERE conta = ?').bind(c.id),
       db.prepare('DELETE FROM aceites WHERE conta = ?').bind(c.id),
       db.prepare('DELETE FROM contas WHERE id = ?').bind(c.id),

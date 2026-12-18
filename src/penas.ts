@@ -5,7 +5,7 @@ import { textoDe } from './analise'
 import { identidade, STRELLA } from './extracao'
 import { useApp } from './store'
 
-export interface EstadoPenas { palavras: number; paginas: number; analises: number; seguidos: number; conquistas: { id: string; em: number }[]; livros: { livro: string; palavras: number; finalizadoEm: number }[]; recompensas?: Recompensa[] }
+export interface EstadoPenas { palavras: number; paginas: number; pontosLeitura?: number; analises: number; seguidos: number; conquistas: { id: string; em: number }[]; livros: { livro: string; palavras: number; finalizadoEm: number }[]; recompensas?: Recompensa[] }
 export interface Recompensa { mes: string; lugar: number; desconto: number; creditos: number; resgatadaEm: number; paginas: number | null }
 interface Resposta { estado: EstadoPenas; novas: string[]; contadas?: number; repetidas?: number; recusadas?: number; recusas?: { cap: string; trecho: string; motivo: string }[] }
 export interface Resultado { contadas: number; repetidas: number; recusadas: number; recusas: { capitulo: string; trecho: string; motivo: string }[] }

@@ -3,6 +3,7 @@
 // A busca, os filtros e a paginação acontecem no serviço; esta tela recebe só a página pedida.
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
+import RankingDoCatalogo, { MetaNaEstante } from './Leitor'
 import { Modal, avisar, confirmar } from './ui'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
@@ -397,6 +398,7 @@ function Estante({ abrir }: { abrir(id: string): void }) {
   const lista = so ? livros.filter(l => l.prateleira === so) : livros
   return (
     <>
+      <MetaNaEstante />
       <div className="chips cat-prateleiras">
         <button className={!so ? 'ativo' : ''} onClick={() => setSo('')}>Todos ({livros.length})</button>
         {PRATELEIRAS.map(p => <button key={p.id} className={so === p.id ? 'ativo' : ''} title={p.dica} onClick={() => setSo(p.id)}>{p.nome} ({conta(p.id)})</button>)}
@@ -484,11 +486,11 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
 export let doEditor: { titulo: string; autores: string; genero: string } | null = null
 export const publicarNoCatalogo = (dados: { titulo: string; autores: string; genero: string }) => { doEditor = dados; location.hash = '#/catalogo/cadastrar' }
 
-type Aba = 'explorar' | 'estante' | 'cadastrar'
+type Aba = 'explorar' | 'estante' | 'ranking' | 'cadastrar'
 const abaDoEndereco = (): { aba: Aba; obra: string } => {
   const [, , b, c] = location.hash.split('/')
   if (b === 'obra' && c) return { aba: 'explorar', obra: decodeURIComponent(c) }
-  return { aba: b === 'estante' || b === 'cadastrar' ? b : 'explorar', obra: '' }
+  return { aba: b === 'estante' || b === 'cadastrar' || b === 'ranking' ? b : 'explorar', obra: '' }
 }
 
 export default function Catalogo() {
@@ -520,11 +522,13 @@ export default function Catalogo() {
           <div className="capa-modelos abas-admin" role="tablist" aria-label="Áreas do catálogo">
             <button role="tab" aria-selected={aba === 'explorar'} className={aba === 'explorar' ? 'ativo' : ''} onClick={() => ir('explorar')}>Explorar livros</button>
             <button role="tab" aria-selected={aba === 'estante'} className={aba === 'estante' ? 'ativo' : ''} onClick={() => ir('estante')}>Minha estante</button>
+            <button role="tab" aria-selected={aba === 'ranking'} className={aba === 'ranking' ? 'ativo' : ''} onClick={() => ir('ranking')}>Ranking</button>
             <button role="tab" aria-selected={aba === 'cadastrar'} className={aba === 'cadastrar' ? 'ativo' : ''} onClick={() => ir('cadastrar')}>Cadastrar minha obra</button>
           </div>
           {obra
             ? <PaginaObra id={obra} voltar={() => ir('explorar')} />
             : aba === 'estante' ? <Estante abrir={abrir} />
+            : aba === 'ranking' ? <RankingDoCatalogo abrir={abrir} />
             : aba === 'cadastrar' ? <Cadastrar abrir={abrir} inicial={vindoDoEditor ?? undefined} />
             : <Explorar abrir={abrir} />}
         </>
