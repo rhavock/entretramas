@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DIAS_LIXEIRA, palavrasLivro, salvarDocx, useApp } from './store'
 import { data } from './planos'
 import { PAGINA_PADRAO } from './pagina'
@@ -8,7 +8,7 @@ import { importarDocx } from './docx'
 import { baixar, Modal } from './ui'
 import { EstadoNuvem, Nuvem } from './TelaNuvem'
 import { nuvemLigada } from './nuvem'
-import { diaDe, useApp as estado } from './store'
+import { diaDe } from './store'
 import { capaMiniatura } from './capa'
 import type { Livro } from './types'
 import type { Tela } from './App'
@@ -42,22 +42,77 @@ export function medidasDoLivro(livro: Livro, palavras: number) {
   return { altura, espessura }
 }
 
-/** Um livro em pé na prateleira: a lombada de frente, que se levanta um pouco ao passar o mouse. */
-function LivroEmPe({ livro, abrir }: { livro: Livro; abrir(): void }) {
-  const palavras = palavrasLivro(livro)
-  const { altura, espessura } = medidasDoLivro(livro, palavras)
-  const dados = `${palavras.toLocaleString('pt-BR')} palavras · ${livro.capitulos.length} cap.`
+/** A proporção do livro é a da página em que ele é escrito: a capa cabe inteira, sem corte nem deformação (RN03). */
+const proporcaoDo = (livro: Livro) => `${livro.pagina?.largura || PAGINA_PADRAO.largura} / ${livro.pagina?.altura || PAGINA_PADRAO.altura}`
+
+const numero = (n: number) => n.toLocaleString('pt-BR')
+/** Palavras e capítulos: a mesma linha de números em todo canto da biblioteca. */
+const numerosDo = (livro: Livro) => `${numero(palavrasLivro(livro))} palavras · ${livro.capitulos.length} cap.`
+
+/** As ordens em que a estante pode enfileirar as obras (RF08); valem igual nas capas e nas lombadas. */
+const ORDENS = [['edicao', 'Última edição'], ['alfabetica', 'Ordem alfabética'], ['criacao', 'Data de criação'], ['palavras', 'Quantidade de palavras']] as const
+type Ordem = (typeof ORDENS)[number][0]
+/** A mesma base de obras, só em outra ordem: nada é duplicado nem some ao trocar de vista ou de ordem (RN01). */
+function ordenar(livros: Livro[], ordem: Ordem) {
+  const copia = [...livros]
+  if (ordem === 'alfabetica') return copia.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'))
+  if (ordem === 'criacao') return copia.sort((a, b) => b.criadoEm - a.criadoEm)
+  if (ordem === 'palavras') return copia.sort((a, b) => palavrasLivro(b) - palavrasLivro(a))
+  return copia.sort((a, b) => b.atualizadoEm - a.atualizadoEm)
+}
+
+/** O capítulo mexido por último: é nele que o editor reabre quando o autor retoma a escrita (RF05/CA03). */
+const ultimoCapitulo = (livro: Livro) => [...livro.capitulos].sort((a, b) => (b.em ?? 0) - (a.em ?? 0))[0]?.id
+
+/**
+ * Menu de ações secundárias (RF07): nada deixa de existir, só para de disputar espaço com Novo livro e
+ * Importar DOCX. Fecha no Esc, ao clicar fora e assim que uma ação é escolhida.
+ */
+function Menu({ rotulo, titulo, children }: { rotulo: string; titulo?: string; children: ReactNode }) {
+  const [aberto, setAberto] = useState(false)
+  const caixa = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!aberto) return
+    const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setAberto(false) }
+    document.addEventListener('mousedown', fora)
+    document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
+  }, [aberto])
   return (
-    <button className="livro3d" onClick={abrir} title={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''} — ${dados}`}
-      style={{ '--alt': altura + 'px', '--esp': espessura + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
-      <span className="lombada">
-        <span className="lombada-tit">{livro.titulo}</span>
-        {livro.autor && espessura >= 30 && <span className="lombada-autor">{livro.autor}</span>}
-      </span>
-      <span className="etiqueta3d">{livro.titulo}<small>{dados}</small></span>
-    </button>
+    <div className="menu-acoes" ref={caixa}>
+      <button className="menu-abre" title={titulo} aria-expanded={aberto} aria-haspopup="menu" onClick={() => setAberto(a => !a)}>{rotulo}</button>
+      {aberto && <div className="menu-caixa" role="menu" onClick={() => setAberto(false)}>{children}</div>}
+    </div>
   )
 }
+
+/** Um livro em pé na prateleira: a lombada de frente, que se levanta ao ser apontada, focada ou escolhida (RF03). */
+function LivroEmPe({ livro, aberto, escolher, abrir, ficha, excluir }: { livro: Livro; aberto: boolean; escolher(): void; abrir(): void; ficha(): void; excluir(): void }) {
+  const palavras = palavrasLivro(livro)
+  const { altura, espessura } = medidasDoLivro(livro, palavras)
+  return (
+    <div className={'livro3d' + (aberto ? ' aberto' : '')}
+      style={{ '--alt': altura + 'px', '--esp': espessura + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
+      <button className="lombada" aria-expanded={aberto} onClick={escolher}
+        title={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''} — ${numerosDo(livro)}`}>
+        <span className="lombada-tit">{livro.titulo}</span>
+        {livro.autor && espessura >= 30 && <span className="lombada-autor">{livro.autor}</span>}
+      </button>
+      {/* o card do livro destacado: os números e o caminho para dentro da obra, sem sair da estante */}
+      <span className="etiqueta3d">
+        <strong>{livro.titulo}</strong>
+        <small>{numerosDo(livro)}</small>
+        <span className="etiqueta-acoes">
+          <button className="primario" onClick={abrir}>Abrir obra</button>
+          <button onClick={ficha}>Ficha</button>
+          <button className="link perigo" onClick={excluir}>Excluir</button>
+        </span>
+      </span>
+    </div>
+  )
+}
+
 /**
  * O livro como objeto: a capa de frente, a lombada à esquerda e o corte das folhas à direita, de leve
  * perfil. Serve na estante e, maior, na janela de informações.
@@ -68,7 +123,7 @@ export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: n
   // a espessura da lombada acompanha o tamanho em que o livro aparece na tela
   const esp = Math.max(12, Math.round((espessura * 0.42 * altura) / 300))
   return (
-    <span className="l3d" style={{ '--alt': altura + 'px', '--esp': esp + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
+    <span className="l3d" style={{ '--alt': altura + 'px', '--esp': esp + 'px', '--cor': livro.cor || '#2f4f43', '--prop': proporcaoDo(livro) } as React.CSSProperties}>
       <span className="l3d-corpo">
         <span className="l3d-folhas" />
         <span className="l3d-lombada"><span className="l3d-lomb-tit">{livro.titulo}</span></span>
@@ -80,12 +135,39 @@ export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: n
   )
 }
 
-/** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor. */
+/** Livro com capa criada mostra a capa de verdade; os outros, a capa lisa com título e autor (RN04). */
 function CapaEstante({ livro, abrir }: { livro: Livro; abrir(): void }) {
   return (
-    <button className="capa-livro" onClick={abrir} aria-label={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''}`}>
+    <button className="capa-livro" onClick={abrir} aria-label={`Abrir ${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''}`}>
       <LivroTridimensional livro={livro} altura={300} />
     </button>
+  )
+}
+
+/**
+ * Retomada da escrita (RF05): a obra editada por último, com a capa, os números e o botão que devolve o autor
+ * ao capítulo em que parou. Sem obras, o lugar dele é do convite a começar a primeira.
+ */
+function Retomar({ livro, continuar, ficha }: { livro: Livro; continuar(): void; ficha(): void }) {
+  const palavras = palavrasLivro(livro)
+  const comMeta = livro.meta > 0
+  return (
+    <section className="retomar">
+      <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={158} /></button>
+      <div className="retomar-dados">
+        <h4>Onde você parou</h4>
+        <strong className="retomar-tit">{livro.titulo}</strong>
+        <p className="meta">{livro.autor ? `${livro.autor} · ` : ''}{numerosDo(livro)} · editado em {data(livro.atualizadoEm)}</p>
+        <div className="progresso" role="progressbar" aria-label={`Progresso de ${livro.titulo} em relação à meta de palavras`} aria-valuemin={0} aria-valuemax={livro.meta} aria-valuenow={Math.min(palavras, livro.meta)}>
+          <i style={{ width: comMeta ? Math.min(100, (palavras / livro.meta) * 100) + '%' : 0 }} />
+        </div>
+        <p className="meta">{comMeta ? `${numero(palavras)} de ${numero(livro.meta)} palavras` : 'sem meta de palavras'}</p>
+        <div className="acoes">
+          <button className="primario" onClick={continuar}>Continuar escrevendo</button>
+          <button onClick={ficha}>Ficha da obra</button>
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -95,7 +177,6 @@ function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; i
   const [catalogo, setCatalogo] = useState(false)
   const palavras = palavrasLivro(livro)
   const cenas = livro.cenas.length, mundo = livro.fichas.length
-  const numero = (n: number) => n.toLocaleString('pt-BR')
   const comMeta = livro.meta > 0
   return (
     <Modal titulo={livro.titulo} onClose={onClose}>
@@ -119,7 +200,7 @@ function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; i
       <div className="rodape">
         <button title="O catálogo literário do Entretramas é exclusivo para livros já publicados" onClick={() => setCatalogo(true)}>Publicar no catálogo</button>
         <button onClick={() => { location.hash = `#/livro/${encodeURIComponent(livro.id)}/exportar`; ir({ nome: 'livro', id: livro.id }) }}>Exportar</button>
-        <button className="primario" onClick={() => ir({ nome: 'livro', id: livro.id })}>Continuar escrevendo</button>
+        <button className="primario" onClick={() => ir({ nome: 'livro', id: livro.id, cap: ultimoCapitulo(livro) })}>Continuar escrevendo</button>
       </div>
       {catalogo && (
         <Modal titulo="Publicar no catálogo" onClose={() => setCatalogo(false)}>
@@ -136,12 +217,15 @@ function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; i
 }
 
 export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
-  const { livros, sub, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes, config, setConfig } = useApp()
+  const { livros, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes, config, setConfig } = useApp()
   const emPe = config.vistaEstante === 'estante'
+  const ordem: Ordem = config.ordemEstante ?? 'edicao'
   const donoLocal = useApp(s => s.donoLocal), lixeira = useApp(s => s.lixeira).filter(x => x.dono === donoLocal)
   const [verLixeira, setVerLixeira] = useState(false)
   /** o livro cuja janela de informações está aberta */
   const [ficha, setFicha] = useState<string | null>(null)
+  /** a lombada escolhida na prateleira: o card dela fica aberto até o autor escolher outra (RF03/CA04) */
+  const [escolhido, setEscolhido] = useState<string | null>(null)
   const [apagar, setApagar] = useState<string | null>(null)
   const [insp, setInsp] = useState({ texto: '', fonte: '' })
   // uma inspiração por dia, em rodízio
@@ -154,6 +238,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const backup = useRef<HTMLInputElement>(null)
   const [nuvem, setNuvem] = useState(false)
   const exigirVaga = (fn: () => void) => fn
+  /** abrir a obra é sempre voltar ao capítulo em que ela parou (RF05/CA03) */
+  const abrirLivro = (l: Livro) => ir({ nome: 'livro', id: l.id, cap: ultimoCapitulo(l) })
 
   async function aoImportarDocx(f?: File) {
     if (!f) return
@@ -180,56 +266,105 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     for (const a of arquivos) { inserirLivro(await lerBackup(a)); n++ }
     return `${n} de ${arquivos.length} ${arquivos.length === 1 ? 'livro restaurado' : 'livros restaurados'}.${n < arquivos.length ? ' Os demais não couberam no limite de livros do seu plano.' : ''}`
   }
+  async function backupDeTudo() {
+    setMsg('Preparando o backup da estante…')
+    try {
+      baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`)
+      void registrarEvento('exportacao', '', `Backup da estante inteira: ${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}`)
+      setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.')
+    } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) }
+  }
 
   const alvo = livros.find(l => l.id === excluir)
+  const naOrdem = ordenar(livros, ordem)
+  // a obra em destaque é sempre a editada por último, não a primeira da ordem escolhida
+  const retomar = livros.length ? [...livros].sort((a, b) => b.atualizadoEm - a.atualizadoEm)[0] : null
   return (
-    <section className="pagina">
+    <section className="pagina biblioteca">
       <div className="cabecalho">
         <div>
-          <h1>Sua estante</h1>
+          <h1>Sua biblioteca</h1>
           <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'livro guardado' : 'livros guardados'} neste aparelho${nuvemLigada() ? ' e na nuvem da sua conta' : ''}` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
         </div>
         <div className="acoes">
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo livro</button>
           <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
-          <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
-          {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
-          {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); void registrarEvento('exportacao', '', `Backup da estante inteira: ${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
-          {livros.length > 0 && <button className="vista-estante" title={emPe ? 'Ver as capas lado a lado' : 'Ver os livros em pé, como numa estante de verdade'} aria-pressed={emPe} onClick={() => setConfig({ vistaEstante: emPe ? 'capas' : 'estante' })}>{emPe ? 'Ver as capas' : 'Ver na estante'}</button>}
+          <Menu rotulo="Opções" titulo="Backup, restauração e lixeira">
+            {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={backupDeTudo}>Backup de tudo</button>}
+            <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
+            {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
+          </Menu>
+          {/* seletor permanente das duas visualizações (RF04): as mesmas obras, sem recarregar a página */}
+          {livros.length > 0 && (
+            <div className="vista-seletor" role="group" aria-label="Visualização da biblioteca">
+              <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}>Capas</button>
+              <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}>Lombadas</button>
+            </div>
+          )}
+          {livros.length > 1 && (
+            <label className="ordem-estante">Ordenar por
+              <select value={ordem} onChange={e => setConfig({ ordemEstante: e.target.value as Ordem })}>
+                {ORDENS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
+              </select>
+            </label>
+          )}
           {nuvemLigada() && <button className="botao-nuvem" title="Seus livros ficam guardados na nuvem da conta e se atualizam sozinhos" onClick={() => setNuvem(true)}><EstadoNuvem /></button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />
           <input ref={backup} type="file" accept=".json,.autor,.zip" hidden onChange={e => { aoRestaurar(e.target.files?.[0]); e.target.value = '' }} />
         </div>
       </div>
-      <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
-      {livros.length > 0 && <RitmoCurto abrir={() => ir({ nome: 'conquistas' })} />}
+
+      {/* progresso do escritor (RF06): as penas e a meta do dia lado a lado, com os números de sempre */}
+      <div className="biblioteca-progresso">
+        <ResumoPenas abrir={() => ir({ nome: 'conquistas' })} />
+        {livros.length > 0 && <RitmoCurto abrir={() => ir({ nome: 'conquistas' })} />}
+      </div>
       {msg && <div className="aviso">{msg}</div>}
 
-      {!livros.length && <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>}
+      {retomar && <Retomar livro={retomar} continuar={() => abrirLivro(retomar)} ficha={() => setFicha(retomar.id)} />}
+
+      {!livros.length && (
+        <div className="estante-vazia">
+          <blockquote className="epigrafe">“Escrever é reescrever.”<cite>Comece pelo primeiro capítulo — ou traga o manuscrito que já existe.</cite></blockquote>
+          <div className="acoes">
+            <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Criar o primeiro livro</button>
+            <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
+          </div>
+        </div>
+      )}
       {livros.length > 0 && doDia && <blockquote className="epigrafe pequena">“{doDia.texto}”{doDia.fonte && <cite>{doDia.fonte}</cite>}</blockquote>}
-      {emPe ? (
+
+      {livros.length > 0 && (emPe ? (
         <div className="estante3d">
-          {livros.map(l => <LivroEmPe key={l.id} livro={l} abrir={() => setFicha(l.id)} />)}
+          {naOrdem.map(l => (
+            <LivroEmPe key={l.id} livro={l} aberto={escolhido === l.id} escolher={() => setEscolhido(e => (e === l.id ? null : l.id))}
+              abrir={() => abrirLivro(l)} ficha={() => setFicha(l.id)} excluir={() => setExcluir(l.id)} />
+          ))}
+          {/* o vão que sobra na prateleira é um convite, não um buraco (RF03) */}
+          <button className="livro3d vago" onClick={exigirVaga(() => setNovo(true))} title="Começar um livro novo nesta prateleira"><span>+ Novo livro</span></button>
         </div>
       ) : (
-      <div className="estante">
-        {livros.map(l => {
-          const n = palavrasLivro(l)
-          const editavel = true
-          return (
+        <div className="estante">
+          {naOrdem.map(l => (
             <article key={l.id} className="livro">
-              <CapaEstante livro={l} abrir={() => ir({ nome: 'livro', id: l.id })} />
-              <div className="progresso" role="progressbar" aria-label="Progresso em relação à meta de palavras" aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(n, l.meta)} title={`${n} de ${l.meta} palavras`}><i style={{ width: Math.min(100, (n / l.meta) * 100) + '%' }} /></div>
-              <p className="meta">
-                {n.toLocaleString('pt-BR')} palavras · {l.capitulos.length} cap. <button className="link" onClick={() => setFicha(l.id)}>Ficha</button>
-                {!editavel && <span className="etiqueta">Leitura</span>}
-              </p>
-              <p className="meta">Editado em {new Date(l.atualizadoEm).toLocaleDateString('pt-BR')} <button className="link perigo" onClick={() => setExcluir(l.id)}>Excluir</button></p>
+              <CapaEstante livro={l} abrir={() => abrirLivro(l)} />
+              <div className="progresso" role="progressbar" aria-label={`Progresso de ${l.titulo} em relação à meta de palavras`} aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(palavrasLivro(l), l.meta)} title={`${numero(palavrasLivro(l))} de ${numero(l.meta)} palavras`}><i style={{ width: Math.min(100, (palavrasLivro(l) / l.meta) * 100) + '%' }} /></div>
+              <div className="livro-pe">
+                <div>
+                  <h3 className="livro-tit"><button className="link" onClick={() => abrirLivro(l)}>{l.titulo}</button></h3>
+                  <p className="meta">{numerosDo(l)}</p>
+                  <p className="meta">Editado em {data(l.atualizadoEm)}</p>
+                </div>
+                <Menu rotulo="⋯" titulo={`Ações de ${l.titulo}`}>
+                  <button onClick={() => abrirLivro(l)}>Continuar escrevendo</button>
+                  <button onClick={() => setFicha(l.id)}>Ficha da obra</button>
+                  <button className="perigo" onClick={() => setExcluir(l.id)}>Excluir obra</button>
+                </Menu>
+              </div>
             </article>
-          )
-        })}
-      </div>
-      )}
+          ))}
+        </div>
+      ))}
 
       {ficha && livros.some(l => l.id === ficha) && <FichaDoLivro livro={livros.find(l => l.id === ficha)!} onClose={() => setFicha(null)} ir={ir} />}
 
@@ -258,7 +393,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       {alvo && (
         <Modal titulo="Excluir livro" onClose={() => setExcluir(null)}>
           <p>Mandar <strong>{alvo.titulo}</strong> para a lixeira, com todos os capítulos, fichas e imagens? Ele fica guardado neste aparelho por {DIAS_LIXEIRA} dias e pode ser restaurado nesse prazo. Na nuvem e nos outros aparelhos ele deixa de aparecer.</p>
-          <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { excluirLivro(alvo.id); setExcluir(null) }}>Mandar para a lixeira</button></div>
+          <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { excluirLivro(alvo.id); setExcluir(null); setEscolhido(null) }}>Mandar para a lixeira</button></div>
         </Modal>
       )}
       {verLixeira && (
@@ -266,7 +401,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <p className="dica">Livros excluídos ficam guardados neste aparelho por {DIAS_LIXEIRA} dias. Restaurar devolve o livro à estante, com texto, fichas, imagens e histórico, e ele volta para a nuvem da conta.</p>
           {lixeira.length === 0 ? <p>A lixeira está vazia.</p> : <ul className="lixeira">{lixeira.map(x => { const resta = Math.max(0, DIAS_LIXEIRA - Math.floor((Date.now() - x.em) / 86_400_000)); return (
             <li key={x.livro.id}>
-              <div><strong>{x.livro.titulo}</strong><span>{palavrasLivro(x.livro).toLocaleString('pt-BR')} palavras · {x.livro.capitulos.length} cap. · excluído em {data(x.em)} · {resta <= 1 ? 'último dia' : `some em ${resta} dias`}</span></div>
+              <div><strong>{x.livro.titulo}</strong><span>{numero(palavrasLivro(x.livro))} palavras · {x.livro.capitulos.length} cap. · excluído em {data(x.em)} · {resta <= 1 ? 'último dia' : `some em ${resta} dias`}</span></div>
               {apagar === x.livro.id
                 ? <span className="confirma">Apagar de vez? Não tem volta. <button className="perigo" onClick={() => { apagarDaLixeira(x.livro.id); setApagar(null) }}>Apagar</button><button onClick={() => setApagar(null)}>Cancelar</button></span>
                 : <span className="acoes"><button className="primario" onClick={() => restaurarLivro(x.livro.id)}>Restaurar</button><button className="link perigo" onClick={() => setApagar(x.livro.id)}>Apagar de vez</button></span>}

@@ -502,6 +502,8 @@ export interface Portal { pseudonimo: string; bio: string; trechos: Trecho[] }
 export interface Config {
   /** como a estante mostra os livros: as capas lado a lado ou os livros em pé, como numa estante de verdade */
   vistaEstante?: 'capas' | 'estante'
+  /** em que ordem a estante enfileira os livros; vale nas duas visualizações */
+  ordemEstante?: 'edicao' | 'alfabetica' | 'criacao' | 'palavras'
   provedor: 'demo' | 'externo'
   endpoint: string
   modelo: string

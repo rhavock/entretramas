@@ -23,11 +23,12 @@ type Aba = (typeof ABAS)[number]
 const DICAS: Partial<Record<Aba, string>> = { Norte: 'Cronograma: meta, prazo e ritmo de escrita', Enredo: 'Cenas, roteiro e linha do tempo', Painel: 'Quadro de personagens, vínculos e anotações', Universo: 'Fichas, línguas e galeria' }
 const abaDoEndereco = (): Aba => { const nome = location.hash.split('/')[3]; return ABAS.find(a => a.toLowerCase() === nome) ?? 'Manuscrito' }
 
-export default function Oficina({ id, ir, extrair }: { id: string; ir(t: Tela): void; extrair?: boolean }) {
+export default function Oficina({ id, ir, extrair, cap }: { id: string; ir(t: Tela): void; extrair?: boolean; cap?: string }) {
   const { livros, sub, editarLivro, salvoEm } = useApp()
   const livro = livros.find(l => l.id === id)
   const [aba, setAbaEstado] = useState<Aba>(abaDoEndereco)
-  const [capInicial, setCapInicial] = useState<string | undefined>()
+  // a biblioteca pode apontar o capítulo em que o autor parou (RF05): o manuscrito abre nele
+  const [capInicial, setCapInicial] = useState<string | undefined>(cap)
   const [trechoInicial, setTrechoInicial] = useState<string | undefined>()
   const setAba = (a: Aba) => { if (a !== 'Manuscrito') setCapInicial(undefined); setAbaEstado(a); location.hash = `#/livro/${encodeURIComponent(id)}/${a.toLowerCase()}` }
   useEffect(() => {

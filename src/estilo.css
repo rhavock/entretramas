@@ -66,46 +66,102 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .epigrafe { margin: 70px auto 20px; text-align: center; font: italic 500 34px/1.2 var(--titulo); color: var(--tinta); max-width: 520px; }
 .epigrafe cite { display: block; margin-top: 14px; font: 14px var(--ui); font-style: normal; color: var(--suave); }
 
-/* estante */
-.estante { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 44px 34px; margin-top: 36px; }
+/* biblioteca: a estrutura é do Entretramas, a atmosfera é do ambiente que o escritor escolheu */
+.pagina.biblioteca { max-width: 1340px; }
+/* as capas em destaque: maiores, com ar entre elas e os números logo abaixo de cada obra */
+.estante { display: grid; grid-template-columns: repeat(auto-fill, minmax(186px, 1fr)); gap: 52px 34px; margin-top: 30px; }
+.estante .capa-livro { display: flex; align-items: flex-end; aspect-ratio: 3 / 4; max-width: 252px; }
+/* a altura do vão é a mesma para todos, e cada livro ocupa a largura do seu próprio formato: os pés das capas
+   alinham na mesma linha sem que nenhuma seja esticada ou cortada (CA06) */
+.estante .capa-livro .l3d { width: auto; height: 100%; max-width: 100%; }
+.estante .capa-livro .l3d-corpo { width: auto; height: 100%; }
+.livro-pe { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.livro-tit { margin: 0 0 2px; font-size: 19px; color: var(--tinta); line-height: 1.15; }
+.livro-tit .link { font: inherit; color: inherit; text-align: left; padding: 0; text-decoration: none; }
+.livro-tit .link:hover { color: var(--vinho); text-decoration: underline; }
 
 /* Estante de verdade: os livros em pé na prateleira, a lombada mais grossa quanto maior o texto.
-   Cada fileira tem a mesma altura (--fileira), para a tábua de madeira do fundo cair sempre no mesmo lugar. */
-.estante3d { --fileira: 300px; --tabua: 16px; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; margin-top: 36px; padding: 0 26px;
+   Cada fileira tem a mesma altura (--fileira), para a tábua de madeira do fundo cair sempre no mesmo lugar.
+   A madeira vem do ambiente ativo (RF10): nenhuma cor da prateleira é fixa. */
+.estante3d { --fileira: 318px; --tabua: 20px; position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 5px; margin-top: 30px; padding: 0 28px;
   background:
-    repeating-linear-gradient(180deg, transparent 0 var(--fileira), #7b5836 var(--fileira) calc(var(--fileira) + 6px), #5e4228 calc(var(--fileira) + 6px) calc(var(--fileira) + var(--tabua))),
-    repeating-linear-gradient(180deg, transparent 0 calc(var(--fileira) - 26px), rgba(0,0,0,.16) calc(var(--fileira) - 26px) var(--fileira));
-  border-radius: 4px; }
-.estante3d .livro3d { flex: none; display: flex; align-items: flex-end; justify-content: center; width: var(--esp); height: var(--fileira); margin-bottom: var(--tabua); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; transform-style: preserve-3d; transition: transform .35s ease; cursor: pointer; }
-.estante3d .livro3d { transform-origin: 50% 100%; }
-/* puxar pela lombada: o livro sai inteiro da fileira, para cima e para a frente, e mostra a quina da capa */
-.estante3d .livro3d:hover, .estante3d .livro3d:focus-visible { transform: translateY(-10px); outline: 0; z-index: 3; }
-.estante3d .livro3d:hover .lombada, .estante3d .livro3d:focus-visible .lombada { box-shadow: 0 20px 30px -12px rgba(0,0,0,.62); }
-.livro3d .lombada { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: var(--alt); padding: 12px 2px; box-sizing: border-box; border-radius: 1px 3px 3px 1px; color: #f7efdd;
+    repeating-linear-gradient(180deg, transparent 0 var(--fileira), var(--madeira-topo) var(--fileira) calc(var(--fileira) + 5px), var(--madeira) calc(var(--fileira) + 5px) calc(var(--fileira) + 11px), var(--madeira-sombra) calc(var(--fileira) + 11px) calc(var(--fileira) + var(--tabua))),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--fileira) - 30px), color-mix(in srgb, var(--madeira-sombra) 42%, transparent) calc(var(--fileira) - 30px) var(--fileira)),
+    linear-gradient(180deg, color-mix(in srgb, var(--madeira) 26%, transparent), color-mix(in srgb, var(--madeira) 46%, transparent));
+  border: 1px solid color-mix(in srgb, var(--madeira-sombra) 60%, transparent); border-radius: var(--raio, 10px);
+  box-shadow: inset 0 18px 30px -22px var(--madeira-sombra), var(--vidro-sombra); }
+/* numa tela estreita a fileira encolhe: o livro mais alto encolhe com ela, para não passar da prateleira */
+.estante3d .livro3d { --alt-real: min(var(--alt), calc(var(--fileira) - 12px)); position: relative; flex: none; display: flex; align-items: flex-end; justify-content: center; width: var(--esp); height: var(--fileira); margin-bottom: var(--tabua); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+/* puxar pela lombada: o livro sai da fileira, para cima, apontado pelo mouse, pelo foco ou pela escolha */
+.livro3d .lombada { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: var(--alt-real, var(--alt)); padding: 12px 2px; box-sizing: border-box; border: 0; border-radius: 1px 3px 3px 1px; color: #f7efdd; cursor: pointer;
   background: linear-gradient(90deg, rgba(0,0,0,.5) 0 2px, rgba(255,255,255,.16) 3px 5px, rgba(255,255,255,.05) 6px 60%, rgba(0,0,0,.4) 100%), var(--cor);
-  box-shadow: 0 10px 16px -8px rgba(0,0,0,.55); }
+  box-shadow: 0 10px 16px -8px rgba(0,0,0,.55); transition: transform .3s ease, box-shadow .3s ease; }
+.livro3d .lombada:hover:not(:disabled) { background: linear-gradient(90deg, rgba(0,0,0,.5) 0 2px, rgba(255,255,255,.16) 3px 5px, rgba(255,255,255,.05) 6px 60%, rgba(0,0,0,.4) 100%), var(--cor); border: 0; }
+.livro3d:hover .lombada, .livro3d:focus-within .lombada, .livro3d.aberto .lombada { transform: translateY(-12px); box-shadow: 0 22px 32px -12px rgba(0,0,0,.62); }
+.livro3d.aberto .lombada { outline: 2px solid var(--ouro); outline-offset: 2px; }
 .livro3d .lombada::after { content: ''; position: absolute; inset: 7px 4px; border: 1px solid rgba(247,239,221,.28); border-radius: 1px; pointer-events: none; }
-.livro3d .lombada-tit { writing-mode: vertical-rl; text-orientation: mixed; max-height: calc(var(--alt) - 56px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--titulo); font-size: clamp(12px, calc(var(--esp) * .32), 17px); line-height: 1.05; letter-spacing: .2px; text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.livro3d .lombada-tit { writing-mode: vertical-rl; text-orientation: mixed; max-height: calc(var(--alt-real, var(--alt)) - 56px); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--titulo); font-size: clamp(13px, calc(var(--esp) * .34), 18px); line-height: 1.05; letter-spacing: .2px; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
 .livro3d .lombada-autor { writing-mode: vertical-rl; max-height: 86px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10px; font-style: italic; opacity: .8; }
-/* a capa, na face do livro: só aparece quando ele gira */
-/* o nome do livro, só ao passar o mouse */
-.livro3d .etiqueta3d { position: absolute; left: 50%; bottom: calc(var(--alt) + var(--tabua) + 8px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 2px; min-width: 150px; max-width: 230px; padding: 6px 10px; border-radius: 8px; background: var(--cartao); border: 1px solid var(--borda-forte); box-shadow: 0 12px 24px -12px rgba(0,0,0,.5); color: var(--texto); font: 600 13px/1.25 var(--ui); text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 2; }
+/* o card da obra destacada: título, números e o caminho para dentro dela, sem sair da estante */
+.livro3d .etiqueta3d { position: absolute; left: 50%; bottom: calc(var(--alt-real, var(--alt)) + 14px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 190px; max-width: 250px; padding: 10px 12px; border-radius: var(--raio-p, 9px); background: var(--vidro-forte, var(--cartao)); backdrop-filter: var(--desfoque); border: 1px solid var(--borda-forte); box-shadow: 0 16px 28px -14px rgba(0,0,0,.55); color: var(--texto); font: 600 13px/1.25 var(--ui); text-align: center; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 4; }
+.livro3d .etiqueta3d strong { font: 600 15px/1.2 var(--titulo); color: var(--tinta); }
 .livro3d .etiqueta3d small { font-weight: 400; font-size: 11px; color: var(--suave); }
-.livro3d:hover .etiqueta3d, .livro3d:focus-visible .etiqueta3d { opacity: 1; }
-button.vista-estante { font-size: 13px; }
+.etiqueta-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.etiqueta-acoes button { padding: 5px 10px; font-size: 12px; }
+.livro3d:hover .etiqueta3d, .livro3d:focus-within .etiqueta3d, .livro3d.aberto .etiqueta3d { opacity: 1; pointer-events: auto; }
+/* o vão que sobra na prateleira é um convite a escrever, não um buraco */
+.estante3d .livro3d.vago { display: flex; align-items: flex-end; justify-content: center; min-width: 150px; flex: 0 1 190px; cursor: pointer; background: none; border: 0; box-shadow: none; }
+.estante3d .livro3d.vago:hover:not(:disabled) { background: none; border: 0; }
+.livro3d.vago span { display: block; width: 100%; padding: 14px 10px; border: 1px dashed color-mix(in srgb, var(--ouro) 60%, transparent); border-radius: var(--raio-p, 9px); background: color-mix(in srgb, var(--madeira-topo) 18%, transparent); color: var(--tinta); font: 600 13px var(--ui); }
+.livro3d.vago:hover span { border-color: var(--ouro); background: color-mix(in srgb, var(--ouro) 18%, transparent); }
+
+/* o seletor permanente das duas visualizações e a ordem da estante */
+.vista-seletor { display: inline-flex; border: 1px solid var(--borda-forte); border-radius: 999px; overflow: hidden; }
+.vista-seletor button { border: 0; border-radius: 999px; padding: 7px 15px; font-size: 13px; }
+.vista-seletor button.ativo, .vista-seletor button.ativo:hover:not(:disabled) { background: color-mix(in srgb, var(--vinho) 14%, transparent); color: var(--vinho); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vinho) 38%, transparent); }
+.ordem-estante { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--suave); white-space: nowrap; }
+.ordem-estante select { padding: 6px 8px; border: 1px solid var(--borda-forte); border-radius: 6px; background: transparent; font-size: 13px; color: var(--texto); }
+
+/* menu de ações secundárias: do cabeçalho e de cada obra */
+.menu-acoes { position: relative; display: inline-block; }
+.menu-acoes .menu-abre { font-size: 13px; }
+.menu-caixa { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; min-width: 190px; padding: 6px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p, 9px); background: var(--vidro-forte, var(--cartao)); backdrop-filter: var(--desfoque); box-shadow: 0 18px 34px -18px rgba(0,0,0,.5); }
+.menu-caixa button { border: 0; border-radius: 6px; padding: 8px 10px; text-align: left; font-size: 13px; }
+.menu-caixa button:hover:not(:disabled) { background: color-mix(in srgb, var(--vinho) 10%, transparent); border: 0; }
+.menu-caixa button.perigo { background: none; color: var(--perigo); }
+.menu-caixa button.perigo:hover:not(:disabled) { background: color-mix(in srgb, var(--perigo) 12%, transparent); color: var(--perigo); }
+.livro-pe .menu-acoes .menu-abre { padding: 4px 9px; letter-spacing: 2px; line-height: 1; }
+
+/* onde você parou: a retomada da escrita, logo acima da estante */
+.retomar { display: flex; align-items: center; gap: 26px; margin: 26px 0 8px; padding: 20px 24px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px); background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
+.retomar-capa { flex: none; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
+.retomar-dados { flex: 1; min-width: 0; }
+.retomar-dados h4 { margin-bottom: .5em; }
+.retomar-tit { display: block; font: 600 27px/1.15 var(--titulo); color: var(--tinta); }
+.retomar-dados .progresso { margin: 12px 0 6px; max-width: 460px; }
+.retomar-dados .acoes { margin-top: 14px; }
+.estante-vazia { text-align: center; }
+.estante-vazia .acoes { justify-content: center; margin-bottom: 40px; }
+/* o progresso do escritor: as penas e a meta do dia lado a lado */
+.biblioteca-progresso { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; margin-top: 18px; }
+.biblioteca-progresso > * { flex: 1 1 280px; }
+@media (max-width: 860px) { .retomar { flex-direction: column; align-items: flex-start; gap: 16px; } .estante { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 36px 20px; } }
 .senha-provisoria { display: flex; align-items: center; gap: 12px; }
 .senha-provisoria code { flex: 1; padding: 10px 14px; border: 1px dashed var(--borda-forte); border-radius: 8px; background: var(--mesa); font-size: 20px; letter-spacing: 2px; text-align: center; }
-@media (max-width: 720px) { .estante3d { --fileira: 230px; } .livro3d .lombada-autor { display: none; } }
+@media (max-width: 720px) { .estante3d { --fileira: 236px; padding: 0 14px; } .livro3d .lombada-autor { display: none; } .livro3d .etiqueta3d { min-width: 160px; } }
+/* quem pediu menos movimento ao sistema não vê o livro saltar da prateleira */
+@media (prefers-reduced-motion: reduce) { .livro3d .lombada, .l3d-corpo, .livro .capa { transition: none; } .livro3d:hover .lombada, .livro3d:focus-within .lombada, .livro3d.aberto .lombada { transform: none; } }
 /* o livro como objeto: capa, lombada e corte das folhas */
 .l3d { display: inline-block; width: calc(var(--alt) * .66); perspective: 700px; perspective-origin: 72% 46%; }
 .capa-livro .l3d { width: 100%; }
-.l3d-corpo { display: block; position: relative; width: 100%; aspect-ratio: 2 / 3; transform-style: preserve-3d; transform: rotateY(-26deg) translateX(calc(var(--esp) / -2)); transition: transform .35s ease; }
+.l3d-corpo { display: block; position: relative; width: 100%; aspect-ratio: var(--prop, 2 / 3); transform-style: preserve-3d; transform: rotateY(-26deg) translateX(calc(var(--esp) / -2)); transition: transform .35s ease; }
 /* a sombra no chão, que é o que faz o livro parecer apoiado */
 .l3d-corpo::after { content: ''; position: absolute; left: -6%; right: -10%; bottom: -5%; height: 7%; transform: translateZ(calc(var(--esp) / -2)) rotateX(84deg); background: radial-gradient(50% 50% at 50% 50%, rgba(30,22,18,.42), rgba(30,22,18,0) 70%); }
 .capa-livro:hover .l3d-corpo, .capa-livro:focus-visible .l3d-corpo { transform: rotateY(-23deg) translateX(calc(var(--esp) / -2)) translateY(-6px); }
 .l3d-frente { display: block; position: absolute; inset: 0; transform: translateZ(calc(var(--esp) / 2)); overflow: hidden; border-radius: 2px 6px 6px 2px; background: var(--cor);
   box-shadow: inset 7px 0 0 rgba(0,0,0,.22), inset 9px 0 0 rgba(255,255,255,.08), 14px 18px 28px -14px rgba(28,22,18,.6); }
-.l3d-frente img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* a capa cabe inteira na frente do livro: sem corte, sem deformação e sem filtro do ambiente (RN03/CA06) */
+.l3d-frente img { width: 100%; height: 100%; object-fit: contain; display: block; filter: none; }
 .l3d-lisa { display: flex; flex-direction: column; justify-content: center; gap: 12px; height: 100%; padding: 10% 12%; box-sizing: border-box; text-align: center; color: #fbf4e4; font-family: var(--titulo); }
 .l3d-lisa strong { font-size: calc(var(--alt) * .078); font-weight: 600; line-height: 1.12; } .l3d-lisa em { font-size: calc(var(--alt) * .042); opacity: .85; }
 .l3d-lisa::before { content: ''; position: absolute; inset: 7% 6% 7% 12%; border: 1px solid rgba(217,191,138,.6); }
@@ -1570,3 +1626,25 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .priv-ficha-cert dt { font: 600 11px/1.8 var(--ui); text-transform: uppercase; letter-spacing: .1em; color: var(--suave); }
 .priv-ficha-cert dd { margin: 0; }
 .priv-ficha-cert code { font-size: 12px; word-break: break-all; }
+
+/* ================= A estante veste o ambiente =================
+   O acabamento da prateleira nasce das cores do tema ativo: um ambiente novo herda a estante sem precisar de
+   outro redesenho (RN16), e os que pedem uma madeira própria a declaram abaixo. */
+:root, [data-skin] {
+  --madeira: color-mix(in srgb, var(--vinho) 40%, #96703f);
+  --madeira-topo: color-mix(in srgb, var(--madeira) 72%, #fff6e4);
+  --madeira-sombra: color-mix(in srgb, var(--madeira) 58%, #140d06);
+}
+[data-tom=escuro] { --madeira: color-mix(in srgb, var(--vinho) 34%, #2e2116); --madeira-topo: color-mix(in srgb, var(--madeira) 70%, var(--ouro)); --madeira-sombra: color-mix(in srgb, var(--madeira) 46%, #000); }
+/* madeira clara e detalhes dourados */
+[data-skin=pergaminho] { --madeira: #a9804a; --madeira-topo: #cfa771; --madeira-sombra: #6b4a26; }
+/* madeira escura e luz quente */
+[data-skin=bordo] { --madeira: #74452c; --madeira-topo: #9c6540; --madeira-sombra: #3d2113; }
+/* madeira natural e tons verdes */
+[data-skin=esmeralda] { --madeira: #4b3a22; --madeira-topo: #6f5a33; --madeira-sombra: #241b0e; }
+/* tons azulados e luz fria */
+[data-skin=cosmos] { --madeira: #2b3a63; --madeira-topo: #46598c; --madeira-sombra: #141b33; }
+/* acabamento suave e tonalidades violetas */
+[data-skin=lavanda] { --madeira: #6d5a93; --madeira-topo: #9484b8; --madeira-sombra: #3f3159; }
+/* acabamento sóbrio e neutro */
+[data-skin=grafite] { --madeira: #5b5f65; --madeira-topo: #80858c; --madeira-sombra: #32363a; }

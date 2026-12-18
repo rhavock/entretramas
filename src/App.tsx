@@ -21,7 +21,7 @@ import { EXIGE_CONVITE } from './extracao'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'verificar'; chave: string }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'verificar'; chave: string }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -84,7 +84,7 @@ export default function App() {
       {erro && <div className="aviso erro">{erro}</div>}
       <main>
         {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
-        {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} ir={setTela} />}
+        {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} ir={setTela} />}
         {tela.nome === 'catalogo' && <Catalogo />}
         {tela.nome === 'conta' && <Conta />}
         {tela.nome === 'portal' && <Portal />}
