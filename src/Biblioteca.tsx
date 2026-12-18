@@ -125,23 +125,40 @@ function Menu({ rotulo, titulo, classe, children }: { rotulo: ReactNode; titulo?
 /** Um livro em pé na prateleira: a lombada de frente, que se levanta ao ser apontada, focada ou escolhida (RF03). */
 function LivroEmPe({ livro, aberto, escolher, abrir, ficha, excluir }: { livro: Livro; aberto: boolean; escolher(): void; abrir(): void; ficha(): void; excluir(): void }) {
   const palavras = palavrasLivro(livro)
-  const { altura, espessura } = medidasDoLivro(livro, palavras)
+  const m = medidasDoLivro(livro, palavras)
+  // na prateleira a lombada tem largura e altura de livro de verdade: faixas estáveis, nunca um filete ilegível (RF09)
+  const espessura = Math.min(90, Math.max(44, m.espessura))
+  const altura = Math.round(244 + ((Math.min(286, m.altura) - 150) / 136) * 56)
+  const caixa = useRef<HTMLDivElement>(null)
+  // o card sai à direita da lombada; só vira para a esquerda quando não há prateleira que o comporte (CA10)
+  const [paraEsquerda, setParaEsquerda] = useState(false)
+  useEffect(() => {
+    const livro3d = caixa.current
+    if (!aberto || !livro3d) return
+    // o card cabe à direita? senão vai para o lado que tiver mais folga, sempre dentro da tela (CA10)
+    const l = livro3d.getBoundingClientRect(), precisa = 300
+    const direita = window.innerWidth - l.right, esquerda = l.left
+    setParaEsquerda(direita < precisa && esquerda > direita)
+  }, [aberto])
   return (
-    <div className={'livro3d' + (aberto ? ' aberto' : '')}
+    <div className={'livro3d' + (aberto ? ' aberto' : '') + (paraEsquerda ? ' card-esquerda' : '')} ref={caixa}
       style={{ '--alt': altura + 'px', '--esp': espessura + 'px', '--cor': livro.cor || '#2f4f43' } as React.CSSProperties}>
       <button className="lombada" aria-expanded={aberto} onClick={escolher}
         title={`${livro.titulo}${livro.autor ? ', de ' + livro.autor : ''} — ${numerosDo(livro)}`}>
         <span className="lombada-tit">{livro.titulo}</span>
         {livro.autor && espessura >= 30 && <span className="lombada-autor">{livro.autor}</span>}
       </button>
-      {/* o card do livro destacado: os números e o caminho para dentro da obra, sem sair da estante */}
+      {/* o card da obra apontada: o título inteiro, os números e o caminho para dentro dela, sem sair da estante (RF11) */}
       <span className="etiqueta3d">
         <strong>{livro.titulo}</strong>
         <small>{numerosDo(livro)}</small>
+        <span className="etiqueta-risco" aria-hidden="true" />
         <span className="etiqueta-acoes">
-          <button className="primario" onClick={abrir}>Abrir obra</button>
-          <button onClick={ficha}>Ficha</button>
-          <button className="link perigo" onClick={excluir}>Excluir</button>
+          <button className="primario" onClick={abrir}><IconeLivroAberto /> Abrir obra <IconeSeta /></button>
+          <Menu rotulo="⋯" classe="etiqueta-menu" titulo={`Mais ações de ${livro.titulo}`}>
+            <button onClick={ficha}>Ficha da obra</button>
+            <button className="perigo" onClick={excluir}>Excluir obra</button>
+          </Menu>
         </span>
       </span>
     </div>
@@ -321,6 +338,17 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) }
   }
 
+  // a prévia fica presa à obra escolhida até o Esc, outra escolha ou um clique fora dela (RF10)
+  useEffect(() => {
+    if (!escolhido) return
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setEscolhido(null) }
+    const fora = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest?.('.livro3d')) setEscolhido(null) }
+    document.addEventListener('keydown', tecla)
+    document.addEventListener('mousedown', fora)
+    return () => { document.removeEventListener('keydown', tecla); document.removeEventListener('mousedown', fora) }
+  }, [escolhido])
+  useEffect(() => { if (!emPe) setEscolhido(null) }, [emPe])
+
   const alvo = livros.find(l => l.id === excluir)
   const naOrdem = ordenar(livros, ordem, invertida)
   // a obra em destaque é sempre a editada por último, não a primeira da ordem escolhida
@@ -400,8 +428,10 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
             <LivroEmPe key={l.id} livro={l} aberto={escolhido === l.id} escolher={() => setEscolhido(e => (e === l.id ? null : l.id))}
               abrir={() => abrirLivro(l)} ficha={() => setFicha(l.id)} excluir={() => setExcluir(l.id)} />
           ))}
-          {/* o vão que sobra na prateleira é um convite, não um buraco (RF03) */}
-          <button className="livro3d vago" onClick={exigirVaga(() => setNovo(true))} title="Começar um livro novo nesta prateleira"><span>+ Novo livro</span></button>
+          {/* o vão que sobra na prateleira é um convite, não um buraco (RF12) */}
+          <button className="livro3d vago" onClick={exigirVaga(() => setNovo(true))} title="Começar um livro novo nesta prateleira">
+            <span><b aria-hidden="true">+</b>Novo livro</span>
+          </button>
         </div>
       ) : (
         <div className="estante">
