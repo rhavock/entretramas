@@ -34,7 +34,7 @@ const NA_FILA: readonly string[] = ['pendente', 'revalidar']
 const COM_O_AUTOR: readonly string[] = ['recusado', 'corrigindo']
 /** Os campos do cadastro que o responsável pode corrigir (RF01), com o nome que vai para o histórico (RF07). */
 const CAMPOS: Record<string, string> = {
-  titulo: 'título', subtitulo: 'subtítulo', autores: 'autor(es)', editora: 'editora', isbn: 'ISBN', asin: 'ASIN',
+  titulo: 'título', subtitulo: 'subtítulo', autores: 'autor(es)', editora: 'editora', colecao: 'coleção', isbn: 'ISBN', asin: 'ASIN',
   genero: 'gênero', idioma: 'idioma', paginas: 'páginas', ano: 'ano de publicação', sinopse: 'sinopse', capa: 'capa',
   formato: 'formato', independente: 'publicação independente', nacional: 'autoria nacional', compra: 'links de compra',
   evidencia: 'evidência de publicação',
@@ -42,14 +42,14 @@ const CAMPOS: Record<string, string> = {
 
 interface Livro {
   id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
-  sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
+  colecao: string; sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
   independente: number; nacional: number; fonte: string; externo: string; compra: string; evidencia: string
   dono: string; estado: string; motivo: string; criadoEm: number
 }
-const COLUNAS = 'id, obra, titulo, subtitulo, autores, editora, isbn, asin, sinopse, genero, idioma, paginas, ano, capa, formato, independente, nacional, fonte, externo, compra, evidencia, dono, estado, motivo, criadoEm'
+const COLUNAS = 'id, obra, titulo, subtitulo, autores, editora, colecao, isbn, asin, sinopse, genero, idioma, paginas, ano, capa, formato, independente, nacional, fonte, externo, compra, evidencia, dono, estado, motivo, criadoEm'
 
 /** O texto por onde um livro é encontrado: título, subtítulo, autores, editora, gênero e identificadores, sem acentos. */
-const chaveBusca = (l: Partial<Livro>) => sem([l.titulo, l.subtitulo, l.autores, l.editora, l.genero, l.isbn, l.asin].filter(Boolean).join(' ')).slice(0, 600)
+const chaveBusca = (l: Partial<Livro>) => sem([l.titulo, l.subtitulo, l.autores, l.editora, l.colecao, l.genero, l.isbn, l.asin].filter(Boolean).join(' ')).slice(0, 600)
 /** A identidade da obra, para agrupar as edições: título e primeiro autor, sem acentos nem pontuação. */
 const chaveObra = (titulo: string, autores: string) => sem(`${titulo} ${autores.split(/[,;]/)[0] ?? ''}`).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
 
@@ -105,7 +105,7 @@ async function historicoDe(db: Banco, livro: string, nomes: Map<string, string>)
 }
 
 const fichaDe = (l: Livro) => ({
-  id: l.id, obra: l.obra, titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora,
+  id: l.id, obra: l.obra, titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, colecao: l.colecao,
   isbn: l.isbn, asin: l.asin, sinopse: l.sinopse, genero: l.genero, idioma: l.idioma, paginas: l.paginas, ano: l.ano,
   capa: l.capa, formato: l.formato, independente: !!l.independente, nacional: !!l.nacional, fonte: l.fonte,
   compra: l.compra.split('\n').filter(Boolean), estado: l.estado, motivo: l.motivo, criadoEm: l.criadoEm,
@@ -113,7 +113,7 @@ const fichaDe = (l: Livro) => ({
 
 // ---------- Fontes externas (RF04): só os campos que os fornecedores permitem ----------
 // Documentação: openlibrary.org/dev/docs/api/search · openlibrary.org/dev/docs/api/covers · brasilapi.com.br/docs
-export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
 
 const buscarJson = async (url: string) => { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null }
 
@@ -137,7 +137,7 @@ async function porIsbn(isbn: string): Promise<Externo[]> {
     autores: (Array.isArray(j.authors) ? j.authors : []).map(a => cortar(a, 80)).filter(Boolean).join(', ').slice(0, 300),
     editora: cortar(j.publisher, 120), isbn, idioma: 'pt', paginas: inteiro(j.page_count, 9999), ano: inteiro(j.year, 2100),
     capa: typeof j.cover_url === 'string' && j.cover_url.startsWith('https://') ? j.cover_url : '',
-    sinopse: texto(j.synopsis, 4000),
+    sinopse: texto(j.synopsis, 4000), colecao: '', // a BrasilAPI não informa a coleção
   }]
 }
 
@@ -157,7 +157,7 @@ async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
       autores: lista('author_name').map(a => cortar(a, 80)).join(', ').slice(0, 300), editora: cortar(lista('publisher')[0], 120),
       isbn: soIsbn(lista('isbn').find(x => soIsbn(x).length === 13) ?? lista('isbn')[0]), idioma: cortar(lista('language')[0], 8),
       paginas: inteiro(d.number_of_pages_median, 9999), ano: inteiro(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '',
+      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '', // a série vem das edições, que o navegador consulta ao importar
     }
   }).filter(e => !!e.titulo)
 }
@@ -202,7 +202,7 @@ async function gravarLivro(db: Banco, dados: Partial<Livro> & { titulo: string }
   const autores = cortar(dados.autores, 300)
   const obra = dados.obra ?? (await obraDe(db, dados.titulo, autores, agora))
   const novo: Livro = {
-    id: id(), obra, titulo: dados.titulo, subtitulo: cortar(dados.subtitulo, 220), autores, editora: cortar(dados.editora, 120),
+    id: id(), obra, titulo: dados.titulo, subtitulo: cortar(dados.subtitulo, 220), autores, editora: cortar(dados.editora, 120), colecao: cortar(dados.colecao, 120),
     isbn: soIsbn(dados.isbn), asin: cortar(dados.asin, 20).toUpperCase(), sinopse: texto(dados.sinopse, 4000), genero: cortar(dados.genero, 80),
     idioma: cortar(dados.idioma, 8) || 'pt', paginas: inteiro(dados.paginas, 9999), ano: inteiro(dados.ano, 2100),
     capa: cortar(dados.capa, 400), formato: dados.formato === 'digital' ? 'digital' : 'fisico', independente: dados.independente ? 1 : 0,
@@ -211,7 +211,7 @@ async function gravarLivro(db: Banco, dados: Partial<Livro> & { titulo: string }
     estado: dados.estado ?? 'publicado', motivo: '', criadoEm: agora,
   }
   await db.prepare(`INSERT INTO cat_livros (${COLUNAS}, busca) VALUES (${COLUNAS.split(', ').map(() => '?').join(', ')}, ?)`)
-    .bind(novo.id, novo.obra, novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.isbn, novo.asin, novo.sinopse, novo.genero,
+    .bind(novo.id, novo.obra, novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.colecao, novo.isbn, novo.asin, novo.sinopse, novo.genero,
       novo.idioma, novo.paginas, novo.ano, novo.capa, novo.formato, novo.independente, novo.nacional, novo.fonte, novo.externo,
       novo.compra, novo.evidencia, novo.dono, novo.estado, novo.motivo, novo.criadoEm, chaveBusca(novo)).run()
   return novo
@@ -246,6 +246,9 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
     const v = cortar(f[campo], 120)
     if (v) { onde.push("l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(v)) + '%') }
   }
+  // a coleção procura na mesma chave, mas só entre os livros que têm uma: assim "fantasia" não traz o gênero junto
+  const colecao = cortar(f.colecao, 120)
+  if (colecao) { onde.push("l.colecao != '' AND l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(colecao)) + '%') }
   if (cortar(f.idioma, 8)) { onde.push('l.idioma = ?'); args.push(cortar(f.idioma, 8)) }
   if (f.formato === 'fisico' || f.formato === 'digital') { onde.push('l.formato = ?'); args.push(f.formato) }
   if (f.independente) onde.push('l.independente = 1')
@@ -297,6 +300,45 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   }
 }
 
+/**
+ * Os livros aparentados a uma obra: da mesma coleção, do mesmo autor, da mesma editora, do mesmo gênero — nesta
+ * ordem, do laço mais estreito ao mais largo. O autor vem num texto só, com vários nomes: casa-se o primeiro deles
+ * contra a coluna de busca, que já está sem acentos. Nunca sai a própria obra, nem a mesma obra duas vezes.
+ */
+async function parecidas(db: Banco, l: Livro, naEstante: Map<string, string>) {
+  const porMotivo = async (onde: string, args: unknown[]) => (await db.prepare(
+    `SELECT ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')},
+        (SELECT COUNT(*) FROM cat_notas n WHERE n.obra = l.obra) AS quantas,
+        (SELECT AVG(n.nota) FROM cat_notas n WHERE n.obra = l.obra) AS media,
+        (SELECT COUNT(*) FROM cat_estante e WHERE e.obra = l.obra) AS leitores,
+        MIN(l.criadoEm) AS primeira -- o mínimo agregado escolhe, no SQLite, qual edição da obra representa o grupo: a mais antiga
+      FROM cat_livros l WHERE l.estado = 'publicado' AND l.obra != ? AND ${onde}
+      GROUP BY l.obra ORDER BY leitores DESC, quantas DESC, media DESC, l.criadoEm DESC LIMIT 12`)
+    .bind(l.obra, ...args).all<Livro & { quantas: number; media: number | null; leitores: number }>()).results
+
+  const autor = cortar(l.autores.split(/[,;]/)[0], 120)
+  const chaves = [
+    l.colecao ? { motivo: 'colecao', termo: l.colecao, onde: 'l.colecao = ? COLLATE NOCASE', args: [l.colecao] } : null,
+    autor.length >= 4 ? { motivo: 'autor', termo: autor, onde: "l.busca LIKE ? ESCAPE '\\'", args: ['%' + escaparLike(sem(autor)) + '%'] } : null,
+    l.editora ? { motivo: 'editora', termo: l.editora, onde: 'l.editora = ? COLLATE NOCASE', args: [l.editora] } : null,
+    l.genero ? { motivo: 'genero', termo: l.genero, onde: 'l.genero = ? COLLATE NOCASE', args: [l.genero] } : null,
+  ].filter((x): x is { motivo: string; termo: string; onde: string; args: string[] } => !!x)
+
+  const vistas = new Set([l.obra])
+  const grupos: { motivo: string; termo: string; livros: (ReturnType<typeof fichaDe> & { media: number; quantas: number; naEstante: string })[] }[] = []
+  for (const c of chaves) {
+    const achados = await porMotivo(c.onde, c.args)
+    const livros: (ReturnType<typeof fichaDe> & { media: number; quantas: number; naEstante: string })[] = []
+    for (const a of achados) {
+      if (vistas.has(a.obra) || livros.length >= 4) continue
+      vistas.add(a.obra)
+      livros.push({ ...fichaDe(a), media: a.media ? Math.round(a.media * 10) / 10 : 0, quantas: a.quantas, naEstante: naEstante.get(a.id) ?? '' })
+    }
+    if (livros.length) grupos.push({ motivo: c.motivo, termo: c.termo, livros })
+  }
+  return grupos
+}
+
 /** A página individual da obra (RF07): dados bibliográficos, edições, avaliações e resenhas. */
 async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(livroId).first<Livro>()
@@ -315,6 +357,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   // RF07: o histórico é do responsável pelo cadastro e da moderação; o leitor comum não precisa dele
   const historico = souDono || adm ? await historicoDe(db, l.id, nomes) : []
   const minha = await db.prepare('SELECT nota FROM cat_notas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ nota: number }>()
+  const aparentadas = await parecidas(db, l, naEstante)
   const rs = await db.prepare(`SELECT r.id, r.dono, r.texto, r.spoiler, r.criadoEm, r.editadoEm,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id AND c.dono = ?) AS curti,
@@ -329,6 +372,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
     souAutor: !!souAutor, souDono, pedidoAutoria: pedido?.estado ?? '', lidoEm: lidoEm?.em ?? 0,
     // RF01/RF05: só o responsável corrige, e só enquanto o cadastro estiver com ele (recusado ou em correção)
     historico, reenvios: historico.filter(h => h.acao === 'reenvio').length, podeEditar: souDono && COM_O_AUTOR.includes(l.estado),
+    parecidas: aparentadas,
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
       id: r.id, autor: nome(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
@@ -413,7 +457,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (repetido) return { livro: fichaDe(repetido), repetido: true }
     const sinopse = texto(e.sinopse, 4000) || (chave.startsWith('ol:/works/') || chave.startsWith('ol:/books/') ? await sinopseOl(chave.slice(3)) : '')
     const novo = await gravarLivro(db, {
-      titulo, subtitulo: cortar(e.subtitulo, 220), autores: cortar(e.autores, 300), editora: cortar(e.editora, 120),
+      titulo, subtitulo: cortar(e.subtitulo, 220), autores: cortar(e.autores, 300), editora: cortar(e.editora, 120), colecao: cortar(e.colecao, 120),
       isbn: soIsbn(e.isbn), sinopse, idioma: cortar(e.idioma, 8), paginas: inteiro(e.paginas, 9999), ano: inteiro(e.ano, 2100),
       capa: cortar(e.capa, 400), fonte: cortar(e.fonte, 20), externo: chave, nacional: cortar(e.idioma, 8) === 'por' || cortar(e.idioma, 8) === 'pt' ? 1 : 0,
     }, agora)
@@ -436,7 +480,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const hoje = await db.prepare('SELECT COUNT(*) AS n FROM cat_livros WHERE dono = ? AND criadoEm > ?').bind(eu, agora - 86_400_000).first<{ n: number }>()
     if ((hoje?.n ?? 0) >= CADASTROS_POR_DIA) throw new Recusa(429, `Você já cadastrou ${CADASTROS_POR_DIA} obras hoje. Tente de novo amanhã.`)
     const novo = await gravarLivro(db, {
-      titulo, autores, subtitulo: cortar(corpo.subtitulo, 220), editora: cortar(corpo.editora, 120), isbn, asin,
+      titulo, autores, subtitulo: cortar(corpo.subtitulo, 220), editora: cortar(corpo.editora, 120), colecao: cortar(corpo.colecao, 120), isbn, asin,
       sinopse: texto(corpo.sinopse, 4000), genero: cortar(corpo.genero, 80), idioma: cortar(corpo.idioma, 8),
       paginas: inteiro(corpo.paginas, 9999), ano: inteiro(corpo.ano, 2100), capa: propria ? CAPA_PROPRIA : cortar(corpo.capa, 400),
       formato: cortar(corpo.formato, 10), independente: corpo.independente ? 1 : 0, nacional: corpo.nacional === false ? 0 : 1,
@@ -473,7 +517,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const trocar = !!corpo.trocarCapa
     const propria = trocar ? capaValida(corpo.capaPropria) : ''
     const novo: Livro = {
-      ...l, titulo, autores, subtitulo: cortar(corpo.subtitulo, 220), editora: cortar(corpo.editora, 120), isbn, asin,
+      ...l, titulo, autores, subtitulo: cortar(corpo.subtitulo, 220), editora: cortar(corpo.editora, 120), colecao: cortar(corpo.colecao, 120), isbn, asin,
       sinopse: texto(corpo.sinopse, 4000), genero: cortar(corpo.genero, 80), idioma: cortar(corpo.idioma, 8) || 'pt',
       paginas: inteiro(corpo.paginas, 9999), ano: inteiro(corpo.ano, 2100), formato: corpo.formato === 'digital' ? 'digital' : 'fisico',
       capa: trocar ? (propria ? CAPA_PROPRIA : cortar(corpo.capa, 400)) : l.capa, independente: corpo.independente ? 1 : 0,
@@ -486,9 +530,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (trocar && propria && !mudou.includes('capa')) mudou.push('capa')
     // título ou autoria corrigidos: o cadastro passa a pertencer à obra certa, sem virar um registro à parte
     novo.obra = titulo !== l.titulo || autores !== l.autores ? await obraDe(db, titulo, autores, agora) : l.obra
-    const instrucoes = [db.prepare(`UPDATE cat_livros SET obra = ?, titulo = ?, subtitulo = ?, autores = ?, editora = ?, isbn = ?, asin = ?, sinopse = ?,
+    const instrucoes = [db.prepare(`UPDATE cat_livros SET obra = ?, titulo = ?, subtitulo = ?, autores = ?, editora = ?, colecao = ?, isbn = ?, asin = ?, sinopse = ?,
         genero = ?, idioma = ?, paginas = ?, ano = ?, capa = ?, formato = ?, independente = ?, nacional = ?, compra = ?, evidencia = ?, estado = ?, busca = ? WHERE id = ?`)
-      .bind(novo.obra, novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.isbn, novo.asin, novo.sinopse, novo.genero, novo.idioma,
+      .bind(novo.obra, novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.colecao, novo.isbn, novo.asin, novo.sinopse, novo.genero, novo.idioma,
         novo.paginas, novo.ano, novo.capa, novo.formato, novo.independente, novo.nacional, novo.compra, novo.evidencia, novo.estado, chaveBusca(novo), alvo)]
     if (trocar) instrucoes.push(propria
       ? db.prepare('INSERT OR REPLACE INTO cat_capas (livro, dados, em) VALUES (?, ?, ?)').bind(alvo, propria, agora)
@@ -677,9 +721,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       const alvo = cortar(corpo.id, 60)
       const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(alvo).first<Livro>()
       if (!l) throw new Recusa(404, 'Este livro não existe mais.')
-      const novo = { ...l, titulo: cortar(corpo.titulo, 220) || l.titulo, subtitulo: cortar(corpo.subtitulo, 220), autores: cortar(corpo.autores, 300) || l.autores, editora: cortar(corpo.editora, 120), genero: cortar(corpo.genero, 80), isbn: soIsbn(corpo.isbn), ano: inteiro(corpo.ano, 2100), paginas: inteiro(corpo.paginas, 9999), sinopse: texto(corpo.sinopse, 4000) }
-      await db.prepare('UPDATE cat_livros SET titulo = ?, subtitulo = ?, autores = ?, editora = ?, genero = ?, isbn = ?, ano = ?, paginas = ?, sinopse = ?, busca = ? WHERE id = ?')
-        .bind(novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.genero, novo.isbn, novo.ano, novo.paginas, novo.sinopse, chaveBusca(novo), alvo).run()
+      const novo = { ...l, titulo: cortar(corpo.titulo, 220) || l.titulo, subtitulo: cortar(corpo.subtitulo, 220), autores: cortar(corpo.autores, 300) || l.autores, editora: cortar(corpo.editora, 120), colecao: cortar(corpo.colecao, 120), genero: cortar(corpo.genero, 80), isbn: soIsbn(corpo.isbn), ano: inteiro(corpo.ano, 2100), paginas: inteiro(corpo.paginas, 9999), sinopse: texto(corpo.sinopse, 4000) }
+      await db.prepare('UPDATE cat_livros SET titulo = ?, subtitulo = ?, autores = ?, editora = ?, colecao = ?, genero = ?, isbn = ?, ano = ?, paginas = ?, sinopse = ?, busca = ? WHERE id = ?')
+        .bind(novo.titulo, novo.subtitulo, novo.autores, novo.editora, novo.colecao, novo.genero, novo.isbn, novo.ano, novo.paginas, novo.sinopse, chaveBusca(novo), alvo).run()
     }
     return moderacao(db)
   }

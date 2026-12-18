@@ -10,7 +10,7 @@ import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
 
 export interface FichaLivro {
-  id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
+  id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; colecao: string; isbn: string; asin: string
   sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
   independente: boolean; nacional: boolean; fonte: string; compra: string[]; estado: string; motivo: string; criadoEm: number
   /** só chega para o responsável pelo cadastro e para a moderação */
@@ -22,7 +22,7 @@ interface Historia { acao: string; de: string; para: string; motivo: string; cam
 const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
 const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
-interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
 /**
  * A Open Library é consultada pelo navegador, e não pelo serviço: de dentro da rede da Cloudflare o
  * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
@@ -46,9 +46,37 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
       autores: lista('author_name').map(a => txt(a, 80)).join(', ').slice(0, 300), editora: txt(lista('publisher')[0], 120),
       isbn: todosIsbn.find(x => x.length === 13) ?? todosIsbn[0] ?? '', idioma: txt(lista('language')[0], 8),
       paginas: num(d.number_of_pages_median, 9999), ano: num(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '',
+      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '',
     }
   }).filter(e => !!e.titulo)
+}
+
+/** O nome da coleção sem o número do volume: é por ele que os livros de uma mesma série se reconhecem. */
+const semVolume = (t: string) => t.replace(/[,;:]?\s*(#|n[.ºo°]?|bks?\.?|vols?\.?|volumes?|books?|livros?|tomos?|partes?|parts?)?\s*\d+([.,]\d+)?\.?\s*$/i, '').replace(/[\s,;:.–—-]+$/, '').trim()
+
+/**
+ * A coleção de uma obra da Open Library. Nem a busca nem a obra trazem a série: quem a guarda é cada edição.
+ * Então, na hora de importar, o navegador olha as edições e fica com a série da edição do mesmo ISBN; sem ela,
+ * com a mais repetida entre as edições no mesmo idioma — uma saga tem um nome em cada língua, e vale o nosso —
+ * e, em último caso, com a mais repetida de todas. Sempre sem o número do volume.
+ */
+async function colecaoDaOl(chave: string, isbn: string, idioma: string): Promise<string> {
+  try {
+    const r = await fetch(`https://openlibrary.org${chave.slice(3)}/editions.json?limit=50`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) return ''
+    const entradas = ((await r.json()) as { entries?: Record<string, unknown>[] }).entries ?? []
+    const serieDe = (e: Record<string, unknown>) => semVolume(typeof (e.series as unknown[] | undefined)?.[0] === 'string' ? String((e.series as string[])[0]) : '').slice(0, 120)
+    const codigos = (e: Record<string, unknown>, k: string) => (Array.isArray(e[k]) ? (e[k] as unknown[]) : []).map(x => String(x).replace(/[^0-9Xx]/g, '').toUpperCase())
+    const naLingua = (e: Record<string, unknown>) => (Array.isArray(e.languages) ? (e.languages as { key?: string }[]) : []).some(l => String(l?.key ?? '').endsWith('/' + idioma))
+    const minha = isbn ? entradas.find(e => [...codigos(e, 'isbn_13'), ...codigos(e, 'isbn_10')].includes(isbn.toUpperCase())) : undefined
+    if (minha && serieDe(minha)) return serieDe(minha)
+    const maisVista = (lista: Record<string, unknown>[]) => {
+      const quantas = new Map<string, number>()
+      for (const e of lista) { const t = serieDe(e); if (t) quantas.set(t, (quantas.get(t) ?? 0) + 1) }
+      return [...quantas].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+    }
+    return (idioma ? maisVista(entradas.filter(naLingua)) : '') || maisVista(entradas)
+  } catch { return '' }
 }
 
 /** A sinopse da obra, pedida só na hora de importar — também pelo navegador, pelo mesmo motivo. */
@@ -66,7 +94,9 @@ interface Resultado { total: number; pagina: number; paginas: number; porPagina:
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
+interface Parecida extends FichaLivro { media: number; quantas: number; naEstante: string }
+interface Grupo { motivo: string; termo: string; livros: Parecida[] }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
 interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
 
 /** O ano de uma leitura guardada, e vazio quando a pessoa não disse quando foi. */
@@ -148,13 +178,14 @@ function Capa({ livro, altura = 190, versao = 0 }: { livro: { id?: string; capa:
 }
 
 /** Um livro no resultado da busca. */
-function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
+function CardLivro({ livro, abrir, semColecao }: { livro: NaBusca; abrir(): void; /** no grupo da própria coleção, repeti-la em cada card seria eco */ semColecao?: boolean }) {
   const prateleira = PRATELEIRAS.find(p => p.id === livro.naEstante)
   return (
-    <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}`}>
+    <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}${livro.colecao ? ' · ' + livro.colecao : ''}`}>
       <Capa livro={livro} />
       <strong>{livro.titulo}</strong>
       <em>{livro.autores || 'autoria não informada'}</em>
+      {livro.colecao && !semColecao && <small className="cat-card-colecao">{livro.colecao}</small>}
       <span className="cat-card-nota">
         {livro.quantas ? <><Estrelas nota={livro.media} /> <small>{nota1(livro.media)} · {numero(livro.quantas)}</small></> : <small className="dica">ainda sem avaliações</small>}
       </span>
@@ -163,8 +194,39 @@ function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
   )
 }
 
+/** Como se apresenta cada parentesco entre as obras sugeridas ao pé da página. */
+const MOTIVOS: Record<string, string> = { colecao: 'Na mesma coleção', autor: 'Do mesmo autor', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
+
+/** Os campos que a moderação pode corrigir, como texto, do jeito que o formulário os guarda. */
+const aCorrigir = (l: FichaLivro) => ({
+  id: l.id, titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, colecao: l.colecao,
+  genero: l.genero, isbn: l.isbn, ano: l.ano ? String(l.ano) : '', paginas: l.paginas ? String(l.paginas) : '', sinopse: l.sinopse,
+})
+const CAMPOS_CORRECAO = [['titulo', 'Título', 220], ['subtitulo', 'Subtítulo', 220], ['autores', 'Autor(es)', 300], ['editora', 'Editora', 120],
+  ['colecao', 'Coleção', 120], ['genero', 'Gênero', 80], ['isbn', 'ISBN', 20], ['ano', 'Ano de publicação', 4], ['paginas', 'Páginas', 4]] as const
+
+/** O quadro de correção bibliográfica: o mesmo na fila da moderação e na página de uma obra já publicada. */
+function QuadroCorrecao({ livro, ocupado, fechar, guardar }: { livro: FichaLivro; ocupado: boolean; fechar(): void; guardar(c: Record<string, unknown>): void }) {
+  const [c, setC] = useState(aCorrigir(livro))
+  return (
+    <Modal titulo="Corrigir dados bibliográficos" onClose={fechar}>
+      <p className="dica">O que a fonte trouxe errado se conserta aqui — a coleção de uma saga, uma editora trocada, o ano. Título e autoria em branco ficam como estão; os demais campos valem como estiverem escritos, inclusive vazios. A correção é desta edição, e a obra continua a mesma.</p>
+      <div className="cat-grade-filtros">
+        {CAMPOS_CORRECAO.map(([k, rotulo, tam]) => (
+          <label key={k}>{rotulo}<input value={c[k]} maxLength={tam} onChange={e => setC({ ...c, [k]: e.target.value })} /></label>
+        ))}
+      </div>
+      <label>Sinopse<textarea rows={5} maxLength={4000} value={c.sinopse} onChange={e => setC({ ...c, sinopse: e.target.value })} /></label>
+      <div className="rodape">
+        <button onClick={fechar}>Cancelar</button>
+        <button className="primario" disabled={ocupado || !c.titulo.trim()} onClick={() => guardar({ ...c, ano: Number(c.ano) || 0, paginas: Number(c.paginas) || 0 })}>Guardar a correção</button>
+      </div>
+    </Modal>
+  )
+}
+
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
-function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMudar?(): void }) {
+function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
   const [o, setO] = useState<Obra | null>(null)
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -182,6 +244,9 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
   /** o formulário de correção do cadastro recusado está aberto (RF01) */
   const [corrigindo, setCorrigindo] = useState(false)
   const [historico, setHistorico] = useState(false)
+  /** a correção bibliográfica da moderação, outra coisa: alcança também as obras já publicadas */
+  const [ficha, setFicha] = useState(false)
+  const souAdm = useApp(s => s.sub.conta?.admin)
 
   // quase todo pedido devolve a obra inteira e a tela se redesenha com ela; os que não devolvem (guardar na estante,
   // denunciar) não mexem no que está na tela, e quem chamou pede a obra de novo se precisar
@@ -231,6 +296,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           </div>
           <dl className="cat-ficha">
             {l.editora && <><dt>Editora</dt><dd>{l.editora}</dd></>}
+            {l.colecao && <><dt>Coleção</dt><dd>{l.colecao}</dd></>}
             {l.independente && <><dt>Publicação</dt><dd>independente</dd></>}
             {l.isbn && <><dt>ISBN</dt><dd>{l.isbn}</dd></>}
             {l.asin && <><dt>ASIN</dt><dd>{l.asin}</dd></>}
@@ -265,6 +331,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
             {o.podeEditar && <button className="primario" onClick={() => setCorrigindo(true)}>Corrigir cadastro</button>}
             {!!o.historico.length && <button onClick={() => setHistorico(true)}>Histórico do cadastro</button>}
             {(o.souDono || o.souAutor) && !o.podeEditar && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
+            {souAdm && <button onClick={() => setFicha(true)} title="Correção bibliográfica da moderação">Corrigir dados</button>}
           </div>
         </div>
       </div>
@@ -339,6 +406,18 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
         })}</ul>
       </div>
 
+      {!!o.parecidas.length && (
+        <div className="bloco cat-parecidas">
+          <h3>Quem leu este, leu também</h3>
+          {o.parecidas.map(g => (
+            <div key={g.motivo}>
+              <h4>{MOTIVOS[g.motivo] ?? 'Parecidos'} <span className="dica">{g.termo}</span></h4>
+              <div className="cat-grade">{g.livros.map(p => <CardLivro key={p.id} livro={{ ...p, resenhas: 0 }} semColecao={g.motivo === 'colecao'} abrir={() => { abrir(p.id); scrollTo({ top: 0 }) }} />)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {resenha && (
         <Modal titulo={minha ? 'Editar resenha' : 'Escrever resenha'} onClose={() => setResenha(null)}>
           <form onSubmit={e => { e.preventDefault(); void agir('resenhar', { texto: resenha.texto, spoiler: resenha.spoiler }).then(() => setResenha(null)) }}>
@@ -366,6 +445,11 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           </div>
         </Modal>
       )}
+
+      {ficha && <QuadroCorrecao livro={l} ocupado={ocupado} fechar={() => setFicha(false)} guardar={c => {
+        setOcupado(true); setErro('')
+        void pedir('corrigir', c).then(() => { setFicha(false); return agir('obra', { id }) }).catch(e => setErro((e as Error).message)).finally(() => setOcupado(false))
+      }} />}
 
       {trocando && (
         <Modal titulo="Trocar a capa da obra" onClose={() => setTrocando(null)}>
@@ -414,7 +498,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
   )
 }
 
-const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
+const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', colecao: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
 type Filtros = typeof FILTROS_VAZIOS
 
 /** Explorar: a busca, os filtros, a ordenação e o resultado paginado. */
@@ -467,8 +551,12 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
   async function importar(e: Externo) {
     setImportando(e.chave); setErro('')
     try {
-      const sinopse = e.sinopse || (e.chave.startsWith('ol:/') ? await sinopseDaOl(e.chave) : '')
-      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse } })
+      const daOl = e.chave.startsWith('ol:/')
+      const [sinopse, colecao] = await Promise.all([
+        e.sinopse || (daOl ? sinopseDaOl(e.chave) : ''),
+        e.colecao || (daOl ? colecaoDaOl(e.chave, e.isbn, e.idioma) : ''),
+      ])
+      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse, colecao } })
       if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
       abrir(livro.id)
     } catch (err) { setErro((err as Error).message) } finally { setImportando('') }
@@ -494,6 +582,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
           <label>Gênero<input value={filtros.genero} maxLength={80} placeholder="terror, romance…" onChange={e => { setFiltros({ ...filtros, genero: e.target.value }); setPagina(1) }} /></label>
           <label>Autor(a)<input value={filtros.autor} maxLength={120} onChange={e => { setFiltros({ ...filtros, autor: e.target.value }); setPagina(1) }} /></label>
           <label>Editora<input value={filtros.editora} maxLength={120} onChange={e => { setFiltros({ ...filtros, editora: e.target.value }); setPagina(1) }} /></label>
+          <label>Coleção<input value={filtros.colecao} maxLength={120} placeholder="o nome da série" onChange={e => { setFiltros({ ...filtros, colecao: e.target.value }); setPagina(1) }} /></label>
           <label>Idioma<select value={filtros.idioma} onChange={e => { setFiltros({ ...filtros, idioma: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
           <label>Autoria<select value={filtros.nacional} onChange={e => { setFiltros({ ...filtros, nacional: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="sim">nacional</option><option value="nao">internacional</option></select></label>
           <label>Formato<select value={filtros.formato} onChange={e => { setFiltros({ ...filtros, formato: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="fisico">físico</option><option value="digital">digital</option></select></label>
@@ -719,7 +808,7 @@ function CampoCapa({ propria, link, mudar }: { propria: string; link: string; mu
 
 /** Os campos do cadastro como o formulário de correção os edita; os números viram texto enquanto se digita. */
 const doCadastro = (l: FichaLivro) => ({
-  titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, isbn: l.isbn, asin: l.asin,
+  titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, colecao: l.colecao ?? '', isbn: l.isbn, asin: l.asin,
   genero: l.genero, sinopse: l.sinopse, ano: l.ano ? String(l.ano) : '', paginas: l.paginas ? String(l.paginas) : '',
   idioma: l.idioma || 'pt', formato: l.formato === 'digital' ? 'digital' : 'fisico',
   capa: l.capa === CAPA_PROPRIA ? '' : l.capa, capaPropria: '', trocarCapa: false,
@@ -747,6 +836,7 @@ function CorrigirCadastro({ livro, ocupado, salvar, fechar }: { livro: FichaLivr
         {campo('subtitulo', 'Subtítulo', { maxLength: 220 })}
         {campo('autores', 'Autor(es)', { maxLength: 300, required: true, placeholder: 'separe por vírgula' })}
         {campo('editora', 'Editora', { maxLength: 120, placeholder: 'em branco, se for independente' })}
+        {campo('colecao', 'Coleção', { maxLength: 120, placeholder: 'a série a que pertence' })}
         {campo('isbn', 'ISBN', { maxLength: 20 })}
         {campo('asin', 'ASIN', { maxLength: 20 })}
         {campo('genero', 'Gênero', { maxLength: 80 })}
@@ -787,7 +877,7 @@ function CorrigirCadastro({ livro, ocupado, salvar, fechar }: { livro: FichaLivr
   )
 }
 
-const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
+const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', colecao: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
 
 /** Cadastrar uma obra já publicada (inclusive independente, sem ISBN, com comprovação). */
 function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { titulo: string; autores: string; genero: string } }) {
@@ -846,6 +936,7 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
           {campo('subtitulo', 'Subtítulo', { maxLength: 220 })}
           {campo('autores', 'Autor(es)', { maxLength: 300, required: true, placeholder: 'separe por vírgula' })}
           {campo('editora', 'Editora', { maxLength: 120, placeholder: 'em branco, se for independente' })}
+          {campo('colecao', 'Coleção', { maxLength: 120, placeholder: 'a série ou coleção a que pertence' })}
           {campo('isbn', 'ISBN', { maxLength: 20, placeholder: 'informe quando disponível' })}
           {campo('asin', 'ASIN', { maxLength: 20, placeholder: 'informe quando disponível' })}
           {campo('genero', 'Gênero', { maxLength: 80, placeholder: 'terror e suspense…' })}
@@ -913,7 +1004,7 @@ export default function Catalogo() {
             <button role="tab" aria-selected={aba === 'cadastrar'} className={aba === 'cadastrar' ? 'ativo' : ''} onClick={() => ir('cadastrar')}>Cadastrar minha obra</button>
           </div>
           {obra
-            ? <PaginaObra id={obra} voltar={() => ir('explorar')} />
+            ? <PaginaObra id={obra} voltar={() => ir('explorar')} abrir={abrir} />
             : aba === 'estante' ? <Estante abrir={abrir} />
             : aba === 'ranking' ? <RankingDoCatalogo abrir={abrir} />
             : aba === 'cadastrar' ? <Cadastrar abrir={abrir} inicial={vindoDoEditor ?? undefined} />
@@ -938,6 +1029,8 @@ export function ModeracaoCatalogo() {
   const [ocupado, setOcupado] = useState(false)
   const [recusar, setRecusar] = useState<{ tipo: string; id: string; titulo: string; motivo: string } | null>(null)
   const [unir, setUnir] = useState<{ de: string; para: string } | null>(null)
+  /** a ficha bibliográfica em correção, com os campos como estão no formulário */
+  const [corrigindo, setCorrigindo] = useState<Pendente | null>(null)
 
   const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
     setOcupado(true); setErro('')
@@ -981,6 +1074,7 @@ export function ModeracaoCatalogo() {
             <div className="acoes">
               <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'livro', id: l.id, ok: true })}>Publicar</button>
               <button className="perigo" disabled={ocupado} onClick={() => setRecusar({ tipo: 'livro', id: l.id, titulo: l.titulo, motivo: '' })}>Recusar</button>
+              <button disabled={ocupado} onClick={() => setCorrigindo(l)}>Corrigir dados</button>
               <button disabled={ocupado} onClick={() => setUnir({ de: l.id, para: '' })}>Unificar com outra</button>
             </div>
           </li>))}</ul>
@@ -1036,6 +1130,8 @@ export function ModeracaoCatalogo() {
           </div>
         </Modal>
       )}
+
+      {corrigindo && <QuadroCorrecao livro={corrigindo} ocupado={ocupado} fechar={() => setCorrigindo(null)} guardar={c => void agir('corrigir', c).then(() => setCorrigindo(null))} />}
 
       {unir && (
         <Modal titulo="Unificar obras" onClose={() => setUnir(null)}>
