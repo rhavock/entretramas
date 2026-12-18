@@ -74,7 +74,9 @@ CREATE INDEX IF NOT EXISTS com_avisos_dono ON com_avisos (dono, criadoEm DESC);
 -- A obra agrupa as edições de um mesmo livro; a nota e as resenhas são da obra, e as edições as compartilham (RN09).
 CREATE TABLE IF NOT EXISTS cat_obras (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, autores TEXT NOT NULL DEFAULT '', chave TEXT NOT NULL, criadoEm INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS cat_obras_chave ON cat_obras (chave);
--- Cada edição: os dados bibliográficos, de onde vieram e em que pé está a validação ('publicado', 'pendente', 'recusado')
+-- Cada edição: os dados bibliográficos, de onde vieram e em que pé está a validação. Os estados do cadastro (RF06):
+-- 'pendente' (aguardando validação), 'recusado', 'corrigindo' (em correção pelo responsável), 'revalidar'
+-- (correções encaminhadas para nova análise) e 'publicado' (aprovado, visível no catálogo público).
 CREATE TABLE IF NOT EXISTS cat_livros (
   id TEXT PRIMARY KEY, obra TEXT NOT NULL, titulo TEXT NOT NULL, subtitulo TEXT NOT NULL DEFAULT '', autores TEXT NOT NULL DEFAULT '',
   editora TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '', asin TEXT NOT NULL DEFAULT '', sinopse TEXT NOT NULL DEFAULT '',
@@ -122,3 +124,9 @@ CREATE INDEX IF NOT EXISTS cat_leitor_periodos_periodo ON cat_leitor_periodos (p
 -- Capa enviada pelo autor (ou trazida da biblioteca dele): fica guardada aqui, já reduzida pelo navegador.
 -- Só vai ao catálogo público depois que a obra é aprovada; antes disso, só o dono e a moderação a veem.
 CREATE TABLE IF NOT EXISTS cat_capas (livro TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+
+-- Histórico de validações de cada cadastro (RF07): a recusa não é ponto final, e o autor precisa saber o que já foi
+-- analisado. Guarda a ação ('cadastro', 'recusa', 'correcao', 'reenvio', 'aprovacao'), quem a fez e em que papel,
+-- o estado anterior e o novo, o motivo da recusa e os campos que a correção tocou. Os reenvios se contam por aqui.
+CREATE TABLE IF NOT EXISTS cat_historico (id TEXT PRIMARY KEY, livro TEXT NOT NULL, quem TEXT NOT NULL DEFAULT '', papel TEXT NOT NULL DEFAULT 'autor', acao TEXT NOT NULL, de TEXT NOT NULL DEFAULT '', para TEXT NOT NULL DEFAULT '', motivo TEXT NOT NULL DEFAULT '', campos TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS cat_historico_livro ON cat_historico (livro, em);
