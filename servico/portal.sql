@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS cat_obras_chave ON cat_obras (chave);
 -- Cada edição: os dados bibliográficos, de onde vieram e em que pé está a validação ('publicado', 'pendente', 'recusado')
 CREATE TABLE IF NOT EXISTS cat_livros (
   id TEXT PRIMARY KEY, obra TEXT NOT NULL, titulo TEXT NOT NULL, subtitulo TEXT NOT NULL DEFAULT '', autores TEXT NOT NULL DEFAULT '',
-  editora TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '', asin TEXT NOT NULL DEFAULT '', sinopse TEXT NOT NULL DEFAULT '',
+  editora TEXT NOT NULL DEFAULT '', colecao TEXT NOT NULL DEFAULT '', isbn TEXT NOT NULL DEFAULT '', asin TEXT NOT NULL DEFAULT '', sinopse TEXT NOT NULL DEFAULT '',
   genero TEXT NOT NULL DEFAULT '', idioma TEXT NOT NULL DEFAULT '', paginas INTEGER NOT NULL DEFAULT 0, ano INTEGER NOT NULL DEFAULT 0,
   capa TEXT NOT NULL DEFAULT '', formato TEXT NOT NULL DEFAULT 'fisico', independente INTEGER NOT NULL DEFAULT 0, nacional INTEGER NOT NULL DEFAULT 1,
   fonte TEXT NOT NULL DEFAULT 'manual', externo TEXT NOT NULL DEFAULT '', compra TEXT NOT NULL DEFAULT '', evidencia TEXT NOT NULL DEFAULT '',

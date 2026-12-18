@@ -10,7 +10,7 @@ import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
 
 export interface FichaLivro {
-  id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
+  id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; colecao: string; isbn: string; asin: string
   sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
   independente: boolean; nacional: boolean; fonte: string; compra: string[]; estado: string; motivo: string; criadoEm: number
 }
@@ -155,7 +155,7 @@ function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
 }
 
 /** Como se apresenta cada parentesco entre as obras sugeridas ao pé da página. */
-const MOTIVOS: Record<string, string> = { autor: 'Do mesmo autor', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
+const MOTIVOS: Record<string, string> = { autor: 'Do mesmo autor', colecao: 'Na mesma coleção', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
 
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
 function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
@@ -208,6 +208,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           </div>
           <dl className="cat-ficha">
             {l.editora && <><dt>Editora</dt><dd>{l.editora}</dd></>}
+            {l.colecao && <><dt>Coleção</dt><dd>{l.colecao}</dd></>}
             {l.independente && <><dt>Publicação</dt><dd>independente</dd></>}
             {l.isbn && <><dt>ISBN</dt><dd>{l.isbn}</dd></>}
             {l.asin && <><dt>ASIN</dt><dd>{l.asin}</dd></>}
@@ -676,7 +677,7 @@ function CampoCapa({ propria, link, mudar }: { propria: string; link: string; mu
   )
 }
 
-const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
+const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', colecao: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
 
 /** Cadastrar uma obra já publicada (inclusive independente, sem ISBN, com comprovação). */
 function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { titulo: string; autores: string; genero: string } }) {
@@ -722,6 +723,7 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
           {campo('subtitulo', 'Subtítulo', { maxLength: 220 })}
           {campo('autores', 'Autor(es)', { maxLength: 300, required: true, placeholder: 'separe por vírgula' })}
           {campo('editora', 'Editora', { maxLength: 120, placeholder: 'em branco, se for independente' })}
+          {campo('colecao', 'Coleção', { maxLength: 120, placeholder: 'a série ou coleção a que pertence' })}
           {campo('isbn', 'ISBN', { maxLength: 20, placeholder: 'informe quando disponível' })}
           {campo('asin', 'ASIN', { maxLength: 20, placeholder: 'informe quando disponível' })}
           {campo('genero', 'Gênero', { maxLength: 80, placeholder: 'terror e suspense…' })}
