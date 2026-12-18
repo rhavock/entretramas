@@ -637,7 +637,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .pn-card, .pn-nota { position: absolute; box-sizing: border-box; cursor: grab; }
 /* o card do personagem: o retrato em cima e o nome embaixo, como numa ficha de elenco */
 .pn-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: #fffdf7; border: 1px solid var(--borda-forte); border-radius: 16px; box-shadow: 0 6px 16px -10px rgba(28, 42, 34, .55); }
-.pn-card .retrato { flex-shrink: 0; pointer-events: none; -webkit-user-drag: none; }
+.pn-card .retrato { flex-shrink: 0; pointer-events: auto; cursor: zoom-in; -webkit-user-drag: none; }
 .pn-card span:not(.retrato) { min-width: 0; width: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .pn-card b { font: 600 17px/1.2 var(--titulo); color: var(--texto); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .pn-card.compacto { gap: 6px; padding: 10px; } .pn-card.compacto b { font-size: 14px; }
@@ -1360,7 +1360,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* ---------- Mural investigativo: lugares, objetos, conexões e tela ampla ---------- */
 /* a imagem do card de lugar ou objeto abre a ficha; o corpo fica livre para arrumar */
-.pn-card.outra-gaveta .retrato { pointer-events: auto; cursor: zoom-in; }
+.pn-card .retrato:hover { box-shadow: 0 0 0 1px var(--ouro), 0 0 0 3px color-mix(in srgb, var(--ouro) 40%, transparent); }
 .pn-card.outra-gaveta { border-style: solid; border-color: var(--cor-gaveta, var(--borda-forte)); box-shadow: 0 6px 16px -10px rgba(28, 42, 34, .55), inset 0 3px 0 -1px var(--cor-gaveta, transparent); }
 .pn-card.gaveta-lugar { --cor-gaveta: #3a7d6a; }
 .pn-card.gaveta-objeto { --cor-gaveta: #9a6b2f; }
@@ -1399,3 +1399,19 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .pn.amplo .pn-lado { display: none; }
 .pn.amplo .pn-meio { gap: 0; }
 @media (max-width: 900px) { .pn.amplo .pn-barra { max-height: 96px; overflow: auto; } }
+
+/* ---------- Usabilidade do painel: lixeira, escrita no card e área de manipulação ---------- */
+.pn-card, .pn-nota, .pn-area > strong { cursor: grab }
+.pn-card:active, .pn-nota:active { cursor: grabbing }
+.pn-lixo { position: absolute; right: 4px; top: 4px; z-index: 3; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--borda-forte); border-radius: 6px; background: var(--papel); color: var(--vinho); opacity: 0; cursor: pointer; transition: opacity .12s, background .12s; }
+.pn-card:hover .pn-lixo, .pn-nota:hover .pn-lixo, .pn-area:hover > .pn-lixo, .pn-card.sel .pn-lixo, .pn-nota.sel .pn-lixo, .pn-area.sel > .pn-lixo, .pn-lixo:focus-visible { opacity: 1 }
+.pn-lixo:hover { background: var(--vinho); color: #fff; border-color: var(--vinho) }
+.pn-nota.pn-imagem .pn-lixo, .lousa .pn-lixo { box-shadow: 0 2px 6px rgba(0, 0, 0, .4) }
+/* escrever na própria anotação: os campos herdam o papel do card e ocupam tudo */
+.pn-nota.escrevendo { cursor: text }
+.pn-edit { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 100%; min-height: 0; cursor: text; }
+.pn-edit input, .pn-edit textarea { width: 100%; padding: 2px 4px; border: 0; border-radius: 4px; background: rgba(255, 255, 255, .55); color: inherit; font: inherit; }
+.pn-edit input { font-weight: 700; font-family: var(--titulo); font-size: 15px; }
+.pn-edit textarea { flex: 1; min-height: 0; resize: none; font-size: 13px; line-height: 1.4; }
+.pn-edit input:focus, .pn-edit textarea:focus { outline: 2px solid var(--ouro); outline-offset: -1px; background: rgba(255, 255, 255, .8) }
+.pn-fora { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }

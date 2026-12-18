@@ -228,6 +228,8 @@ export interface Painel {
   nome?: string
   membros?: string[]
   pos: Record<string, { x: number; y: number }>
+  /** fichas tiradas deste quadro à mão: ficam no Universo e nos outros quadros, só não aparecem aqui */
+  fora?: string[]
   notas: NotaPainel[]
   fios: FioPainel[]
   /** tamanho dos cards de personagem neste quadro; sem ele, o padrão */
