@@ -59,7 +59,9 @@ interface Resultado { total: number; pagina: number; paginas: number; porPagina:
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
+interface Parecida extends FichaLivro { media: number; quantas: number; naEstante: string }
+interface Grupo { motivo: string; termo: string; livros: Parecida[] }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[] }
 interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
 
 /** A data de uma leitura no formato que o campo de data entende, e vazio quando não há data. */
@@ -152,8 +154,11 @@ function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
   )
 }
 
+/** Como se apresenta cada parentesco entre as obras sugeridas ao pé da página. */
+const MOTIVOS: Record<string, string> = { autor: 'Do mesmo autor', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
+
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
-function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMudar?(): void }) {
+function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
   const [o, setO] = useState<Obra | null>(null)
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -305,6 +310,18 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           )
         })}</ul>
       </div>
+
+      {!!o.parecidas.length && (
+        <div className="bloco cat-parecidas">
+          <h3>Quem leu este, leu também</h3>
+          {o.parecidas.map(g => (
+            <div key={g.motivo}>
+              <h4>{MOTIVOS[g.motivo] ?? 'Parecidos'} <span className="dica">{g.termo}</span></h4>
+              <div className="cat-grade">{g.livros.map(p => <CardLivro key={p.id} livro={{ ...p, resenhas: 0 }} abrir={() => { abrir(p.id); scrollTo({ top: 0 }) }} />)}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {resenha && (
         <Modal titulo={minha ? 'Editar resenha' : 'Escrever resenha'} onClose={() => setResenha(null)}>
@@ -772,7 +789,7 @@ export default function Catalogo() {
             <button role="tab" aria-selected={aba === 'cadastrar'} className={aba === 'cadastrar' ? 'ativo' : ''} onClick={() => ir('cadastrar')}>Cadastrar minha obra</button>
           </div>
           {obra
-            ? <PaginaObra id={obra} voltar={() => ir('explorar')} />
+            ? <PaginaObra id={obra} voltar={() => ir('explorar')} abrir={abrir} />
             : aba === 'estante' ? <Estante abrir={abrir} />
             : aba === 'ranking' ? <RankingDoCatalogo abrir={abrir} />
             : aba === 'cadastrar' ? <Cadastrar abrir={abrir} inicial={vindoDoEditor ?? undefined} />

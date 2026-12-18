@@ -1308,6 +1308,12 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cat-dist .progresso { flex: 1; height: 8px; margin: 3px 0; }
 .cat-dist small { width: 38px; text-align: right; }
 
+/* Sugestões ao pé da obra: grupos curtos, um por parentesco, com o nome do laço ao lado do título */
+.cat-parecidas > div + div { border-top: 1px solid var(--borda); margin-top: 14px; }
+.cat-parecidas h4 { font: 600 15px var(--titulo); color: var(--tinta); margin: 16px 0 0; }
+.cat-parecidas h4 .dica { font: italic 13px/1 var(--leitura); text-transform: none; letter-spacing: 0; margin-left: 6px; }
+.cat-parecidas .cat-grade { margin: 10px 0 4px; }
+
 .cat-resenhas { list-style: none; margin: 10px 0 0; padding: 0; }
 .cat-resenhas > li { border-top: 1px solid var(--borda); padding: 14px 0; }
 .cat-quem { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

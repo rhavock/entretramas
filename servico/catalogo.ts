@@ -268,6 +268,44 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   }
 }
 
+/**
+ * Os livros aparentados a uma obra: do mesmo autor, da mesma editora, do mesmo gênero. O catálogo não guarda a
+ * coleção, então o gênero faz as vezes dela. O autor vem num texto só, com vários nomes: casa-se o primeiro deles
+ * contra a coluna de busca, que já está sem acentos. Nunca sai a própria obra, nem a mesma obra duas vezes.
+ */
+async function parecidas(db: Banco, l: Livro, naEstante: Map<string, string>) {
+  const porMotivo = async (onde: string, args: unknown[]) => (await db.prepare(
+    `SELECT ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')},
+        (SELECT COUNT(*) FROM cat_notas n WHERE n.obra = l.obra) AS quantas,
+        (SELECT AVG(n.nota) FROM cat_notas n WHERE n.obra = l.obra) AS media,
+        (SELECT COUNT(*) FROM cat_estante e WHERE e.obra = l.obra) AS leitores,
+        MIN(l.criadoEm) AS primeira -- o mínimo agregado escolhe, no SQLite, qual edição da obra representa o grupo: a mais antiga
+      FROM cat_livros l WHERE l.estado = 'publicado' AND l.obra != ? AND ${onde}
+      GROUP BY l.obra ORDER BY leitores DESC, quantas DESC, media DESC, l.criadoEm DESC LIMIT 12`)
+    .bind(l.obra, ...args).all<Livro & { quantas: number; media: number | null; leitores: number }>()).results
+
+  const autor = cortar(l.autores.split(/[,;]/)[0], 120)
+  const chaves = [
+    autor.length >= 4 ? { motivo: 'autor', termo: autor, onde: "l.busca LIKE ? ESCAPE '\\'", args: ['%' + escaparLike(sem(autor)) + '%'] } : null,
+    l.editora ? { motivo: 'editora', termo: l.editora, onde: 'l.editora = ? COLLATE NOCASE', args: [l.editora] } : null,
+    l.genero ? { motivo: 'genero', termo: l.genero, onde: 'l.genero = ? COLLATE NOCASE', args: [l.genero] } : null,
+  ].filter((x): x is { motivo: string; termo: string; onde: string; args: string[] } => !!x)
+
+  const vistas = new Set([l.obra])
+  const grupos: { motivo: string; termo: string; livros: (ReturnType<typeof fichaDe> & { media: number; quantas: number; naEstante: string })[] }[] = []
+  for (const c of chaves) {
+    const achados = await porMotivo(c.onde, c.args)
+    const livros: (ReturnType<typeof fichaDe> & { media: number; quantas: number; naEstante: string })[] = []
+    for (const a of achados) {
+      if (vistas.has(a.obra) || livros.length >= 4) continue
+      vistas.add(a.obra)
+      livros.push({ ...fichaDe(a), media: a.media ? Math.round(a.media * 10) / 10 : 0, quantas: a.quantas, naEstante: naEstante.get(a.id) ?? '' })
+    }
+    if (livros.length) grupos.push({ motivo: c.motivo, termo: c.termo, livros })
+  }
+  return grupos
+}
+
 /** A página individual da obra (RF07): dados bibliográficos, edições, avaliações e resenhas. */
 async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(livroId).first<Livro>()
@@ -283,6 +321,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
     db.prepare('SELECT em FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id).first<{ em: number }>(),
   ])
   const minha = await db.prepare('SELECT nota FROM cat_notas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ nota: number }>()
+  const aparentadas = await parecidas(db, l, naEstante)
   const rs = await db.prepare(`SELECT r.id, r.dono, r.texto, r.spoiler, r.criadoEm, r.editadoEm,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id AND c.dono = ?) AS curti,
@@ -294,6 +333,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   return {
     livro: fichaDe(l), ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '',
     souAutor: !!souAutor, souDono: l.dono === eu, pedidoAutoria: pedido?.estado ?? '', lidoEm: lidoEm?.em ?? 0,
+    parecidas: aparentadas,
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
       id: r.id, autor: nome(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
