@@ -36,11 +36,16 @@ export async function registrar(db: Banco, dono: string, tipo: Evento, dados: { 
       const ja = await db.prepare('SELECT em FROM priv_auditoria WHERE dono = ? AND tipo = ? AND alvo = ? ORDER BY em DESC LIMIT 1').bind(dono, tipo, alvo).first<{ em: number }>()
       if (ja && agora - ja.em < dados.juntarMs) return
     }
-    const ult = await db.prepare('SELECT selo FROM priv_auditoria WHERE dono = ? ORDER BY em DESC, rowid DESC LIMIT 1').bind(dono).first<{ selo: string }>()
-    const anterior = ult?.selo || 'raiz'
-    const id = crypto.randomUUID()
-    await db.prepare('INSERT INTO priv_auditoria (id, dono, em, tipo, alvo, detalhe, anterior, selo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, dono, agora, tipo, alvo, detalhe, anterior, await sha([anterior, id, agora, tipo, alvo, detalhe].join('|'))).run()
+    // o índice único (dono, anterior) recusa o segundo que tentar o mesmo elo: quem perder lê o selo novo e tenta de novo,
+    // senão dois pedidos ao mesmo tempo bifurcariam a corrente e o histórico acusaria uma adulteração que não houve
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const ult = await db.prepare('SELECT selo FROM priv_auditoria WHERE dono = ? ORDER BY em DESC, rowid DESC LIMIT 1').bind(dono).first<{ selo: string }>()
+      const anterior = ult?.selo || 'raiz'
+      const id = crypto.randomUUID()
+      const posto = await db.prepare('INSERT OR IGNORE INTO priv_auditoria (id, dono, em, tipo, alvo, detalhe, anterior, selo) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
+        .bind(id, dono, agora, tipo, alvo, detalhe, anterior, await sha([anterior, id, agora, tipo, alvo, detalhe].join('|'))).first<{ id: string }>()
+      if (posto) return
+    }
   } catch { /* o histórico é um registro, não um porteiro: se falhar, o pedido do autor segue */ }
 }
 

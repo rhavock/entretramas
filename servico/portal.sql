@@ -136,6 +136,8 @@ CREATE TABLE IF NOT EXISTS priv_obras (dono TEXT NOT NULL, livro TEXT NOT NULL, 
 -- Histórico de segurança: cada registro leva o selo do anterior, de modo que apagar ou trocar um deles quebra a corrente.
 CREATE TABLE IF NOT EXISTS priv_auditoria (id TEXT PRIMARY KEY, dono TEXT NOT NULL, em INTEGER NOT NULL, tipo TEXT NOT NULL, alvo TEXT NOT NULL DEFAULT '', detalhe TEXT NOT NULL DEFAULT '', anterior TEXT NOT NULL DEFAULT '', selo TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS priv_auditoria_dono ON priv_auditoria (dono, em DESC);
+-- Um elo por antecessor: dois registros ao mesmo tempo não podem pendurar-se no mesmo selo e bifurcar a corrente.
+CREATE UNIQUE INDEX IF NOT EXISTS priv_auditoria_elo ON priv_auditoria (dono, anterior);
 -- Certificados de integridade: um registro por certificação, nunca sobrescrito (RN08, RN09). O serviço guarda só o hash da versão.
 CREATE TABLE IF NOT EXISTS priv_certificados (num INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL UNIQUE, dono TEXT NOT NULL, livro TEXT NOT NULL, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '', versao TEXT NOT NULL, hash TEXT NOT NULL, palavras INTEGER NOT NULL DEFAULT 0, capitulos INTEGER NOT NULL DEFAULT 0, obraEm INTEGER NOT NULL DEFAULT 0, selo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS priv_certificados_dono ON priv_certificados (dono, criadoEm DESC);
