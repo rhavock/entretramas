@@ -185,6 +185,34 @@ function CardLivro({ livro, abrir }: { livro: NaBusca; abrir(): void }) {
 /** Como se apresenta cada parentesco entre as obras sugeridas ao pé da página. */
 const MOTIVOS: Record<string, string> = { colecao: 'Na mesma coleção', autor: 'Do mesmo autor', editora: 'Da mesma editora', genero: 'Do mesmo gênero' }
 
+/** Os campos que a moderação pode corrigir, como texto, do jeito que o formulário os guarda. */
+const aCorrigir = (l: FichaLivro) => ({
+  id: l.id, titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, colecao: l.colecao,
+  genero: l.genero, isbn: l.isbn, ano: l.ano ? String(l.ano) : '', paginas: l.paginas ? String(l.paginas) : '', sinopse: l.sinopse,
+})
+const CAMPOS_CORRECAO = [['titulo', 'Título', 220], ['subtitulo', 'Subtítulo', 220], ['autores', 'Autor(es)', 300], ['editora', 'Editora', 120],
+  ['colecao', 'Coleção', 120], ['genero', 'Gênero', 80], ['isbn', 'ISBN', 20], ['ano', 'Ano de publicação', 4], ['paginas', 'Páginas', 4]] as const
+
+/** O quadro de correção bibliográfica: o mesmo na fila da moderação e na página de uma obra já publicada. */
+function QuadroCorrecao({ livro, ocupado, fechar, guardar }: { livro: FichaLivro; ocupado: boolean; fechar(): void; guardar(c: Record<string, unknown>): void }) {
+  const [c, setC] = useState(aCorrigir(livro))
+  return (
+    <Modal titulo="Corrigir dados bibliográficos" onClose={fechar}>
+      <p className="dica">O que a fonte trouxe errado se conserta aqui — a coleção de uma saga, uma editora trocada, o ano. Título e autoria em branco ficam como estão; os demais campos valem como estiverem escritos, inclusive vazios. A correção é desta edição, e a obra continua a mesma.</p>
+      <div className="cat-grade-filtros">
+        {CAMPOS_CORRECAO.map(([k, rotulo, tam]) => (
+          <label key={k}>{rotulo}<input value={c[k]} maxLength={tam} onChange={e => setC({ ...c, [k]: e.target.value })} /></label>
+        ))}
+      </div>
+      <label>Sinopse<textarea rows={5} maxLength={4000} value={c.sinopse} onChange={e => setC({ ...c, sinopse: e.target.value })} /></label>
+      <div className="rodape">
+        <button onClick={fechar}>Cancelar</button>
+        <button className="primario" disabled={ocupado || !c.titulo.trim()} onClick={() => guardar({ ...c, ano: Number(c.ano) || 0, paginas: Number(c.paginas) || 0 })}>Guardar a correção</button>
+      </div>
+    </Modal>
+  )
+}
+
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
 function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
   const [o, setO] = useState<Obra | null>(null)
@@ -201,6 +229,9 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
   const [versaoCapa, setVersaoCapa] = useState(0)
   /** a resenha que está sendo denunciada e o motivo que a pessoa escreve */
   const [denuncia, setDenuncia] = useState<{ id: string; motivo: string } | null>(null)
+  /** a correção bibliográfica aberta pela moderação, que daqui alcança também as obras já publicadas */
+  const [corrigindo, setCorrigindo] = useState(false)
+  const souAdm = useApp(s => s.sub.conta?.admin)
 
   // quase todo pedido devolve a obra inteira e a tela se redesenha com ela; os que não devolvem (guardar na estante,
   // denunciar) não mexem no que está na tela, e quem chamou pede a obra de novo se precisar
@@ -266,6 +297,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
               : <button onClick={() => setVincular(true)}>Esta obra é minha</button>)}
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
             {(o.souDono || o.souAutor) && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
+            {souAdm && <button onClick={() => setCorrigindo(true)} title="Correção bibliográfica da moderação">Corrigir dados</button>}
           </div>
         </div>
       </div>
@@ -379,6 +411,11 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           </div>
         </Modal>
       )}
+
+      {corrigindo && <QuadroCorrecao livro={l} ocupado={ocupado} fechar={() => setCorrigindo(false)} guardar={c => {
+        setOcupado(true); setErro('')
+        void pedir('corrigir', c).then(() => { setCorrigindo(false); return agir('obra', { id }) }).catch(e => setErro((e as Error).message)).finally(() => setOcupado(false))
+      }} />}
 
       {trocando && (
         <Modal titulo="Trocar a capa da obra" onClose={() => setTrocando(null)}>
@@ -837,6 +874,7 @@ export default function Catalogo() {
 // ---------- Moderação do catálogo (abre no painel de administração) ----------
 
 interface Pendente extends FichaLivro { evidencia: string; porQuem: string }
+
 interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
 interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
 interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number> }
@@ -848,6 +886,8 @@ export function ModeracaoCatalogo() {
   const [ocupado, setOcupado] = useState(false)
   const [recusar, setRecusar] = useState<{ tipo: string; id: string; titulo: string; motivo: string } | null>(null)
   const [unir, setUnir] = useState<{ de: string; para: string } | null>(null)
+  /** a ficha bibliográfica em correção, com os campos como estão no formulário */
+  const [corrigindo, setCorrigindo] = useState<Pendente | null>(null)
 
   const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
     setOcupado(true); setErro('')
@@ -887,6 +927,7 @@ export function ModeracaoCatalogo() {
             <div className="acoes">
               <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'livro', id: l.id, ok: true })}>Publicar</button>
               <button className="perigo" disabled={ocupado} onClick={() => setRecusar({ tipo: 'livro', id: l.id, titulo: l.titulo, motivo: '' })}>Recusar</button>
+              <button disabled={ocupado} onClick={() => setCorrigindo(l)}>Corrigir dados</button>
               <button disabled={ocupado} onClick={() => setUnir({ de: l.id, para: '' })}>Unificar com outra</button>
             </div>
           </li>))}</ul>
@@ -941,6 +982,8 @@ export function ModeracaoCatalogo() {
           </div>
         </Modal>
       )}
+
+      {corrigindo && <QuadroCorrecao livro={corrigindo} ocupado={ocupado} fechar={() => setCorrigindo(null)} guardar={c => void agir('corrigir', c).then(() => setCorrigindo(null))} />}
 
       {unir && (
         <Modal titulo="Unificar obras" onClose={() => setUnir(null)}>
