@@ -24,6 +24,15 @@ const IconeDocumento = () => (
 const IconeLivroAberto = () => (
   <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="M12 7c-1.8-1.3-4-2-6.5-2H3v13h2.5c2.5 0 4.7.7 6.5 2 1.8-1.3 4-2 6.5-2H21V5h-2.5C16 5 13.8 5.7 12 7z" /><path d="M12 7v13" /></svg>
 )
+const IconeCapas = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...traco}><rect x="3" y="4" width="7" height="7" rx="1" /><rect x="14" y="4" width="7" height="7" rx="1" /><rect x="3" y="13" width="7" height="7" rx="1" /><rect x="14" y="13" width="7" height="7" rx="1" /></svg>
+)
+const IconeLombadas = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...traco}><rect x="3.5" y="4" width="4" height="16" rx="1" /><rect x="10" y="4" width="4" height="16" rx="1" /><path d="m17.4 4.6 3.1.8-3 15-3.1-.8z" /></svg>
+)
+const IconeOrdem = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...traco}><path d="M7 4v16M7 20l-3-3M7 20l3-3" /><path d="M17 20V4M17 4l-3 3M17 4l3 3" /></svg>
+)
 const IconeSeta = () => (
   <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="M5 12h13" /><path d="m12 6 6 6-6 6" /></svg>
 )
@@ -59,18 +68,32 @@ const proporcaoDo = (livro: Livro) => `${livro.pagina?.largura || PAGINA_PADRAO.
 
 const numero = (n: number) => n.toLocaleString('pt-BR')
 /** Palavras e capítulos: a mesma linha de números em todo canto da biblioteca. */
-const numerosDo = (livro: Livro) => `${numero(palavrasLivro(livro))} palavras · ${livro.capitulos.length} cap.`
+const numerosDo = (livro: Livro) => {
+  const p = palavrasLivro(livro), c = livro.capitulos.length
+  return `${numero(p)} ${p === 1 ? 'palavra' : 'palavras'} · ${numero(c)} ${c === 1 ? 'capítulo' : 'capítulos'}`
+}
 
 /** As ordens em que a estante pode enfileirar as obras (RF08); valem igual nas capas e nas lombadas. */
 const ORDENS = [['edicao', 'Última edição'], ['alfabetica', 'Ordem alfabética'], ['criacao', 'Data de criação'], ['palavras', 'Quantidade de palavras']] as const
 type Ordem = (typeof ORDENS)[number][0]
-/** A mesma base de obras, só em outra ordem: nada é duplicado nem some ao trocar de vista ou de ordem (RN01). */
-function ordenar(livros: Livro[], ordem: Ordem) {
-  const copia = [...livros]
-  if (ordem === 'alfabetica') return copia.sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'))
-  if (ordem === 'criacao') return copia.sort((a, b) => b.criadoEm - a.criadoEm)
-  if (ordem === 'palavras') return copia.sort((a, b) => palavrasLivro(b) - palavrasLivro(a))
-  return copia.sort((a, b) => b.atualizadoEm - a.atualizadoEm)
+/** O que cada ordem diz quando vai no sentido natural e quando é invertida (RF03). */
+const SENTIDOS: Record<Ordem, [string, string]> = {
+  edicao: ['Mais recente primeiro', 'Mais antiga primeiro'],
+  alfabetica: ['De A a Z', 'De Z a A'],
+  criacao: ['Mais recente primeiro', 'Mais antiga primeiro'],
+  palavras: ['Mais palavras primeiro', 'Menos palavras primeiro'],
+}
+/**
+ * A mesma base de obras, só em outra ordem: nada é duplicado nem some ao trocar de vista ou de ordem (RN01/RN03).
+ * O desempate é sempre pelo identificador, para que duas obras iguais no critério não dancem de lugar a cada desenho.
+ */
+function ordenar(livros: Livro[], ordem: Ordem, invertida: boolean) {
+  const sinal = invertida ? -1 : 1
+  const peso = (l: Livro) => (ordem === 'criacao' ? l.criadoEm : ordem === 'palavras' ? palavrasLivro(l) : l.atualizadoEm)
+  return [...livros].sort((a, b) => {
+    const d = ordem === 'alfabetica' ? a.titulo.localeCompare(b.titulo, 'pt-BR') : peso(b) - peso(a)
+    return (d || a.id.localeCompare(b.id)) * (d ? sinal : 1)
+  })
 }
 
 /** O capítulo mexido por último: é nele que o editor reabre quando o autor retoma a escrita (RF05/CA03). */
@@ -80,7 +103,7 @@ const ultimoCapitulo = (livro: Livro) => [...livro.capitulos].sort((a, b) => (b.
  * Menu de ações secundárias (RF07): nada deixa de existir, só para de disputar espaço com Novo livro e
  * Importar DOCX. Fecha no Esc, ao clicar fora e assim que uma ação é escolhida.
  */
-function Menu({ rotulo, titulo, children }: { rotulo: string; titulo?: string; children: ReactNode }) {
+function Menu({ rotulo, titulo, classe, children }: { rotulo: ReactNode; titulo?: string; classe?: string; children: ReactNode }) {
   const [aberto, setAberto] = useState(false)
   const caixa = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -92,7 +115,7 @@ function Menu({ rotulo, titulo, children }: { rotulo: string; titulo?: string; c
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
   }, [aberto])
   return (
-    <div className="menu-acoes" ref={caixa}>
+    <div className={'menu-acoes' + (classe ? ' ' + classe : '')} ref={caixa}>
       <button className="menu-abre" title={titulo} aria-expanded={aberto} aria-haspopup="menu" onClick={() => setAberto(a => !a)}>{rotulo}</button>
       {aberto && <div className="menu-caixa" role="menu" onClick={() => setAberto(false)}>{children}</div>}
     </div>
@@ -131,6 +154,8 @@ function LivroEmPe({ livro, aberto, escolher, abrir, ficha, excluir }: { livro: 
  */
 export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: number }) {
   const src = useMiniatura(livro)
+  // se a imagem da capa falhar, o livro aparece com a capa gerada: o arquivo cadastrado não é tocado (RF06/CA07)
+  const [falhou, setFalhou] = useState('')
   const { espessura } = medidasDoLivro(livro, palavrasLivro(livro))
   // a espessura da lombada acompanha o tamanho em que o livro aparece na tela
   const esp = Math.max(12, Math.round((espessura * 0.42 * altura) / 300))
@@ -140,7 +165,9 @@ export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: n
         <span className="l3d-folhas" />
         <span className="l3d-lombada"><span className="l3d-lomb-tit">{livro.titulo}</span></span>
         <span className="l3d-frente">
-          {src ? <img src={src} alt="" /> : <span className="l3d-lisa"><strong>{livro.titulo}</strong><em>{livro.autor}</em></span>}
+          {src && falhou !== src
+            ? <img src={src} alt="" loading="lazy" onError={() => setFalhou(src)} />
+            : <span className="l3d-lisa"><strong>{livro.titulo}</strong><em>{livro.autor}</em></span>}
         </span>
       </span>
     </span>
@@ -238,6 +265,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const { livros, criarLivro, inserirLivro, excluirLivro, restaurarLivro, apagarDaLixeira, inspiracoes, setInspiracoes, config, setConfig } = useApp()
   const emPe = config.vistaEstante === 'estante'
   const ordem: Ordem = config.ordemEstante ?? 'edicao'
+  const invertida = config.ordemSentido === 'invertida'
   const donoLocal = useApp(s => s.donoLocal), lixeira = useApp(s => s.lixeira).filter(x => x.dono === donoLocal)
   const [verLixeira, setVerLixeira] = useState(false)
   /** o livro cuja janela de informações está aberta */
@@ -294,7 +322,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   }
 
   const alvo = livros.find(l => l.id === excluir)
-  const naOrdem = ordenar(livros, ordem)
+  const naOrdem = ordenar(livros, ordem, invertida)
   // a obra em destaque é sempre a editada por último, não a primeira da ordem escolhida
   const retomar = livros.length ? [...livros].sort((a, b) => b.atualizadoEm - a.atualizadoEm)[0] : null
   return (
@@ -346,15 +374,20 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
             <div className="secao-obras-ferramentas">
               {/* seletor permanente das duas visualizações (RF04): as mesmas obras, sem recarregar a página */}
               <div className="vista-seletor" role="group" aria-label="Visualização da biblioteca">
-                <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}>Capas</button>
-                <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}>Lombadas</button>
+                <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}><IconeCapas /> Capas</button>
+                <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}><IconeLombadas /> Lombadas</button>
               </div>
               {livros.length > 1 && (
-                <label className="ordem-estante">Ordenar por
-                  <select value={ordem} onChange={e => setConfig({ ordemEstante: e.target.value as Ordem })}>
-                    {ORDENS.map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}
-                  </select>
-                </label>
+                <Menu rotulo={<IconeOrdem />} classe="ordem-botao" titulo={`Ordenar as obras — ${ORDENS.find(([id]) => id === ordem)![1]}, ${SENTIDOS[ordem][invertida ? 1 : 0].toLowerCase()}`}>
+                  {ORDENS.map(([id, nome]) => (
+                    <button key={id} className={id === ordem ? 'escolhido' : ''} aria-checked={id === ordem} role="menuitemradio" onClick={() => setConfig({ ordemEstante: id })}>
+                      {id === ordem ? '✓ ' : ''}{nome}
+                    </button>
+                  ))}
+                  <button className="menu-risco" title="Inverter a ordem das obras" onClick={() => setConfig({ ordemSentido: invertida ? 'padrao' : 'invertida' })}>
+                    ⇅ Inverter a ordem<small>{SENTIDOS[ordem][invertida ? 1 : 0]}</small>
+                  </button>
+                </Menu>
               )}
             </div>
           </div>
@@ -375,12 +408,10 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           {naOrdem.map(l => (
             <article key={l.id} className="livro">
               <CapaEstante livro={l} abrir={() => abrirLivro(l)} />
-              <div className="progresso" role="progressbar" aria-label={`Progresso de ${l.titulo} em relação à meta de palavras`} aria-valuemin={0} aria-valuemax={l.meta} aria-valuenow={Math.min(palavrasLivro(l), l.meta)} title={`${numero(palavrasLivro(l))} de ${numero(l.meta)} palavras`}><i style={{ width: Math.min(100, (palavrasLivro(l) / l.meta) * 100) + '%' }} /></div>
               <div className="livro-pe">
-                <div>
-                  <h3 className="livro-tit"><button className="link" onClick={() => abrirLivro(l)}>{l.titulo}</button></h3>
+                <div className="livro-dados">
+                  <h3 className="livro-tit"><button className="link" onClick={() => abrirLivro(l)} title={l.titulo}>{l.titulo}</button></h3>
                   <p className="meta">{numerosDo(l)}</p>
-                  <p className="meta">Editado em {data(l.atualizadoEm)}</p>
                 </div>
                 <Menu rotulo="⋯" titulo={`Ações de ${l.titulo}`}>
                   <button onClick={() => abrirLivro(l)}>Continuar escrevendo</button>

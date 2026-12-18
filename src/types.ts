@@ -504,6 +504,8 @@ export interface Config {
   vistaEstante?: 'capas' | 'estante'
   /** em que ordem a estante enfileira os livros; vale nas duas visualizações */
   ordemEstante?: 'edicao' | 'alfabetica' | 'criacao' | 'palavras'
+  /** o sentido dessa ordem: 'padrao' é o natural de cada critério (mais recente, A-Z, mais palavras) e 'invertida' o contrário */
+  ordemSentido?: 'padrao' | 'invertida'
   provedor: 'demo' | 'externo'
   endpoint: string
   modelo: string

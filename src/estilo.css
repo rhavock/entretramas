@@ -1786,3 +1786,30 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 }
 /* um título sem espaços não pode furar a borda do cartão */
 .retomar-tit { overflow-wrap: anywhere; }
+
+/* ---------- US02A: a vista por capas ---------- */
+/* o segmento ativo veste a cor primária do ambiente, como no desenho; o inativo fica discreto (RF02) */
+.vista-seletor button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 7px 14px; }
+.vista-seletor button.ativo, .vista-seletor button.ativo:hover:not(:disabled) { background: var(--vinho); color: #fff8ec; box-shadow: none; }
+.vista-seletor button svg { flex: none; opacity: .9; }
+/* a ordenação virou um botão com o seu menu ancorado, à direita do seletor (RF03) */
+.ordem-botao .menu-abre { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 36px; padding: 0 10px; }
+.menu-caixa button.menu-risco { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--borda); border-radius: 0 0 6px 6px; color: var(--suave); }
+.menu-caixa button.escolhido { color: var(--vinho); font-weight: 600; }
+
+/* três obras por linha no desktop, o livro centrado na coluna e os dados à esquerda, embaixo (RF04) */
+.estante { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px 32px; }
+.estante .capa-livro { height: 300px; max-width: none; aspect-ratio: auto; justify-content: center; }
+/* o título não passa de duas linhas, e o nome inteiro fica ao alcance do ponteiro (RF07) */
+.livro-dados { min-width: 0; }
+.livro-tit { font-size: 16px; }
+.livro-tit .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.estante .livro-pe .meta { font-size: 13px; }
+/* o menu de cada obra tem área de toque de verdade, e o clique nele não abre o editor */
+.estante .menu-acoes .menu-abre { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; }
+@media (max-width: 899px) { .estante { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; } .estante .capa-livro { height: 250px; } }
+@media (max-width: 559px) { .estante { grid-template-columns: minmax(0, 1fr); } }
+/* o livro no meio da coluna e, debaixo dele, uma caixa da sua largura com o título à esquerda e o menu na ponta */
+.estante .livro { display: grid; justify-items: center; }
+.estante .livro-pe { width: 100%; max-width: 244px; margin-top: 12px; }
+.menu-caixa .menu-risco small { display: block; margin-top: 2px; font-size: 11px; color: var(--suave); }
