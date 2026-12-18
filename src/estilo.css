@@ -1417,6 +1417,15 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .pn-fora { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
 
 /* ---------- Capa da obra no catálogo: enviar, trazer da biblioteca ou apontar um endereço ---------- */
+/* Correção e revalidação de obras recusadas: o motivo da recusa e o histórico do cadastro */
+.cat-recusa strong { display: block; font: 600 12px var(--ui); letter-spacing: .06em; text-transform: uppercase; }
+.cat-recusa p { margin: 4px 0 0; }
+.cat-historico { list-style: none; margin: 12px 0 0; padding: 0 0 0 18px; border-left: 2px solid var(--borda); }
+.cat-historico li { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 0 0 14px; }
+.cat-historico li::before { content: ''; position: absolute; left: -24px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--borda-forte); }
+.cat-historico li.recusa::before { background: var(--perigo, #a33); }
+.cat-historico li.aprovacao::before { background: var(--acento, #3a7); }
+.cat-historico small { color: var(--suave); font-size: 12px; }
 .cat-capa-caixa { margin: 12px 0 4px; padding: 12px 14px 14px; border: 1px solid var(--borda); border-radius: var(--raio, 10px); }
 .cat-capa-caixa legend { padding: 0 6px; font: 600 13px var(--ui); color: var(--tinta); letter-spacing: .04em; text-transform: uppercase; }
 .cat-campo-capa { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
@@ -1473,7 +1482,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* ---------- Quando o livro foi lido: a data que faz a meta do ano contar ---------- */
 .cat-quando-li { display: block; margin-top: 10px }
-.cat-quando-li input { width: 100%; margin-top: 3px }
+.cat-quando-li select { width: 100%; margin-top: 3px }
 .cat-quando-li .dica { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.4 }
 
 /* Central de Privacidade: cartões recolhíveis, linhas de garantia, histórico de segurança e certificados. */

@@ -13,7 +13,14 @@ export interface FichaLivro {
   id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
   sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
   independente: boolean; nacional: boolean; fonte: string; compra: string[]; estado: string; motivo: string; criadoEm: number
+  /** só chega para o responsável pelo cadastro e para a moderação */
+  evidencia?: string
 }
+/** Uma linha do histórico de validações do cadastro (RF07). */
+interface Historia { acao: string; de: string; para: string; motivo: string; campos: string; em: number; porQuem: string }
+/** Os estados do cadastro, como o autor os lê (RF06). */
+const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
+const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
 interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
 /**
@@ -59,12 +66,16 @@ interface Resultado { total: number; pagina: number; paginas: number; porPagina:
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
 interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
 
-/** A data de uma leitura no formato que o campo de data entende, e vazio quando não há data. */
-const emDia = (t: number) => (t ? new Date(t - 3 * 3_600_000).toISOString().slice(0, 10) : '')
+/** O ano de uma leitura guardada, e vazio quando a pessoa não disse quando foi. */
+const emAno = (t: number) => (t ? String(new Date(t).getFullYear()) : '')
+/** Os anos oferecidos no campo: deste para trás, que é o quanto uma estante costuma alcançar. */
+const ANOS = Array.from({ length: 80 }, (_, i) => new Date().getFullYear() - i)
 const porExtenso = (t: number) => (t ? new Date(t - 3 * 3_600_000).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '')
+/** O instante de um registro do histórico: o dia e a hora, que é o que a US pede ver (RF07). */
+const dataHora = (t: number) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
 
 export const PRATELEIRAS = [
   { id: 'quero', nome: 'Quero ler', dica: 'Lista de interesse' },
@@ -168,6 +179,9 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
   const [versaoCapa, setVersaoCapa] = useState(0)
   /** a resenha que está sendo denunciada e o motivo que a pessoa escreve */
   const [denuncia, setDenuncia] = useState<{ id: string; motivo: string } | null>(null)
+  /** o formulário de correção do cadastro recusado está aberto (RF01) */
+  const [corrigindo, setCorrigindo] = useState(false)
+  const [historico, setHistorico] = useState(false)
 
   // quase todo pedido devolve a obra inteira e a tela se redesenha com ela; os que não devolvem (guardar na estante,
   // denunciar) não mexem no que está na tela, e quem chamou pede a obra de novo se precisar
@@ -188,7 +202,21 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
       <button className="link voltar" onClick={voltar}>← Voltar ao catálogo</button>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       {l.estado === 'pendente' && <div className="aviso">Esta obra está aguardando a validação da moderação. Enquanto isso, ela aparece só para você.</div>}
-      {l.estado === 'recusado' && <div className="aviso erro">O cadastro desta obra foi recusado.{l.motivo ? ` Motivo: ${l.motivo}` : ''}</div>}
+      {l.estado === 'revalidar' && <div className="aviso">As suas correções foram encaminhadas: o cadastro voltou para a fila da moderação e aguarda uma nova análise.{o.reenvios > 1 ? ` Este é o ${o.reenvios}º reenvio.` : ''}</div>}
+      {l.estado === 'recusado' && (
+        <div className="aviso erro cat-recusa">
+          <strong>Motivo da recusa</strong>
+          <p>{l.motivo || 'A moderação não registrou o motivo deste cadastro.'}</p>
+          {o.podeEditar && <p className="dica">A recusa não é ponto final: corrija o que falta e reenvie a obra para validação quantas vezes precisar.</p>}
+        </div>
+      )}
+      {l.estado === 'corrigindo' && (
+        <div className="aviso cat-recusa">
+          <strong>Cadastro em correção</strong>
+          <p>As alterações estão guardadas, mas a obra ainda não voltou para a fila. Reenvie para validação quando terminar.</p>
+          {!!l.motivo && <p className="dica">Motivo da última recusa: {l.motivo}</p>}
+        </div>
+      )}
 
       <div className="cat-cabecalho">
         <Capa livro={l} altura={300} versao={versaoCapa} />
@@ -214,16 +242,19 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           </dl>
           <div className="cat-acoes">
             <label>Minha estante
-              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value, lidoEm: e.target.value === 'li' ? emDia(o.lidoEm || Date.now()) : '' }).then(() => agir('obra', { id }))}>
+              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value, lidoEm: e.target.value === 'li' ? emAno(o.lidoEm || Date.now()) : '' }).then(() => agir('obra', { id }))}>
                 <option value="">não está na estante</option>
                 {PRATELEIRAS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
             {o.naEstante === 'li' && (
               <label className="cat-quando-li">Terminei de ler em
-                <input type="date" value={emDia(o.lidoEm)} max={emDia(Date.now())} disabled={ocupado}
-                  onChange={e => void agir('quando-li', { lidoEm: e.target.value }).then(() => agir('obra', { id }))} />
-                <small className="dica">É por esta data que a meta do ano conta o livro. Em branco, vale o dia em que você o marcou como lido.</small>
+                <select value={emAno(o.lidoEm)} disabled={ocupado}
+                  onChange={e => void agir('quando-li', { lidoEm: e.target.value }).then(() => agir('obra', { id }))}>
+                  <option value="">não informado</option>
+                  {ANOS.map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+                <small className="dica">É por este ano que a meta conta o livro. Em branco, vale o ano em que você o marcou como lido.</small>
               </label>
             )}
             {!!l.compra.length && <details className="cat-comprar"><summary>Onde comprar</summary><ul>{l.compra.map((u, i) => <li key={i}><a href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').slice(0, 60)}</a></li>)}</ul></details>}
@@ -231,7 +262,9 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
               ? <span className="etiqueta">Vinculação de autoria em análise</span>
               : <button onClick={() => setVincular(true)}>Esta obra é minha</button>)}
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
-            {(o.souDono || o.souAutor) && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
+            {o.podeEditar && <button className="primario" onClick={() => setCorrigindo(true)}>Corrigir cadastro</button>}
+            {!!o.historico.length && <button onClick={() => setHistorico(true)}>Histórico do cadastro</button>}
+            {(o.souDono || o.souAutor) && !o.podeEditar && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
           </div>
         </div>
       </div>
@@ -342,6 +375,31 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
             <button onClick={() => setTrocando(null)}>Cancelar</button>
             <button className="primario" disabled={ocupado} onClick={() => void agir('trocar-capa', { capaPropria: trocando.propria, capa: trocando.link }).then(() => { setTrocando(null); setVersaoCapa(v => v + 1); void agir('obra', { id }) })}>Guardar a capa</button>
           </div>
+        </Modal>
+      )}
+      {corrigindo && (
+        <CorrigirCadastro livro={l} ocupado={ocupado} fechar={() => setCorrigindo(false)} salvar={async (f, reenviar) => {
+          await agir('editar', {
+            id, ...f, ano: Number(f.ano) || 0, paginas: Number(f.paginas) || 0, reenviar,
+            capa: f.trocarCapa ? f.capa : '', capaPropria: f.trocarCapa ? f.capaPropria : '',
+          })
+          setCorrigindo(false); setVersaoCapa(v => v + 1)
+          // RF03: o autor precisa saber que o reenvio deu certo, e não só ver a tela mudar
+          if (reenviar) await avisar('Correções enviadas. O cadastro voltou para a fila da moderação e você verá aqui o resultado da nova análise.')
+        }} />
+      )}
+      {historico && (
+        <Modal titulo="Histórico do cadastro" onClose={() => setHistorico(false)}>
+          <p className="dica">Cada análise da moderação e cada correção sua ficam registradas aqui. Situação atual: <strong>{ESTADOS[l.estado] ?? l.estado}</strong>{o.reenvios ? ` · ${o.reenvios} ${o.reenvios === 1 ? 'reenvio' : 'reenvios'}` : ''}.</p>
+          <ol className="cat-historico">{o.historico.map((h, i) => (
+            <li key={i} className={h.acao}>
+              <strong>{ACOES[h.acao] ?? h.acao}</strong>
+              <small className="dica">{h.porQuem} · {dataHora(h.em)}</small>
+              {!!h.de && h.de !== h.para && <small>{ESTADOS[h.de] ?? h.de} → {ESTADOS[h.para] ?? h.para}</small>}
+              {!!h.motivo && <small>Motivo: {h.motivo}</small>}
+              {!!h.campos && <small>Alteração: {h.campos}</small>}
+            </li>))}</ol>
+          <div className="rodape"><button onClick={() => setHistorico(false)}>Fechar</button></div>
         </Modal>
       )}
       {vincular && (
@@ -518,7 +576,7 @@ function Estante({ abrir }: { abrir(id: string): void }) {
         <div key={l.id} className="cat-item-estante">
           <CardLivro livro={{ ...l, resenhas: 0, naEstante: l.prateleira }} abrir={() => abrir(l.id)} />
           {!!l.minhaNota && <p className="dica">Sua nota: {l.minhaNota} de 5</p>}
-          {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${porExtenso(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
+          {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${emAno(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
         </div>
       ))}</div>
     </>
@@ -659,6 +717,76 @@ function CampoCapa({ propria, link, mudar }: { propria: string; link: string; mu
   )
 }
 
+/** Os campos do cadastro como o formulário de correção os edita; os números viram texto enquanto se digita. */
+const doCadastro = (l: FichaLivro) => ({
+  titulo: l.titulo, subtitulo: l.subtitulo, autores: l.autores, editora: l.editora, isbn: l.isbn, asin: l.asin,
+  genero: l.genero, sinopse: l.sinopse, ano: l.ano ? String(l.ano) : '', paginas: l.paginas ? String(l.paginas) : '',
+  idioma: l.idioma || 'pt', formato: l.formato === 'digital' ? 'digital' : 'fisico',
+  capa: l.capa === CAPA_PROPRIA ? '' : l.capa, capaPropria: '', trocarCapa: false,
+  compra: l.compra.join('\n'), evidencia: l.evidencia ?? '', independente: l.independente, nacional: l.nacional,
+})
+type Cadastro = ReturnType<typeof doCadastro>
+
+/**
+ * Corrigir um cadastro recusado (RF01) e devolvê-lo à fila de validação (RF03). São dois caminhos: guardar a correção
+ * para continuar depois, ou reenviar de uma vez. A capa só é tocada se o autor pedir, para não apagar a que já existe.
+ */
+function CorrigirCadastro({ livro, ocupado, salvar, fechar }: { livro: FichaLivro; ocupado: boolean; salvar(f: Cadastro, reenviar: boolean): void; fechar(): void }) {
+  const [f, setF] = useState<Cadastro>(() => doCadastro(livro))
+  const campo = (k: keyof Cadastro, rotulo: string, extra: Record<string, unknown> = {}) => (
+    <label>{rotulo}<input value={String(f[k])} onChange={e => setF({ ...f, [k]: e.target.value })} {...extra} /></label>
+  )
+  const falta = !f.titulo.trim() || !f.autores.trim()
+  const semProva = !f.isbn.trim() && !f.asin.trim() && !f.evidencia.trim()
+  return (
+    <Modal titulo="Corrigir cadastro" onClose={fechar}>
+      {!!livro.motivo && <div className="aviso erro cat-recusa"><strong>Motivo da recusa</strong><p>{livro.motivo}</p></div>}
+      <p className="dica">Ajuste o que a moderação apontou e reenvie para validação. O cadastro continua sendo o mesmo — nada é duplicado — e não há limite de tentativas de correção.</p>
+      <div className="cat-grade-filtros">
+        {campo('titulo', 'Título', { autoFocus: true, maxLength: 220, required: true })}
+        {campo('subtitulo', 'Subtítulo', { maxLength: 220 })}
+        {campo('autores', 'Autor(es)', { maxLength: 300, required: true, placeholder: 'separe por vírgula' })}
+        {campo('editora', 'Editora', { maxLength: 120, placeholder: 'em branco, se for independente' })}
+        {campo('isbn', 'ISBN', { maxLength: 20 })}
+        {campo('asin', 'ASIN', { maxLength: 20 })}
+        {campo('genero', 'Gênero', { maxLength: 80 })}
+        {campo('ano', 'Ano de publicação', { type: 'number', min: 0, max: 2100 })}
+        {campo('paginas', 'Páginas', { type: 'number', min: 0, max: 9999 })}
+        <label>Idioma<select value={f.idioma} onChange={e => setF({ ...f, idioma: e.target.value })}>{IDIOMAS.filter(i => i.id !== 'por').map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
+        <label>Formato<select value={f.formato} onChange={e => setF({ ...f, formato: e.target.value })}><option value="fisico">físico</option><option value="digital">digital</option></select></label>
+      </div>
+      <fieldset className="cat-capa-caixa"><legend>Capa da obra</legend>
+        {f.trocarCapa
+          ? <CampoCapa propria={f.capaPropria} link={f.capa} mudar={v => setF({ ...f, capaPropria: v.propria, capa: v.link, trocarCapa: true })} />
+          : (
+            <div className="cat-campo-capa">
+              <div className="cat-capa-previa">
+                <span className="rotulo">Capa atual</span>
+                <Capa livro={livro} altura={190} />
+              </div>
+              <div className="cat-capa-metodos">
+                <p className="dica">{livro.capa ? 'Esta é a capa guardada hoje no cadastro. Ela continua como está enquanto você não trocar.' : 'Este cadastro ainda está sem imagem de capa.'}</p>
+                <button type="button" onClick={() => setF({ ...f, trocarCapa: true })}>{livro.capa ? 'Substituir capa' : 'Incluir capa'}</button>
+              </div>
+            </div>
+          )}
+      </fieldset>
+      <label>Sinopse<textarea rows={4} maxLength={4000} value={f.sinopse} onChange={e => setF({ ...f, sinopse: e.target.value })} /></label>
+      <label>Links de compra (um por linha)<textarea rows={2} maxLength={600} value={f.compra} placeholder="https://" onChange={e => setF({ ...f, compra: e.target.value })} /></label>
+      <label>Evidência de publicação / link oficial<input value={f.evidencia} maxLength={400} placeholder="Amazon, editora ou outra plataforma" onChange={e => setF({ ...f, evidencia: e.target.value })} /></label>
+      <label className="caixa"><input type="checkbox" checked={f.independente} onChange={e => setF({ ...f, independente: e.target.checked })} /> publicação independente</label>
+      <label className="caixa"><input type="checkbox" checked={!f.nacional} onChange={e => setF({ ...f, nacional: !e.target.checked })} /> autor(a) internacional</label>
+      {falta && <p className="dica">O título e o autor são obrigatórios.</p>}
+      {!falta && semProva && <p className="dica">Para reenviar, informe o ISBN, o ASIN ou o link oficial que comprova a publicação.</p>}
+      <div className="rodape">
+        <button type="button" onClick={fechar}>Cancelar</button>
+        <button type="button" disabled={ocupado || falta} onClick={() => salvar(f, false)}>Salvar alterações</button>
+        <button type="button" className="primario" disabled={ocupado || falta || semProva} onClick={() => salvar(f, true)}>Reenviar para validação</button>
+      </div>
+    </Modal>
+  )
+}
+
 const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
 
 /** Cadastrar uma obra já publicada (inclusive independente, sem ISBN, com comprovação). */
@@ -666,7 +794,8 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
   const [f, setF] = useState({ ...OBRA_VAZIA, ...inicial })
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState(false)
-  const [repetida, setRepetida] = useState<FichaLivro | null>(null)
+  /** o cadastro que já existe para esta obra, e o que se pode fazer com ele (RF04) */
+  const [repetida, setRepetida] = useState<{ livro: FichaLivro; meu: boolean; podeVer: boolean } | null>(null)
   const [pronta, setPronta] = useState<FichaLivro | null>(null)
   const campo = (k: keyof typeof OBRA_VAZIA, rotulo: string, extra: Record<string, unknown> = {}) => (
     <label>{rotulo}<input value={String(f[k])} onChange={e => setF({ ...f, [k]: e.target.value })} {...extra} /></label>
@@ -676,8 +805,8 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
     e.preventDefault()
     setOcupado(true); setErro(''); setRepetida(null)
     try {
-      const r = await pedir<{ livro: FichaLivro; repetido: boolean }>('cadastrar', { ...f, ano: Number(f.ano) || 0, paginas: Number(f.paginas) || 0 })
-      if (r.repetido) setRepetida(r.livro)
+      const r = await pedir<{ livro: FichaLivro; repetido: boolean; meu: boolean; podeVer: boolean }>('cadastrar', { ...f, ano: Number(f.ano) || 0, paginas: Number(f.paginas) || 0 })
+      if (r.repetido) setRepetida({ livro: r.livro, meu: !!r.meu, podeVer: !!r.podeVer })
       else { setPronta(r.livro); setF({ ...OBRA_VAZIA }) }
     } catch (err) { setErro((err as Error).message) } finally { setOcupado(false) }
   }
@@ -687,12 +816,24 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
       <h3>Cadastrar minha obra</h3>
       <p className="dica">O catálogo é exclusivo para livros <strong>já publicados</strong>. Manuscritos, rascunhos e obras em desenvolvimento continuam no editor do Entretramas e não entram aqui. Obras independentes podem ser cadastradas sem ISBN, desde que a publicação seja comprovada. Todo cadastro manual passa por validação antes de aparecer no catálogo.</p>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
-      {repetida && (
-        <div className="aviso">
-          <p>Esta obra já está no catálogo: <strong>{repetida.titulo}</strong>{repetida.autores ? `, de ${repetida.autores}` : ''}. Em vez de criar um registro repetido, abra a página dela e peça a vinculação ao seu perfil.</p>
-          <div className="rodape"><button className="primario" onClick={() => abrir(repetida.id)}>Abrir a obra existente</button></div>
-        </div>
-      )}
+      {repetida && (() => {
+        const { livro: j, meu, podeVer } = repetida
+        const nome = <><strong>{j.titulo}</strong>{j.autores ? `, de ${j.autores}` : ''}</>
+        // RF04: aprovada, abre a página; em análise, avisa; recusada e sua, leva para a correção; de outra pessoa, barra
+        const [recado, botao] = j.estado === 'publicado'
+          ? [<>Esta obra já está no catálogo: {nome}. Em vez de criar um registro repetido, abra a página dela e peça a vinculação ao seu perfil.</>, 'Abrir a obra existente']
+          : !meu
+            ? [<>Esta obra já foi cadastrada por outra pessoa e está em validação: {nome}. Um cadastro novo criaria um registro repetido, e só quem cadastrou pode corrigi-lo. Se a obra é sua, peça a vinculação depois que ela entrar no catálogo.</>, '']
+            : j.estado === 'pendente' || j.estado === 'revalidar'
+              ? [<>Você já cadastrou esta obra e existe uma análise em andamento: {nome}. Aguarde a decisão da moderação — não é preciso cadastrar de novo.</>, 'Ver o cadastro']
+              : [<>Você já cadastrou esta obra e o cadastro está {j.estado === 'recusado' ? 'recusado' : 'em correção'}: {nome}. Corrija o cadastro existente e reenvie para validação, em vez de criar outro.</>, 'Corrigir o cadastro']
+        return (
+          <div className="aviso">
+            <p>{recado}</p>
+            {!!botao && podeVer && <div className="rodape"><button className="primario" onClick={() => abrir(j.id)}>{botao}</button></div>}
+          </div>
+        )
+      })()}
       {pronta && (
         <div className="aviso">
           <p><strong>{pronta.titulo}</strong> foi enviada para validação. Assim que a moderação conferir a publicação e a autoria, a obra entra no catálogo público.</p>
@@ -785,7 +926,7 @@ export default function Catalogo() {
 
 // ---------- Moderação do catálogo (abre no painel de administração) ----------
 
-interface Pendente extends FichaLivro { evidencia: string; porQuem: string }
+interface Pendente extends FichaLivro { evidencia: string; porQuem: string; reenvios: number }
 interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
 interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
 interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number> }
@@ -817,12 +958,15 @@ export function ModeracaoCatalogo() {
         <div><strong>{numero(n.resenhas ?? 0)}</strong><small>resenhas</small></div>
         <div><strong>{numero(n.leitores ?? 0)}</strong><small>leitores com estante</small></div>
         <div><strong>{numero(n.autores ?? 0)}</strong><small>autorias vinculadas</small></div>
+        <div><strong>{numero(n.revalidar ?? 0)}</strong><small>aguardando revalidação</small></div>
+        <div><strong>{numero(n.recusados ?? 0)}</strong><small>recusados ou em correção</small></div>
         <div><strong>{numero(n.buscasComResultado ?? 0)}</strong><small>buscas com resultado (30 dias)</small></div>
         <div><strong>{numero(n.buscasSemResultado ?? 0)}</strong><small>buscas sem resultado (30 dias)</small></div>
       </div>
 
       <div className="bloco">
         <h3>Cadastros aguardando validação ({m.pendentes.length})</h3>
+        <p className="dica">A fila junta os cadastros novos e os que voltaram corrigidos pelo responsável. Recusar pede sempre um motivo: é por ele que o autor sabe o que precisa ajustar.</p>
         {!m.pendentes.length && <p className="dica">Nenhum cadastro manual na fila.</p>}
         <ul className="cat-moderacao">{m.pendentes.map(l => (
           <li key={l.id}>
@@ -831,6 +975,7 @@ export function ModeracaoCatalogo() {
               <strong>{l.titulo}</strong>
               <small>{[l.autores, l.editora || (l.independente ? 'publicação independente' : ''), l.ano || null, l.isbn ? 'ISBN ' + l.isbn : null, l.asin ? 'ASIN ' + l.asin : null].filter(Boolean).join(' · ')}</small>
               <small className="dica">cadastrada por {l.porQuem} · {haQuanto(l.criadoEm)}</small>
+              {l.estado === 'revalidar' && <small><span className="etiqueta">Aguardando revalidação</span> {l.reenvios ? `${l.reenvios}º reenvio` : 'corrigida pelo responsável'}{l.motivo ? ` · recusa anterior: ${l.motivo}` : ''}</small>}
               {l.evidencia && <small>Evidência: <a href={l.evidencia} target="_blank" rel="noreferrer noopener">{l.evidencia.slice(0, 70)}</a></small>}
             </div>
             <div className="acoes">
@@ -882,11 +1027,12 @@ export function ModeracaoCatalogo() {
 
       {recusar && (
         <Modal titulo="Recusar cadastro" onClose={() => setRecusar(null)}>
-          <p>Recusar o cadastro de <strong>{recusar.titulo}</strong>? A obra não entra no catálogo público e quem a cadastrou vê o motivo.</p>
-          <label>Motivo<textarea autoFocus rows={3} maxLength={300} value={recusar.motivo} onChange={e => setRecusar({ ...recusar, motivo: e.target.value })} placeholder="ex.: a evidência não comprova a publicação" /></label>
+          <p>Recusar o cadastro de <strong>{recusar.titulo}</strong>? A obra não entra no catálogo público, mas a recusa não é definitiva: o responsável vê o motivo, corrige o cadastro e pode reenviá-lo para nova análise.</p>
+          <label>Motivo<textarea autoFocus rows={3} maxLength={300} value={recusar.motivo} onChange={e => setRecusar({ ...recusar, motivo: e.target.value })} placeholder="ex.: a obra não possui uma imagem de capa" /></label>
+          <p className="dica">O motivo é obrigatório e aparece para quem cadastrou a obra, junto do formulário de correção.</p>
           <div className="rodape">
             <button onClick={() => setRecusar(null)}>Cancelar</button>
-            <button className="perigo" disabled={ocupado} onClick={() => void agir('decidir', { tipo: recusar.tipo, id: recusar.id, ok: false, motivo: recusar.motivo.trim() }).then(() => setRecusar(null))}>Recusar</button>
+            <button className="perigo" disabled={ocupado || !recusar.motivo.trim()} onClick={() => void agir('decidir', { tipo: recusar.tipo, id: recusar.id, ok: false, motivo: recusar.motivo.trim() }).then(() => setRecusar(null))}>Recusar</button>
           </div>
         </Modal>
       )}
