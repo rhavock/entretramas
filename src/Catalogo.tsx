@@ -69,8 +69,10 @@ interface Edicao { id: string; titulo: string; editora: string; isbn: string; an
 interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
 interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
 
-/** A data de uma leitura no formato que o campo de data entende, e vazio quando não há data. */
-const emDia = (t: number) => (t ? new Date(t - 3 * 3_600_000).toISOString().slice(0, 10) : '')
+/** O ano de uma leitura guardada, e vazio quando a pessoa não disse quando foi. */
+const emAno = (t: number) => (t ? String(new Date(t).getFullYear()) : '')
+/** Os anos oferecidos no campo: deste para trás, que é o quanto uma estante costuma alcançar. */
+const ANOS = Array.from({ length: 80 }, (_, i) => new Date().getFullYear() - i)
 const porExtenso = (t: number) => (t ? new Date(t - 3 * 3_600_000).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '')
 /** O instante de um registro do histórico: o dia e a hora, que é o que a US pede ver (RF07). */
 const dataHora = (t: number) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
@@ -240,16 +242,19 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           </dl>
           <div className="cat-acoes">
             <label>Minha estante
-              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value, lidoEm: e.target.value === 'li' ? emDia(o.lidoEm || Date.now()) : '' }).then(() => agir('obra', { id }))}>
+              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value, lidoEm: e.target.value === 'li' ? emAno(o.lidoEm || Date.now()) : '' }).then(() => agir('obra', { id }))}>
                 <option value="">não está na estante</option>
                 {PRATELEIRAS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
             {o.naEstante === 'li' && (
               <label className="cat-quando-li">Terminei de ler em
-                <input type="date" value={emDia(o.lidoEm)} max={emDia(Date.now())} disabled={ocupado}
-                  onChange={e => void agir('quando-li', { lidoEm: e.target.value }).then(() => agir('obra', { id }))} />
-                <small className="dica">É por esta data que a meta do ano conta o livro. Em branco, vale o dia em que você o marcou como lido.</small>
+                <select value={emAno(o.lidoEm)} disabled={ocupado}
+                  onChange={e => void agir('quando-li', { lidoEm: e.target.value }).then(() => agir('obra', { id }))}>
+                  <option value="">não informado</option>
+                  {ANOS.map(a => <option key={a} value={a}>{a}</option>)}
+                </select>
+                <small className="dica">É por este ano que a meta conta o livro. Em branco, vale o ano em que você o marcou como lido.</small>
               </label>
             )}
             {!!l.compra.length && <details className="cat-comprar"><summary>Onde comprar</summary><ul>{l.compra.map((u, i) => <li key={i}><a href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').slice(0, 60)}</a></li>)}</ul></details>}
@@ -571,7 +576,7 @@ function Estante({ abrir }: { abrir(id: string): void }) {
         <div key={l.id} className="cat-item-estante">
           <CardLivro livro={{ ...l, resenhas: 0, naEstante: l.prateleira }} abrir={() => abrir(l.id)} />
           {!!l.minhaNota && <p className="dica">Sua nota: {l.minhaNota} de 5</p>}
-          {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${porExtenso(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
+          {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${emAno(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
         </div>
       ))}</div>
     </>

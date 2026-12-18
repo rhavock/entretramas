@@ -338,13 +338,16 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
 }
 
 /** A estante virtual de quem pediu (RF10), com os livros de cada prateleira. */
-/** A data que a pessoa escolheu, em 'aaaa-mm-dd': vira meio-dia de Brasília, para o dia não escorregar de fuso. */
-function diaDaLeitura(v: unknown, agora: number): number {
-  const dia = cortar(v, 10)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return 0
-  const t = Date.parse(dia + 'T12:00:00-03:00')
-  if (!Number.isFinite(t) || t > agora + 86_400_000) return 0 // leitura no futuro, não
-  return t
+/**
+ * O ano que a pessoa escolheu. A meta conta por ano, então o dia exato nunca importou: do ano corrente guarda-se
+ * o instante de agora, para o livro cair no mês certo dos rankings, e de um ano passado, o seu último dia.
+ */
+function anoDaLeitura(v: unknown, agora: number): number {
+  // uma aba aberta antes desta mudança ainda pode mandar a data inteira; dela se aproveita só o ano
+  const ano = Number(/^(\d{4})/.exec(cortar(v, 10))?.[1] ?? 0)
+  const esteAno = new Date(agora).getFullYear()
+  if (ano < 1000 || ano > esteAno) return 0 // leitura no futuro, não
+  return ano === esteAno ? agora : Date.parse(`${ano}-12-31T12:00:00-03:00`)
 }
 
 async function estante(db: Banco, eu: string) {
@@ -605,8 +608,8 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       ? 'INSERT INTO cat_estante (dono, livro, obra, estado, em) VALUES (?, ?, ?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET estado = excluded.estado, em = excluded.em'
       : 'DELETE FROM cat_estante WHERE dono = ? AND livro = ?')
       .bind(...(estado ? [eu, l.id, l.obra, estado, agora] : [eu, l.id])).run()
-    // a data da leitura só faz sentido na prateleira de quem já leu; sair de lá a apaga
-    const quando = estado === 'li' ? diaDaLeitura(corpo.lidoEm, agora) : 0
+    // o ano da leitura só faz sentido na prateleira de quem já leu; sair de lá o apaga
+    const quando = estado === 'li' ? anoDaLeitura(corpo.lidoEm, agora) : 0
     await (quando
       ? db.prepare('INSERT INTO cat_lidos (dono, livro, em) VALUES (?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET em = excluded.em').bind(eu, l.id, quando)
       : db.prepare('DELETE FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id)).run()
@@ -620,7 +623,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const alvo = cortar(corpo.livro, 60)
     const naEstante = await db.prepare("SELECT estado FROM cat_estante WHERE dono = ? AND livro = ? AND estado = 'li'").bind(eu, alvo).first<{ estado: string }>()
     if (!naEstante) throw new Recusa(400, 'Marque o livro como lido antes de dizer quando foi.')
-    const quando = diaDaLeitura(corpo.lidoEm, agora)
+    const quando = anoDaLeitura(corpo.lidoEm, agora)
     await (quando
       ? db.prepare('INSERT INTO cat_lidos (dono, livro, em) VALUES (?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET em = excluded.em').bind(eu, alvo, quando)
       : db.prepare('DELETE FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, alvo)).run()

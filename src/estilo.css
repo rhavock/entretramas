@@ -1482,5 +1482,5 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* ---------- Quando o livro foi lido: a data que faz a meta do ano contar ---------- */
 .cat-quando-li { display: block; margin-top: 10px }
-.cat-quando-li input { width: 100%; margin-top: 3px }
+.cat-quando-li select { width: 100%; margin-top: 3px }
 .cat-quando-li .dica { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.4 }
