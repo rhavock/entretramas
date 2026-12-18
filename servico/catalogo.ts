@@ -3,6 +3,7 @@
 // aqui, no serviço: o navegador recebe só a página pedida. As notas e as resenhas são do Entretramas, nunca importadas
 // de outras plataformas (RN06), e pertencem à obra, de modo que as edições as compartilham (RN09).
 import { Recusa, type Banco } from './portal'
+import { registrar } from './privacidade'
 import { sem } from './comunidade'
 import { apagarLeitor, leitor, pontuar } from './leitor'
 
@@ -403,6 +404,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (propria) await db.prepare('INSERT OR REPLACE INTO cat_capas (livro, dados, em) VALUES (?, ?, ?)').bind(novo.id, propria, agora).run()
     // quem cadastra a própria obra já entra na fila de validação da autoria (RN07)
     await db.prepare("INSERT OR IGNORE INTO cat_autorias (id, livro, dono, nome, evidencia, estado, criadoEm) VALUES (?, ?, ?, ?, ?, 'pendente', ?)").bind(id(), novo.id, eu, autores, evidencia, agora).run()
+    await registrar(db, eu, 'catalogo', { alvo: titulo, detalhe: 'Obra cadastrada no catálogo: só os dados bibliográficos, nunca o manuscrito' })
     return { livro: fichaDe(novo), repetido: false, pendente: true }
   }
 

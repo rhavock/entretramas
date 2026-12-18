@@ -66,7 +66,7 @@ export const gravarDesligada = (desligada: boolean) => uso('desligar', { desliga
 
 export async function extrairNuvem(livro: Livro): Promise<Extracao & { trechos?: { lidos: number; total: number } }> {
   try {
-    const bruto = await pedir<{ trechos?: { lidos: number; total: number } }>('/extrair', { titulo: livro.titulo, texto: textoDoLivro(livro) })
+    const bruto = await pedir<{ trechos?: { lidos: number; total: number } }>('/extrair', { livro: livro.id, titulo: livro.titulo, texto: textoDoLivro(livro) })
     return { ...Esquema.parse(bruto), trechos: bruto.trechos }
   } catch (e) {
     throw e instanceof z.ZodError ? new Error('A análise veio incompleta. Tente de novo.') : e

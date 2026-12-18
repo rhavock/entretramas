@@ -122,3 +122,24 @@ CREATE INDEX IF NOT EXISTS cat_leitor_periodos_periodo ON cat_leitor_periodos (p
 -- Capa enviada pelo autor (ou trazida da biblioteca dele): fica guardada aqui, já reduzida pelo navegador.
 -- Só vai ao catálogo público depois que a obra é aprovada; antes disso, só o dono e a moderação a veem.
 CREATE TABLE IF NOT EXISTS cat_capas (livro TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+
+-- ---------- Central de Privacidade e proteção autoral ----------
+-- Permissões da Estrela manuscrito a manuscrito: o serviço recusa o envio que o autor não autorizou (RNF04).
+CREATE TABLE IF NOT EXISTS priv_obras (dono TEXT NOT NULL, livro TEXT NOT NULL, bloqueada INTEGER NOT NULL DEFAULT 0, fins TEXT NOT NULL DEFAULT '{}', atualizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, livro));
+-- Histórico de segurança: cada registro leva o selo do anterior, de modo que apagar ou trocar um deles quebra a corrente.
+CREATE TABLE IF NOT EXISTS priv_auditoria (id TEXT PRIMARY KEY, dono TEXT NOT NULL, em INTEGER NOT NULL, tipo TEXT NOT NULL, alvo TEXT NOT NULL DEFAULT '', detalhe TEXT NOT NULL DEFAULT '', anterior TEXT NOT NULL DEFAULT '', selo TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS priv_auditoria_dono ON priv_auditoria (dono, em DESC);
+-- Certificados de integridade: um registro por certificação, nunca sobrescrito (RN08, RN09). O serviço guarda só o hash da versão.
+CREATE TABLE IF NOT EXISTS priv_certificados (num INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL UNIQUE, dono TEXT NOT NULL, livro TEXT NOT NULL, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '', versao TEXT NOT NULL, hash TEXT NOT NULL, palavras INTEGER NOT NULL DEFAULT 0, capitulos INTEGER NOT NULL DEFAULT 0, obraEm INTEGER NOT NULL DEFAULT 0, selo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS priv_certificados_dono ON priv_certificados (dono, criadoEm DESC);
+CREATE INDEX IF NOT EXISTS priv_certificados_livro ON priv_certificados (dono, livro, criadoEm DESC);
+-- Chave com que o serviço assina os certificados: sorteada na primeira emissão e trocável.
+CREATE TABLE IF NOT EXISTS priv_chaves (id TEXT PRIMARY KEY, chave TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+-- Aparelhos em que a conta entrou: um por sessão aberta, para o autor reconhecer e encerrar de longe.
+CREATE TABLE IF NOT EXISTS priv_aparelhos (hash TEXT PRIMARY KEY, dono TEXT NOT NULL, conta TEXT NOT NULL, apelido TEXT NOT NULL DEFAULT '', agente TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, vistoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS priv_aparelhos_dono ON priv_aparelhos (dono, vistoEm DESC);
+-- Acesso administrativo excepcional: pedido com justificativa e prazo, autorizado ou negado pelo dono da obra (RF06).
+CREATE TABLE IF NOT EXISTS priv_acessos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', titulo TEXT NOT NULL DEFAULT '', admin TEXT NOT NULL, justificativa TEXT NOT NULL DEFAULT '', horas INTEGER NOT NULL DEFAULT 24, estado TEXT NOT NULL DEFAULT 'pendente', criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0, expiraEm INTEGER NOT NULL DEFAULT 0, revogadoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS priv_acessos_dono ON priv_acessos (dono, criadoEm DESC);
+-- Pedido de exclusão definitiva da conta, com o prazo em que passa a valer (RF08).
+CREATE TABLE IF NOT EXISTS priv_exclusoes (dono TEXT PRIMARY KEY, conta TEXT NOT NULL, pedidoEm INTEGER NOT NULL, efetivaEm INTEGER NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', fechadoEm INTEGER NOT NULL DEFAULT 0);

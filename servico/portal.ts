@@ -1,6 +1,7 @@
 // Portal do Escritor, compartilhado entre os convidados do teste fechado. Guarda só o que o autor decide publicar
 // (trechos, comentários, brilhos e o nome de autor) num banco D1 da Cloudflare. O código de convite nunca sai daqui:
 // cada pessoa é identificada pelo rótulo do convite (ex.: "Acesso 1"), e os outros veem apenas o nome de autor.
+import { registrar } from './privacidade'
 
 interface Linha { [k: string]: unknown }
 interface Consulta { bind(...v: unknown[]): Consulta; all<T = Linha>(): Promise<{ results: T[] }>; first<T = Linha>(): Promise<T | null>; run(): Promise<unknown> }
@@ -12,6 +13,7 @@ const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '')
 const id = () => crypto.randomUUID()
 
 export class Recusa extends Error { constructor(public status: number, msg: string) { super(msg) } }
+
 
 async function ler(db: Banco, eu: string) {
   const [perfis, trechos, comentarios, brilhos] = await Promise.all([
@@ -49,11 +51,15 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     const tenho = await db.prepare('SELECT COUNT(*) AS n FROM trechos WHERE dono = ?').bind(eu).first<{ n: number }>()
     if ((tenho?.n ?? 0) >= MAX_TRECHOS) throw new Recusa(409, `Você já tem ${MAX_TRECHOS} trechos no Portal. Retire algum para publicar outro.`)
     await db.prepare('INSERT INTO trechos (id, dono, titulo, texto, livro, capitulo, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id(), eu, cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), agora).run()
+    await registrar(db, eu, 'publicacao', { alvo: cortar(corpo.titulo, 80) || 'Sem título', detalhe: 'Trecho publicado no Portal do Escritor' })
   } else if (rota === 'retirar') {
     const alvo = cortar(corpo.id, 60)
     const t = await db.prepare('SELECT dono FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string }>()
     if (t && t.dono !== eu) throw new Recusa(403, 'Só quem publicou pode retirar o trecho.')
-    if (t) await db.batch([db.prepare('DELETE FROM comentarios WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM brilhos WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM trechos WHERE id = ?').bind(alvo)])
+    if (t) {
+      await db.batch([db.prepare('DELETE FROM comentarios WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM brilhos WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM trechos WHERE id = ?').bind(alvo)])
+      await registrar(db, eu, 'publicacao', { detalhe: 'Trecho retirado do Portal do Escritor' })
+    }
   } else if (rota === 'comentar') {
     const texto = cortar(corpo.texto, 600), alvo = cortar(corpo.trecho, 60)
     if (!texto) throw new Recusa(400, 'O comentário está vazio.')

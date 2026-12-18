@@ -1475,3 +1475,82 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cat-quando-li { display: block; margin-top: 10px }
 .cat-quando-li input { width: 100%; margin-top: 3px }
 .cat-quando-li .dica { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.4 }
+
+/* Central de Privacidade: cartões recolhíveis, linhas de garantia, histórico de segurança e certificados. */
+.aviso.atencao { background: #fdf0e0; border-color: #e8c79a; border-left-color: #b7721f; color: #6b3f10; }
+[data-tom=escuro] .aviso.atencao { background: rgba(214, 142, 48, .18); color: #f4d9b2; }
+
+.priv-central { display: flex; flex-direction: column; gap: 10px; }
+.priv-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.priv-topo h3 { margin-bottom: 2px; }
+.priv-selo { display: inline-block; padding: 2px 10px; border: 1px solid var(--ouro); border-radius: 999px; background: #fbf3df; color: #7a5c1f; font: 600 11px/1.6 var(--ui); font-style: normal; letter-spacing: .06em; text-transform: lowercase; white-space: nowrap; }
+[data-tom=escuro] .priv-selo { background: color-mix(in srgb, var(--ouro) 16%, transparent); color: var(--ouro-claro); }
+
+.priv-cartao { border: 1px solid var(--borda); border-radius: var(--raio-p, 4px); background: var(--cartao); overflow: hidden; }
+.priv-cartao.aberto { border-color: var(--borda-forte); }
+.priv-cabeca { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-radius: 0; background: none; padding: 12px 14px; text-align: left; }
+.priv-cabeca:hover:not(:disabled) { background: rgba(42, 33, 28, .035); }
+.priv-cabeca > span { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.priv-cabeca strong { font: 600 17px/1.2 var(--titulo); color: var(--vinho); }
+.priv-cabeca small { color: var(--suave); font-size: 12.5px; }
+.priv-cabeca i { font-style: normal; color: var(--suave); }
+.priv-corpo { padding: 2px 16px 16px; border-top: 1px solid var(--borda); }
+.priv-corpo > h4 { margin-top: 18px; }
+.priv-corpo > p { margin: 10px 0; }
+
+.priv-garantia { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px dotted var(--borda); }
+.priv-garantia:last-of-type { border-bottom: 0; }
+.priv-garantia i { font-style: normal; font-size: 15px; line-height: 1.3; text-align: center; }
+.priv-garantia strong { display: block; font: 600 14px/1.3 var(--ui); }
+.priv-garantia p { margin: 2px 0 0; color: var(--suave); font-size: 13px; }
+.priv-garantia em { font-style: normal; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; padding-top: 2px; }
+.priv-garantia.ativa i, .priv-garantia.ativa em { color: #2f6b45; }
+.priv-garantia.parcial i, .priv-garantia.parcial em { color: #a5701c; }
+.priv-garantia.ausente i, .priv-garantia.ausente em { color: var(--suave); }
+
+.priv-lista { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.priv-lista > li { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 3px; background: var(--papel); }
+.priv-lista > li > div:first-child { flex: 1; min-width: 200px; }
+.priv-lista small { display: block; color: var(--suave); font-size: 12.5px; }
+.priv-lista code { display: block; margin-top: 3px; font-size: 11px; color: var(--suave); word-break: break-all; }
+.priv-lista .acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.priv-lista .dica { white-space: nowrap; }
+
+.priv-fins { list-style: none; margin: 10px 0 0; padding: 0 0 0 26px; display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--borda); }
+.priv-fins small { display: block; color: var(--suave); font-size: 12.5px; }
+.priv-fins .priv-travado { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; opacity: .85; }
+.priv-permissoes > .check { padding: 8px 0; }
+
+.priv-fichas { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.priv-fichas > li { padding: 10px 12px; border: 1px solid var(--borda); border-radius: 3px; background: var(--papel); }
+.priv-fichas strong { display: block; font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .12em; color: var(--suave); }
+.priv-fichas p { margin: 4px 0 0; font-size: 13px; }
+
+.priv-historico { list-style: none; margin: 8px 0; padding: 0; }
+.priv-historico > li { display: grid; grid-template-columns: 150px 22px 1fr; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px dotted var(--borda); }
+.priv-historico .priv-hora { color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; }
+.priv-historico .priv-sinal { text-align: center; color: #2f6b45; }
+.priv-historico .priv-sinal.alerta { color: var(--perigo); font-weight: 700; }
+.priv-historico strong { display: block; font: 600 13.5px/1.3 var(--ui); }
+.priv-historico small { display: block; color: var(--suave); font-size: 12.5px; }
+@media (max-width: 620px) { .priv-historico > li { grid-template-columns: 22px 1fr; } .priv-historico .priv-hora { grid-column: 1 / -1; } }
+
+.priv-lema { margin: 4px 0 14px; padding: 14px 18px; border-left: 3px solid var(--ouro); background: #fbf3df; border-radius: 0 3px 3px 0; }
+.priv-lema strong { display: block; font: 600 22px/1.2 var(--titulo); color: var(--vinho); }
+.priv-lema span { color: var(--suave); }
+[data-tom=escuro] .priv-lema { background: color-mix(in srgb, var(--ouro) 12%, transparent); }
+
+/* painel de privacidade de um manuscrito, aberto da oficina */
+.priv-obra-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.priv-obra-topo strong { display: block; font: 600 20px/1.2 var(--titulo); color: var(--vinho); }
+.priv-obra-topo small { color: var(--suave); }
+.priv-obra h4 { margin-top: 20px; }
+.priv-certificados .acoes { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+
+/* verificação pública do certificado */
+.verificacao .topo { justify-content: flex-start; gap: 14px; }
+.verificacao main { max-width: 760px; margin: 0 auto; }
+.priv-ficha-cert { display: grid; grid-template-columns: minmax(150px, auto) 1fr; gap: 6px 16px; margin: 14px 0; }
+.priv-ficha-cert dt { font: 600 11px/1.8 var(--ui); text-transform: uppercase; letter-spacing: .1em; color: var(--suave); }
+.priv-ficha-cert dd { margin: 0; }
+.priv-ficha-cert code { font-size: 12px; word-break: break-all; }

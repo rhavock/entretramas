@@ -6,6 +6,7 @@ import { gerarBackup, gerarDocx, gerarEpub } from './exportar'
 import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
+import { registrarEvento } from './central'
 
 export default function Exportar({ livro, editavel }: { livro: Livro; editavel: boolean }) {
   const pg = paginaDe(livro)
@@ -17,7 +18,11 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
 
   async function rodar(rotulo: string, fn: () => Promise<string | void>) {
     setMsg(`Gerando ${rotulo}…`)
-    try { setMsg((await fn()) || `${rotulo} gerado.`) } catch (e) { setMsg(`Falha ao gerar ${rotulo}: ${(e as Error).message}`) }
+    try {
+      setMsg((await fn()) || `${rotulo} gerado.`)
+      // a exportação entra no histórico de segurança da conta: o que saiu e quando, nunca o conteúdo
+      void registrarEvento('exportacao', livro.titulo, `Exportação em ${rotulo}, feita pelo proprietário`)
+    } catch (e) { setMsg(`Falha ao gerar ${rotulo}: ${(e as Error).message}`) }
   }
 
   return (

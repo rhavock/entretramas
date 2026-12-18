@@ -3,6 +3,7 @@ import { DIAS_LIXEIRA, palavrasLivro, salvarDocx, useApp } from './store'
 import { data } from './planos'
 import { PAGINA_PADRAO } from './pagina'
 import { abrirBackupTotal, gerarBackupTotal, lerBackup } from './exportar'
+import { registrarEvento } from './central'
 import { importarDocx } from './docx'
 import { baixar, Modal } from './ui'
 import { EstadoNuvem, Nuvem } from './TelaNuvem'
@@ -193,7 +194,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button onClick={exigirVaga(() => docx.current?.click())}>Importar DOCX</button>
           <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
           {lixeira.length > 0 && <button title="Livros excluídos nos últimos 30 dias, para restaurar" onClick={() => setVerLixeira(true)}>Lixeira ({lixeira.length})</button>}
-          {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
+          {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={async () => { setMsg('Preparando o backup da estante…'); try { baixar(await gerarBackupTotal(livros), `entretramas_estante_${diaDe()}.zip`); void registrarEvento('exportacao', '', `Backup da estante inteira: ${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}`); setMsg('Backup da estante baixado. Guarde o arquivo fora deste computador também.') } catch (e) { setMsg('Não foi possível gerar o backup: ' + (e as Error).message) } }}>Backup de tudo</button>}
           {livros.length > 0 && <button className="vista-estante" title={emPe ? 'Ver as capas lado a lado' : 'Ver os livros em pé, como numa estante de verdade'} aria-pressed={emPe} onClick={() => setConfig({ vistaEstante: emPe ? 'capas' : 'estante' })}>{emPe ? 'Ver as capas' : 'Ver na estante'}</button>}
           {nuvemLigada() && <button className="botao-nuvem" title="Seus livros ficam guardados na nuvem da conta e se atualizam sozinhos" onClick={() => setNuvem(true)}><EstadoNuvem /></button>}
           <input ref={docx} type="file" accept=".docx" hidden onChange={e => { aoImportarDocx(e.target.files?.[0]); e.target.value = '' }} />

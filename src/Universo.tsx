@@ -407,7 +407,7 @@ function Gerador({ livro, ficha, inicial, onClose }: { livro: Livro; ficha: Fich
       const seed = ref?.seed !== undefined ? ref.seed : Math.floor(Math.random() * 1e9)
       // a imagem de referência vai junto para a Strella, para a nova versão manter o mesmo rosto
       const base = ref ? await carregarImagem(ref.id).catch(() => undefined) : undefined
-      const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined, base)
+      const r = await gerar(config, prompt, alto, personagem ? () => desenhar(tracos, op, seed) : undefined, base, { id: livro.id, titulo: livro.titulo })
       if (!r.gratis && !r.contado) setSub(s => consumirCredito(s)) // só desconta depois que a imagem chegou; a ilustração de demonstração não gasta
       setPrevia({ ...r, seed, prompt })
     } catch (e) {

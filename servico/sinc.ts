@@ -2,6 +2,7 @@
 // sincronização) e ganha um número de revisão. Um aparelho só grava por cima da revisão que ele conhece: se outro gravou
 // antes, o pedido é recusado (409) e o aparelho junta as mudanças antes de tentar de novo. O serviço não lê o texto.
 import { Recusa, type Banco } from './portal'
+import { registrar } from './privacidade'
 
 const MAX_PARTE = 1_400_000 // cada pedaço cabe numa linha do D1 (2 MB por valor)
 const MAX_PARTES = 20 // ~28 MB cifrados por livro
@@ -92,6 +93,8 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
       return { ok: false, rev: (await um(id))?.rev ?? 0 }
     }
     await db.prepare('DELETE FROM sinc_partes WHERE dono = ? AND livro = ? AND envio <> ?').bind(eu, id, envio).run()
+    // o histórico guarda que houve escrita, não o que foi escrito; o salvamento automático entra uma vez por hora
+    await registrar(db, eu, base === 0 ? 'manuscrito-novo' : 'manuscrito-atualizado', { alvo: id, detalhe: base === 0 ? 'Manuscrito criado ou importado' : `Salvamento automático · revisão ${feito.rev}`, juntarMs: base === 0 ? 0 : 3_600_000 })
     return { ok: true, rev: feito.rev }
   }
 
@@ -116,6 +119,7 @@ export async function sinc(db: Banco, rota: string, eu: string, corpo: Record<st
       db.prepare("DELETE FROM sinc_partes WHERE dono = ? AND livro IN (SELECT 'arq:' || id FROM sinc_arquivos WHERE dono = ? AND livro = ?)").bind(eu, eu, id),
       db.prepare('DELETE FROM sinc_arquivos WHERE dono = ? AND livro = ?').bind(eu, id),
     ])
+    await registrar(db, eu, 'manuscrito-apagado', { alvo: id, detalhe: 'Excluído num aparelho; saiu da nuvem' })
     return { ok: true }
   }
 

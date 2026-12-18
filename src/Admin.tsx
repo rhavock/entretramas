@@ -10,6 +10,8 @@ interface Convite { codigo: string; rotulo: string; nota: string; criadoPor: str
 interface Antigo { rotulo: string; nome: string | null; email: string | null; usadoEm: number }
 interface ContaAdm { autor: string | null; publicacoes: number; comentarios: number; trechos: number; aceite: number | null; strellaDesligada: number | null; voce?: boolean; nome: string; email: string; dono: string; origem: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }
 interface Dados { convites: Convite[]; antigos: Antigo[]; contas: ContaAdm[] }
+/** RF06: pedido de acesso técnico a uma obra, que só o dono dela autoriza, com justificativa e prazo. */
+interface PedidoAcesso { id: string; titulo: string; admin: string; justificativa: string; horas: number; estado: string; criadoEm: number; decididoEm: number; expiraEm: number; revogadoEm: number; email: string | null; nome: string | null }
 
 async function pedir(rota: string, corpo: Record<string, unknown> = {}): Promise<Dados> {
   let resp: Response
@@ -138,6 +140,14 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
   const [ordem, setOrdem] = useState<Ordem>('recentes')
   const [so, setSo] = useState<'todos' | 'ativos' | 'parados' | 'sem-aceite'>('todos')
   const [aberta, setAberta] = useState<ContaAdm | null>(null)
+  /** pedido de acesso técnico: a conta escolhida, e depois a lista de pedidos já feitos */
+  const [pedirA, setPedirA] = useState<ContaAdm | null>(null)
+  const [justificativa, setJustificativa] = useState('')
+  const [horas, setHoras] = useState(24)
+  const [obra, setObra] = useState('')
+  const [pedindo, setPedindo] = useState(false)
+  const [erroAcesso, setErroAcesso] = useState('')
+  const [acessos, setAcessos] = useState<PedidoAcesso[] | null>(null)
   /** troca de senha pelo painel: a conta escolhida, e depois a senha provisória, que aparece uma vez só */
   const [resetar, setResetar] = useState<ContaAdm | null>(null)
   const [provisoria, setProvisoria] = useState<{ nome: string; email: string; senha: string } | null>(null)
@@ -184,6 +194,20 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
         <p className="dica">"Ativo" é quem entrou com e-mail e senha ou gravou um livro na nuvem no período (as sessões duram 90 dias, então a última entrada pode ser antiga mesmo para quem usa todo dia). A tela mostra só números e dados de cadastro: o texto dos livros não aparece aqui.</p>
         <div className="rodape"><button disabled={ocupado} onClick={atualizar}>Atualizar</button></div>
       </div>
+      <div className="bloco">
+        <h3>Acesso técnico às obras</h3>
+        <p className="dica">A administração não tem leitor de manuscrito: nenhuma tela deste painel mostra o texto de uma obra. Quando um atendimento precisa de acesso, o pedido vai ao dono da obra, com justificativa e prazo, e só vale se ele autorizar. O prazo vence sozinho, e tudo fica no histórico de segurança da pessoa.</p>
+        <div className="acoes"><button disabled={ocupado} onClick={() => void pedirOutro<{ acessos: PedidoAcesso[] }>('acessos').then(r => setAcessos(r.acessos)).catch(e => setErroAcesso((e as Error).message))}>Ver os pedidos de acesso</button></div>
+        {erroAcesso && <div className="aviso erro" role="alert">{erroAcesso}</div>}
+        {acessos && (acessos.length ? (
+          <div className="rolagem"><table className="tabela-admin">
+            <thead><tr><th>Pessoa</th><th>Obra</th><th>Quem pediu</th><th>Justificativa</th><th>Prazo</th><th>Situação</th></tr></thead>
+            <tbody>{acessos.map(a => (
+              <tr key={a.id}><td>{a.nome ?? '—'}<small className="dica"> {a.email ?? ''}</small></td><td>{a.titulo}</td><td>{a.admin}</td><td>{a.justificativa}</td><td>{a.horas} h</td>
+                <td>{a.estado === 'pendente' ? `aguardando desde ${dia(a.criadoEm)}` : a.estado === 'autorizado' ? (a.expiraEm > Date.now() ? `autorizado até ${dia(a.expiraEm)}` : 'autorização vencida') : a.estado === 'negado' ? `negado em ${dia(a.decididoEm)}` : `revogado em ${dia(a.revogadoEm)}`}</td></tr>))}</tbody>
+          </table></div>
+        ) : <p className="dica">Nunca houve pedido de acesso técnico a obra nenhuma.</p>)}
+      </div>
       {aberta && (
         <Modal titulo={aberta.nome} onClose={() => setAberta(null)}>
           <dl className="ficha-usuario">
@@ -201,10 +225,29 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
           </dl>
           <div className="acoes">
             <a href={'mailto:' + aberta.email}>Escrever para a pessoa</a>
+            {!aberta.voce && <button onClick={() => { setPedirA(aberta); setJustificativa(''); setObra(''); setHoras(24); setErroAcesso(''); setAberta(null) }}>Pedir acesso técnico a uma obra</button>}
             {aberta.voce
               ? <button disabled title="A sua própria senha se troca em Minha conta, com a senha atual">Resetar a senha</button>
               : <button className="perigo" onClick={() => { setResetar(aberta); setAberta(null) }}>Resetar a senha</button>}
             <button className="primario" onClick={() => setAberta(null)}>Fechar</button>
+          </div>
+        </Modal>
+      )}
+      {pedirA && (
+        <Modal titulo="Pedir acesso técnico" onClose={() => setPedirA(null)}>
+          <p>O pedido vai para <strong>{pedirA.nome}</strong> ({pedirA.email}), na Central de Privacidade dela. Nada é acessado enquanto ela não autorizar, e a autorização vence sozinha no fim do prazo.</p>
+          <label>Obra (deixe em branco para pedir sobre as obras da conta)<input value={obra} onChange={e => setObra(e.target.value)} placeholder="título da obra, como a pessoa o vê" /></label>
+          <label>Justificativa do atendimento<textarea rows={3} value={justificativa} onChange={e => setJustificativa(e.target.value)} placeholder="Por que o acesso é necessário e o que será feito" /></label>
+          <label>Prazo<select value={horas} onChange={e => setHoras(Number(e.target.value))}><option value={4}>4 horas</option><option value={24}>24 horas</option><option value={48}>48 horas</option><option value={72}>72 horas</option></select></label>
+          {erroAcesso && <div className="aviso erro" role="alert">{erroAcesso}</div>}
+          <p className="dica">A pessoa vê o seu e-mail, a justificativa e o prazo, e pode negar ou revogar quando quiser. O pedido, a resposta e a revogação ficam no histórico de segurança dela.</p>
+          <div className="rodape">
+            <button onClick={() => setPedirA(null)}>Cancelar</button>
+            <button className="primario" disabled={pedindo || justificativa.trim().length < 15} onClick={async () => {
+              setPedindo(true); setErroAcesso('')
+              try { await pedirOutro('acesso-pedir', { email: pedirA.email, titulo: obra.trim(), justificativa, horas }); setPedirA(null); setAcessos((await pedirOutro<{ acessos: PedidoAcesso[] }>('acessos')).acessos) }
+              catch (e) { setErroAcesso((e as Error).message) } finally { setPedindo(false) }
+            }}>{pedindo ? 'Enviando…' : 'Enviar o pedido'}</button>
           </div>
         </Modal>
       )}

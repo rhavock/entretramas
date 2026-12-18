@@ -1,6 +1,7 @@
 // Preferências e uso da IA guardados por conta: o interruptor da Strella, a data em que o autor autorizou cada tipo de envio
 // e os créditos de imagem. O site mostra esses dados; quem decide é o serviço.
 import { Recusa, type Banco } from './portal'
+import { permiteIA, registrar } from './privacidade'
 
 export const IMAGENS_PERIODO = 50
 const DIA = 86_400_000, PERIODO = 30 * DIA
@@ -48,12 +49,15 @@ export async function antesDaIA(db: Banco, dono: string, fim: Fim, corpo: Record
   let l = await ler(db, dono)
   if (l.desligada) throw new Recusa(403, 'A Strella está desligada na sua conta. Para usar, ligue de novo em Minha conta.')
   if (corpo.autorizo !== true) throw new Recusa(400, 'Este pedido chegou sem a sua autorização de envio. Recarregue a página (Ctrl+F5) e tente de novo.')
+  // e, antes de tudo, as permissões daquele manuscrito (Central de Privacidade)
+  await permiteIA(db, dono, corpo.livro, fim)
   const d = datas(l)
   if (!d[fim]) { d[fim] = Date.now(); l = { ...l, autorizou: JSON.stringify(Object.fromEntries(FINS.filter(f => d[f]).map(f => [f, d[f]]))) }; await gravar(db, dono, l) }
   if (fim === 'imagem') {
     const s = await saldo(db, dono, emDia(l, Date.now()))
     if (s.saldo < 1) throw new Recusa(402, 'Você não tem créditos de imagem neste período. Nada foi gerado.')
   }
+  await registrar(db, dono, 'analise', { alvo: typeof corpo.titulo === 'string' ? corpo.titulo : '', detalhe: fim === 'universo' ? 'Montagem do universo pela Strella' : fim === 'revisao' ? 'Revisão de texto pela Strella' : 'Geração de imagem pela Strella' })
 }
 
 /** Depois de a imagem chegar: desconta um crédito (primeiro da cota do período, depois dos de recompensa) e devolve o saldo. */
