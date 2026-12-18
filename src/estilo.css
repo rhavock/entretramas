@@ -1904,3 +1904,37 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .biblioteca-topo .retomar-capa { align-self: center; }
   .biblioteca-topo .retomar-botao { margin-left: auto; align-self: center; width: auto; }
 }
+
+/* ---------- Etapa 04: a gaveta das inspirações ---------- */
+.inspiracoes { margin: 26px 0 8px; padding: 0; }
+.inspiracoes > summary { display: flex; align-items: center; gap: 11px; padding: 15px 20px; list-style: none; font: 600 17px var(--titulo); color: var(--tinta); }
+.inspiracoes > summary::-webkit-details-marker { display: none; }
+.inspiracoes > summary:hover { color: var(--vinho); }
+.insp-marca { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ouro) 55%, transparent); color: var(--ouro); background: color-mix(in srgb, var(--ouro) 10%, transparent); }
+.insp-nome { flex: none; }
+.insp-conta { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: color-mix(in srgb, var(--tinta) 10%, transparent); font: 600 12px var(--ui); color: var(--suave); }
+.insp-chave { margin-left: auto; display: inline-flex; color: var(--suave); transition: transform .18s ease; }
+.inspiracoes[open] > summary .insp-chave { transform: rotate(180deg); }
+.inspiracoes .dica, .insp-vazio, .insp-desfazer, .insp-grade, .insp-form { margin: 0 20px; }
+.inspiracoes .dica { margin-bottom: 14px; }
+.insp-vazio { margin-bottom: 16px; font: italic 16px/1.5 var(--titulo); color: var(--suave); }
+.insp-desfazer { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; padding: 9px 13px; border-radius: 9px; border: 1px solid var(--borda); background: color-mix(in srgb, var(--ouro) 8%, transparent); font-size: 13px; color: var(--suave); }
+.insp-desfazer span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.insp-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.insp-card { position: relative; display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 18px 20px 16px; border: 1px solid var(--borda); border-radius: 11px; background: color-mix(in srgb, var(--cartao) 72%, transparent); }
+.insp-card::before { content: '“'; position: absolute; top: 2px; left: 11px; font: 400 44px/1 var(--titulo); color: color-mix(in srgb, var(--ouro) 42%, transparent); pointer-events: none; }
+.insp-card blockquote { margin: 0; font: italic 400 17px/1.45 var(--titulo); color: var(--tinta); overflow-wrap: anywhere; }
+.insp-card figcaption { font: 13px var(--ui); color: var(--suave); }
+.insp-card figcaption::before { content: '— '; }
+.insp-card.hoje { border-color: color-mix(in srgb, var(--ouro) 62%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ouro) 28%, transparent); }
+.insp-hoje { margin-top: 2px; font: 600 10.5px/1.4 var(--ui); letter-spacing: .1em; text-transform: uppercase; color: var(--ouro); }
+.insp-tirar { position: absolute; top: 7px; right: 7px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--suave); font-size: 17px; line-height: 1; opacity: 0; transition: opacity .15s ease; }
+.insp-card:hover .insp-tirar, .insp-tirar:focus-visible { opacity: 1; }
+.insp-tirar:hover { background: color-mix(in srgb, var(--texto) 10%, transparent); color: var(--tinta); }
+.insp-form { display: flex; flex-wrap: wrap; gap: 9px; padding-bottom: 18px; }
+.insp-form input { flex: 1 1 260px; min-width: 0; }
+.insp-form .insp-fonte { flex: 0 1 220px; }
+.insp-form button { flex: none; }
+@media (hover: none) { .insp-tirar { opacity: 1; } }
+@media (max-width: 560px) { .insp-grade { grid-template-columns: minmax(0, 1fr); } .insp-form .insp-fonte { flex: 1 1 100%; } .insp-form button { width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .insp-chave, .insp-tirar { transition: none; } .inspiracoes[open] > summary .insp-chave { transform: none; } }

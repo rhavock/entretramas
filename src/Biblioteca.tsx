@@ -10,7 +10,7 @@ import { EstadoNuvem, Nuvem } from './TelaNuvem'
 import { nuvemLigada } from './nuvem'
 import { diaDe } from './store'
 import { capaMiniatura } from './capa'
-import type { Livro } from './types'
+import type { Inspiracao, Livro } from './types'
 import type { Tela } from './App'
 import { ResumoPenas } from './Conquistas'
 import { RitmoCurto } from './Ritmo'
@@ -32,6 +32,12 @@ const IconeLombadas = () => (
 )
 const IconeOrdem = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" {...traco}><path d="M7 4v16M7 20l-3-3M7 20l3-3" /><path d="M17 20V4M17 4l-3 3M17 4l3 3" /></svg>
+)
+const IconeFaisca = () => (
+  <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" {...traco}><path d="M12 3.5 13.6 9 19 10.6 13.6 12.2 12 17.6 10.4 12.2 5 10.6 10.4 9Z" /><path d="M18.4 15.6 19 17.8l2.2.6-2.2.6-.6 2.2-.6-2.2-2.2-.6 2.2-.6Z" /></svg>
+)
+const IconeChave = () => (
+  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="m7 10 5 5 5-5" /></svg>
 )
 const IconeSeta = () => (
   <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" {...traco}><path d="M5 12h13" /><path d="m12 6 6 6-6 6" /></svg>
@@ -291,6 +297,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
   const [escolhido, setEscolhido] = useState<string | null>(null)
   const [apagar, setApagar] = useState<string | null>(null)
   const [insp, setInsp] = useState({ texto: '', fonte: '' })
+  // a inspiração recém-tirada fica à mão por um instante: tirar uma frase é um clique, e um clique não deve custar uma lembrança
+  const [tirada, setTirada] = useState<{ insp: Inspiracao; onde: number } | null>(null)
   // uma inspiração por dia, em rodízio
   const doDia = inspiracoes.length ? inspiracoes[Math.floor(Date.now() / 86_400_000) % inspiracoes.length] : null
   const [novo, setNovo] = useState(false)
@@ -457,13 +465,37 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       {ficha && livros.some(l => l.id === ficha) && <FichaDoLivro livro={livros.find(l => l.id === ficha)!} onClose={() => setFicha(null)} ir={ir} />}
 
       <details className="bloco inspiracoes">
-        <summary>Inspirações ({inspiracoes.length})</summary>
+        <summary>
+          <span className="insp-marca" aria-hidden="true"><IconeFaisca /></span>
+          <span className="insp-nome">Inspirações</span>
+          {inspiracoes.length > 0 && <span className="insp-conta">{inspiracoes.length}</span>}
+          <span className="insp-chave" aria-hidden="true"><IconeChave /></span>
+        </summary>
         <p className="dica">Frases, imagens e ideias que você quer ter por perto. Uma delas aparece por dia no alto da estante. Ficam guardadas só neste navegador.</p>
-        {inspiracoes.map(i => <p key={i.id} className="inspiracao"><span>“{i.texto}”{i.fonte && <small> — {i.fonte}</small>}</span><button className="icone" title="Remover inspiração" onClick={() => setInspiracoes(inspiracoes.filter(x => x.id !== i.id))}>×</button></p>)}
-        <form className="comentar" onSubmit={e => { e.preventDefault(); if (!insp.texto.trim()) return; setInspiracoes([...inspiracoes, { id: Date.now().toString(36), texto: insp.texto.trim(), fonte: insp.fonte.trim() }]); setInsp({ texto: '', fonte: '' }) }}>
+        {tirada && (
+          <p className="insp-desfazer">
+            <span>Tirada da gaveta: “{tirada.insp.texto.length > 60 ? tirada.insp.texto.slice(0, 60) + '…' : tirada.insp.texto}”</span>
+            <button className="link" onClick={() => { const volta = [...inspiracoes]; volta.splice(tirada.onde, 0, tirada.insp); setInspiracoes(volta); setTirada(null) }}>Trazer de volta</button>
+          </p>
+        )}
+        {inspiracoes.length === 0
+          ? <p className="insp-vazio">Nenhuma ainda. A primeira frase que você guardar já aparece no alto da estante.</p>
+          : (
+            <div className="insp-grade">
+              {inspiracoes.map(i => (
+                <figure key={i.id} className={'insp-card' + (doDia && doDia.id === i.id ? ' hoje' : '')}>
+                  <blockquote>{i.texto}</blockquote>
+                  {i.fonte && <figcaption>{i.fonte}</figcaption>}
+                  {doDia && doDia.id === i.id && <span className="insp-hoje">No alto da estante hoje</span>}
+                  <button className="insp-tirar" title={`Tirar esta inspiração da gaveta`} aria-label={`Tirar a inspiração “${i.texto.slice(0, 40)}”`} onClick={() => { setInspiracoes(inspiracoes.filter(x => x.id !== i.id)); setTirada({ insp: i, onde: inspiracoes.indexOf(i) }) }}>×</button>
+                </figure>
+              ))}
+            </div>
+          )}
+        <form className="insp-form" onSubmit={e => { e.preventDefault(); if (!insp.texto.trim()) return; setInspiracoes([...inspiracoes, { id: Date.now().toString(36), texto: insp.texto.trim(), fonte: insp.fonte.trim() }]); setInsp({ texto: '', fonte: '' }); setTirada(null) }}>
           <input value={insp.texto} placeholder="A frase ou ideia" aria-label="Inspiração" maxLength={400} onChange={e => setInsp({ ...insp, texto: e.target.value })} />
-          <input value={insp.fonte} placeholder="De onde vem (opcional)" aria-label="Fonte" maxLength={120} style={{ maxWidth: 220 }} onChange={e => setInsp({ ...insp, fonte: e.target.value })} />
-          <button disabled={!insp.texto.trim()}>Guardar</button>
+          <input className="insp-fonte" value={insp.fonte} placeholder="De onde vem (opcional)" aria-label="Fonte" maxLength={120} onChange={e => setInsp({ ...insp, fonte: e.target.value })} />
+          <button className="primario" disabled={!insp.texto.trim()}>Guardar</button>
         </form>
       </details>
 
