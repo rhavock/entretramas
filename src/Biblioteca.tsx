@@ -437,8 +437,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
               abrir={() => abrirLivro(l)} ficha={() => setFicha(l.id)} excluir={() => setExcluir(l.id)} />
           ))}
           {/* o vão que sobra na prateleira é um convite, não um buraco (RF12) */}
-          <button className="livro3d vago" onClick={exigirVaga(() => setNovo(true))} title="Começar um livro novo nesta prateleira">
-            <span><b aria-hidden="true">+</b>Novo livro</span>
+          <button className="livro3d vago" onClick={exigirVaga(() => setNovo(true))} title="Começar um manuscrito novo nesta prateleira">
+            <span><b aria-hidden="true">+</b>Novo manuscrito</span>
           </button>
         </div>
       ) : (
