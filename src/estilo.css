@@ -1704,3 +1704,17 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .retomar-capa .l3d { perspective: 900px; perspective-origin: 50% 46%; }
 .retomar-capa .l3d-corpo { transform: rotateY(-5deg); }
 .retomar-capa:hover .l3d-corpo, .retomar-capa:focus-visible .l3d-corpo { transform: rotateY(-5deg) translateY(-4px); }
+
+/* ---------- A capa gerada: moldura dupla dourada, como numa capa dura de verdade ---------- */
+/* o filete de fora é mais grosso que o de dentro, e os dois deixam margem larga, para o título respirar */
+/* a luz cai no meio da capa e escurece nas beiradas, como na tela de uma encadernação em pano */
+.l3d-lisa { padding: 13% 11%; gap: 10px; background: radial-gradient(118% 88% at 50% 38%, rgba(255,255,255,.08), rgba(0,0,0,.16) 70%, rgba(0,0,0,.3)); }
+.l3d-lisa::before { inset: 7% 7% 7% 11%; border: 2px solid rgba(226,199,140,.8); border-radius: 2px; }
+.l3d-lisa::after { content: ''; position: absolute; inset: calc(7% + 5px) calc(7% + 5px) calc(7% + 5px) calc(11% + 5px);
+  border: 1px solid rgba(226,199,140,.52); border-radius: 1px; pointer-events: none; }
+.l3d-lisa strong { font-size: calc(var(--alt) * .068); letter-spacing: .3px; }
+/* capa dura: canto arredondado do lado de fora e sombra funda, que é o que dá peso ao volume */
+.l3d-frente { border-radius: 2px 9px 9px 2px; box-shadow: inset 7px 0 0 rgba(0,0,0,.22), inset 9px 0 0 rgba(255,255,255,.08), 18px 26px 40px -18px rgba(20,14,10,.66); }
+/* quase de frente na grade de capas: o volume se vê pelo bloco de folhas, não por girar o livro */
+.estante .l3d-corpo { transform: rotateY(-8deg) translateX(calc(var(--esp) / -2)); }
+.estante .capa-livro:hover .l3d-corpo, .estante .capa-livro:focus-visible .l3d-corpo { transform: rotateY(-7deg) translateX(calc(var(--esp) / -2)) translateY(-6px); }
