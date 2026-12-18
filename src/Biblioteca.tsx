@@ -153,7 +153,7 @@ function Retomar({ livro, continuar, ficha }: { livro: Livro; continuar(): void;
   const comMeta = livro.meta > 0
   return (
     <section className="retomar">
-      <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={158} /></button>
+      <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={132} /></button>
       <div className="retomar-dados">
         <h4>Onde você parou</h4>
         <strong className="retomar-tit">{livro.titulo}</strong>
@@ -162,10 +162,11 @@ function Retomar({ livro, continuar, ficha }: { livro: Livro; continuar(): void;
           <i style={{ width: comMeta ? Math.min(100, (palavras / livro.meta) * 100) + '%' : 0 }} />
         </div>
         <p className="meta">{comMeta ? `${numero(palavras)} de ${numero(livro.meta)} palavras` : 'sem meta de palavras'}</p>
-        <div className="acoes">
-          <button className="primario" onClick={continuar}>Continuar escrevendo</button>
-          <button onClick={ficha}>Ficha da obra</button>
-        </div>
+      </div>
+      {/* o que se faz com a obra fica na ponta do cartão, à altura dos olhos de quem lê o título */}
+      <div className="acoes retomar-acoes">
+        <button className="primario" onClick={continuar}>Continuar escrevendo</button>
+        <button onClick={ficha}>Ficha da obra</button>
       </div>
     </section>
   )

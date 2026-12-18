@@ -1651,9 +1651,10 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* ---------- A estante: o alto em duas colunas, a soleira de pena e os títulos com régua ---------- */
 /* onde a escrita parou de um lado, os números do autor do outro; em tela estreita, um debaixo do outro */
-.biblioteca-topo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 20px; align-items: start; margin: 26px 0 8px; }
+.biblioteca-topo { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(340px, .95fr); gap: 20px; align-items: stretch; margin: 26px 0 8px; }
 .biblioteca-topo .retomar { margin: 0; height: 100%; }
-.biblioteca-topo .biblioteca-progresso { display: grid; gap: 12px; align-content: start; }
+/* os dois cartões dividem a altura do vizinho: as três caixas do alto começam e terminam na mesma linha */
+.biblioteca-topo .biblioteca-progresso { display: grid; gap: 12px; grid-auto-rows: 1fr; margin: 0; }
 @media (max-width: 1100px) { .biblioteca-topo { grid-template-columns: 1fr; } }
 
 /* o título puxa uma régua até a margem: separa sem cortar, como o filete de uma folha de rosto */
@@ -1683,8 +1684,23 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* na coluna da direita, os números do autor viram cartões do mesmo vidro da retomada, e não tarjas */
 .biblioteca-topo .resumo-penas, .biblioteca-topo button.ritmo-curto {
-  width: 100%; margin: 0; padding: 16px 18px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px);
-  background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
-.biblioteca-topo button.ritmo-curto { flex-direction: row-reverse; justify-content: flex-end; gap: 14px; font-size: 14px; }
-.biblioteca-topo .ritmo-curto .trilho { width: 100%; min-width: 90px; height: 8px; }
-.biblioteca-topo .ritmo-curto > span:not(.seq) { flex: none; }
+  width: 100%; height: 100%; margin: 0; padding: 16px 20px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px);
+  background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); font-size: 14px; }
+/* cada cartão numa linha só: o símbolo, os números, e no fim a barra com o que falta */
+.biblioteca-topo .resumo-penas { flex-wrap: nowrap; gap: 14px; }
+.biblioteca-topo .resumo-penas > span:not(.rumo-curto) { flex: none; }
+.biblioteca-topo .resumo-penas .rumo-curto { padding-left: 16px; border-left: 1px solid var(--vidro-borda); text-align: left; }
+.biblioteca-topo .resumo-penas .trilho { width: 92px; }
+.biblioteca-topo button.ritmo-curto { gap: 16px; }
+.biblioteca-topo .ritmo-curto > span:not(.seq) { flex: none; order: -1; }
+.biblioteca-topo .ritmo-curto .trilho { flex: 1; width: auto; min-width: 80px; height: 8px; }
+
+/* a retomada: a capa com folga à esquerda, o texto no meio e o que fazer na ponta, tudo à mesma altura */
+.retomar-capa { padding: 0 6px 0 2px; }
+.retomar-acoes { flex: none; flex-direction: column; align-items: stretch; gap: 8px; margin: 0; }
+.retomar-dados .progresso { max-width: none; }
+@media (max-width: 860px) { .retomar-acoes { flex-direction: row; } }
+/* na retomada a capa fica de frente, como numa folha de rosto: aqui ela é retrato da obra, não objeto na prateleira */
+.retomar-capa .l3d { perspective: 900px; perspective-origin: 50% 46%; }
+.retomar-capa .l3d-corpo { transform: rotateY(-5deg); }
+.retomar-capa:hover .l3d-corpo, .retomar-capa:focus-visible .l3d-corpo { transform: rotateY(-5deg) translateY(-4px); }
