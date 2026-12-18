@@ -147,9 +147,10 @@ export function PainelDaObra({ livro, onClose }: { livro: Livro; onClose(): void
   const criativos = livro.fichas.reduce((n, f) => n + Object.values(f.tracos).filter(t => t.origem === 'criativa').length, 0)
 
   async function limparDerivados() {
-    if (!(await confirmar(`Apagar o que a Strella deixou neste manuscrito: ${criativos} ${criativos === 1 ? 'traço inventado' : 'traços inventados'} por ela nas fichas, além das datas de autorização de envio guardadas no serviço. O que você escreveu e o que veio do próprio manuscrito não é tocado. Isto não pode ser desfeito.`, 'Apagar', true))) return
+    if (!(await confirmar(`Apagar o que a Strella deixou neste manuscrito: ${criativos} ${criativos === 1 ? 'traço inventado' : 'traços inventados'} por ela nas fichas. Saem também as datas de autorização de envio guardadas no serviço, que valem para a conta inteira: o próximo envio de qualquer livro vai pedir a sua autorização de novo. O que você escreveu e o que veio do próprio manuscrito não é tocado. Isto não pode ser desfeito.`, 'Apagar', true))) return
     editarLivro(livro.id, l => { for (const f of l.fichas) for (const k of Object.keys(f.tracos)) if (f.tracos[k].origem === 'criativa') delete f.tracos[k] })
-    try { await apagarDerivados(livro); await carregarCentral() } catch (e) { setErro((e as Error).message) }
+    // as fichas daqui já foram limpas; se o serviço recusar, o autor precisa saber que a metade dele ficou por fazer
+    try { await apagarDerivados(livro); await carregarCentral() } catch (e) { setErro((e as Error).message); return await avisar('As fichas deste aparelho foram limpas, mas o serviço não respondeu: as datas de autorização de envio continuam lá. Tente de novo mais tarde.') }
     await avisar('Pronto. As fichas ficaram só com o que você escreveu e com o que foi tirado do próprio manuscrito.')
   }
 
