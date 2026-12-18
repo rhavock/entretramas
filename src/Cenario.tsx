@@ -1,9 +1,9 @@
 // Cenários ilustrados das skins: desenhos vetoriais feitos no próprio site, tingidos com as cores de cada paleta.
 import type React from 'react'
 
-export type Cena = 'colinas' | 'mar' | 'noite' | 'vila' | 'biblioteca' | 'aurora' | 'deserto' | 'cosmos' | 'cidade' | 'alvorada'
+export type Cena = 'colinas' | 'mar' | 'noite' | 'vila' | 'biblioteca' | 'aurora' | 'deserto' | 'cosmos' | 'cidade' | 'alvorada' | 'chuva' | 'floresta' | 'reino' | 'cafe' | 'oriente' | 'mansao'
 /** cenários pintados: têm cores próprias (degradês e camadas), em vez de serem tingidos pela paleta */
-export const PINTADAS = new Set<Cena>(['aurora', 'deserto', 'cosmos', 'cidade', 'alvorada'])
+export const PINTADAS = new Set<Cena>(['aurora', 'deserto', 'cosmos', 'cidade', 'alvorada', 'chuva', 'floresta', 'reino', 'cafe', 'oriente', 'mansao'])
 /** pontos espalhados sempre do mesmo jeito (estrelas, janelas), sem sorteio a cada desenho */
 const pontos = (n: number, semente: number, w = 400, h = 240) => Array.from({ length: n }, (_, i) => { const a = Math.sin((i + 1) * 12.9898 * semente) * 43758.5453, b = Math.sin((i + 1) * 78.233 * semente) * 12543.123; return [(a - Math.floor(a)) * w, (b - Math.floor(b)) * h, i] as const })
 
@@ -140,6 +140,149 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         <path d="M0 196l70-40 60 30 70-46 80 50 50-24 70 34v40H0z" fill="url(#al-serra2)" />
         <path d="M0 222c100-24 220-24 400-8v26H0z" fill="#3d5574" />
         {[24, 44, 60, 330, 350, 372].map((x, i) => <path key={i} d={`M${x} 224l-6 0 6-${14 + (i % 3) * 5} 6 ${14 + (i % 3) * 5}z`} fill="#2c3f5a" />)}
+      </>}
+      {cena === 'chuva' && <>
+        <defs>
+          <linearGradient id="ch-noite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0a1220" /><stop offset=".55" stopColor="#15293f" /><stop offset="1" stopColor="#1d3850" /></linearGradient>
+          <radialGradient id="ch-luz" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffcf8a" stopOpacity=".55" /><stop offset="1" stopColor="#ffcf8a" stopOpacity="0" /></radialGradient>
+          <filter id="ch-vidro" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.2" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#ch-noite)" />
+        <g filter="url(#ch-vidro)">
+          {[[0,120,40],[36,96,28],[70,132,34],[108,104,26],[140,126,38],[186,88,30],[224,118,32],[262,100,28],[296,130,36],[340,108,44]].map(([x,y,w],i) => <g key={i}><rect x={x} y={y} width={w} height={200-(y as number)} fill="#0c1826" opacity=".88" />{pontos(Math.max(3, Math.floor((w as number)/7)), 9.1+i, (w as number)-8, 180-(y as number)).map(([a,b,k]) => <rect key={k} x={(x as number)+4+Math.floor(a/6)*6} y={(y as number)+6+Math.floor(b/9)*9} width="3" height="4" fill="#ffc87a" opacity={k%3 ? .75 : .35} />)}</g>)}
+          <path d="M0 200h400v40H0z" fill="#07101a" />
+          <ellipse cx="200" cy="206" rx="200" ry="16" fill="url(#ch-luz)" />
+        </g>
+        {pontos(90, 6.4).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-3 ${10+(i%4)*5}`} stroke="#cfe6ff" strokeWidth={i%5 ? .8 : 1.3} opacity={.18+(i%4)*.12} strokeLinecap="round" />)}
+        {pontos(26, 8.8).map(([x,y,i]) => <ellipse key={i} cx={x} cy={y} rx={2+(i%3)*1.6} ry={2.6+(i%3)*2} fill="#9fc4e8" opacity=".16" />)}
+        <path d="M14 10h372v220H14z" fill="none" stroke="#2b1c14" strokeWidth="14" />
+        <path d="M200 10v220M14 120h372" stroke="#2b1c14" strokeWidth="9" />
+      </>}
+      {cena === 'floresta' && <>
+        <defs>
+          <linearGradient id="fl-ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0b1a14" /><stop offset=".5" stopColor="#13291f" /><stop offset="1" stopColor="#1b3426" /></linearGradient>
+          <radialGradient id="fl-lua" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#e8f6e2" stopOpacity=".9" /><stop offset=".3" stopColor="#bcd9c0" stopOpacity=".35" /><stop offset="1" stopColor="#8fb89c" stopOpacity="0" /></radialGradient>
+          <filter id="fl-nevoa" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="9" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#fl-ar)" />
+        <circle cx="206" cy="62" r="90" fill="url(#fl-lua)" />
+        <circle cx="206" cy="62" r="17" fill="#eef7ea" opacity=".85" />
+        {[[26,13],[58,9],[96,16],[132,8],[168,11],[214,10],[252,15],[292,9],[330,14],[372,11]].map(([x,w],i) => <g key={i} opacity={.55+(i%3)*.2}><path d={`M${x} 240V${40+(i%4)*22}c0-6 ${(i%2?-1:1)*5} -14 ${(i%2?-1:1)*2} -20`} stroke="#07130e" strokeWidth={w as number} fill="none" strokeLinecap="round" /><path d={`M${x} ${90+(i%3)*18}l${(i%2?-1:1)*22} -18M${x} ${130+(i%3)*14}l${(i%2?1:-1)*18} -14`} stroke="#07130e" strokeWidth={Math.max(2,(w as number)/3)} strokeLinecap="round" /></g>)}
+        <ellipse cx="200" cy="186" rx="250" ry="26" fill="#9dc4ae" opacity=".22" filter="url(#fl-nevoa)" />
+        <ellipse cx="120" cy="214" rx="210" ry="20" fill="#bcd9c0" opacity=".16" filter="url(#fl-nevoa)" />
+        <path d="M0 220c90-14 200-16 400-4v24H0z" fill="#05100b" />
+        {pontos(16, 7.7, 400, 200).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r={i%4 ? 1 : 1.8} fill="#cfe8a8" opacity={.3+(i%3)*.25} />)}
+      </>}
+      {cena === 'reino' && <>
+        <defs>
+          <linearGradient id="re-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2a3a6a" /><stop offset=".45" stopColor="#7a6a9c" /><stop offset=".8" stopColor="#d8a8a0" /><stop offset="1" stopColor="#f0d2ae" /></linearGradient>
+          <linearGradient id="re-rocha" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a4466" /><stop offset="1" stopColor="#1e1a30" /></linearGradient>
+          <filter id="re-nevoa" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#re-ceu)" />
+        {pontos(34, 2.9, 400, 90).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r=".8" fill="#fff" opacity={.2+(i%3)*.2} />)}
+        <circle cx="318" cy="72" r="20" fill="#f6ecd2" opacity=".55" />
+        <path d="M0 150l70-24 60 18 80-30 70 26 60-18 60 22v96H0z" fill="#6a6490" opacity=".45" />
+        <g fill="#2a2546">
+          <path d="M150 196V98h100v98z" />
+          <path d="M138 110h20v86h-20zM242 110h20v86h-20zM192 76h16v120h-16z" />
+          <path d="M132 110l16-26 16 26zM236 110l16-26 16 26zM186 76l14-24 14 24z" />
+          <path d="M126 196h148v10H126z" />
+        </g>
+        <g fill="#f3c678" opacity=".9">
+          <rect x="144" y="130" width="8" height="12" rx="4" /><rect x="248" y="130" width="8" height="12" rx="4" />
+          <rect x="172" y="146" width="9" height="14" rx="4.5" /><rect x="219" y="146" width="9" height="14" rx="4.5" />
+          <rect x="196" y="100" width="8" height="12" rx="4" />
+        </g>
+        <path d="M100 206l40-14 62 10 60-12 44 16 94-10v44H0v-30z" fill="url(#re-rocha)" />
+        <ellipse cx="200" cy="202" rx="230" ry="18" fill="#e4d2e8" opacity=".5" filter="url(#re-nevoa)" />
+        <path d="M208 52v24M208 52l18 6-18 6" stroke="#f3c678" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+      </>}
+      {cena === 'cafe' && <>
+        <defs>
+          <linearGradient id="ca-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2e3a5c" /><stop offset=".5" stopColor="#8a6a78" /><stop offset="1" stopColor="#e0a878" /></linearGradient>
+          <radialGradient id="ca-lampiao" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffd9a0" stopOpacity=".75" /><stop offset="1" stopColor="#ffd9a0" stopOpacity="0" /></radialGradient>
+        </defs>
+        <rect width="400" height="240" fill="url(#ca-ceu)" />
+        <path d="M0 26h400v180H0z" fill="#4a3346" opacity=".92" />
+        {[[14,44],[14,96],[62,44],[62,96],[300,40],[300,92],[350,40],[350,92]].map(([x,y],i) => <g key={i}><rect x={x} y={y} width="30" height="38" rx="2" fill="#f6cf8e" opacity={i%3 ? .82 : .4} /><rect x={(x as number)+14} y={y} width="2" height="38" fill="#4a3346" opacity=".6" /></g>)}
+        <rect x="120" y="150" width="160" height="56" fill="#2e1f2e" />
+        <rect x="134" y="158" width="46" height="48" rx="3" fill="#f3c88a" opacity=".9" />
+        <rect x="220" y="158" width="46" height="48" rx="3" fill="#f3c88a" opacity=".75" />
+        <rect x="186" y="162" width="28" height="44" rx="2" fill="#6a3b3b" />
+        <path d="M110 150h180l-8-34H118z" fill="#8f4a46" />
+        {[0,1,2,3,4,5,6,7].map(i => <path key={i} d={`M${120+i*21} 116h11l-8 34h-11z`} fill="#f3e3cf" opacity=".9" />)}
+        <path d="M110 150h180v6H110z" fill="#6a2f33" />
+        <text x="200" y="140" textAnchor="middle" fill="#f6e4c8" opacity=".85" style={{ font: 'italic 600 13px Georgia, serif' }}>Café</text>
+        <path d="M0 206h400v34H0z" fill="#2a2030" />
+        <ellipse cx="76" cy="214" rx="76" ry="16" fill="url(#ca-lampiao)" />
+        <g fill="#140f1c">
+          <rect x="44" y="200" width="46" height="4" rx="2" /><rect x="65" y="202" width="5" height="26" /><rect x="52" y="226" width="30" height="4" rx="2" />
+          <rect x="30" y="192" width="4" height="34" /><path d="M24 192h16l-3-10H27z" />
+          <rect x="100" y="192" width="4" height="34" /><path d="M94 192h16l-3-10H97z" />
+          <rect x="316" y="202" width="40" height="4" rx="2" /><rect x="334" y="204" width="4" height="24" /><rect x="322" y="226" width="28" height="3.6" rx="1.8" />
+          <rect x="302" y="196" width="3.6" height="30" /><path d="M297 196h14l-3-9h-8z" />
+        </g>
+        <circle cx="67" cy="196" r="4" fill="#f6e4c8" opacity=".9" />
+        <path d="M74 110v96" stroke="#140f1c" strokeWidth="4" />
+        <path d="M66 110h16l-2 8h-12z" fill="#140f1c" />
+        <circle cx="74" cy="100" r="10" fill="#ffe3b0" />
+        <circle cx="74" cy="100" r="22" fill="url(#ca-lampiao)" />
+        <path d="M20 214h50M150 222h120M300 212h80" stroke="#f6d8b8" strokeWidth="1.1" opacity=".25" strokeLinecap="round" />
+      </>}
+      {cena === 'oriente' && <>
+        <defs>
+          <linearGradient id="or-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1d2b3a" /><stop offset=".45" stopColor="#5a5a76" /><stop offset=".78" stopColor="#c58a7a" /><stop offset="1" stopColor="#efc9a0" /></linearGradient>
+          <linearGradient id="or-agua" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#c08a78" /><stop offset="1" stopColor="#2a2c42" /></linearGradient>
+        </defs>
+        <rect width="400" height="240" fill="url(#or-ceu)" />
+        <circle cx="300" cy="74" r="30" fill="#f8e6cf" opacity=".85" />
+        <path d="M0 150c60-18 110-10 160 6 50 16 110 10 240-16v24H0z" fill="#3a3c58" opacity=".6" />
+        <g fill="#2a1c28">
+          <rect x="88" y="150" width="8" height="46" /><rect x="152" y="150" width="8" height="46" />
+          <path d="M76 148h96l-10-12H86z" /><path d="M70 136h108l-12-14H82z" />
+          <rect x="100" y="158" width="48" height="38" /><rect x="84" y="118" width="80" height="6" rx="3" />
+        </g>
+        <rect x="108" y="164" width="32" height="26" fill="#f6b78a" opacity=".85" />
+        {[[200,96],[230,84],[262,100]].map(([x,y],i) => <g key={i}><path d={`M${x} ${y}v-18`} stroke="#2a1c28" strokeWidth="1.4" /><ellipse cx={x} cy={y} rx="8" ry="11" fill="#e2644a" opacity=".92" /><ellipse cx={x} cy={(y as number)-1} rx="4" ry="6" fill="#ffcf9a" opacity=".8" /></g>)}
+        <g stroke="#6a2f33" strokeWidth="3.2" fill="none" strokeLinecap="round">
+          <path d="M344 196V120" /><path d="M344 150c-14-10-22-24-24-40M344 134c12-8 20-20 22-34" />
+        </g>
+        {pontos(34, 5.9, 90, 80).map(([x,y,i]) => <circle key={i} cx={304+x*.7} cy={86+y*.7} r={2+(i%3)} fill={i%2 ? '#e2644a' : '#f0996a'} opacity=".75" />)}
+        <rect y="196" width="400" height="44" fill="url(#or-agua)" />
+        <path d="M20 208h80M140 216h120M290 206h90M60 228h150" stroke="#f6d8b8" strokeWidth="1.2" opacity=".35" strokeLinecap="round" />
+        <ellipse cx="124" cy="206" rx="34" ry="5" fill="#1a1422" opacity=".5" />
+      </>}
+      {cena === 'mansao' && <>
+        <defs>
+          <linearGradient id="ma-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#101320" /><stop offset=".6" stopColor="#242a38" /><stop offset="1" stopColor="#3b3b42" /></linearGradient>
+          <radialGradient id="ma-lua" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#dfe6ea" stopOpacity=".8" /><stop offset="1" stopColor="#dfe6ea" stopOpacity="0" /></radialGradient>
+          <filter id="ma-nevoa" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="8" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#ma-ceu)" />
+        <circle cx="96" cy="56" r="58" fill="url(#ma-lua)" />
+        <circle cx="96" cy="56" r="21" fill="#e8eef0" opacity=".92" />
+        {pontos(40, 4.1, 400, 110).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r=".7" fill="#fff" opacity={.2+(i%3)*.18} />)}
+        {[[40,22],[70,30],[104,18]].map(([x,w],i) => <path key={i} d={`M${x} 60q${w} 10 ${(w as number)*2} 0`} stroke="#0c0f18" strokeWidth="7" fill="none" opacity=".8" />)}
+        <g fill="#161a26">
+          <path d="M160 206V110h120v96z" />
+          <path d="M150 110l70-46 70 46z" />
+          <path d="M196 158h48v48h-48z" />
+          <path d="M282 134h26v72h-26zM276 134l13-16 13 16z" />
+        </g>
+        <g fill="#f0b45a" opacity=".55">
+          <rect x="176" y="126" width="16" height="20" /><rect x="248" y="126" width="16" height="20" />
+          <path d="M214 82h12v16h-12z" />
+        </g>
+        <path d="M176 126h16v20h-16zM248 126h16v20h-16z" fill="none" stroke="#0a0c14" strokeWidth="3" />
+        <path d="M184 126v20M256 126v20M176 136h16M248 136h16" stroke="#0a0c14" strokeWidth="2" />
+        <g stroke="#0b0d16" strokeWidth="4" fill="none" strokeLinecap="round">
+          <path d="M66 206V128" /><path d="M66 164c-16-10-24-26-22-44M66 146c16-8 26-22 26-40M66 176c14-6 24-16 28-28" />
+        </g>
+        <path d="M0 206c90-10 200-12 400-2v36H0z" fill="#0c0e16" />
+        <ellipse cx="200" cy="202" rx="240" ry="20" fill="#9aa6b0" opacity=".3" filter="url(#ma-nevoa)" />
+        <ellipse cx="110" cy="222" rx="190" ry="14" fill="#9aa6b0" opacity=".22" filter="url(#ma-nevoa)" />
+        {[120,140,300,322].map((x,i) => <path key={i} d={`M${x} 208l-5 0 5-${12+(i%3)*4} 5 ${12+(i%3)*4}z`} fill="#0a0c14" />)}
       </>}
     </svg>
   )

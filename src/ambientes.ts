@@ -1,0 +1,81 @@
+// O catálogo dos ambientes de escrita: cada um é um cenário com nome, categoria e a paleta que combina com ele.
+// O cenário (o que se vê atrás) e a paleta (as cores da oficina) são coisas separadas: o ambiente só sugere a paleta.
+import type { Cena } from './Cenario'
+import type { Config, Livro } from './types'
+
+export type Categoria = 'terror' | 'fantasia' | 'romance' | 'ficcao' | 'suspense' | 'relaxamento' | 'historico' | 'minimalista' | 'espacial'
+
+export const CATEGORIAS: { id: Categoria; nome: string }[] = [
+  { id: 'terror', nome: 'Terror' },
+  { id: 'suspense', nome: 'Suspense' },
+  { id: 'fantasia', nome: 'Fantasia' },
+  { id: 'ficcao', nome: 'Ficção científica' },
+  { id: 'espacial', nome: 'Espacial' },
+  { id: 'romance', nome: 'Romance' },
+  { id: 'historico', nome: 'Histórico' },
+  { id: 'relaxamento', nome: 'Relaxamento' },
+  { id: 'minimalista', nome: 'Minimalista' },
+]
+
+export interface Ambiente {
+  id: string
+  nome: string
+  categoria: Categoria
+  /** o desenho de fundo; vazio é a página limpa, sem cenário nenhum */
+  cena: Cena | ''
+  /** a paleta que o cenário pede emprestado; aplicar o ambiente oferece trocar para ela */
+  paleta: string
+  /** o desenho já é escuro por si: a oficina escurece o véu em vez de clarear */
+  escura?: boolean
+  /** palavras que a busca encontra além do nome e da categoria */
+  busca?: string
+}
+
+/** O catálogo. A ordem é a que a galeria mostra quando nenhuma categoria está escolhida. */
+export const AMBIENTES: Ambiente[] = [
+  { id: 'biblioteca-classica', nome: 'Biblioteca clássica', categoria: 'historico', cena: 'biblioteca', paleta: 'esmeralda', escura: true, busca: 'livros estante leitura antiga sala' },
+  { id: 'noite-chuvosa', nome: 'Noite chuvosa', categoria: 'suspense', cena: 'chuva', paleta: 'grafite', escura: true, busca: 'janela chuva vidro cidade inverno' },
+  { id: 'floresta-sombria', nome: 'Floresta sombria', categoria: 'terror', cena: 'floresta', paleta: 'bosque', escura: true, busca: 'mata arvores neblina lua escuro' },
+  { id: 'mansao-abandonada', nome: 'Mansão abandonada', categoria: 'terror', cena: 'mansao', paleta: 'grafite', escura: true, busca: 'casa assombrada ruina gotico' },
+  { id: 'reino-esquecido', nome: 'Reino esquecido', categoria: 'fantasia', cena: 'reino', paleta: 'lavanda', escura: true, busca: 'castelo medieval torre penhasco' },
+  { id: 'metropole-futurista', nome: 'Metrópole futurista', categoria: 'ficcao', cena: 'cidade', paleta: 'cidade', escura: true, busca: 'cidade neon noite predios' },
+  { id: 'alem-do-universo', nome: 'Além do universo', categoria: 'espacial', cena: 'cosmos', paleta: 'cosmos', escura: true, busca: 'espaco planeta estrelas galaxia' },
+  { id: 'cafe-em-paris', nome: 'Café em Paris', categoria: 'romance', cena: 'cafe', paleta: 'rosa', escura: true, busca: 'cafeteria rua lampiao entardecer' },
+  { id: 'refugio-oriental', nome: 'Refúgio oriental', categoria: 'relaxamento', cena: 'oriente', paleta: 'terracota', escura: true, busca: 'japao templo lanternas bordo agua' },
+  { id: 'aurora-boreal', nome: 'Aurora boreal', categoria: 'relaxamento', cena: 'aurora', paleta: 'aurora', escura: true, busca: 'norte gelo luzes ceu' },
+  { id: 'crepusculo-no-deserto', nome: 'Crepúsculo no deserto', categoria: 'fantasia', cena: 'deserto', paleta: 'deserto', escura: true, busca: 'dunas areia sol poente' },
+  { id: 'alvorada-na-serra', nome: 'Alvorada na serra', categoria: 'relaxamento', cena: 'alvorada', paleta: 'alvorada', busca: 'montanhas amanhecer neblina manha' },
+  { id: 'vila-ao-entardecer', nome: 'Vila ao entardecer', categoria: 'historico', cena: 'vila', paleta: 'bordo', busca: 'aldeia igreja campo interior' },
+  { id: 'colinas-ao-sol', nome: 'Colinas ao sol', categoria: 'relaxamento', cena: 'colinas', paleta: 'pergaminho', busca: 'campo verde nuvens dia' },
+  { id: 'mar-aberto', nome: 'Mar aberto', categoria: 'relaxamento', cena: 'mar', paleta: 'oceano', busca: 'praia oceano barco horizonte' },
+  { id: 'noite-serena', nome: 'Noite serena', categoria: 'suspense', cena: 'noite', paleta: 'lavanda', escura: true, busca: 'lua montanha silencio escuro' },
+  { id: 'pagina-limpa', nome: 'Página limpa', categoria: 'minimalista', cena: '', paleta: 'pergaminho', busca: 'sem cenario nada vazio branco liso' },
+]
+
+export const ambientePorId = (id?: string | null) => AMBIENTES.find(a => a.id === id) ?? null
+
+/** Sem acento e em minúsculas: a busca encontra "cafe" escrevendo "café" e ao contrário. */
+export const achatar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+export function buscarAmbientes(termo: string, categoria: Categoria | '' = ''): Ambiente[] {
+  const t = achatar(termo.trim())
+  return AMBIENTES.filter(a => (!categoria || a.categoria === categoria) && (!t || achatar(a.nome + ' ' + (a.busca ?? '') + ' ' + (CATEGORIAS.find(c => c.id === a.categoria)?.nome ?? '')).includes(t)))
+}
+
+/** O que foi guardado antes de existirem ambientes: a skin trazia um cenário junto, e a chave `cenario` o ligava. */
+const HERANCA: Record<string, string> = {
+  pergaminho: 'colinas-ao-sol', esmeralda: 'biblioteca-classica', nevoa: 'mar-aberto', bosque: 'colinas-ao-sol',
+  rosa: 'vila-ao-entardecer', bordo: 'vila-ao-entardecer', oceano: 'mar-aberto', lavanda: 'noite-serena',
+  terracota: 'vila-ao-entardecer', ambar: 'colinas-ao-sol', grafite: 'noite-serena', aurora: 'aurora-boreal',
+  deserto: 'crepusculo-no-deserto', cosmos: 'alem-do-universo', cidade: 'metropole-futurista', alvorada: 'alvorada-na-serra',
+}
+
+/**
+ * O ambiente que vale agora. O do manuscrito aberto vence o geral (RN02); quem nunca escolheu um ambiente
+ * continua vendo o cenário que a skin trazia, e quem tinha os cenários desligados continua sem nenhum (RN14).
+ */
+export function ambienteAtual(config: Config, livro?: Livro | null): Ambiente | null {
+  const escolha = livro?.ambiente ?? config.ambiente ?? (config.cenario ? HERANCA[config.skin] : 'pagina-limpa')
+  const a = ambientePorId(escolha)
+  return a && a.cena ? a : null
+}

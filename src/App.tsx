@@ -63,7 +63,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <CenarioFundo />
+      <CenarioFundo livroId={tela.nome === 'livro' ? tela.id : undefined} />
       <header className="topo">
         <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
         <nav>
@@ -74,7 +74,7 @@ export default function App() {
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
         </nav>
-        <Ambiente />
+        <Ambiente livroId={tela.nome === 'livro' ? tela.id : undefined} />
         <BotaoConvites />
         <SinoDeAvisos irComunidade={() => setTela({ nome: 'comunidade' })} />
         <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">

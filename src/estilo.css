@@ -912,8 +912,10 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .desconto-podio { padding: 8px 12px; border: 1px solid var(--ouro); border-radius: 8px; background: rgba(217, 165, 32, .1); }
 
 /* ---------- Ambiente: paletas com cenário, chave de cenários e desfoques ---------- */
-.cenario-fundo { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; } .cenario-fundo svg { width: 100%; height: 100%; display: block; opacity: .5; transform: scale(1.04); }
-.cenario-fundo.escura svg { opacity: 1; } .cenario-fundo.leve svg { filter: blur(6px); } .cenario-fundo.forte svg { filter: blur(18px); }
+.cenario-fundo { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; } .cenario-fundo svg { width: 100%; height: 100%; display: block; opacity: calc(.5 * var(--luz-cenario, 1)); transform: scale(1.04); }
+.cenario-fundo.escura svg { opacity: var(--luz-cenario, 1); }
+/* o escurecimento é um véu por cima do cenário, nunca por cima da oficina: o texto não muda de cor */
+.cenario-fundo::before { content: ''; position: absolute; inset: 0; background: #000; opacity: var(--escurecer, 0); } .cenario-fundo.leve svg { filter: blur(6px); } .cenario-fundo.forte svg { filter: blur(18px); }
 .cenario-fundo.escura::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(0,0,0,.45)); }
 .ambiente-caixa { width: 360px; }
 .ambiente-caixa .paletas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; margin-bottom: 6px; }
@@ -1020,7 +1022,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 [data-skin]:not([data-skin=pergaminho]):not([data-tom=escuro]) .abas-ranking button.ativo, [data-skin]:not([data-skin=pergaminho]):not([data-tom=escuro]) .abas-ranking button.ativo:hover:not(:disabled) { background: var(--vinho); border-color: var(--vinho); color: #fff; }
 
 /* cenários pintados: valem com as cores próprias, sem o véu claro das skins de desenho */
-.cenario-fundo.pintada svg { opacity: 1; } .cenario-fundo.pintada:not(.escura)::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.28); }
+.cenario-fundo.pintada svg { opacity: var(--luz-cenario, 1); } .cenario-fundo.pintada:not(.escura)::after { content: ''; position: absolute; inset: 0; background: rgba(255,255,255,.28); }
 .ambiente-caixa h4 .sortear { float: right; font: 600 12px var(--ui); padding: 2px 10px; border-radius: 999px; }
 .cenario-fundo.pintada.escura::after { background: linear-gradient(rgba(0,0,0,.3), rgba(0,0,0,.3)), radial-gradient(120% 90% at 50% 0%, transparent 40%, rgba(0,0,0,.45)); }
 /* paletas: as três colunas ficam iguais mesmo com nome comprido (o nome corta com reticências) */
@@ -1995,3 +1997,40 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .perfil-acoes button { flex: 1; }
   .perfil-quem h1 { font-size: 25px; }
 }
+
+/* ---------- Ambientes de escrita: a galeria, as abas e os controles ---------- */
+.amb-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; border-bottom: 1px solid var(--borda); }
+.amb-abas button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font: 600 14px var(--ui); color: var(--suave); }
+.amb-abas button:hover { background: none; color: var(--texto); }
+.amb-abas button.ativo, .amb-abas button.ativo:hover { background: none; color: var(--tinta); border-bottom-color: var(--ouro); }
+.amb-busca { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+.amb-busca input { flex: 1 1 260px; }
+.amb-busca select { flex: 0 1 220px; }
+.amb-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 14px; }
+.amb-card { position: relative; }
+.amb-ver { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+.amb-ver:hover { background: none; }
+.amb-mini { position: relative; display: block; aspect-ratio: 16 / 10; border-radius: 9px; overflow: hidden; outline: 1px solid var(--borda-forte); }
+.amb-mini svg { width: 100%; height: 100%; display: block; }
+.amb-ver:hover .amb-mini { outline-color: var(--ouro); }
+.amb-card.ativo .amb-mini { outline: 3px solid var(--ouro); outline-offset: 1px; }
+.amb-nome { font: 600 13.5px var(--titulo); color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.amb-cat { font-size: 11.5px; color: var(--suave); }
+.amb-lisa { display: grid; place-items: center; width: 100%; height: 100%; background: var(--papel); }
+.amb-lisa i { display: block; width: 46%; height: 62%; border: 1px solid var(--borda-forte); border-radius: 2px; background: #fff; }
+.amb-guardar { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 27px; height: 27px; padding: 0; border: 0; border-radius: 7px; background: rgba(20, 24, 30, .72); color: #f1e6c8; }
+.amb-guardar:hover { background: rgba(20, 24, 30, .9); color: #f7d98a; }
+.amb-guardar.marcado { color: var(--ouro); }
+.amb-aplicar { position: sticky; bottom: -18px; margin: 18px -4px -6px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--ouro) 55%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--cartao) 92%, transparent); backdrop-filter: var(--desfoque); }
+.amb-aplicar p { margin: 0 0 8px; font-size: 14px; }
+.amb-paleta-junto { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--suave); }
+.amb-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.amb-livros { margin: 0 0 6px; padding: 0; list-style: none; display: grid; gap: 8px; }
+.amb-livros li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 9px 12px; border: 1px solid var(--borda); border-radius: 9px; background: color-mix(in srgb, var(--cartao) 60%, transparent); font-size: 13.5px; }
+.amb-livros strong { font-family: var(--titulo); color: var(--tinta); }
+.amb-livros span { color: var(--suave); }
+.amb-livros .link { margin-left: auto; font-size: 12.5px; }
+.amb-restaurar { margin: 10px 0 4px; }
+.amb-grade + h4, .amb-livros + .dica { margin-top: 22px; }
+.modal-corpo .amb-abas + .amb-busca { margin-top: 0; }
+@media (max-width: 560px) { .amb-grade { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; } }

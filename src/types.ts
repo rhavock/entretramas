@@ -441,6 +441,8 @@ export interface Livro {
   numeracaoCaps?: 'auto' | 'manual'
   /** modo leitura: o autor travou o livro para ler e consultar sem mudar nada por engano */
   somenteLeitura?: boolean
+  /** o ambiente de escrita deste manuscrito; sem valor, vale o ambiente geral (RN02) */
+  ambiente?: string
   capaVersoes?: VersaoCapa[]
   /** versão oficial por formato de publicação */
   capaOficial?: { impressa?: string; digital?: string }
@@ -526,8 +528,16 @@ export interface Config {
   revisaoAutorizada: boolean
   /** aparência: cores da oficina e papel de parede */
   skin: string
-  /** cenário ilustrado da skin atrás da oficina (desligado, se não disser) */
+  /** cenário ilustrado da skin atrás da oficina (desligado, se não disser) — herança de antes dos ambientes */
   cenario?: boolean
+  /** o ambiente de escrita geral: o id do cenário no catálogo de ambientes ('pagina-limpa' é escrever sem cenário) */
+  ambiente?: string
+  /** quanto o cenário é escurecido atrás da oficina, em % (0 deixa o desenho como é) */
+  escurecer?: number
+  /** quanto do cenário se vê, em % (100 é o desenho cheio) */
+  luzCenario?: number
+  /** ambientes que o autor guardou na coleção */
+  favoritos?: string[]
   /** desfoque do vidro dos painéis e do cenário atrás deles */
   blurPainel?: 'sem' | 'leve' | 'forte'
   blurCenario?: 'sem' | 'leve' | 'forte'
