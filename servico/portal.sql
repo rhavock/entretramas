@@ -115,3 +115,7 @@ CREATE TABLE IF NOT EXISTS cat_metas (dono TEXT NOT NULL, ano TEXT NOT NULL, alv
 CREATE TABLE IF NOT EXISTS cat_ranking (dono TEXT PRIMARY KEY, nome TEXT NOT NULL, desde INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cat_leitor_periodos (dono TEXT NOT NULL, periodo TEXT NOT NULL, pontos INTEGER NOT NULL, atingiuEm INTEGER NOT NULL, PRIMARY KEY (dono, periodo));
 CREATE INDEX IF NOT EXISTS cat_leitor_periodos_periodo ON cat_leitor_periodos (periodo, pontos);
+
+-- Capa enviada pelo autor (ou trazida da biblioteca dele): fica guardada aqui, já reduzida pelo navegador.
+-- Só vai ao catálogo público depois que a obra é aprovada; antes disso, só o dono e a moderação a veem.
+CREATE TABLE IF NOT EXISTS cat_capas (livro TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);

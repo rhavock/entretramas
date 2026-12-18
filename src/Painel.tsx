@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
 import { TIPOS, UM_TIPO } from './fichas'
-import type { CategoriaVinculo, Ficha, FioPainel, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
+import type { Alfinete, CategoriaVinculo, Ficha, FioPainel, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
 import { palavras, uid, useApp } from './store'
 import { PALAVRAS_PAGINA } from './penasRegras'
 import { avisar, baixar, arquivoSeguro, confirmar, Modal, Retrato } from './ui'
@@ -25,18 +25,45 @@ const CORES_GRUPO = ['#e3ecd9', '#f3e3d3', '#dde6f1', '#ecdff0', '#f1ead2', '#e4
 const CORES_FIO = ['#2f6b4f', '#b0436a', '#3a66a0', '#b23a2e', '#c08a1e', '#6b4fa0', '#3f3a34']
 const CAP_W = 240, CAP_H = 150, COR_CAP = '#e9dcbb' // card de capítulo: uma ficha de papel
 /** O que um fio afirma. A cor é o padrão de cada natureza; o traço distingue mesmo em preto e branco. */
+// As cores vêm do quadro de investigação de verdade: vermelho de conflito, azul de aliança, verde do que já é fato,
+// amarelo de pista, roxo de mistério e cinza do que ainda não tem nome. O autor renomeia cada uma no quadro dele.
 const NATUREZAS = {
-  confirmada: { nome: 'Confirmada', dica: 'O que já está estabelecido na história.', cor: '#2f6b4f', traco: '' },
-  hipotese: { nome: 'Hipótese', dica: 'O que você suspeita, mas ainda não escreveu.', cor: '#6b4fa0', traco: '7 5' },
-  pista: { nome: 'Pista a investigar', dica: 'O fio solto que ainda precisa de resposta.', cor: '#b23a2e', traco: '2 5' },
+  confirmada: { nome: 'Confirmada', dica: 'O que já está estabelecido na história.', cor: '#2f6b4f', traco: '', marca: '' },
+  alianca: { nome: 'Aliança', dica: 'Relacionamentos, lealdades e alianças.', cor: '#2f5d9e', traco: '', marca: '' },
+  conflito: { nome: 'Conflito', dica: 'Conflitos, suspeitas e ameaças.', cor: '#b23a2e', traco: '', marca: '✕ ' },
+  pista: { nome: 'Pista a investigar', dica: 'O fio solto que ainda precisa de resposta.', cor: '#b5860f', traco: '2 5', marca: '? ' },
+  hipotese: { nome: 'Hipótese', dica: 'O que você suspeita, mas ainda não escreveu.', cor: '#8a6fbf', traco: '7 5', marca: '≈ ' },
+  misterio: { nome: 'Mistério', dica: 'Mistérios e eventos sobrenaturais.', cor: '#5b3a8c', traco: '9 4 2 4', marca: '✦ ' },
+  indefinida: { nome: 'Indefinida', dica: 'A conexão que você ainda não sabe nomear.', cor: '#7b7368', traco: '4 4', marca: '· ' },
 } as const
 type Natureza = keyof typeof NATUREZAS
 const ORDEM_NAT = Object.keys(NATUREZAS) as Natureza[]
+/** As superfícies do mural: cada quadro escolhe a sua, e a escolha não muda nada do que está pregado nele. */
+const FUNDOS = [
+  { id: 'lousa', nome: 'Lousa antiga' }, { id: 'cortica', nome: 'Quadro de cortiça' }, { id: 'papel', nome: 'Papel envelhecido' },
+  { id: 'madeira', nome: 'Madeira rústica' }, { id: 'parede', nome: 'Parede escura' }, { id: 'quadro', nome: 'Quadro tradicional' },
+] as const
+type Fundo = (typeof FUNDOS)[number]['id']
+const CORES_ALFINETE = ['#c0392b', '#2f5d9e', '#2f6b4f', '#b5860f', '#5b3a8c', '#2b2b2b', '#e8e2d4']
 /** As duas pontas de um fio: a forma nova guarda chaves de card; a antiga, uma anotação e um alvo. */
 const pontas = (f: FioPainel): [string, string] => [f.de ?? 'n:' + f.nota, f.para ?? f.alvo ?? '']
 const natDe = (f: FioPainel): Natureza => (f.natureza && NATUREZAS[f.natureza] ? f.natureza : 'confirmada')
 const corDoFio = (f: FioPainel) => f.cor || NATUREZAS[natDe(f)].cor
 const tracoDoFio = (f: FioPainel) => (f.traco ? { solida: '', tracejada: '7 5', pontilhada: '2 5' }[f.traco] : NATUREZAS[natDe(f)].traco)
+/** O desenho de um barbante que passa por alfinetes: reto, curvado ou com a barriga frouxa de quem esticou à mão. */
+function desenhoDoFio(pts: Ponto[], feitio: FioPainel['feitio']): string {
+  if (pts.length < 2) return ''
+  if (!feitio || feitio === 'reta') return 'M' + pts.map(p => `${p.x},${p.y}`).join(' L')
+  let d = `M${pts[0].x},${pts[0].y}`
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+    const dx = b.x - a.x, dy = b.y - a.y, comp = Math.hypot(dx, dy) || 1
+    // 'frouxa' deixa o barbante pender; 'curva' o arqueia para o lado, como quem contorna um alfinete
+    const q = feitio === 'frouxa' ? { x: mx, y: my + Math.min(60, comp * 0.14) } : { x: mx - (dy / comp) * Math.min(48, comp * 0.12), y: my + (dx / comp) * Math.min(48, comp * 0.12) }
+    d += ` Q${Math.round(q.x)},${Math.round(q.y)} ${b.x},${b.y}`
+  }
+  return d
+}
 const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const milhar = (n: number) => n.toLocaleString('pt-BR')
 const TAMANHOS: [string, number, number][] = [['P', 160, 110], ['M', 220, 150], ['G', 300, 220]]
@@ -87,7 +114,7 @@ function arrumar(ps: Ficha[], rel: Relacao[], ja: Record<string, Ponto>) {
   return pos
 }
 
-interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca' | 'laco'; x0: number; y0: number; vista: { x: number; y: number; z: number }; moveu: boolean; chave?: string; d0?: number; /** o quanto o arrasto já andou, no mundo: fica aqui também, para um arrasto muito rápido não se perder entre dois quadros de tela */ d?: Ponto; /** arrasto com a Mão: não mexe na seleção */ mao?: boolean; /** o toque começou sobre a imagem do card: é ela que abre a ficha */ naFoto?: boolean }
+interface Gesto { tipo: 'pan' | 'mover' | 'puxar' | 'redim' | 'pinca' | 'laco' | 'alfinete'; x0: number; y0: number; vista: { x: number; y: number; z: number }; moveu: boolean; chave?: string; d0?: number; /** o quanto o arrasto já andou, no mundo: fica aqui também, para um arrasto muito rápido não se perder entre dois quadros de tela */ d?: Ponto; /** arrasto com a Mão: não mexe na seleção */ mao?: boolean; /** o toque começou sobre a imagem do card: é ela que abre a ficha */ naFoto?: boolean }
 
 export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCapitulo }: { livro: Livro; editavel: boolean; analisar(): void; abrirFicha(id: string): void; abrirCapitulo(id: string, trecho?: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
@@ -127,7 +154,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const [nome, setNome] = useState<string | null>(null) // campo "novo personagem"
   const [, redesenhar] = useState(0)
   // ferramentas: o Cursor seleciona e edita; a Mão só percorre o mural (a barra de espaço a empresta enquanto estiver apertada)
-  const [ferramenta, setFerramenta] = useState<'cursor' | 'mao'>('cursor')
+  const [ferramenta, setFerramenta] = useState<'cursor' | 'mao' | 'alfinete'>('cursor')
+  const [alfSel, setAlfSel] = useState<string | null>(null) // alfinete escolhido: o painel lateral trata dele
   const [espaco, setEspaco] = useState(false)
   const comMao = ferramenta === 'mao' || espaco
   const [laco, setLaco] = useState<{ a: Ponto; b: Ponto } | null>(null) // retângulo de seleção, em coordenadas do mural
@@ -211,6 +239,46 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     const m = levados.includes(k), r = redim === k
     caixas.set(k, { x: c.x + (m ? delta!.x : 0), y: c.y + (m ? delta!.y : 0), w: r ? Math.max(120, c.w + delta!.x) : c.w, h: r ? Math.max(80, c.h + delta!.y) : c.h })
   }
+  // ---------- alfinetes: onde cada um está, agora, já contando o card que está sendo arrastado ----------
+  const alfinetes = dados?.alfinetes ?? []
+  /** O ponto de um alfinete: dentro do card (e por isso o acompanha) ou fincado na superfície do mural. */
+  function pontoAlf(a: Alfinete): Ponto | null {
+    if (!a.em) return { x: a.x, y: a.y }
+    const c = caixas.get(a.em)
+    return c ? { x: c.x + a.x * c.w, y: c.y + a.y * c.h } : null
+  }
+  const alfDe = (id: string) => alfinetes.find(a => a.id === id)
+  /** Resolve uma ponta de barbante: 'a:<alfinete>' dá o ponto do alfinete; o resto é chave de card. */
+  const pontoDaPonta = (k: string, mirando: Ponto): Ponto | null => {
+    if (k.startsWith('a:')) { const a = alfDe(k.slice(2)); return a ? pontoAlf(a) : null }
+
+    const c = caixas.get(k)
+    return c ? borda(c, mirando, 0) : null
+  }
+  const arrastado = gesto.current?.tipo === 'alfinete' && delta ? gesto.current.chave : null
+  /** O alfinete que está sendo arrastado já aparece onde o ponteiro o levou, antes de a posição ser gravada. */
+  function pontoVivo(a: Alfinete): Ponto | null {
+    const p = pontoAlf(a)
+    return p && a.id === arrastado ? { x: p.x + delta!.x, y: p.y + delta!.y } : p
+  }
+  /** O estilo de um card: onde está, de que tamanho, quão torto e em que camada. */
+  function estiloDoCard(k: string, base: CSSProperties): CSSProperties {
+    const g = dados?.giro?.[k] ?? 0, camada = dados?.ordem?.indexOf(k) ?? -1
+    return { ...base, ...(g ? { transform: `rotate(${g}deg)` } : {}), ...(camada >= 0 ? { zIndex: 2 + camada } : {}) }
+  }
+  const pontoDoAlf = (id: string): Ponto | null => { const a = alfDe(id); return a ? pontoVivo(a) : null }
+  /** Todos os pontos de um barbante, na ordem: a ponta, os alfinetes de passagem e a outra ponta. */
+  function pontosDoFio(f: FioPainel): Ponto[] | null {
+    const [ka, kb] = pontas(f)
+    const meios = (f.por ?? []).map(pontoDoAlf).filter((p): p is Ponto => !!p)
+    const bA = ka.startsWith('a:') ? null : caixas.get(ka), bB = kb.startsWith('a:') ? null : caixas.get(kb)
+    const alvoA = meios[0] ?? (bB ? meio(bB) : pontoDaPonta(kb, { x: 0, y: 0 }))
+    const alvoB = meios[meios.length - 1] ?? (bA ? meio(bA) : pontoDaPonta(ka, { x: 0, y: 0 }))
+    if (!alvoA || !alvoB) return null
+    const p0 = ka.startsWith('a:') ? pontoDoAlf(ka.slice(2)) : bA ? borda(bA, alvoA, 0) : null
+    const p1 = kb.startsWith('a:') ? pontoDoAlf(kb.slice(2)) : bB ? borda(bB, alvoB, 2) : null
+    return p0 && p1 ? [p0, ...meios, p1] : null
+  }
   const noMundo = (cx: number, cy: number): Ponto => { const r = quadro.current!.getBoundingClientRect(); return { x: (cx - r.left - vista.x) / vista.z, y: (cy - r.top - vista.y) / vista.z } }
   const centroDaTela = (): Ponto => { const r = quadro.current!.getBoundingClientRect(); return { x: (r.width / 2 - vista.x) / vista.z, y: (r.height / 2 - vista.y) / vista.z } }
   function ajustar() {
@@ -271,7 +339,24 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     }
     const id = uid()
     gravar((_l, p) => { if (!p.fios.some(f => { const [a, b] = pontas(f); return (a === de && b === para) || (a === para && b === de) })) p.fios.push({ id, de, para, natureza: 'confirmada' }) })
-    setFio('fio:' + id); setSel([])
+    setFio('fio:' + id); setSel([]); setAlfSel(null)
+  }
+  // ---------- alfinetes: espetar, mover, pintar e tirar ----------
+  /** Espeta um alfinete: dentro de um card, se o clique caiu sobre um, senão na própria superfície do mural. */
+  function espetar(em: string | undefined, p: Ponto) {
+    const id = uid(), c = em ? caixas.get(em) : null
+    const lugar = c ? { x: Math.max(0.04, Math.min(0.96, (p.x - c.x) / c.w)), y: Math.max(0.04, Math.min(0.96, (p.y - c.y) / c.h)) } : { x: Math.round(p.x), y: Math.round(p.y) }
+    gravar((_l, d) => { (d.alfinetes ??= []).push({ id, em, x: lugar.x, y: lugar.y, cor: CORES_ALFINETE[0] }) })
+    setSel([]); setFio(null); setAlfSel(id)
+  }
+  const mudarAlf = (id: string, fn: (a: Alfinete) => void, chave = '') => gravar((_l, d) => { const a = d.alfinetes?.find(x => x.id === id); if (a) fn(a) }, chave && chave + id)
+  /** Tira o alfinete: os barbantes que só passavam por ele seguem direto; os que saíam dele saem junto. */
+  function tirarAlfinete(id: string) {
+    gravar((_l, d) => {
+      d.alfinetes = (d.alfinetes ?? []).filter(a => a.id !== id)
+      d.fios = d.fios.filter(f => !pontas(f).includes('a:' + id)).map(f => (f.por?.includes(id) ? { ...f, por: f.por.filter(x => x !== id) } : f))
+    })
+    setAlfSel(null)
   }
   const mudarFioNota = (id: string, fn: (f: FioPainel) => void, chave = '') => gravar((_l, p) => { const f = p.fios.find(x => x.id === id); if (f) fn(f) }, chave && chave + id)
   const mudarFio = (id: string, fn: (r: Relacao) => void, chave = '') => gravar(l => { const r = l.relacoes.find(x => x.id === id); if (r) fn(r) }, chave && chave + id)
@@ -463,6 +548,14 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     // com a Mão, qualquer arrasto percorre o mural e nada é selecionado nem deslocado
     if (comMao) { gesto.current = { ...base, tipo: 'pan', mao: true }; return }
     const chave = alvo.closest('[data-no]')?.getAttribute('data-no') ?? undefined
+    const alf = alvo.closest('[data-alf]')?.getAttribute('data-alf') ?? undefined
+    if (alf) {
+      if (ligar !== null) { escolher('a:' + alf); gesto.current = null; return }
+      setSel([]); setFio(null); setAlfSel(alf)
+      gesto.current = editavel ? { ...base, tipo: 'alfinete', chave: alf } : null
+      return
+    }
+    if (ferramenta === 'alfinete' && editavel) { espetar(chave, noMundo(e.clientX, e.clientY)); gesto.current = null; return }
     if (chave && ligar !== null) { escolher(chave); gesto.current = null; return }
     if (chave && editavel && alvo.closest('.pn-ancora')) { gesto.current = { ...base, tipo: 'puxar', chave }; return }
     if (chave && editavel && alvo.closest('.pn-canto')) { gesto.current = { ...base, tipo: 'redim', chave }; setSel([chave]); return }
@@ -475,7 +568,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       return
     }
     const f = alvo.closest('[data-fio]')?.getAttribute('data-fio')
-    if (f) { setFio(f); setSel([]); gesto.current = null; return }
+    if (f) { setFio(f); setSel([]); setAlfSel(null); gesto.current = null; return }
     // com o Cursor, arrastar o fundo desenha um retângulo de seleção; no toque (sem teclado nem roda) o dedo continua percorrendo
     gesto.current = { ...base, tipo: e.pointerType === 'touch' ? 'pan' : 'laco' }
   }
@@ -504,19 +597,27 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (!g) return
     if (g.tipo === 'pinca') { if (!dedos.current.size) gesto.current = null; return }
     gesto.current = null
-    if (g.tipo === 'pan') { if (!g.moveu && !g.mao) { setSel([]); setFio(null); setLigar(null) } }
+    if (g.tipo === 'pan') { if (!g.moveu && !g.mao) { setSel([]); setFio(null); setLigar(null); setAlfSel(null) } }
     else if (g.tipo === 'laco') {
       if (g.moveu && laco) {
         const x0 = Math.min(laco.a.x, laco.b.x), x1 = Math.max(laco.a.x, laco.b.x), y0 = Math.min(laco.a.y, laco.b.y), y1 = Math.max(laco.a.y, laco.b.y)
         const dentro = [...caixas].filter(([, c]) => c.x < x1 && c.x + c.w > x0 && c.y < y1 && c.y + c.h > y0).map(([k]) => k)
         setSel(s => (e.shiftKey ? [...new Set([...s, ...dentro])] : dentro)); setFio(null)
-      } else { setSel([]); setFio(null); setLigar(null) }
+      } else { setSel([]); setFio(null); setLigar(null); setAlfSel(null) }
       setLaco(null)
     }
     else if (g.tipo === 'puxar') {
       const para = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-no]')?.getAttribute('data-no')
       if (g.moveu && para) criarLigacao(g.chave!, para)
       setPuxando(null)
+    } else if (g.tipo === 'alfinete') {
+      const d = g.d ?? delta
+      if (g.moveu && d) mudarAlf(g.chave!, a => {
+        const c = a.em ? caixas.get(a.em) : null
+        if (c) { a.x = Math.max(0.04, Math.min(0.96, a.x + d.x / c.w)); a.y = Math.max(0.04, Math.min(0.96, a.y + d.y / c.h)) }
+        else { a.x = Math.round(a.x + d.x); a.y = Math.round(a.y + d.y) }
+      })
+      setDelta(null)
     } else if (g.tipo === 'redim') {
       const d = g.d ?? delta
       if (d) gravar((_l, p) => { const n = p.notas.find(x => 'n:' + x.id === g.chave); if (n) { n.w = Math.round(Math.max(120, n.w + d.x)); n.h = Math.round(Math.max(80, n.h + d.y)) } })
@@ -528,7 +629,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         const t = Date.now()
         const duplo = clique.current.chave === g.chave && t - clique.current.t < 450
         clique.current = { chave: g.chave!, t }
-        setSel([g.chave!])
+        setSel([g.chave!]); setAlfSel(null)
         if (editando && editando !== g.chave!.slice(2)) setEditando(null)
         // a ficha abre pela imagem do card; o corpo fica livre para selecionar e arrumar
         if (g.chave!.startsWith('f:')) { if (!e.ctrlKey && !e.metaKey && g.naFoto) setFichaAberta(g.chave!.slice(2)) }
@@ -561,10 +662,15 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && editavel) {
       e.preventDefault()
       if (fio) tirarFio(fio)
+      else if (alfSel) tirarAlfinete(alfSel)
       else excluirCards(sel)
-    } else if (e.key === 'Escape') { if (ligar === null && !sel.length && !fio && !menu && !editando) setAmplo(false); setLigar(null); setSel([]); setFio(null); setMenu(null); setEditando(null) }
+    } else if (e.key === 'Escape') {
+      if (ligar === null && !sel.length && !fio && !menu && !editando && !alfSel && ferramenta === 'cursor') setAmplo(false)
+      setLigar(null); setSel([]); setFio(null); setMenu(null); setEditando(null); setAlfSel(null); setFerramenta('cursor')
+    }
     else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'v') setFerramenta('cursor')
     else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'h') setFerramenta('mao')
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'a' && editavel) setFerramenta(f => (f === 'alfinete' ? 'cursor' : 'alfinete'))
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); voltar(e.shiftKey ? 'ref' : 'des') }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); voltar('ref') }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && editavel) { e.preventDefault(); duplicar() }
@@ -612,6 +718,27 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   const pendentes = livro.relacoes.filter(r => estadoDe(r) === 'sugerida' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const rejeitadas = livro.relacoes.filter(r => estadoDe(r) === 'rejeitada' && caixas.has('f:' + r.a) && caixas.has('f:' + r.b))
   const nomeDe = (id: string) => ps.find(p => p.id === id)?.nome ?? '?'
+  /** Gira o card alguns graus: o mural investigativo aceita (e pede) cards tortos. */
+  const girar = (k: string, graus: number) => gravar((_l, d) => { const g = Math.round(((d.giro?.[k] ?? 0) + graus) * 10) / 10; (d.giro ??= {})[k] = ((g + 180) % 360 + 360) % 360 - 180 }, 'giro' + k)
+  const endireitar = (k: string) => gravar((_l, d) => { if (d.giro) delete d.giro[k] })
+  /** Traz para frente ou manda para trás: a ordem das camadas é a lista, do fundo para a frente. */
+  const camada = (k: string, frente: boolean) => gravar((_l, d) => {
+    const o = (d.ordem ?? []).filter(x => x !== k)
+    d.ordem = frente ? [...o, k] : [k, ...o]
+  })
+  /** Controles de aparência física que todo card tem no mural: inclinação e camada. */
+  const fisico = (k: string) => editavel && (
+    <div className="pn-fisico">
+      <span className="rotulo">No mural</span>
+      <div className="chips pequenos" role="group" aria-label="Inclinação e camada do card">
+        <button onClick={() => girar(k, -3)} title="Inclinar para a esquerda">↺ 3°</button>
+        <button onClick={() => girar(k, 3)} title="Inclinar para a direita">↻ 3°</button>
+        <button onClick={() => endireitar(k)} title="Deixar o card reto">Endireitar</button>
+        <button onClick={() => camada(k, true)} title="Trazer para frente">Trazer à frente</button>
+        <button onClick={() => camada(k, false)} title="Enviar para trás">Mandar atrás</button>
+      </div>
+    </div>
+  )
   /** A lixeira do canto do card: tira do quadro o que estiver selecionado, ou só este card. Ctrl+Z devolve tudo. */
   const lixo = (k: string, oQue: string) => editavel && (
     <button className="pn-lixo" title={`${oQue} (Delete). O cadastro continua no livro.`} aria-label={oQue} onClick={() => excluirCards(sel.includes(k) && sel.length > 1 ? sel : [k])}>
@@ -619,9 +746,14 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     </button>
   )
   const foraDaqui = noUniverso.filter(f => !ps.includes(f))
-  const rotuloDaChave = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => (n && tituloNota(n)) || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
+  const rotuloDaChave = (k: string): string => {
+    if (k.startsWith('a:')) { const i = alfinetes.findIndex(a => a.id === k.slice(2)); const a = alfinetes[i]; return a ? (a.em ? `alfinete em ${rotuloDaChave(a.em)}` : `alfinete ${i + 1} do mural`) : 'alfinete' }
+    return rotuloDoCard(k)
+  }
+  const rotuloDoCard = (k: string) => (k.startsWith('f:') ? nomeDe(k.slice(2)) : (n => (n && tituloNota(n)) || (n?.tipo === 'grupo' ? 'Grupo' : n?.tipo === 'imagem' ? 'Imagem' : 'Anotação'))(notas.find(n => n.id === k.slice(2))))
   const relSel = fio && !fio.startsWith('fio:') ? livro.relacoes.find(r => r.id === fio) : undefined
   const fioSel = fio?.startsWith('fio:') ? dados?.fios.find(f => 'fio:' + f.id === fio) : undefined
+  const alfineteSel = alfSel ? alfinetes.find(a => a.id === alfSel) : undefined
   const unico = sel.length === 1 ? sel[0] : null
   const fichaSel = unico?.startsWith('f:') ? ps.find(p => p.id === unico.slice(2)) : undefined
   const notaSel = unico?.startsWith('n:') ? notas.find(n => n.id === unico.slice(2)) : undefined
@@ -672,21 +804,36 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         x.setLineDash([7, 5]); x.lineWidth = 1.5; x.strokeStyle = 'rgba(42,36,28,.35)'; x.stroke(); x.setLineDash([])
         x.font = `600 17px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26)
       }
-      // conexões do mural investigativo
+      // barbantes do mural investigativo, com os alfinetes por onde passam
       for (const f of dados?.fios ?? []) {
-        const [ka, kb] = pontas(f), a = caixas.get(ka), b = caixas.get(kb)
-        if (!a || !b || !dentro(ka) || !dentro(kb)) continue
-        const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2), cor = corDoFio(f), dir = f.direcao ?? 'sem'
-        x.beginPath(); x.moveTo(p0.x, p0.y); x.lineTo(p1.x, p1.y)
-        x.setLineDash((tracoDoFio(f) || '').split(' ').filter(Boolean).map(Number)); x.lineWidth = 1.8; x.strokeStyle = cor; x.stroke(); x.setLineDash([])
+        const [ka, kb] = pontas(f)
+        if (!dentro(ka) || !dentro(kb)) continue
+        const pts = pontosDoFio(f)
+        if (!pts) continue
+        const p0 = pts[0], p1 = pts[pts.length - 1], meios = pts.slice(1, -1), cor = corDoFio(f), dir = f.direcao ?? 'sem'
+        const trilha = new Path2D(desenhoDoFio(pts, f.feitio))
+        x.setLineDash((tracoDoFio(f) || '').split(' ').filter(Boolean).map(Number)); x.lineWidth = (f.grossura ?? 1.6) * 1.1; x.strokeStyle = cor; x.stroke(trilha); x.setLineDash([])
         const seta = (q: Ponto, de: Ponto) => { const v = ponta(q, de).split(' ').map(w => w.split(',').map(Number)); x.beginPath(); x.moveTo(v[0][0], v[0][1]); x.lineTo(v[1][0], v[1][1]); x.lineTo(v[2][0], v[2][1]); x.closePath(); x.fillStyle = cor; x.fill() }
-        if (dir !== 'sem') seta(p1, p0)
-        if (dir === 'dupla') seta(p0, p1)
-        const nat = natDe(f), txt = (nat === 'confirmada' ? '' : nat === 'hipotese' ? '≈ ' : '? ') + (f.rotulo ?? '')
-        if (txt.trim()) rotulosFio.push(() => { x.font = `italic 600 12.5px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = '#fbf8f0'; x.strokeText(txt, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 6); x.fillStyle = cor; x.fillText(txt, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 - 6); x.textAlign = 'left' })
+        if (dir !== 'sem') seta(p1, meios[meios.length - 1] ?? p0)
+        if (dir === 'dupla') seta(p0, meios[0] ?? p1)
+        const m = pts[Math.floor(pts.length / 2)] ?? p1
+        const t = pts.length % 2 ? m : { x: (pts[pts.length / 2 - 1].x + m.x) / 2, y: (pts[pts.length / 2 - 1].y + m.y) / 2 }
+        const txt = NATUREZAS[natDe(f)].marca + (f.rotulo ?? '')
+        if (txt.trim()) rotulosFio.push(() => { x.font = `italic 600 12.5px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = '#fbf8f0'; x.strokeText(txt, t.x, t.y - 8); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 8); x.textAlign = 'left' })
       }
       // vínculos
-      const rotulos: (() => void)[] = [...rotulosFio]
+      const alfineteNoPapel = (p: Ponto, cor: string, r: number) => {
+        const brilho = x.createRadialGradient(p.x - r * 0.3, p.y - r * 0.35, r * 0.1, p.x, p.y, r)
+        brilho.addColorStop(0, '#fff'); brilho.addColorStop(0.42, cor); brilho.addColorStop(1, 'rgba(0,0,0,.6)')
+        x.beginPath(); x.arc(p.x, p.y, r, 0, Math.PI * 2); x.fillStyle = brilho; x.fill()
+      }
+      const rotulos: (() => void)[] = [...rotulosFio, () => {
+        for (const a of alfinetes) {
+          if (a.em && !dentro(a.em)) continue
+          const p = pontoAlf(a)
+          if (p) alfineteNoPapel(p, a.cor || CORES_ALFINETE[0], a.em ? 8 : 6.5)
+        }
+      }]
       for (const r of naTela) {
         if (!dentro('f:' + r.a) || !dentro('f:' + r.b)) continue
         const { p0, p1, c, desvio, t } = tracado(r), cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
@@ -805,7 +952,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
 
       <div className="pn-meio">
         <div
-          className={'pn-quadro lousa' + (investigativo ? ' investigativo' : '') + (comMao ? ' mao' : '') + (ligar !== null ? ' ligando' : '') + (gesto.current?.tipo === 'pan' ? ' arrastando' : '')} ref={quadro} tabIndex={0} role="application"
+          className={'pn-quadro ' + (dados?.fundo ?? 'lousa') + (investigativo ? ' investigativo' : '') + (comMao ? ' mao' : '') + (ferramenta === 'alfinete' ? ' alfinetando' : '') + (ligar !== null ? ' ligando' : '') + (gesto.current?.tipo === 'pan' ? ' arrastando' : '')} ref={quadro} tabIndex={0} role="application"
           aria-label="Mural do painel narrativo. Com o Cursor, selecione e mova os itens; com a Mão ou a barra de espaço, arraste para percorrer. As setas movem o que estiver selecionado."
           style={{ '--gx': vista.x + 'px', '--gy': vista.y + 'px', '--gs': 24 * vista.z + 'px' } as CSSProperties}
           onPointerDown={aoApertar} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoSoltar} onKeyDown={aoTeclar}
@@ -831,18 +978,20 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             })}
             <svg className="pn-fios" width="1" height="1" aria-hidden="true">
               {(dados?.fios ?? []).map(f => {
-                const [ka, kb] = pontas(f), a = caixas.get(ka), b = caixas.get(kb)
-                if (!a || !b) return null
-                const p0 = borda(a, meio(b), 0), p1 = borda(b, meio(a), 2), d = `M${p0.x},${p0.y} L${p1.x},${p1.y}`
-                const dir = f.direcao ?? 'sem', t = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+                const pts = pontosDoFio(f)
+                if (!pts) return null
+                const [ka, kb] = pontas(f), p0 = pts[0], p1 = pts[pts.length - 1], meios = pts.slice(1, -1)
+                const d = desenhoDoFio(pts, f.feitio)
+                const dir = f.direcao ?? 'sem', m = pts[Math.floor(pts.length / 2)] ?? p1
+                const t = pts.length % 2 ? m : { x: (pts[pts.length / 2 - 1].x + m.x) / 2, y: (pts[pts.length / 2 - 1].y + m.y) / 2 }
                 const apagado = termo && !acha(ka) && !acha(kb)
                 return (
-                  <g key={f.id} className={'pn-fio nota ' + natDe(f) + (fio === 'fio:' + f.id ? ' sel' : '') + (apagado ? ' apagado' : '')} style={{ '--cor': corDoFio(f) } as CSSProperties}>
-                    <path d={d} strokeDasharray={tracoDoFio(f) || undefined} />
-                    {dir !== 'sem' && <polygon points={ponta(p1, p0)} />}
-                    {dir === 'dupla' && <polygon points={ponta(p0, p1)} />}
-                    <path d={d} className="toque" data-fio={'fio:' + f.id} />
-                    {!!f.rotulo && <text x={t.x} y={t.y - 6} textAnchor="middle" data-fio={'fio:' + f.id}>{natDe(f) === 'confirmada' ? '' : natDe(f) === 'hipotese' ? '≈ ' : '? '}{f.rotulo}</text>}
+                  <g key={f.id} className={'pn-fio nota ' + natDe(f) + (fio === 'fio:' + f.id ? ' sel' : '') + (apagado ? ' apagado' : '')} style={{ '--cor': corDoFio(f), '--grossura': f.grossura ?? '' } as CSSProperties}>
+                    <path d={d} strokeDasharray={tracoDoFio(f) || undefined} fill="none" />
+                    {dir !== 'sem' && <polygon points={ponta(p1, meios[meios.length - 1] ?? p0)} />}
+                    {dir === 'dupla' && <polygon points={ponta(p0, meios[0] ?? p1)} />}
+                    <path d={d} className="toque" fill="none" data-fio={'fio:' + f.id} />
+                    {!!f.rotulo && <text x={t.x} y={t.y - 8} textAnchor="middle" data-fio={'fio:' + f.id}>{NATUREZAS[natDe(f)].marca}{f.rotulo}</text>}
                   </g>
                 )
               })}
@@ -867,7 +1016,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {notas.filter(n => n.tipo !== 'grupo').map(n => {
               const c = caixas.get('n:' + n.id)!, k = 'n:' + n.id
               if (n.tipo === 'imagem') return (
-                <div key={n.id} data-no={k} className={'pn-nota pn-imagem' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h }} tabIndex={0} role="button" aria-label={`Imagem de referência${n.titulo ? ': ' + n.titulo : ''}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                <div key={n.id} data-no={k} style={estiloDoCard(k, { left: c.x, top: c.y, width: c.w, height: c.h })} className={'pn-nota pn-imagem' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} tabIndex={0} role="button" aria-label={`Imagem de referência${n.titulo ? ': ' + n.titulo : ''}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   <img src={n.imagem} alt="" draggable={false} />
                   {n.titulo && <strong>{n.titulo}</strong>}
                   {lixo(k, 'Excluir a imagem')}
@@ -878,7 +1027,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               if (n.tipo === 'capitulo') {
                 const i = infoCap(n)
                 return (
-                  <div key={n.id} data-no={k} className={'pn-nota pn-cap' + (i ? '' : ' sem-vinculo') + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} style={{ left: c.x, top: c.y, width: c.w, height: c.h }} tabIndex={0} role="button" aria-label={i ? `${i.rotulo}: ${i.titulo}. ${medidaCap(i)}. Enter abre o capítulo no editor.` : 'Card de capítulo com vínculo indisponível: o capítulo foi excluído do manuscrito.'} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                  <div key={n.id} data-no={k} style={estiloDoCard(k, { left: c.x, top: c.y, width: c.w, height: c.h })} className={'pn-nota pn-cap' + (i ? '' : ' sem-vinculo') + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado')} tabIndex={0} role="button" aria-label={i ? `${i.rotulo}: ${i.titulo}. ${medidaCap(i)}. Enter abre o capítulo no editor.` : 'Card de capítulo com vínculo indisponível: o capítulo foi excluído do manuscrito.'} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                     <small>{i ? i.rotulo : 'Capítulo'}</small>
                     <strong>{i ? i.titulo : 'Vínculo indisponível'}</strong>
                     <em>{i ? medidaCap(i) : 'O capítulo foi excluído do manuscrito.'}</em>
@@ -890,7 +1039,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 )
               }
               return (
-                <div key={n.id} data-no={k} className={'pn-nota' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado') + (editando === n.id ? ' escrevendo' : '')} style={{ left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor }} tabIndex={editando === n.id ? -1 : 0} role={editando === n.id ? undefined : 'button'} title={editavel ? 'Duplo clique para escrever no card' : undefined} aria-label={`Anotação: ${n.titulo}. ${n.texto}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])} onDoubleClick={() => editavel && setEditando(n.id)}>
+                <div key={n.id} data-no={k} style={estiloDoCard(k, { left: c.x, top: c.y, width: c.w, height: c.h, background: n.cor })} className={'pn-nota' + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (acha(k) ? '' : ' apagado') + (editando === n.id ? ' escrevendo' : '')} tabIndex={editando === n.id ? -1 : 0} role={editando === n.id ? undefined : 'button'} title={editavel ? 'Duplo clique para escrever no card' : undefined} aria-label={`Anotação: ${n.titulo}. ${n.texto}`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])} onDoubleClick={() => editavel && setEditando(n.id)}>
                   {editando === n.id
                     ? <div className="pn-edit" onPointerDown={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); setEditando(null); quadro.current?.focus() } }}>
                         <input value={n.titulo} placeholder="Título" aria-label="Título da anotação" onChange={e => mudarNota(n.id, x => { x.titulo = e.target.value }, 'titulo')} />
@@ -906,7 +1055,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
             {ps.map(p => {
               const c = caixas.get('f:' + p.id)!, k = 'f:' + p.id, g = grau.get(p.id) ?? 0, papel = papelDe(p)
               return (
-                <div key={p.id} data-no={k} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '') + (p.tipo !== 'personagem' ? ' outra-gaveta gaveta-' + p.tipo : '')} style={{ left: c.x, top: c.y, width: tc.w, height: tc.h }} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : 'A imagem abre a ficha; o corpo do card seleciona e move'} aria-label={`${UM_TIPO[p.tipo]}: ${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
+                <div key={p.id} data-no={k} style={estiloDoCard(k, { left: c.x, top: c.y, width: tc.w, height: tc.h })} className={'pn-card ' + tamCard + (sel.includes(k) ? ' sel' : '') + (ligar === k ? ' origem' : '') + (g >= 3 && g >= maior * 0.6 ? ' central' : '') + (acha(k) ? '' : ' apagado') + (ausentes.has(p.id) ? ' ausente' : '') + (p.tipo !== 'personagem' ? ' outra-gaveta gaveta-' + p.tipo : '')} tabIndex={0} role="button" title={ausentes.has(p.id) ? 'Ainda não foi citado até este capítulo' : 'A imagem abre a ficha; o corpo do card seleciona e move'} aria-label={`${UM_TIPO[p.tipo]}: ${p.nome}${papel ? ', ' + papel : ''}${ausentes.has(p.id) ? ', ainda não citado até este capítulo' : ''}. ${g} ${g === 1 ? 'vínculo' : 'vínculos'}. Enter abre a ficha.`} onFocus={() => !gesto.current && !sel.includes(k) && setSel([k])}>
                   {p.tipo !== 'personagem' && <svg className="pn-icone" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={ICONE[p.tipo]} /></svg>}
                   <Retrato id={p.retratoId} nome={p.nome} tam={tc.foto} larg={tc.larg} />
                   <span><b>{p.nome}</b>{p.tipo !== 'personagem' && tamCard !== 'compacto' && <small className="pn-gaveta">{UM_TIPO[p.tipo]}</small>}{papel && tamCard !== 'compacto' && <small>{papel}</small>}{tamCard === 'expandido' && <small className="pn-ver">{g ? `${g} ${g === 1 ? 'vínculo' : 'vínculos'}` : 'Sem vínculos ainda'}</small>}</span>
@@ -914,6 +1063,13 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   {editavel && <i className="pn-ancora" title="Arraste até outro card para criar um vínculo" />}
                 </div>
               )
+            })}
+            {alfinetes.map(a => {
+              const p = pontoVivo(a)
+              if (!p) return null
+              return <button key={a.id} type="button" data-alf={a.id} className={'pn-alfinete' + (alfSel === a.id ? ' sel' : '') + (a.em ? '' : ' solto')}
+                style={{ left: p.x, top: p.y, '--cor': a.cor || CORES_ALFINETE[0] } as CSSProperties}
+                title={a.em ? 'Alfinete do card: arraste para mudar de lugar' : 'Alfinete do mural: ponto de passagem dos barbantes'} aria-label="Alfinete" />
             })}
           </div>
           {!ps.length && !notas.length && (extra
@@ -937,6 +1093,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           <div className="pn-ferramentas" role="toolbar" aria-label="Ferramentas do mural" aria-orientation="vertical" onPointerDown={e => e.stopPropagation()}>
             <button className={!comMao ? 'ativo' : ''} aria-pressed={!comMao} onClick={() => setFerramenta('cursor')} title="Cursor: selecionar e editar (V)" aria-label="Cursor: selecionar e editar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 3l14 7.5-6 1.8L16.5 19l-2.6 1.3L10.5 13 6 17z" fill="currentColor" /></svg></button>
             <button className={comMao ? 'ativo' : ''} aria-pressed={comMao} onClick={() => setFerramenta('mao')} title="Mão: navegar pelo mural (H, ou segure a barra de espaço)" aria-label="Mão: navegar pelo mural"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V11m0-5.5v-1a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.500a6 6 0 0 1-4.900-2.500L4.300 14a1.600 1.600 0 0 1 2.500-2L8 13" /></svg></button>
+            {editavel && <button className={ferramenta === 'alfinete' ? 'ativo' : ''} aria-pressed={ferramenta === 'alfinete'} onClick={() => setFerramenta(f => (f === 'alfinete' ? 'cursor' : 'alfinete'))} title="Alfinete: espetar um ponto de conexão no card ou no mural (A)" aria-label="Alfinete: espetar um ponto de conexão"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4" /><path d="M12 12v9" /></svg></button>}
+            {editavel && <button className={ligar !== null ? 'ativo' : ''} aria-pressed={ligar !== null} onClick={() => setLigar(l => (l === null ? true : null))} title="Barbante: ligar dois cards ou dois alfinetes" aria-label="Barbante: ligar dois pontos do mural"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.5" cy="6" r="2" /><circle cx="18.5" cy="18" r="2" /><path d="M7 7.5c6 1 4 6 10 9" /></svg></button>}
             {editavel && <button onClick={() => setCaps({ busca: '', marcados: [] })} title="Capítulos: trazer cards do manuscrito" aria-label="Capítulos: trazer cards do manuscrito"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 6c-2-1.400-4.600-1.600-7-1v13c2.400-.600 5-.400 7 1 2-1.400 4.600-1.600 7-1V5c-2.400-.600-5-.400-7 1Zm0 0v13" /></svg></button>}
           </div>
           {menu && (() => {
@@ -994,6 +1152,20 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               )}
               {editavel && estadoDe(relSel) !== 'sugerida' && <p><button className="link perigo" onClick={() => tirarFio(relSel.id)} title={relSel.estado ? 'Veio da análise: fica guardado como rejeitado, para não ser sugerido de novo' : undefined}>Excluir este vínculo</button></p>}
             </>
+          ) : alfineteSel ? (
+            <>
+              <h4>Alfinete</h4>
+              <p className="dica">{alfineteSel.em ? <>Espetado em <strong>{rotuloDaChave(alfineteSel.em)}</strong>: anda com o card.</> : 'Fincado na superfície do mural, como ponto de passagem dos barbantes.'}</p>
+              <fieldset disabled={!editavel}>
+                <div className="pn-cores" role="group" aria-label="Cor do alfinete">
+                  {CORES_ALFINETE.map(c => <button key={c} className={(alfineteSel.cor || CORES_ALFINETE[0]) === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={(alfineteSel.cor || CORES_ALFINETE[0]) === c} onClick={() => mudarAlf(alfineteSel.id, a => { a.cor = c })} />)}
+                </div>
+                <label>Puxar um barbante<select value="" onChange={e => { if (e.target.value) criarLigacao('a:' + alfineteSel.id, e.target.value) }}><option value="">Até…</option>{[...caixas.keys()].map(k => <option key={k} value={k}>{rotuloDaChave(k)}</option>)}{alfinetes.filter(a => a.id !== alfineteSel.id).map((a, i) => <option key={a.id} value={'a:' + a.id}>Alfinete {i + 1}</option>)}</select></label>
+              </fieldset>
+              {(dados?.fios ?? []).filter(f => pontas(f).includes('a:' + alfineteSel.id) || f.por?.includes(alfineteSel.id)).map(f => <p key={f.id} className="pn-item"><button className="link" onClick={() => { setFio('fio:' + f.id); setAlfSel(null) }}>↔ {f.rotulo || 'barbante sem nome'}</button></p>)}
+              <p className="dica">Arraste o alfinete para mudá-lo de lugar; os barbantes acompanham.</p>
+              {editavel && <p><button className="link perigo" onClick={() => tirarAlfinete(alfineteSel.id)}>Tirar este alfinete (Delete)</button></p>}
+            </>
           ) : fioSel ? (() => {
             const [ka, kb] = pontas(fioSel), nat = natDe(fioSel)
             return (
@@ -1002,11 +1174,15 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 <p className="pn-pontas"><strong>{rotuloDaChave(ka)}</strong> — <strong>{rotuloDaChave(kb)}</strong></p>
                 <fieldset disabled={!editavel}>
                   <label>O que liga<input autoFocus={!fioSel.rotulo} value={fioSel.rotulo ?? ''} placeholder="ex.: visitou?, encontrado em, conhece" onChange={e => mudarFioNota(fioSel.id, f => { f.rotulo = e.target.value }, 'rotulofio')} /></label>
-                  <label>Natureza<select value={nat} onChange={e => mudarFioNota(fioSel.id, f => { f.natureza = e.target.value as Natureza })}>{ORDEM_NAT.map(n => <option key={n} value={n}>{NATUREZAS[n].nome}</option>)}</select></label>
+                  <label>Natureza<select value={nat} onChange={e => mudarFioNota(fioSel.id, f => { f.natureza = e.target.value as Natureza })}>{ORDEM_NAT.map(n => <option key={n} value={n}>{dados?.legendas?.[n] || NATUREZAS[n].nome}</option>)}</select></label>
                   <p className="dica">{NATUREZAS[nat].dica}</p>
                   <label>Direção<select value={fioSel.direcao ?? 'sem'} onChange={e => mudarFioNota(fioSel.id, f => { f.direcao = e.target.value as FioPainel['direcao'] })}><option value="sem">— sem direção</option><option value="ida">→ de um para o outro</option><option value="dupla">↔ nos dois sentidos</option></select></label>
                   <button onClick={() => mudarFioNota(fioSel.id, f => { const [a, b] = pontas(f); f.de = b; f.para = a; delete f.nota; delete f.alvo })} title="Troca origem e destino">⇄ Inverter o sentido</button>
                   <label>Linha<select value={fioSel.traco ?? ''} onChange={e => mudarFioNota(fioSel.id, f => { f.traco = (e.target.value || undefined) as FioPainel['traco'] })}><option value="">Da natureza</option><option value="solida">Contínua</option><option value="tracejada">Tracejada</option><option value="pontilhada">Pontilhada</option></select></label>
+                  <label>Feitio do barbante<select value={fioSel.feitio ?? 'reta'} onChange={e => mudarFioNota(fioSel.id, f => { f.feitio = e.target.value as FioPainel['feitio'] })}><option value="reta">Esticado</option><option value="curva">Curvado</option><option value="frouxa">Frouxo</option></select></label>
+                  <label>Grossura<select value={String(fioSel.grossura ?? '')} onChange={e => mudarFioNota(fioSel.id, f => { f.grossura = Number(e.target.value) || undefined })}><option value="">Do modo</option>{[1, 2, 3, 4, 5].map(g => <option key={g} value={g}>{g === 1 ? 'Fino' : g === 5 ? 'Grosso' : String(g)}</option>)}</select></label>
+                  {!!alfinetes.length && <label>Passar pelo alfinete<select value="" onChange={e => { const id = e.target.value; if (id) mudarFioNota(fioSel.id, f => { f.por = [...(f.por ?? []), id] }) }}><option value="">Escolha…</option>{alfinetes.filter(a => !fioSel.por?.includes(a.id) && !pontas(fioSel).includes('a:' + a.id)).map((a, i) => <option key={a.id} value={a.id}>Alfinete {i + 1}{a.em ? ' · em ' + rotuloDaChave(a.em) : ' · no mural'}</option>)}</select></label>}
+                  {!!fioSel.por?.length && <p className="pn-passagens">{fioSel.por.map((id, i) => <button key={id} className="link" title="Tirar esta passagem" onClick={() => mudarFioNota(fioSel.id, f => { f.por = f.por?.filter(x => x !== id) })}>passa pelo alfinete {alfinetes.findIndex(a => a.id === id) + 1} ×</button>).reduce<React.ReactNode[]>((todos, b, i) => (i ? [...todos, ', ', b] : [b]), [])}</p>}
                   <div className="pn-cores" role="group" aria-label="Cor do fio">
                     <button className={'da-categoria' + (!fioSel.cor ? ' ativo' : '')} onClick={() => mudarFioNota(fioSel.id, f => { delete f.cor })}>Cor da natureza</button>
                     {CORES_FIO.map(c => <button key={c} className={fioSel.cor === c ? 'ativo' : ''} style={{ background: c }} aria-label={'Cor ' + c} aria-pressed={fioSel.cor === c} onClick={() => mudarFioNota(fioSel.id, f => { f.cor = c })} />)}
@@ -1057,6 +1233,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                 {notaSel.tipo !== 'grupo' && <label>Ligar a<select value="" onChange={e => e.target.value && criarLigacao('n:' + notaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.id !== notaSel.id && n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{n.tipo === 'capitulo' ? tituloNota(n) : `${n.tipo === 'imagem' ? 'Imagem' : 'Anotação'}: ${n.titulo || 'sem título'}`}</option>)}</select></label>}
               </fieldset>
               {(dados?.fios ?? []).filter(f => pontas(f).includes('n:' + notaSel.id)).map(f => { const [a, b] = pontas(f); return <p key={f.id} className="pn-item"><button className="link" onClick={() => { setFio('fio:' + f.id); setSel([]) }}>↔ {rotuloDaChave(a === 'n:' + notaSel.id ? b : a)}{f.rotulo ? ` · ${f.rotulo}` : ''}</button> {editavel && <button className="icone" aria-label="Remover a ligação" title="Remover a ligação" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p> })}
+              {fisico('n:' + notaSel.id)}
               {editavel && <p><button onClick={() => duplicar()} title="Cria uma cópia ao lado (Ctrl+D)">Duplicar</button></p>}
               {editavel && <p><button className="link perigo" onClick={() => tirarNotas([notaSel.id])}>{notaSel.tipo === 'grupo' ? 'Excluir o grupo (o que está dentro fica)' : notaSel.tipo === 'imagem' ? 'Excluir a imagem' : 'Excluir a anotação'}</button></p>}
             </>
@@ -1069,6 +1246,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
               {editavel && <label>{fichaSel.tipo === 'personagem' ? 'Criar vínculo com' : 'Conectar a'}<select value="" onChange={e => e.target.value && criarLigacao('f:' + fichaSel.id, e.target.value)}><option value="">Escolha…</option>{ps.filter(p => p.id !== fichaSel.id).map(p => <option key={p.id} value={'f:' + p.id}>{p.nome}</option>)}{notas.filter(n => n.tipo !== 'grupo').map(n => <option key={n.id} value={'n:' + n.id}>{rotuloDaChave('n:' + n.id)}</option>)}</select></label>}
               {(dados?.fios ?? []).filter(f => pontas(f).includes('f:' + fichaSel.id)).map(f => { const [a, b] = pontas(f); return <p key={f.id} className="pn-item"><button className="link" onClick={() => { setFio('fio:' + f.id); setSel([]) }}>↔ {rotuloDaChave(a === 'f:' + fichaSel.id ? b : a)}{f.rotulo ? ` · ${f.rotulo}` : ''}</button> {editavel && <button className="icone" aria-label="Remover a conexão" title="Remover a conexão" onClick={() => tirarFio('fio:' + f.id)}>×</button>}</p> })}
               <p className="dica">Clique na imagem para abrir a ficha; o corpo do card move e seleciona. Tirar o card daqui não altera o cadastro nem os outros quadros.</p>
+              {fisico('f:' + fichaSel.id)}
               <h5>Vínculos</h5>
               {!vivas(livro).some(r => r.a === fichaSel.id || r.b === fichaSel.id) && <p className="dica">Nenhum vínculo ainda.</p>}
               {vivas(livro).filter(r => r.a === fichaSel.id || r.b === fichaSel.id).map(r => <button key={r.id} className="pn-linha" onClick={() => selecionarFio(r)}><i style={{ background: corDe(r) }} />{nomeDe(r.a)} <em>{r.rotulo || CATEGORIAS[categoriaDe(r)].nome.toLowerCase()}</em> {nomeDe(r.b)}{estadoDe(r) === 'sugerida' && <small> (sugestão)</small>}</button>)}
@@ -1101,11 +1279,22 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   <div className="pn-fora">{foraDaqui.map(f => <button key={f.id} className="link" onClick={() => trazer(f.id)}>+ {f.nome}</button>)}</div>
                 </>
               )}
+              <h4>Superfície do mural</h4>
+              <label>Fundo deste quadro<select disabled={!editavel} value={dados?.fundo ?? 'lousa'} onChange={e => gravar((_l, d) => { d.fundo = e.target.value as Fundo })}>{FUNDOS.map(f => <option key={f.id} value={f.id}>{f.nome}</option>)}</select></label>
+              <p className="dica">Cada quadro guarda a sua superfície. Trocar o fundo não mexe em nada do que está pregado nele.</p>
               <h4>Tipos de conexão</h4>
               <div className="pn-legenda naturezas">
                 {ORDEM_NAT.map(n => {
                   const q = (dados?.fios ?? []).filter(f => natDe(f) === n).length
-                  return <span key={n} title={NATUREZAS[n].dica}><svg width="34" height="8" aria-hidden="true"><line x1="0" y1="4" x2="34" y2="4" stroke={NATUREZAS[n].cor} strokeWidth="2.5" strokeDasharray={NATUREZAS[n].traco || undefined} /></svg>{NATUREZAS[n].nome}<small>{q}</small></span>
+                  return (
+                    <span key={n} title={NATUREZAS[n].dica}>
+                      <svg width="34" height="8" aria-hidden="true"><line x1="0" y1="4" x2="34" y2="4" stroke={NATUREZAS[n].cor} strokeWidth="2.5" strokeDasharray={NATUREZAS[n].traco || undefined} /></svg>
+                      {editavel
+                        ? <input className="pn-legenda-nome" value={dados?.legendas?.[n] ?? ''} placeholder={NATUREZAS[n].nome} aria-label={`Nome que você dá a: ${NATUREZAS[n].nome}`} onChange={e => gravar((_l, d) => { (d.legendas ??= {})[n] = e.target.value }, 'legenda' + n)} />
+                        : <>{dados?.legendas?.[n] || NATUREZAS[n].nome}</>}
+                      <small>{q}</small>
+                    </span>
+                  )
                 })}
               </div>
               <p className="dica">As conexões ligam qualquer par de cards — personagem, lugar, objeto, capítulo ou anotação — e dizem o que você já confirmou, o que suspeita e o que ainda é pista. Elas ficam só no quadro: não mudam o manuscrito nem o Universo.</p>

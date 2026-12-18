@@ -217,9 +217,22 @@ export interface FioPainel {
   traco?: 'solida' | 'tracejada' | 'pontilhada'
   /** 'sem' direção é o padrão de um fio; 'ida' aponta para `para` e 'dupla' aponta para os dois lados */
   direcao?: 'ida' | 'dupla' | 'sem'
-  /** o que o fio afirma: fato confirmado (o padrão), hipótese do autor ou pista a investigar */
-  natureza?: 'confirmada' | 'hipotese' | 'pista'
+  /** o que o fio afirma: fato confirmado (o padrão), hipótese, pista, conflito, aliança, mistério ou nada decidido */
+  natureza?: 'confirmada' | 'hipotese' | 'pista' | 'conflito' | 'alianca' | 'misterio' | 'indefinida'
+  /** alfinetes por onde o barbante passa, na ordem: o fio deixa de ser uma reta e vira caminho */
+  por?: string[]
+  /** espessura do barbante, de 1 a 5; sem ela, a do modo */
+  grossura?: number
+  /** feitio do barbante: reto, curvado ou com a barriga frouxa de quem foi esticado à mão */
+  feitio?: 'reta' | 'curva' | 'frouxa'
 }
+
+/**
+ * Alfinete do mural: ou está espetado num card (`em` é a chave do card e x/y vão de 0 a 1, dentro dele, para
+ * acompanhá-lo quando ele se move), ou está fincado na superfície do mural (x/y em coordenadas do quadro).
+ * Serve de ponto de partida, de chegada ou de passagem dos barbantes.
+ */
+export interface Alfinete { id: string; em?: string; x: number; y: number; cor?: string }
 
 /** Painel narrativo: onde cada card está, as anotações e os fios que as ligam a personagens ou a outras anotações. */
 export interface Painel {
@@ -236,6 +249,16 @@ export interface Painel {
   cards?: 'compacto' | 'padrao' | 'expandido'
   /** modo mural investigativo: os cards ganham alfinetes e os fios viram barbante, sem mudar posição nem conteúdo */
   investigativo?: boolean
+  /** superfície deste quadro: cada um tem a sua, independente dos outros */
+  fundo?: 'lousa' | 'cortica' | 'papel' | 'madeira' | 'parede' | 'quadro'
+  /** alfinetes espetados nos cards e na superfície */
+  alfinetes?: Alfinete[]
+  /** inclinação de cada card, em graus: o mural investigativo aceita cards tortos, como os de verdade */
+  giro?: Record<string, number>
+  /** ordem das camadas: as chaves de card que vão por cima, da mais ao fundo para a mais à frente */
+  ordem?: string[]
+  /** nomes que o autor deu a cada tipo de conexão neste quadro, no lugar dos nomes sugeridos */
+  legendas?: Record<string, string>
 }
 
 export interface Mapa {

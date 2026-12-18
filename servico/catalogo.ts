@@ -14,6 +14,15 @@ const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '')
 const texto = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 const escaparLike = (t: string) => t.replace(/[\\%_]/g, c => '\\' + c)
+/** A capa própria chega como data URL já reduzida pelo navegador; o campo `capa` do livro guarda só esta marca. */
+const CAPA_PROPRIA = 'propria', MAX_CAPA = 700_000
+function capaValida(v: unknown): string {
+  if (v == null || v === '') return ''
+  const d = String(v)
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d)) throw new Recusa(400, 'A capa precisa ser JPG, PNG ou WebP.')
+  if (d.length > MAX_CAPA) throw new Recusa(413, 'A capa ficou grande demais. Tente uma imagem menor.')
+  return d
+}
 /** só dígitos e o X final: é assim que um ISBN é guardado e comparado */
 const soIsbn = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^0-9X]/g, '').slice(0, 13)
 const inteiro = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)))
@@ -279,7 +288,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const nome = (dono: string) => nomes.get(dono) || SEM_NOME
   return {
     livro: fichaDe(l), ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '',
-    souAutor: !!souAutor, pedidoAutoria: pedido?.estado ?? '',
+    souAutor: !!souAutor, souDono: l.dono === eu, pedidoAutoria: pedido?.estado ?? '',
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
       id: r.id, autor: nome(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
@@ -364,6 +373,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const evidencia = cortar(corpo.evidencia, 400)
     // RN04: o ISBN não é obrigatório para obra independente, mas a publicação precisa de comprovação
     if (!isbn && !asin && !evidencia) throw new Recusa(400, 'Sem ISBN ou ASIN, informe o link oficial que comprova a publicação (Amazon, editora ou outra plataforma).')
+    const propria = capaValida(corpo.capaPropria)
     const repetido = await jaExiste(db, { isbn, asin, titulo, autores })
     if (repetido) return { livro: fichaDe(repetido), repetido: true } // CA07: mostra o registro existente e deixa pedir a vinculação
     const hoje = await db.prepare('SELECT COUNT(*) AS n FROM cat_livros WHERE dono = ? AND criadoEm > ?').bind(eu, agora - 86_400_000).first<{ n: number }>()
@@ -371,13 +381,38 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const novo = await gravarLivro(db, {
       titulo, autores, subtitulo: cortar(corpo.subtitulo, 220), editora: cortar(corpo.editora, 120), isbn, asin,
       sinopse: texto(corpo.sinopse, 4000), genero: cortar(corpo.genero, 80), idioma: cortar(corpo.idioma, 8),
-      paginas: inteiro(corpo.paginas, 9999), ano: inteiro(corpo.ano, 2100), capa: cortar(corpo.capa, 400),
+      paginas: inteiro(corpo.paginas, 9999), ano: inteiro(corpo.ano, 2100), capa: propria ? CAPA_PROPRIA : cortar(corpo.capa, 400),
       formato: cortar(corpo.formato, 10), independente: corpo.independente ? 1 : 0, nacional: corpo.nacional === false ? 0 : 1,
       compra: texto(corpo.compra, 600), evidencia, fonte: 'autor', dono: eu, estado: 'pendente',
     }, agora)
+    // RF01/RF02: a imagem enviada ou importada da biblioteca do autor fica no próprio Entretramas, junto do cadastro (RF05)
+    if (propria) await db.prepare('INSERT OR REPLACE INTO cat_capas (livro, dados, em) VALUES (?, ?, ?)').bind(novo.id, propria, agora).run()
     // quem cadastra a própria obra já entra na fila de validação da autoria (RN07)
     await db.prepare("INSERT OR IGNORE INTO cat_autorias (id, livro, dono, nome, evidencia, estado, criadoEm) VALUES (?, ?, ?, ?, ?, 'pendente', ?)").bind(id(), novo.id, eu, autores, evidencia, agora).run()
     return { livro: fichaDe(novo), repetido: false, pendente: true }
+  }
+
+  // A capa guardada: pública depois da aprovação (CA10); antes, só para quem cadastrou e para a moderação
+  if (rota === 'capa') {
+    const alvo = cortar(corpo.livro, 60)
+    const l = await db.prepare('SELECT dono, estado FROM cat_livros WHERE id = ?').bind(alvo).first<{ dono: string; estado: string }>()
+    if (!l) throw new Recusa(404, 'Este livro não existe mais.')
+    if (l.estado !== 'publicado' && l.dono !== eu && !adm) throw new Recusa(403, 'Esta capa ainda está em validação.')
+    const r = await db.prepare('SELECT dados FROM cat_capas WHERE livro = ?').bind(alvo).first<{ dados: string }>()
+    return { dados: r?.dados ?? '' }
+  }
+
+  // RF04: trocar ou tirar a capa própria depois do cadastro — quem cadastrou a obra, ou a moderação
+  if (rota === 'trocar-capa') {
+    const alvo = cortar(corpo.livro, 60)
+    const l = await db.prepare('SELECT dono FROM cat_livros WHERE id = ?').bind(alvo).first<{ dono: string }>()
+    if (!l) throw new Recusa(404, 'Este livro não existe mais.')
+    if (l.dono !== eu && !adm) throw new Recusa(403, 'Só quem cadastrou a obra pode trocar a capa.')
+    const nova = capaValida(corpo.capaPropria), link = cortar(corpo.capa, 400)
+    await db.batch(nova
+      ? [db.prepare('INSERT OR REPLACE INTO cat_capas (livro, dados, em) VALUES (?, ?, ?)').bind(alvo, nova, agora), db.prepare('UPDATE cat_livros SET capa = ? WHERE id = ?').bind(CAPA_PROPRIA, alvo)]
+      : [db.prepare('DELETE FROM cat_capas WHERE livro = ?').bind(alvo), db.prepare('UPDATE cat_livros SET capa = ? WHERE id = ?').bind(link, alvo)])
+    return { ok: true, capa: nova ? CAPA_PROPRIA : link }
   }
 
   // RF06: pedir a vinculação de uma obra que já está no catálogo ao perfil do autor
@@ -536,6 +571,7 @@ export const apagarCatalogo = (db: Banco, dono: string) => [
   db.prepare('DELETE FROM cat_notas WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cat_estante WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cat_autorias WHERE dono = ?').bind(dono),
+  db.prepare("DELETE FROM cat_capas WHERE livro IN (SELECT id FROM cat_livros WHERE dono = ? AND estado != 'publicado')").bind(dono),
   db.prepare("UPDATE cat_livros SET dono = '' WHERE dono = ?").bind(dono),
   ...apagarLeitor(db, dono),
 ]

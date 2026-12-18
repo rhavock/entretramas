@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useApp } from './store'
 import RankingDoCatalogo, { MetaNaEstante } from './Leitor'
 import { Modal, avisar, confirmar } from './ui'
+import { capaMiniatura } from './capa'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
 
@@ -19,7 +20,7 @@ interface Resultado { total: number; pagina: number; paginas: number; porPagina:
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; souAutor: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
 interface NaEstante extends FichaLivro { prateleira: string; media: number; quantas: number; dist: number[]; minhaNota: number }
 
 export const PRATELEIRAS = [
@@ -68,12 +69,28 @@ function Estrelas({ nota, avaliar, tam = 'normal' }: { nota: number; avaliar?(n:
   )
 }
 
-/** A capa do catálogo: a arte original, quando a fonte permite, ou uma capa lisa com título e autor. */
-function Capa({ livro, altura = 190 }: { livro: { capa: string; titulo: string; autores: string }; altura?: number }) {
+/** Marca que o livro usa a capa guardada no próprio Entretramas, em vez de um endereço de fora. */
+export const CAPA_PROPRIA = 'propria'
+
+/**
+ * A capa do catálogo: a arte original, quando a fonte permite, a imagem que o autor enviou (buscada sob demanda,
+ * para a lista não carregar dezenas delas) ou uma capa lisa com título e autor.
+ */
+function Capa({ livro, altura = 190, versao = 0 }: { livro: { id?: string; capa: string; titulo: string; autores: string }; altura?: number; versao?: number }) {
   const [falhou, setFalhou] = useState(false)
+  const [propria, setPropria] = useState('')
+  const guardada = livro.capa === CAPA_PROPRIA
+  useEffect(() => {
+    if (!guardada || !livro.id) return
+    let vivo = true
+    pedir<{ dados: string }>('capa', { livro: livro.id }).then(r => { if (vivo) { setPropria(r.dados); if (!r.dados) setFalhou(true) } }).catch(() => vivo && setFalhou(true))
+    return () => { vivo = false }
+  }, [guardada, livro.id, versao])
   const estilo = { height: altura, width: Math.round(altura * 0.66) }
+  const src = guardada ? propria : livro.capa
   if (!livro.capa || falhou) return <span className="cat-capa lisa" style={estilo}><strong>{livro.titulo}</strong><em>{livro.autores}</em></span>
-  return <img className="cat-capa" style={estilo} src={livro.capa} alt={`Capa de ${livro.titulo}`} loading="lazy" onError={() => setFalhou(true)} />
+  if (!src) return <span className="cat-capa lisa carregando" style={estilo} aria-label={`Carregando a capa de ${livro.titulo}`} />
+  return <img className="cat-capa" style={estilo} src={src} alt={`Capa de ${livro.titulo}`} loading="lazy" onError={() => setFalhou(true)} />
 }
 
 /** Um livro no resultado da busca. */
@@ -102,6 +119,10 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
   const [comentando, setComentando] = useState<Record<string, string>>({})
   const [vincular, setVincular] = useState(false)
   const [evidencia, setEvidencia] = useState('')
+  /** a capa que o autor está trocando: o arquivo novo e o link, enquanto o quadro está aberto */
+  const [trocando, setTrocando] = useState<{ propria: string; link: string } | null>(null)
+  /** sobe de um a cada troca de capa, para a imagem na tela ser buscada de novo em vez de ficar a antiga */
+  const [versaoCapa, setVersaoCapa] = useState(0)
   /** a resenha que está sendo denunciada e o motivo que a pessoa escreve */
   const [denuncia, setDenuncia] = useState<{ id: string; motivo: string } | null>(null)
 
@@ -127,7 +148,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
       {l.estado === 'recusado' && <div className="aviso erro">O cadastro desta obra foi recusado.{l.motivo ? ` Motivo: ${l.motivo}` : ''}</div>}
 
       <div className="cat-cabecalho">
-        <Capa livro={l} altura={300} />
+        <Capa livro={l} altura={300} versao={versaoCapa} />
         <div className="cat-dados">
           <h2>{l.titulo}</h2>
           {l.subtitulo && <p className="cat-sub">{l.subtitulo}</p>}
@@ -160,6 +181,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
               ? <span className="etiqueta">Vinculação de autoria em análise</span>
               : <button onClick={() => setVincular(true)}>Esta obra é minha</button>)}
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
+            {(o.souDono || o.souAutor) && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
           </div>
         </div>
       </div>
@@ -172,7 +194,7 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           <p className="dica">As edições da mesma obra compartilham a avaliação geral; cada uma guarda a própria capa, o ISBN e as demais características.</p>
           <ul className="cat-edicoes">{o.edicoes.map(e => (
             <li key={e.id} className={e.atual ? 'atual' : ''}>
-              <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: '' }} altura={84} />
+              <Capa livro={{ id: e.id, capa: e.capa, titulo: e.titulo, autores: '' }} altura={84} />
               <div><strong>{e.editora || 'editora não informada'}</strong><small>{[e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null, e.paginas ? e.paginas + ' p.' : null, e.formato === 'digital' ? 'digital' : null].filter(Boolean).join(' · ')}</small></div>
               {e.atual ? <span className="etiqueta">edição aberta</span> : <button className="link" onClick={() => { location.hash = `#/catalogo/obra/${encodeURIComponent(e.id)}` }}>Abrir</button>}
             </li>))}</ul>
@@ -262,6 +284,16 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
         </Modal>
       )}
 
+      {trocando && (
+        <Modal titulo="Trocar a capa da obra" onClose={() => setTrocando(null)}>
+          <p className="dica">A capa nova entra no lugar da atual assim que você confirmar. Enquanto a obra estiver em validação, só você e a moderação a veem.</p>
+          <CampoCapa propria={trocando.propria} link={trocando.link} mudar={v => setTrocando(v)} />
+          <div className="rodape">
+            <button onClick={() => setTrocando(null)}>Cancelar</button>
+            <button className="primario" disabled={ocupado} onClick={() => void agir('trocar-capa', { capaPropria: trocando.propria, capa: trocando.link }).then(() => { setTrocando(null); setVersaoCapa(v => v + 1); void agir('obra', { id }) })}>Guardar a capa</button>
+          </div>
+        </Modal>
+      )}
       {vincular && (
         <Modal titulo="Vincular ao meu perfil" onClose={() => setVincular(false)}>
           <p>Você assina <strong>{l.titulo}</strong>? Informe um link oficial que comprove a autoria — a página da obra na Amazon, no site da editora ou em outra plataforma. A moderação confere antes de vincular.</p>
@@ -415,7 +447,141 @@ function Estante({ abrir }: { abrir(id: string): void }) {
   )
 }
 
-const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
+const MAX_ARQUIVO = 10 * 1024 * 1024 // 10 MB de arquivo escolhido; o que viaja é a versão reduzida
+const TIPOS_CAPA = /^image\/(jpeg|png|webp)$/
+
+/** Reduz a capa escolhida antes de enviar: o catálogo guarda uma versão leve, nunca o arquivo original. */
+async function reduzirCapa(arq: File): Promise<string> {
+  if (!TIPOS_CAPA.test(arq.type)) throw new Error('A capa precisa ser JPG, PNG ou WEBP.')
+  if (arq.size > MAX_ARQUIVO) throw new Error('A imagem passa de 10 MB. Escolha uma menor.')
+  const url = URL.createObjectURL(arq)
+  try {
+    const img = new Image()
+    await new Promise<void>((ok, falha) => { img.onload = () => ok(); img.onerror = () => falha(new Error('Não foi possível abrir esta imagem.')); img.src = url })
+    for (const [lado, q] of [[1400, 0.86], [1100, 0.8], [900, 0.74], [700, 0.66]] as const) {
+      const k = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight))
+      const cv = document.createElement('canvas')
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k))
+      const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height)
+      const dados = cv.toDataURL('image/jpeg', q)
+      if (dados.length <= 600_000) return dados
+    }
+    throw new Error('Mesmo reduzida, esta imagem ficou grande demais. Tente outra.')
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/**
+ * Recorta a capa na proporção de livro (2:3) a partir do ponto escolhido. Só acontece quando o autor pede:
+ * o padrão guarda a imagem inteira, com a proporção original, para nada ser cortado sem querer (RF04).
+ */
+async function enquadrar(dados: string, foco: 'topo' | 'centro' | 'base'): Promise<string> {
+  const img = new Image()
+  await new Promise<void>((ok, falha) => { img.onload = () => ok(); img.onerror = () => falha(new Error('Não foi possível abrir esta imagem.')); img.src = dados })
+  const alvo = 2 / 3
+  const larg = Math.min(img.naturalWidth, Math.round(img.naturalHeight * alvo)), alt = Math.round(larg / alvo)
+  const cv = document.createElement('canvas'); cv.width = larg; cv.height = alt
+  const sobra = img.naturalHeight - alt, y = foco === 'topo' ? 0 : foco === 'base' ? sobra : Math.round(sobra / 2)
+  const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, larg, alt)
+  g.drawImage(img, Math.round((img.naturalWidth - larg) / 2), Math.max(0, y), larg, alt, 0, 0, larg, alt)
+  return cv.toDataURL('image/jpeg', 0.86)
+}
+
+type Metodo = 'enviar' | 'meus' | 'link'
+
+/**
+ * A capa da obra por três caminhos: um arquivo do computador, a capa de um livro da biblioteca do próprio autor,
+ * ou um endereço de fora. A prévia mostra a imagem inteira, sem deformar, e deixa trocar, enquadrar ou remover.
+ */
+function CampoCapa({ propria, link, mudar }: { propria: string; link: string; mudar(v: { propria: string; link: string }): void }) {
+  const livros = useApp(s => s.livros)
+  const [metodo, setMetodo] = useState<Metodo>('enviar')
+  const [erro, setErro] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [sobre, setSobre] = useState(false) // arquivo pairando sobre a área de soltar
+  const [linkRuim, setLinkRuim] = useState(false)
+  const [bruta, setBruta] = useState('') // a imagem como chegou: o enquadramento sempre parte dela
+  const [foco, setFoco] = useState<'' | 'topo' | 'centro' | 'base'>('')
+  const arquivo = useRef<HTMLInputElement>(null)
+
+  async function receber(arq: File | undefined) {
+    if (!arq) return
+    setErro(''); setOcupado(true)
+    try { const d = await reduzirCapa(arq); setBruta(d); setFoco(''); mudar({ propria: d, link: '' }) } // CA01, CA02, CA05
+    catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  async function daBiblioteca(id: string) {
+    const l = livros.find(x => x.id === id)
+    if (!l) return
+    setErro(''); setOcupado(true)
+    try { const d = await capaMiniatura(l); setBruta(d); setFoco(''); mudar({ propria: d, link: '' }) } // CA03: a capa do editor continua intacta
+    catch { setErro('Não foi possível montar a capa deste livro.') } finally { setOcupado(false) }
+  }
+  async function reenquadrar(f: '' | 'topo' | 'centro' | 'base') {
+    if (!bruta) return
+    setFoco(f); setOcupado(true)
+    try { mudar({ propria: f ? await enquadrar(bruta, f) : bruta, link: '' }) }
+    catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+  }
+  const limpar = () => { setBruta(''); setFoco(''); setErro(''); setLinkRuim(false); mudar({ propria: '', link: '' }) } // CA08
+
+  return (
+    <div className="cat-campo-capa">
+      <div className="cat-capa-previa">
+        <span className="rotulo">Prévia da capa</span>
+        {propria || link
+          ? <>
+              <img src={propria || link} alt="Prévia da capa da obra" onError={() => setLinkRuim(true)} />
+              {!!bruta && (
+                <div className="chips pequenos" role="group" aria-label="Enquadramento">
+                  <button type="button" className={foco ? '' : 'ativo'} onClick={() => reenquadrar('')}>Inteira</button>
+                  {(['topo', 'centro', 'base'] as const).map(f => <button type="button" key={f} className={foco === f ? 'ativo' : ''} onClick={() => reenquadrar(f)}>{f === 'topo' ? 'Topo' : f === 'centro' ? 'Centro' : 'Base'}</button>)}
+                </div>
+              )}
+              <button type="button" className="link perigo" onClick={limpar}>Remover a capa</button>
+            </>
+          : <span className="cat-capa lisa vazia">sem capa ainda</span>}
+      </div>
+      <div className="cat-capa-metodos">
+        <div className="abas-admin" role="tablist" aria-label="Como incluir a capa">
+          {([['enviar', 'Enviar imagem'], ['meus', 'Meus livros'], ['link', 'Link externo']] as const).map(([id, nome]) => (
+            <button type="button" key={id} role="tab" aria-selected={metodo === id} className={metodo === id ? 'ativo' : ''} onClick={() => setMetodo(id)}>{nome}</button>
+          ))}
+        </div>
+        {erro && <p className="aviso erro" role="alert">{erro}</p>}
+        {metodo === 'enviar' && (
+          <div className={'cat-soltar' + (sobre ? ' sobre' : '')}
+            onDragOver={e => { e.preventDefault(); setSobre(true) }} onDragLeave={() => setSobre(false)}
+            onDrop={e => { e.preventDefault(); setSobre(false); receber(e.dataTransfer.files[0]) }}>
+            <strong>Arraste sua capa até aqui</strong>
+            <small>Ou selecione um arquivo do computador.</small>
+            <button type="button" disabled={ocupado} onClick={() => arquivo.current?.click()}>{ocupado ? 'Preparando…' : propria ? 'Substituir arquivo' : 'Selecionar arquivo'}</button>
+            <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => { receber(e.target.files?.[0]); e.target.value = '' }} />
+            <em>JPG, PNG ou WEBP · até 10 MB</em>
+          </div>
+        )}
+        {metodo === 'meus' && (
+          <div className="cat-meus-livros">
+            {livros.length
+              ? <>
+                  <p className="dica">Selecione uma obra cadastrada no seu Entretramas. A capa do editor continua como está: aqui vai só uma cópia.</p>
+                  {livros.map(l => <button type="button" key={l.id} disabled={ocupado} onClick={() => daBiblioteca(l.id)}>Importar a capa de <strong>{l.titulo || 'Livro sem título'}</strong></button>)}
+                </>
+              : <p className="dica">A sua biblioteca ainda não tem livros. Crie um no editor, monte a capa, e ela aparece aqui.</p>}
+          </div>
+        )}
+        {metodo === 'link' && (
+          <div className="cat-link-capa">
+            <label>Endereço da imagem<input value={link} maxLength={400} placeholder="https://" onChange={e => { setLinkRuim(false); setBruta(''); setFoco(''); mudar({ propria: '', link: e.target.value }) }} /></label>
+            <p className="dica">Informe o endereço direto da imagem da capa.</p>
+            {linkRuim && link && <p className="aviso erro" role="alert">Não foi possível carregar a imagem deste endereço.</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const OBRA_VAZIA = { titulo: '', subtitulo: '', autores: '', editora: '', isbn: '', asin: '', genero: '', sinopse: '', ano: '', paginas: '', idioma: 'pt', formato: 'fisico', capa: '', capaPropria: '', compra: '', evidencia: '', independente: false, nacional: true, declaro: false }
 
 /** Cadastrar uma obra já publicada (inclusive independente, sem ISBN, com comprovação). */
 function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { titulo: string; autores: string; genero: string } }) {
@@ -468,8 +634,10 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
           {campo('paginas', 'Páginas', { type: 'number', min: 0, max: 9999 })}
           <label>Idioma<select value={f.idioma} onChange={e => setF({ ...f, idioma: e.target.value })}>{IDIOMAS.filter(i => i.id !== 'por').map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
           <label>Formato<select value={f.formato} onChange={e => setF({ ...f, formato: e.target.value })}><option value="fisico">físico</option><option value="digital">digital</option></select></label>
-          {campo('capa', 'Link da capa', { maxLength: 400, placeholder: 'https://' })}
         </div>
+        <fieldset className="cat-capa-caixa"><legend>Capa da obra</legend>
+          <CampoCapa propria={f.capaPropria} link={f.capa} mudar={v => setF({ ...f, capaPropria: v.propria, capa: v.link })} />
+        </fieldset>
         <label>Sinopse<textarea rows={4} maxLength={4000} value={f.sinopse} onChange={e => setF({ ...f, sinopse: e.target.value })} /></label>
         <label>Links de compra (um por linha)<textarea rows={2} maxLength={600} value={f.compra} placeholder="https://" onChange={e => setF({ ...f, compra: e.target.value })} /></label>
         <label>Evidência de publicação / link oficial<input value={f.evidencia} maxLength={400} placeholder="Amazon, editora ou outra plataforma" onChange={e => setF({ ...f, evidencia: e.target.value })} /></label>
