@@ -273,13 +273,14 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(livroId).first<Livro>()
   if (!l) throw new Recusa(404, 'Este livro não está mais no catálogo.')
   if (l.estado !== 'publicado' && l.dono !== eu && !adm) throw new Recusa(404, 'Este livro ainda não entrou no catálogo.')
-  const [edicoes, notas, nomes, naEstante, souAutor, pedido] = await Promise.all([
+  const [edicoes, notas, nomes, naEstante, souAutor, pedido, lidoEm] = await Promise.all([
     db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE obra = ? AND estado = 'publicado' ORDER BY ano DESC, criadoEm`).bind(l.obra).all<Livro>(),
     notasDe(db, [l.obra]),
     perfis(db),
     minhaEstante(db, eu),
     db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros v ON v.id = a.livro WHERE a.dono = ? AND v.obra = ? AND a.estado = 'aceita'").bind(eu, l.obra).first(),
     db.prepare('SELECT estado FROM cat_autorias WHERE livro = ? AND dono = ?').bind(l.id, eu).first<{ estado: string }>(),
+    db.prepare('SELECT em FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id).first<{ em: number }>(),
   ])
   const minha = await db.prepare('SELECT nota FROM cat_notas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ nota: number }>()
   const rs = await db.prepare(`SELECT r.id, r.dono, r.texto, r.spoiler, r.criadoEm, r.editadoEm,
@@ -292,7 +293,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const nome = (dono: string) => nomes.get(dono) || SEM_NOME
   return {
     livro: fichaDe(l), ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '',
-    souAutor: !!souAutor, souDono: l.dono === eu, pedidoAutoria: pedido?.estado ?? '',
+    souAutor: !!souAutor, souDono: l.dono === eu, pedidoAutoria: pedido?.estado ?? '', lidoEm: lidoEm?.em ?? 0,
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
       id: r.id, autor: nome(r.dono), meu: r.dono === eu, texto: r.texto, spoiler: !!r.spoiler, nota: r.nota ?? 0,
@@ -303,13 +304,22 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
 }
 
 /** A estante virtual de quem pediu (RF10), com os livros de cada prateleira. */
+/** A data que a pessoa escolheu, em 'aaaa-mm-dd': vira meio-dia de Brasília, para o dia não escorregar de fuso. */
+function diaDaLeitura(v: unknown, agora: number): number {
+  const dia = cortar(v, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return 0
+  const t = Date.parse(dia + 'T12:00:00-03:00')
+  if (!Number.isFinite(t) || t > agora + 86_400_000) return 0 // leitura no futuro, não
+  return t
+}
+
 async function estante(db: Banco, eu: string) {
-  const r = await db.prepare(`SELECT e.estado AS prateleira, e.em, ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')}
-    FROM cat_estante e JOIN cat_livros l ON l.id = e.livro WHERE e.dono = ? ORDER BY e.em DESC LIMIT 500`).bind(eu).all<Livro & { prateleira: string; em: number }>()
+  const r = await db.prepare(`SELECT e.estado AS prateleira, e.em, (SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro) AS lidoEm, ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')}
+    FROM cat_estante e JOIN cat_livros l ON l.id = e.livro WHERE e.dono = ? ORDER BY e.em DESC LIMIT 500`).bind(eu).all<Livro & { prateleira: string; em: number; lidoEm: number | null }>()
   const notas = await notasDe(db, r.results.map(l => l.obra))
   const minhas = await db.prepare('SELECT obra, nota FROM cat_notas WHERE dono = ?').bind(eu).all<{ obra: string; nota: number }>()
   const minha = new Map(minhas.results.map(x => [x.obra, x.nota]))
-  return { livros: r.results.map(l => ({ ...fichaDe(l), prateleira: l.prateleira, em: l.em, ...notas(l.obra), minhaNota: minha.get(l.obra) ?? 0 })) }
+  return { livros: r.results.map(l => ({ ...fichaDe(l), prateleira: l.prateleira, em: l.em, lidoEm: l.lidoEm ?? 0, ...notas(l.obra), minhaNota: minha.get(l.obra) ?? 0 })) }
 }
 
 /** O que a moderação precisa ver (RF12): cadastros aguardando, pedidos de autoria, denúncias e os números do catálogo. */
@@ -505,9 +515,26 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       ? 'INSERT INTO cat_estante (dono, livro, obra, estado, em) VALUES (?, ?, ?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET estado = excluded.estado, em = excluded.em'
       : 'DELETE FROM cat_estante WHERE dono = ? AND livro = ?')
       .bind(...(estado ? [eu, l.id, l.obra, estado, agora] : [eu, l.id])).run()
+    // a data da leitura só faz sentido na prateleira de quem já leu; sair de lá a apaga
+    const quando = estado === 'li' ? diaDaLeitura(corpo.lidoEm, agora) : 0
+    await (quando
+      ? db.prepare('INSERT INTO cat_lidos (dono, livro, em) VALUES (?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET em = excluded.em').bind(eu, l.id, quando)
+      : db.prepare('DELETE FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id)).run()
     // a leitura concluída rende pontos de leitor; o mesmo livro paga uma vez só
-    const ganhou = estado === 'li' ? await pontuar(db, eu, 'lido', l.id, agora) : 0
-    return { ok: true, naEstante: estado, ganhou }
+    const ganhou = estado === 'li' ? await pontuar(db, eu, 'lido', l.id, quando || agora) : 0
+    return { ok: true, naEstante: estado, lidoEm: quando, ganhou }
+  }
+
+  // só a data da leitura, sem mexer na prateleira (RF: dizer depois quando terminou o livro)
+  if (rota === 'quando-li') {
+    const alvo = cortar(corpo.livro, 60)
+    const naEstante = await db.prepare("SELECT estado FROM cat_estante WHERE dono = ? AND livro = ? AND estado = 'li'").bind(eu, alvo).first<{ estado: string }>()
+    if (!naEstante) throw new Recusa(400, 'Marque o livro como lido antes de dizer quando foi.')
+    const quando = diaDaLeitura(corpo.lidoEm, agora)
+    await (quando
+      ? db.prepare('INSERT INTO cat_lidos (dono, livro, em) VALUES (?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET em = excluded.em').bind(eu, alvo, quando)
+      : db.prepare('DELETE FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, alvo)).run()
+    return { ok: true, lidoEm: quando }
   }
 
   // RF12: moderação e administração do catálogo

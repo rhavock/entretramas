@@ -34,17 +34,24 @@ const somarPeriodos = (db: Banco, dono: string, pontos: number, agora: number) =
 export const pontosDe = async (db: Banco, dono: string) =>
   (await db.prepare('SELECT SUM(pontos) AS n FROM cat_pontos WHERE dono = ?').bind(dono).first<{ n: number | null }>().catch(() => null))?.n ?? 0
 
-/** O que a conta já fez como leitora, para medir as conquistas e a meta. */
+/** Quando a leitura terminou: a data que a pessoa disse, ou a de quando o livro foi para a prateleira. */
+const QUANDO_LEU = 'COALESCE((SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro), e.em)'
+
+/**
+ * O que a conta já fez como leitora, para medir as conquistas e a meta. Os livros lidos vêm da prateleira,
+ * e não dos pontos: quem marcou "já li" antes de a gamificação existir conta do mesmo jeito.
+ */
 async function leituras(db: Banco, dono: string) {
   const ano = anoDe()
   const [lidos, generos, resenhas, curtidas, meta, noAno] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS n FROM cat_pontos WHERE dono = ? AND acao = 'lido'").bind(dono).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM cat_estante e WHERE e.dono = ? AND e.estado = 'li'").bind(dono).first<{ n: number }>(),
     db.prepare("SELECT COUNT(DISTINCT TRIM(LOWER(l.genero))) AS n FROM cat_estante e JOIN cat_livros l ON l.id = e.livro WHERE e.dono = ? AND e.estado = 'li' AND TRIM(l.genero) != ''").bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_curtidas c JOIN cat_resenhas r ON r.id = c.resenha WHERE r.dono = ? AND c.dono <> r.dono').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT alvo FROM cat_metas WHERE dono = ? AND ano = ?').bind(dono, ano).first<{ alvo: number }>(),
-    // livros lidos neste ano: a data em que cada leitura foi creditada
-    db.prepare("SELECT COUNT(*) AS n FROM cat_pontos WHERE dono = ? AND acao = 'lido' AND em >= ?").bind(dono, Date.parse(ano + '-01-01T00:00:00-03:00')).first<{ n: number }>(),
+    // livros lidos neste ano, pela data da leitura
+    db.prepare(`SELECT COUNT(*) AS n FROM cat_estante e WHERE e.dono = ? AND e.estado = 'li' AND ${QUANDO_LEU} >= ? AND ${QUANDO_LEU} < ?`)
+      .bind(dono, Date.parse(ano + '-01-01T00:00:00-03:00'), Date.parse((Number(ano) + 1) + '-01-01T00:00:00-03:00')).first<{ n: number }>(),
   ])
   const alvo = meta?.alvo ?? 0, noAnoN = noAno?.n ?? 0
   return {
@@ -113,8 +120,26 @@ async function rankingLivros(db: Banco, ordem: string) {
   }
 }
 
+/**
+ * Acerta os pontos do que a conta já tinha feito antes de a gamificação existir: cada leitura, nota e resenha
+ * paga uma vez só, e com a data de quando aconteceu — assim o ranking do mês não enche de coisa antiga.
+ */
+async function acertarAtrasados(db: Banco, dono: string) {
+  const [lidos, notas, resenhas] = await Promise.all([
+    db.prepare(`SELECT e.livro AS alvo, ${QUANDO_LEU} AS em FROM cat_estante e WHERE e.dono = ? AND e.estado = 'li'
+      AND NOT EXISTS (SELECT 1 FROM cat_pontos p WHERE p.dono = e.dono AND p.acao = 'lido' AND p.alvo = e.livro) LIMIT 200`).bind(dono).all<{ alvo: string; em: number }>(),
+    db.prepare(`SELECT n.obra AS alvo, n.em AS em FROM cat_notas n WHERE n.dono = ?
+      AND NOT EXISTS (SELECT 1 FROM cat_pontos p WHERE p.dono = n.dono AND p.acao = 'nota' AND p.alvo = n.obra) LIMIT 200`).bind(dono).all<{ alvo: string; em: number }>(),
+    db.prepare(`SELECT r.obra AS alvo, r.criadoEm AS em FROM cat_resenhas r WHERE r.dono = ?
+      AND NOT EXISTS (SELECT 1 FROM cat_pontos p WHERE p.dono = r.dono AND p.acao = 'resenha' AND p.alvo = r.obra) LIMIT 200`).bind(dono).all<{ alvo: string; em: number }>(),
+  ]).catch(() => [null, null, null] as const)
+  for (const [acao, lista] of [['lido', lidos], ['nota', notas], ['resenha', resenhas]] as const)
+    for (const x of lista?.results ?? []) await pontuar(db, dono, acao, x.alvo, x.em || Date.now())
+}
+
 /** O painel do leitor: pontos, números, conquistas de leitura e a meta do ano. */
 async function painel(db: Banco, dono: string) {
+  await acertarAtrasados(db, dono)
   const l = await leituras(db, dono)
   const novas = await conceder(db, dono, l)
   const [pontos, feitas, ultimos] = await Promise.all([

@@ -59,8 +59,12 @@ interface Resultado { total: number; pagina: number; paginas: number; porPagina:
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
-interface NaEstante extends FichaLivro { prateleira: string; media: number; quantas: number; dist: number[]; minhaNota: number }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[] }
+interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
+
+/** A data de uma leitura no formato que o campo de data entende, e vazio quando não há data. */
+const emDia = (t: number) => (t ? new Date(t - 3 * 3_600_000).toISOString().slice(0, 10) : '')
+const porExtenso = (t: number) => (t ? new Date(t - 3 * 3_600_000).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '')
 
 export const PRATELEIRAS = [
   { id: 'quero', nome: 'Quero ler', dica: 'Lista de interesse' },
@@ -210,11 +214,18 @@ function PaginaObra({ id, voltar, aoMudar }: { id: string; voltar(): void; aoMud
           </dl>
           <div className="cat-acoes">
             <label>Minha estante
-              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value }).then(() => agir('obra', { id }))}>
+              <select value={o.naEstante} disabled={ocupado || l.estado !== 'publicado'} onChange={e => void agir('guardar', { estado: e.target.value, lidoEm: e.target.value === 'li' ? emDia(o.lidoEm || Date.now()) : '' }).then(() => agir('obra', { id }))}>
                 <option value="">não está na estante</option>
                 {PRATELEIRAS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
+            {o.naEstante === 'li' && (
+              <label className="cat-quando-li">Terminei de ler em
+                <input type="date" value={emDia(o.lidoEm)} max={emDia(Date.now())} disabled={ocupado}
+                  onChange={e => void agir('quando-li', { lidoEm: e.target.value }).then(() => agir('obra', { id }))} />
+                <small className="dica">É por esta data que a meta do ano conta o livro. Em branco, vale o dia em que você o marcou como lido.</small>
+              </label>
+            )}
             {!!l.compra.length && <details className="cat-comprar"><summary>Onde comprar</summary><ul>{l.compra.map((u, i) => <li key={i}><a href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').slice(0, 60)}</a></li>)}</ul></details>}
             {!o.souAutor && l.estado === 'publicado' && (o.pedidoAutoria === 'pendente'
               ? <span className="etiqueta">Vinculação de autoria em análise</span>
@@ -358,6 +369,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
   const [r, setR] = useState<Resultado | null>(null)
   /** o que a Open Library devolveu para esta busca, e o aviso de quando ela não respondeu */
   const [daOl, setDaOl] = useState<{ chave: string; itens: Externo[]; falhou: boolean }>({ chave: '', itens: [], falhou: false })
+  const [buscandoFora, setBuscandoFora] = useState(false)
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
   const [importando, setImportando] = useState('')
@@ -377,11 +389,12 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
 
   // o catálogo não tem a obra: o navegador pergunta à Open Library, que o serviço não alcança
   useEffect(() => {
-    if (!busca || !r || r.total || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); return }
+    if (!busca || !r || r.total || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); setBuscandoFora(false); return }
     const corta = new AbortController()
+    setBuscandoFora(true)
     openLibrary(busca, corta.signal)
-      .then(itens => setDaOl({ chave: busca, itens, falhou: false }))
-      .catch(e => { if ((e as Error).name !== 'AbortError') setDaOl({ chave: busca, itens: [], falhou: true }) })
+      .then(itens => { setDaOl({ chave: busca, itens, falhou: false }); setBuscandoFora(false) })
+      .catch(e => { if ((e as Error).name !== 'AbortError') { setDaOl({ chave: busca, itens: [], falhou: true }); setBuscandoFora(false) } })
     return () => corta.abort()
   }, [busca, r, pagina])
 
@@ -449,9 +462,11 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
         </div>
       )}
 
-      {!!busca && !r?.total && !carregando && !externos.length && daOl.falhou && (
-        <p className="dica" role="status">A Open Library não respondeu agora. Tente de novo em alguns instantes, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>
-      )}
+      {!!busca && !r?.total && !carregando && !externos.length && (buscandoFora
+        ? <p className="dica" role="status">Procurando em bases bibliográficas…</p>
+        : daOl.falhou
+          ? <p className="dica" role="status">A Open Library não respondeu agora. Tente de novo em alguns instantes, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>
+          : daOl.chave === busca && <p className="dica" role="status">As bases bibliográficas também não têm nada com esse nome. Procure por outro termo, pelo ISBN, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>)}
       {!!externos.length && (
         <div className="bloco cat-externos">
           <h3>Encontradas em bases bibliográficas</h3>
@@ -503,6 +518,7 @@ function Estante({ abrir }: { abrir(id: string): void }) {
         <div key={l.id} className="cat-item-estante">
           <CardLivro livro={{ ...l, resenhas: 0, naEstante: l.prateleira }} abrir={() => abrir(l.id)} />
           {!!l.minhaNota && <p className="dica">Sua nota: {l.minhaNota} de 5</p>}
+          {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${porExtenso(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
         </div>
       ))}</div>
     </>

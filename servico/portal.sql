@@ -99,6 +99,9 @@ CREATE TABLE IF NOT EXISTS cat_denuncias (id TEXT PRIMARY KEY, resenha TEXT NOT 
 -- Estante virtual: 'quero', 'lendo', 'li', 'favorito', 'abandonei', 'pausado'
 CREATE TABLE IF NOT EXISTS cat_estante (dono TEXT NOT NULL, livro TEXT NOT NULL, obra TEXT NOT NULL, estado TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
 CREATE INDEX IF NOT EXISTS cat_estante_dono ON cat_estante (dono, em DESC);
+-- Quando a leitura terminou, se a pessoa disser: é por esta data que a meta do ano conta o livro.
+-- Sem linha aqui, vale a data em que o livro foi posto na prateleira (cat_estante.em).
+CREATE TABLE IF NOT EXISTS cat_lidos (dono TEXT NOT NULL, livro TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
 -- Vinculação de autoria: o pedido passa por validação (RN07) e, depois de aceito, bloqueia a autoavaliação (RN08)
 CREATE TABLE IF NOT EXISTS cat_autorias (id TEXT PRIMARY KEY, livro TEXT NOT NULL, dono TEXT NOT NULL, nome TEXT NOT NULL DEFAULT '', evidencia TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'pendente', criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS cat_autorias_pedido ON cat_autorias (livro, dono);
