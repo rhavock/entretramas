@@ -115,7 +115,11 @@ async function porIsbn(isbn: string): Promise<Externo[]> {
   }]
 }
 
-/** Busca por título, autor ou ISBN na Open Library. */
+/**
+ * Busca por título, autor ou ISBN na Open Library. De dentro da rede da Cloudflare o openlibrary.org
+ * responde 521, então na prática quem traz esses resultados é o navegador (ver `openLibrary` no
+ * Catálogo); esta consulta fica como reserva, para o dia em que o caminho de cá voltar a funcionar.
+ */
 async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
   const consulta = isbn.length >= 10 ? `isbn=${isbn}` : `q=${encodeURIComponent(termo)}`

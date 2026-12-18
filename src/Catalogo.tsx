@@ -16,6 +16,45 @@ export interface FichaLivro {
 }
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
 interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string }
+/**
+ * A Open Library é consultada pelo navegador, e não pelo serviço: de dentro da rede da Cloudflare o
+ * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
+ * pelo ISBN) continua vindo de lá, e as duas listas se juntam sem repetir a mesma obra.
+ */
+async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]> {
+  const so = termo.replace(/[^0-9Xx]/g, '')
+  const isbn = so.length === 10 || so.length === 13 ? so : ''
+  const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
+  const url = `https://openlibrary.org/search.json?${isbn ? 'isbn=' + isbn : 'q=' + encodeURIComponent(termo)}&limit=10&fields=${campos}`
+  const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: sinal })
+  if (!r.ok) throw new Error('A Open Library não respondeu agora.')
+  const j = await r.json() as { docs?: Record<string, unknown>[] }
+  const txt = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+  const num = (v: unknown, teto: number) => { const i = Math.floor(Number(v)); return Number.isFinite(i) && i > 0 && i <= teto ? i : 0 }
+  return (j.docs ?? []).map(d => {
+    const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
+    const todosIsbn = lista('isbn').map(x => txt(x, 20).replace(/[^0-9Xx]/g, ''))
+    return {
+      fonte: 'openlibrary', chave: 'ol:' + txt(d.key, 80), titulo: txt(d.title, 220), subtitulo: txt(d.subtitle, 220),
+      autores: lista('author_name').map(a => txt(a, 80)).join(', ').slice(0, 300), editora: txt(lista('publisher')[0], 120),
+      isbn: todosIsbn.find(x => x.length === 13) ?? todosIsbn[0] ?? '', idioma: txt(lista('language')[0], 8),
+      paginas: num(d.number_of_pages_median, 9999), ano: num(d.first_publish_year, 2100),
+      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '',
+    }
+  }).filter(e => !!e.titulo)
+}
+
+/** A sinopse da obra, pedida só na hora de importar — também pelo navegador, pelo mesmo motivo. */
+async function sinopseDaOl(chave: string): Promise<string> {
+  try {
+    const r = await fetch(`https://openlibrary.org${chave.slice(3)}.json`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
+    if (!r.ok) return ''
+    const d = (await r.json() as { description?: unknown }).description
+    const t = typeof d === 'string' ? d : (d as { value?: string } | undefined)?.value
+    return typeof t === 'string' ? t.trim().slice(0, 4000) : ''
+  } catch { return '' }
+}
+
 interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[] }
 interface Comentario { id: string; autor: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
@@ -317,6 +356,8 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
   const [ordem, setOrdem] = useState('')
   const [pagina, setPagina] = useState(1)
   const [r, setR] = useState<Resultado | null>(null)
+  /** o que a Open Library devolveu para esta busca, e o aviso de quando ela não respondeu */
+  const [daOl, setDaOl] = useState<{ chave: string; itens: Externo[]; falhou: boolean }>({ chave: '', itens: [], falhou: false })
   const [erro, setErro] = useState('')
   const [carregando, setCarregando] = useState(false)
   const [importando, setImportando] = useState('')
@@ -334,11 +375,29 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       .finally(() => { if (n === vez.current) setCarregando(false) })
   }, [chave]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // o catálogo não tem a obra: o navegador pergunta à Open Library, que o serviço não alcança
+  useEffect(() => {
+    if (!busca || !r || r.total || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); return }
+    const corta = new AbortController()
+    openLibrary(busca, corta.signal)
+      .then(itens => setDaOl({ chave: busca, itens, falhou: false }))
+      .catch(e => { if ((e as Error).name !== 'AbortError') setDaOl({ chave: busca, itens: [], falhou: true }) })
+    return () => corta.abort()
+  }, [busca, r, pagina])
+
+  // as duas bases juntas, sem repetir a mesma obra
+  const externos = (() => {
+    const doServico = r?.externos ?? [], vistos = new Set(doServico.map(e => e.chave))
+    const meus = daOl.chave === busca ? daOl.itens.filter(e => !vistos.has(e.chave)) : []
+    return [...doServico, ...meus]
+  })()
+
   const usados = Object.entries(filtros).filter(([, v]) => v !== '' && v !== false).length
   async function importar(e: Externo) {
     setImportando(e.chave); setErro('')
     try {
-      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: e })
+      const sinopse = e.sinopse || (e.chave.startsWith('ol:/') ? await sinopseDaOl(e.chave) : '')
+      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse } })
       if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
       abrir(livro.id)
     } catch (err) { setErro((err as Error).message) } finally { setImportando('') }
@@ -390,11 +449,14 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
         </div>
       )}
 
-      {!!r?.externos.length && (
+      {!!busca && !r?.total && !carregando && !externos.length && daOl.falhou && (
+        <p className="dica" role="status">A Open Library não respondeu agora. Tente de novo em alguns instantes, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>
+      )}
+      {!!externos.length && (
         <div className="bloco cat-externos">
           <h3>Encontradas em bases bibliográficas</h3>
           <p className="dica">Estas obras ainda não estão no Entretramas. Importar traz os dados permitidos pela fonte e cria a página da obra, com as avaliações e resenhas daqui.</p>
-          <ul>{r.externos.map(e => (
+          <ul>{externos.map(e => (
             <li key={e.chave}>
               <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={96} />
               <div>
