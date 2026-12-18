@@ -1889,3 +1889,18 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .estante3d .livro3d { transform-style: flat; }
 /* o contorno da obra escolhida precisa ler-se tanto na madeira escura quanto na clara */
 .livro3d.aberto .lombada { box-shadow: 0 0 0 2px color-mix(in srgb, var(--ouro) 88%, transparent), 0 0 20px -2px color-mix(in srgb, var(--ouro) 60%, transparent), 0 22px 32px -12px rgba(0,0,0,.6); }
+/* o fundo do móvel precisa recuar em qualquer ambiente: um escurecido leve nas beiradas, por cima da cor da madeira */
+.estante3d::after { background:
+  radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--madeira-topo) 34%, transparent), transparent 72%),
+  radial-gradient(130% 120% at 50% 55%, transparent 40%, color-mix(in srgb, var(--madeira-sombra) 42%, transparent)); }
+/* o tracejado do convite acompanha a tinta do ambiente, que contrasta com o fundo em qualquer tema */
+.livro3d.vago span { border-color: color-mix(in srgb, var(--tinta) 36%, transparent); color: var(--tinta); }
+.livro3d.vago:hover span { border-color: var(--ouro); background: color-mix(in srgb, var(--ouro) 20%, transparent); }
+/* o fundo do móvel é madeira de verdade, não um véu sobre a página: assim o recuo se lê em qualquer ambiente */
+.estante3d { background-color: color-mix(in srgb, var(--madeira) 78%, var(--madeira-sombra)); }
+/* no tablet ainda sobra largura: a retomada só vira coluna no telefone, onde de fato não cabe lado a lado */
+@media (min-width: 561px) and (max-width: 860px) {
+  .biblioteca-topo .retomar { flex-direction: row; align-items: center; gap: 18px; }
+  .biblioteca-topo .retomar-capa { align-self: center; }
+  .biblioteca-topo .retomar-botao { margin-left: auto; align-self: center; width: auto; }
+}

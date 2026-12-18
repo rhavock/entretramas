@@ -412,7 +412,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
                       {id === ordem ? '✓ ' : ''}{nome}
                     </button>
                   ))}
-                  <button className="menu-risco" title="Inverter a ordem das obras" onClick={() => setConfig({ ordemSentido: invertida ? 'padrao' : 'invertida' })}>
+                  <button role="menuitem" className="menu-risco" title="Inverter a ordem das obras" onClick={() => setConfig({ ordemSentido: invertida ? 'padrao' : 'invertida' })}>
                     ⇅ Inverter a ordem<small>{SENTIDOS[ordem][invertida ? 1 : 0]}</small>
                   </button>
                 </Menu>
