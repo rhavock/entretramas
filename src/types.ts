@@ -199,6 +199,28 @@ export interface Relacao {
  */
 export interface NotaPainel { id: string; titulo: string; texto: string; cor: string; x: number; y: number; w: number; h: number; tipo?: 'grupo' | 'imagem' | 'capitulo'; imagem?: string; capitulo?: string }
 
+/**
+ * Fio do mural investigativo: liga dois cards quaisquer do quadro — anotação, capítulo, imagem, personagem, lugar ou
+ * objeto. `de` e `para` são chaves de card ('f:<ficha>' ou 'n:<nota>'); `nota`/`alvo` são a forma antiga (anotação →
+ * card) e continuam valendo nos quadros já salvos. O fio é arrumação visual: não mexe no manuscrito nem no Universo.
+ */
+export interface FioPainel {
+  id: string
+  de?: string
+  para?: string
+  /** forma antiga: id da anotação de onde o fio sai */
+  nota?: string
+  /** forma antiga: chave do card onde o fio chega */
+  alvo?: string
+  rotulo?: string
+  cor?: string
+  traco?: 'solida' | 'tracejada' | 'pontilhada'
+  /** 'sem' direção é o padrão de um fio; 'ida' aponta para `para` e 'dupla' aponta para os dois lados */
+  direcao?: 'ida' | 'dupla' | 'sem'
+  /** o que o fio afirma: fato confirmado (o padrão), hipótese do autor ou pista a investigar */
+  natureza?: 'confirmada' | 'hipotese' | 'pista'
+}
+
 /** Painel narrativo: onde cada card está, as anotações e os fios que as ligam a personagens ou a outras anotações. */
 export interface Painel {
   /** só nos quadros extras (livro.quadros): nome e quem participa. O quadro principal mostra todos os personagens. */
@@ -207,9 +229,11 @@ export interface Painel {
   membros?: string[]
   pos: Record<string, { x: number; y: number }>
   notas: NotaPainel[]
-  fios: { id: string; nota: string; alvo: string }[]
+  fios: FioPainel[]
   /** tamanho dos cards de personagem neste quadro; sem ele, o padrão */
   cards?: 'compacto' | 'padrao' | 'expandido'
+  /** modo mural investigativo: os cards ganham alfinetes e os fios viram barbante, sem mudar posição nem conteúdo */
+  investigativo?: boolean
 }
 
 export interface Mapa {
