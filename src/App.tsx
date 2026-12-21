@@ -5,7 +5,6 @@ import Admin from './Admin'
 import Biblioteca from './Biblioteca'
 import Oficina from './Oficina'
 import Conta from './Conta'
-import Portal from './Portal'
 import Catalogo from './Catalogo'
 import Comunidade, { FotoDePerfil, SinoDeAvisos, useMeuPerfil } from './Comunidade'
 import { BotaoConvites } from './Convites'
@@ -91,7 +90,8 @@ export default function App() {
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} ir={setTela} />}
         {tela.nome === 'catalogo' && <Catalogo />}
         {tela.nome === 'conta' && <Conta ir={setTela} />}
-        {tela.nome === 'portal' && <Portal />}
+        {/* Meu Perfil é a página pública vista por dentro: a mesma de #/perfil/, sem segunda tela que repita o perfil */}
+        {tela.nome === 'portal' && <Perfil key="eu" quem="" ir={setTela} />}
         {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}

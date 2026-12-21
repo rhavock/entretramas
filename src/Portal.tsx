@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
 import { Modal, avisar } from './ui'
-import { CartaoPessoa, NomeDePessoa, irParaPerfil, type Pessoa } from './Perfil'
-import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
+import { CartaoPessoa, NomeDePessoa, type Pessoa } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 const MAX_PALAVRAS = 1500
@@ -20,6 +19,8 @@ interface Publicado { id: string; titulo: string; texto: string; livro: string; 
 
 /** Um trecho recortado no editor de manuscritos, à espera de virar publicação (a terceira porta de publicação, 6.5). */
 let doEditor: { titulo: string; texto: string; livro: string; capitulo: string } | null = null
+/** O perfil pergunta isto para abrir já na aba Trechos: sem ela, o recorte do editor ficava esperando numa aba que ninguém abriu. */
+export const temTrechoDoEditor = () => !!doEditor
 export const publicarTrechoDoEditor = (d: { titulo: string; texto: string; livro: string; capitulo: string }) => { doEditor = d; location.hash = '#/portal' }
 interface Visao { pseudonimo: string; bio: string; trechos: Publicado[] }
 type Pedido = (rota: string, corpo?: Record<string, unknown>) => Promise<boolean>
@@ -64,25 +65,24 @@ function useServico(ligado: boolean) {
   return { visao, erro, ocupado, pedir }
 }
 
-// Meu Perfil, que era o Portal do Escritor: o perfil de autor(a) e os trechos publicados, na mesma tela. O perfil veio
-// de Minha conta, onde vivia em duplicata — quem você é e o que você publicou são a mesma coisa vista de dois ângulos,
-// e separá-los obrigava a trocar de tela para arrumar a foto. A Minha conta ficaram os dados de acesso e as preferências.
+// Os trechos: o que você publicou e o que a comunidade publicou, com os filtros de descoberta. Isto não é mais uma
+// tela — é a aba Trechos do próprio perfil. A identidade (foto, nome de autor(a), apresentação) saiu daqui porque o
+// perfil que envolve esta aba já a mostra, e o filtro "Meus trechos" já era a mesma lista que a antiga aba do perfil.
 // No site publicado, quem entrou com convite usa o serviço de verdade (guardado no serviço e visto pelos outros
 // convidados). Sem serviço (no computador de desenvolvimento), vale a prévia local: nada sai do navegador.
-export default function Portal() {
+export default function Portal({ inicial = 'explorar' }: { inicial?: string } = {}) {
   const { livros, portal, setPortal, sub } = useApp()
   const noAr = EXIGE_CONVITE && !!sub.conta
   const servico = useServico(noAr)
   const [novo, setNovo] = useState<null | { editando?: Publicado; partida?: { titulo: string; texto: string; livro: string; capitulo: string } }>(doEditor ? { partida: doEditor } : null)
   useEffect(() => { doEditor = null }, [])
   const [aberto, setAberto] = useState<string | null>(null)
-  const [filtro, setFiltro] = useState('explorar')
+  const [filtro, setFiltro] = useState(inicial)
   const [busca, setBusca] = useState('')
   const [procurando, setProcurando] = useState(false)
   const [fala, setFala] = useState<Record<string, string>>({})
   const [excluir, setExcluir] = useState<string | null>(null)
   const [denuncia, setDenuncia] = useState<{ tipo: 'trecho' | 'comentario'; alvo: string; o_que: string } | null>(null)
-  const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string } | null>(null) // rascunho do perfil enquanto digita (no ar, grava ao sair do campo)
 
   const local: Visao = { pseudonimo: portal.pseudonimo, bio: portal.bio, trechos: [...portal.trechos].sort((a, b) => Number(!!b.fixado) - Number(!!a.fixado)).map(t => ({ ...t, meu: true, brilhos: t.brilho ? 1 : 0, brilhei: t.brilho, comentarios: t.comentarios.map(c => ({ ...c, meu: true })) })) }
   const visao = noAr ? servico.visao : local
@@ -104,11 +104,6 @@ export default function Portal() {
   }
   const pedir = noAr ? servico.pedir : pedirLocal
   const meus = visao?.trechos.filter(t => t.meu) ?? []
-  const meuPerfil = useMeuPerfil()
-  const [editandoPerfil, setEditandoPerfil] = useState(false)
-  const campo = perfil ?? { pseudonimo: visao?.pseudonimo ?? '', bio: visao?.bio ?? '' }
-  const mudarPerfil = (m: Partial<typeof campo>) => { const p = { ...campo, ...m }; if (noAr) setPerfil(p); else void pedir('perfil', p) }
-  const gravarPerfil = async () => { if (noAr && perfil && (perfil.pseudonimo !== visao?.pseudonimo || perfil.bio !== visao?.bio) && await pedir('perfil', perfil)) setPerfil(null) }
   const alvo = visao?.trechos.find(t => t.id === excluir)
 
   // Os filtros de descoberta (RF05): o Portal deixa de ser só um mural de publicação e vira um jeito de achar gente.
@@ -134,35 +129,18 @@ export default function Portal() {
   ]
 
   return (
-    <section className="pagina portal">
-      <div className="cabecalho">
-        <div>
-          <h1>Meu Perfil</h1>
-          <p className="sub">Quem você é como autor(a), os trechos que você publicou e o que a comunidade está escrevendo.</p>
-        </div>
-        <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo({})}>Publicar um trecho</button></div>
-      </div>
+    <section className="portal">
+      <p className="perfil-filtros"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo({})}>Publicar um trecho</button></p>
       {noAr
         ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para a comunidade apenas o trecho que você escolher; o resto do manuscrito não é publicado.</p>
         : <div className="aviso"><strong>Prévia local.</strong> Este endereço não está ligado ao serviço: o que você publica aqui fica guardado só neste navegador e ninguém mais vê. Use para experimentar como funciona.</div>}
       {noAr && servico.erro && <div className="aviso erro" role="alert">{servico.erro} <button className="link" onClick={() => void servico.pedir('ler')}>Tentar de novo</button></div>}
       {!visao ? (!servico.erro && <p className="dica" role="status">Abrindo o seu perfil…</p>) : <>
 
+      {/* A identidade saiu daqui: foto, nome de autor(a) e apresentação são o cabeçalho do próprio perfil, que
+          envolve esta aba. Ficaram os selos, que não têm par em outro lugar: são ganhos publicando trecho, e os
+          dados deles já estão nesta tela. */}
       <section className="bloco">
-        <h3>Seu perfil</h3>
-        {/* a foto, o retrato e a porta da página pública vieram de Minha conta: perfil é um só, e mora aqui */}
-        <div className="perfil-retrato">
-          <FotoDePerfil nome={meuPerfil?.pseudonimo || campo.pseudonimo || sub.conta?.nome || 'Você'} foto={meuPerfil?.foto} />
-          <div className="perfil-acoes">
-            <button onClick={() => setEditandoPerfil(true)}>Editar foto e apresentação</button>
-            <button className="link" onClick={() => irParaPerfil('')} title="A sua página literária, do jeito que as outras pessoas a veem">Ver minha página pública</button>
-          </div>
-        </div>
-        {editandoPerfil && <EditarPerfil onClose={() => setEditandoPerfil(false)} />}
-        <div className="perfil">
-          <label>Nome de autor(a)<input value={campo.pseudonimo} maxLength={60} placeholder="Como você assina" onChange={e => mudarPerfil({ pseudonimo: e.target.value })} onBlur={gravarPerfil} /></label>
-          <label>Sobre você<input value={campo.bio} maxLength={160} placeholder="Uma linha: o que você escreve" onChange={e => mudarPerfil({ bio: e.target.value })} onBlur={gravarPerfil} /></label>
-        </div>
         <ul className="selos-lista">
           {SELOS.map(s => { const tem = s.tem(meus); return <li key={s.nome}><span className={'selo-portal' + (tem ? '' : ' falta')}>{tem ? '✦ ' : ''}{s.nome}</span><small>{tem ? 'Conquistado' : s.como}</small></li> })}
         </ul>

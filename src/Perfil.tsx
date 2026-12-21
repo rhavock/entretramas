@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Modal, avisar, confirmar } from './ui'
+import Trechos, { temTrechoDoEditor } from './Portal'
 import { identidade, STRELLA } from './extracao'
 import { FotoDePerfil } from './Comunidade'
 import { Denunciar } from './Portal'
@@ -534,8 +535,9 @@ function EditarProjeto({ p, aoFechar }: { p: Projeto | null; aoFechar(pronto: bo
   )
 }
 
-/** A aba dos trechos autorais (6.5): o mesmo registro de Meu Perfil, com o fixado à frente. */
-function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
+/** Os trechos publicados por outra pessoa, com o fixado à frente. No meu próprio perfil quem fica no lugar desta
+    aba é o mural de trechos, que já trazia a mesma lista sob o filtro "Meus trechos". */
+function AbaTrechos({ quem, eu }: { quem: string; eu: boolean }) {
   const [trechos, setTrechos] = useState<TrechoCheio[] | null>(null)
   const [erro, setErro] = useState('')
   const [abertos, setAbertos] = useState<string[]>([])
@@ -551,13 +553,11 @@ function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): 
   if (!trechos) return <p className="dica">Abrindo os trechos…</p>
   if (!trechos.length) return (
     <p className="dica">
-      {eu ? 'Você ainda não publicou trechos. ' : 'Esta pessoa ainda não publicou trechos.'}
-      {eu && <button className="link" onClick={() => ir({ nome: 'portal' })}>Publicar o primeiro em Meu Escritor</button>}
+      Esta pessoa ainda não publicou trechos.
     </p>
   )
   return (
     <>
-      {eu && <p className="perfil-filtros"><button className="primario" onClick={() => ir({ nome: 'portal' })}>Publicar um trecho</button></p>}
       {trechos.map(t => {
         const escondido = t.spoiler && !abertos.includes(t.id)
         return (
@@ -582,7 +582,6 @@ function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): 
               <span>{num(t.comentarios)} {t.comentarios === 1 ? 'comentário' : 'comentários'}</span>
               {!eu && <button className={'link' + (t.guardei ? ' ativo' : '')} disabled={ocupado === t.id} onClick={() => void mexer('guardar', t.id)}>{t.guardei ? 'Guardado' : 'Guardar'}</button>}
               {eu && <button className="link" disabled={ocupado === t.id} onClick={() => void mexer('fixar', t.id)}>{t.fixado ? 'Soltar do topo' : 'Fixar no topo'}</button>}
-              <button className="link" onClick={() => ir({ nome: 'portal' })}>{t.comentar ? 'Comentar no Portal' : 'Ver no Portal'}</button>
             </p>
           </article>
         )
@@ -633,7 +632,8 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [v, setV] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
-  const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'conquistas' | 'resenhas' | 'trechos'>('geral')
+  // chegando com um recorte do editor, a aba dos trechos é a que importa: é lá que o formulário de publicação espera
+  const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'conquistas' | 'resenhas' | 'trechos'>(temTrechoDoEditor() ? 'trechos' : 'geral')
   const [faixa, setFaixa] = useState(false)
   const [denunciando, setDenunciando] = useState(false)
   const [lista, setLista] = useState<null | 'seguidores' | 'seguindo'>(null)
@@ -797,7 +797,11 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
       {aba === 'obras' && <AbaObras quem={quem} eu={v.eu} ir={ir} destaque={v.destaque} aoDestacar={destacar} />}
       {aba === 'conquistas' && <AbaConquistas quem={quem} eu={v.eu} />}
-      {aba === 'trechos' && <AbaTrechos quem={quem} eu={v.eu} ir={ir} />}
+      {aba === 'trechos' && (v.eu
+        // no meu perfil, a aba é o próprio mural de trechos, que já trazia "Meus trechos" como filtro: eram a
+        // mesma lista em dois lugares. Abre filtrada no que eu publiquei, com o resto da comunidade a um clique.
+        ? <Trechos inicial="meus" />
+        : <AbaTrechos quem={quem} eu={v.eu} />)}
 
       {v.suspenso && v.eu && <div className="aviso atencao" role="alert"><strong>Seu perfil está suspenso da área social.</strong> Enquanto a medida durar, a sua estante, as suas resenhas e os seus trechos não aparecem para outras pessoas, e você não publica nem comenta. {v.suspensoMotivo && <>Motivo registrado: {v.suspensoMotivo}. </>}Sua biblioteca continua inteira, privada e só sua — manuscritos, capítulos, fichas, mapas e rascunhos não foram tocados.</div>}
 
@@ -873,7 +877,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
               <article key={t.id} className="perfil-trecho">
                 <header><strong>{t.titulo}</strong>{t.livro && <small>{t.livro}</small>}</header>
                 <p>{t.texto}</p>
-                <button className="link" onClick={() => ir({ nome: 'portal' })}>Ler em Meu Perfil</button>
+                <button className="link" onClick={() => setAba('trechos')}>Ler na aba Trechos</button>
               </article>
             ))}
           </div>
