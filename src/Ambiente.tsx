@@ -3,12 +3,12 @@ import { useApp } from './store'
 import { completo } from './planos'
 import { Cenario, PINTADAS, type Cena } from './Cenario'
 import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, fotoComoAmbiente, liberado, proprioComoAmbiente, type Ambiente as Amb, type Categoria } from './ambientes'
-import { ESTACOES, abrirMesa, type Estacao, type Mesa } from './radio'
+import { ESTACOES, SOM_DO_CENARIO, abrirMesa, type Estacao, type Mesa } from './radio'
 import { Modal, avisar, confirmar } from './ui'
 import { carregarPenas, usePenas } from './penas'
 import { identidade, STRELLA } from './extracao'
 import { Enquadrar } from './CenarioProprio'
-import type { CenarioProprio, FotoCenario } from './types'
+import type { CenarioProprio, FotoCenario, MisturaSalva } from './types'
 import { contrasteDe, coresDaImagem, coresDoSvg, montarPaleta, vestir, type PaletaPropria } from './paletaAuto'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
@@ -130,6 +130,9 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const penas = usePenas(s => s.estado)
   const forno = useRef<HTMLDivElement | null>(null)
   const mesa = useRef<Mesa | null>(null)
+  /** o temporizador: quantos minutos foram pedidos e a que horas o som se cala. Não sobrevive ao recarregamento, de propósito */
+  const [adormecer, setAdormecer] = useState<{ min: number; quando: number } | null>(null)
+  const [faltam, setFaltam] = useState(0)
 
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
   const escurecer = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
@@ -182,16 +185,51 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     else setConfig({ sons: Object.keys(nova).length ? nova : undefined })
   }
   function alternarSom(e: Estacao) {
-    const m = pegarMesa()
+    pegarMesa()
     const nova = { ...mistura }
-    if (e in nova) { delete nova[e]; m.desligar(e) }
-    else { nova[e] = 0.7; m.ligar(e, 0.7) }
+    if (e in nova) delete nova[e]
+    else nova[e] = 0.7
     guardarMistura(nova)
   }
-  function volumeDaEstacao(e: Estacao, v: number) {
-    mesa.current?.volumeDe(e, v)
-    guardarMistura({ ...mistura, [e]: v })
+  const volumeDaEstacao = (e: Estacao, v: number) => guardarMistura({ ...mistura, [e]: v })
+  // ---- Misturas guardadas (RF09) ----
+  const misturas = config.misturas ?? []
+  /** o nome que está sendo escrito para a mistura de agora; nulo quer dizer que ninguém está batizando nada */
+  const [batizando, setBatizando] = useState<string | null>(null)
+  /** Abre o campo do nome já com um palpite: os nomes das estações que estão tocando. */
+  const batizar = () => {
+    if (!tocando.length) return
+    const nomes = ESTACOES.filter(e => e.id in mistura).map(e => e.nome)
+    // "Chuva, Lareira e Café" — e não "Chuva e Lareira e Café", que ninguém diz
+    setBatizando((nomes.length > 1 ? `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}` : nomes[0]).slice(0, 40))
   }
+  function confirmarNome(nome: string) {
+    const limpo = nome.trim().slice(0, 40)
+    if (!limpo) return
+    setConfig({ misturas: [{ nome: limpo, sons: { ...mistura } }, ...misturas.filter(m => m.nome !== limpo)].slice(0, 12) })
+    setBatizando(null)
+  }
+  const vestirMistura = (m: MisturaSalva) => { pegarMesa(); guardarMistura({ ...m.sons }) }
+  const esquecerMistura = (nome: string) => setConfig({ misturas: misturas.filter(m => m.nome !== nome) })
+
+  // ---- Temporizador (RF09) ----
+  // O som desce devagar no fim e se cala sozinho: quem escreve até dormir não acorda com um corte seco.
+  useEffect(() => {
+    if (!adormecer) { setFaltam(0); return }
+    const passo = () => {
+      const resta = adormecer.quando - Date.now()
+      setFaltam(Math.max(0, resta))
+      if (resta <= 0) { calarTudo(); setAdormecer(null); return }
+      // nos últimos dois minutos o volume desce sozinho até o silêncio
+      const descida = Math.min(1, resta / 120_000)
+      mesa.current?.volumeGeral(volumeSom * descida)
+    }
+    passo()
+    const t = setInterval(passo, 1000)
+    return () => clearInterval(t)
+  }, [adormecer, volumeSom])
+  useEffect(() => { if (!tocando.length) setAdormecer(null) }, [tocando.length])
+
   /** Calar tudo de uma vez, que é o pedido de quem precisa de silêncio agora (RF09). */
   function calarTudo() {
     tocando.forEach(e => mesa.current?.desligar(e as Estacao))
@@ -204,14 +242,22 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     if (!livro) return
     editarLivro(livro.id, x => { x.sons = propria ? { ...(config.sons ?? {}) } : undefined })
   }
-  // o navegador não deixa o som começar sem um gesto; quando a janela abre, a mesa volta ao que estava guardado
+  // o navegador não deixa o som começar sem um gesto; abrir a janela é o gesto que traz de volta o que estava guardado
+  useEffect(() => { if (aberto && tocando.length) pegarMesa() }, [aberto])
+
+  /**
+   * A mesa segue a mistura que vale agora, e aplica só a diferença entre uma e outra. É por isto que trocar de
+   * ambiente, de paleta, de tela ou de manuscrito não corta o som: nada aqui para e recomeça, só entra e sai o que
+   * mudou (RN15). Mesa que ninguém abriu continua fechada — som nenhum nasce sem um gesto.
+   */
+  const assinatura = JSON.stringify(mistura)
   useEffect(() => {
-    if (!aberto || !tocando.length) return
-    const m = pegarMesa()
-    const jaTocam = new Set(m.quaisTocam())
-    tocando.forEach(e => { if (!jaTocam.has(e as Estacao)) m.ligar(e as Estacao, mistura[e]) })
-    jaTocam.forEach(e => { if (!(e in mistura)) m.desligar(e) })
-  }, [aberto])
+    const m = mesa.current
+    if (!m) return
+    const tocam = new Set<string>(m.quaisTocam())
+    for (const [e, v] of Object.entries(mistura)) { if (tocam.has(e)) m.volumeDe(e as Estacao, v); else m.ligar(e as Estacao, v) }
+    for (const e of tocam) if (!(e in mistura)) m.desligar(e as Estacao)
+  }, [assinatura])
   useEffect(() => { mesa.current?.volumeGeral(volumeSom) }, [volumeSom])
 
   const animando = animar(config.animacao)
@@ -222,6 +268,19 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const paletaObrigatoria = !!previa?.cena && !previa.foto && !previa.proprio && !!previa.escura !== skinEscura
 
   /** Aplicar guarda na hora (RN03). `onde` diz se o cenário vale só para este manuscrito ou para a oficina toda. */
+  /**
+   * Alguns cenários têm um som que é deles: a Noite chuvosa tem a chuva, o Café tem o burburinho. Ao vestir um
+   * desses, a oficina oferece o som — e só oferece. Quem quer o cenário calado continua calado (RN06).
+   */
+  async function oferecerSom(amb: Amb) {
+    const e = SOM_DO_CENARIO[amb.cena]
+    if (!e || e in mistura) return
+    const nome = ESTACOES.find(x => x.id === e)?.nome ?? e
+    if (!(await confirmar(`${amb.nome} tem um som que é dele. Quer ${nome.toLowerCase()} tocando junto?`, 'Quero esse som', false))) return
+    pegarMesa()
+    guardarMistura({ ...mistura, [e]: 0.7 })
+  }
+
   function aplicar(onde: 'livro' | 'geral') {
     const amb = previa
     if (!amb) return
@@ -231,7 +290,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     else setConfig({ ambiente: amb.id, cenario: !!amb.cena })
     if (!amb.foto && !amb.proprio && (comPaleta || paletaObrigatoria) && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
     setPrevia(null)
-    void avisar(onde === 'livro' ? `${amb.nome} agora é o ambiente de “${livro?.titulo}”.` : `${amb.nome} agora é o seu ambiente de escrita.`)
+    void avisar(onde === 'livro' ? `${amb.nome} agora é o ambiente de “${livro?.titulo}”.` : `${amb.nome} agora é o seu ambiente de escrita.`).then(() => oferecerSom(amb))
   }
 
   /**
@@ -452,7 +511,39 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             </ul>}
 
             <label>Volume de tudo<input type="range" min={0} max={1} step={0.05} value={volumeSom} aria-label="Volume geral" onChange={e => setConfig({ volumeSom: +e.target.value })} /></label>
-            {tocando.length > 0 && <button onClick={calarTudo}>Silêncio total</button>}
+
+            <h4>Minhas misturas</h4>
+            {misturas.length === 0
+              ? <p className="dica">Nenhuma guardada. Monte uma combinação que você goste e dê um nome a ela: volta inteira num clique, em qualquer dia.</p>
+              : <ul className="amb-misturas">{misturas.map(m => (
+                <li key={m.nome}>
+                  <button className="amb-mistura-ver" onClick={() => vestirMistura(m)} title={`Tocar ${m.nome}`}>
+                    <strong>{m.nome}</strong>
+                    <small>{ESTACOES.filter(e => e.id in m.sons).map(e => e.nome).join(' · ')}</small>
+                  </button>
+                  <button className="link perigo" aria-label={`Esquecer ${m.nome}`} onClick={() => esquecerMistura(m.nome)}>esquecer</button>
+                </li>))}</ul>}
+            {batizando === null
+              ? <p><button disabled={!tocando.length} onClick={batizar}>Guardar a mistura de agora</button>{!tocando.length && <small className="dica"> — ligue alguma estação primeiro.</small>}</p>
+              : <form className="amb-batismo" onSubmit={e => { e.preventDefault(); confirmarNome(batizando) }}>
+                <input type="text" value={batizando} maxLength={40} autoFocus aria-label="Nome da mistura" placeholder="Noite de tempestade" onChange={e => setBatizando(e.target.value)} />
+                <button className="primario">Guardar</button>
+                <button type="button" onClick={() => setBatizando(null)}>Cancelar</button>
+              </form>}
+
+            <h4>Desligar sozinho</h4>
+            <div className="segmentos" role="group" aria-label="Desligar o som sozinho">
+              {([[0, 'Não desligar'], [30, '30 min'], [45, '45 min'], [60, '1 h']] as const).map(([min, n]) =>
+                <button key={min} disabled={!tocando.length && min > 0} className={(adormecer?.min ?? 0) === min ? 'ativo' : ''} aria-pressed={(adormecer?.min ?? 0) === min}
+                  onClick={() => setAdormecer(min ? { min, quando: Date.now() + min * 60_000 } : null)}>{n}</button>)}
+            </div>
+            <p className="dica">{adormecer
+              ? (faltam < 120_000
+                ? `Faltam ${Math.ceil(faltam / 1000)} s, e o volume já está descendo.`
+                : `Faltam ${Math.ceil(faltam / 60_000)} min. O volume desce sozinho nos últimos dois, para o silêncio não chegar de repente.`)
+              : 'Para quem escreve até dormir, ou trabalha em blocos de tempo. O som some devagar no fim, nunca de uma vez.'}</p>
+
+            {tocando.length > 0 && <p><button onClick={calarTudo}>Silêncio total</button></p>}
 
             {livro && <label className="amb-opcao">
               <input type="checkbox" checked={!!livro.sons} onChange={e => misturaPropria(e.target.checked)} />

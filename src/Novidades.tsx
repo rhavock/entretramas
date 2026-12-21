@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'radio-ecos-misturas', em: '2026-12-21', titulo: 'A mistura de hoje, guardada com nome', alvo: '.amb-abas',
+    texto: 'Monte a combinação que você gosta e dê um nome a ela — “Noite de tempestade”, “Cabana no inverno” — e ela volta inteira num clique, em qualquer dia. O som também pode desligar sozinho em 30, 45 ou 60 minutos, descendo devagar nos últimos dois para o silêncio não chegar de repente. E alguns cenários agora oferecem o som que é deles: a Noite chuvosa oferece a chuva, o Café em Paris oferece o burburinho — oferecem, e só. Trocar de ambiente, de paleta ou de tela não corta mais o áudio em momento nenhum.' },
   { id: 'cenario-proprio', em: '2026-12-21', titulo: 'Traga o seu próprio cenário', alvo: '.amb-abas',
     texto: 'Em Minha coleção, “Enviar uma imagem minha” põe atrás da oficina uma fotografia sua, a ilustração que você encomendou, o mapa do seu mundo. Você arrasta e aproxima até achar o enquadramento — a proporção da imagem não muda, o que se move é a janela. A imagem é conferida pelo que ela é, e não pelo nome do arquivo. Cabem oito, ficam na sua conta e voltam em qualquer aparelho onde você entrar — e em lugar nenhum além disso: não entram no catálogo, não aparecem na comunidade, ninguém mais as vê. A paleta automática também lê as cores delas.' },
   { id: 'cenarios-vivos-e-sons-somados', em: '2026-12-21', titulo: 'A chuva cai, e os sons se somam', alvo: '.amb-abas',

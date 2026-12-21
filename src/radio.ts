@@ -543,3 +543,13 @@ export function abrirMesa(geral: number) {
   }
 }
 export type Mesa = ReturnType<typeof abrirMesa>
+
+/**
+ * O que cada cenário pede de som, quando pede (RF09). É um convite e nunca uma imposição: som e cenário seguem
+ * independentes, e quem escolhe a Noite chuvosa em silêncio continua em silêncio se quiser (RN06).
+ */
+export const SOM_DO_CENARIO: Record<string, Estacao> = {
+  chuva: 'chuva', mansao: 'tempestade', refugio: 'lareira', mar: 'mar',
+  aurora: 'vento', floresta: 'floresta', florestalunar: 'floresta', noite: 'grilos',
+  cafe: 'cafe', biblioteca: 'biblioteca', mestres: 'biblioteca',
+}
