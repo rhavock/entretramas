@@ -126,7 +126,10 @@ export async function cenarios(db: Banco, rota: string, corpo: Record<string, un
     // o banco de imagens cair não pode levar o editor junto (CA11, RN09)
     throw new Recusa(503, 'O banco de imagens não respondeu agora. A galeria desenhada continua inteira; tente a busca de novo em instantes.')
   }
-  if (resp.status === 429 || resp.status === 401) throw new Recusa(429, 'O banco de imagens já atendeu quantas buscas novas cabiam hoje. As palavras que você já procurou continuam guardadas aqui e respondem na hora; a cota volta amanhã.')
+  // 401 e 429 diziam a mesma frase, e com credencial errada o aviso culpava a cota. Sem credencial o Openverse dá
+  // dez buscas novas por dia, contadas por endereço — e o serviço inteiro divide essas dez.
+  if (resp.status === 401) throw new Recusa(429, 'O banco de imagens recusou a credencial do Entretramas. Isso é coisa nossa para arrumar, não sua: as palavras que você já procurou continuam guardadas e respondem na hora.')
+  if (resp.status === 429) throw new Recusa(429, 'O banco de imagens já atendeu quantas buscas novas cabiam hoje. As palavras que você já procurou continuam guardadas aqui e respondem na hora; a cota volta amanhã.')
   if (!resp.ok) throw new Recusa(503, 'O banco de imagens recusou a busca agora. A galeria desenhada continua inteira.')
 
   const bruto = await resp.json().catch(() => null) as { results?: Record<string, unknown>[]; result_count?: number; page_count?: number } | null
