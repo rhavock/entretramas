@@ -9,7 +9,10 @@ import type { Tela } from './App'
    mapa e rascunho não passam por aqui, nem para quem segue, nem para a administração (item 8.2 da US). */
 
 interface Numeros { li: number; lendo: number; quero: number; favoritos: number; resenhas: number; trechos: number; obras: number; conquistas: number; publicacoes: number }
-interface Resenha { id: string; obra: string; titulo: string; autores: string; texto: string; spoiler: boolean; nota: number; em: number }
+interface Resenha { id: string; obra: string; livro: string; titulo: string; autores: string; texto: string; spoiler: boolean; nota: number; em: number }
+interface NaEstante { id: string; obra: string; titulo: string; autores: string; capa: string; genero: string; ano: number; prateleira: string; em: number; lidoEm: number; nota: number; favorito: boolean }
+interface ResenhaCheia { id: string; obra: string; livro: string; capa: string; titulo: string; autores: string; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number }
+interface Avaliacao { obra: string; livro: string; capa: string; titulo: string; autores: string; nota: number; em: number }
 interface Trecho { id: string; titulo: string; livro: string; texto: string; em: number }
 interface Obra { id: string; obra: string; titulo: string; genero: string; capa: string; ano: number }
 export interface Visao {
@@ -36,8 +39,24 @@ export function NomeDePessoa({ nome, pid, classe = '' }: { nome: string; pid?: s
   return <button className={'pessoa-link ' + classe} title={`Ver o perfil de ${nome}`} onClick={() => irParaPerfil(pid)}>{nome}</button>
 }
 
+/** Abre a página do livro no Catálogo: é o mesmo registro, nunca uma cópia (6.2 e 6.4 da US). */
+const irParaLivro = (livro: string) => { if (livro) location.hash = '#/catalogo/obra/' + encodeURIComponent(livro) }
+
+/** As prateleiras da estante, na ordem em que a US as lista (6.2). Favorito não é prateleira: anda ao lado. */
+const PRATELEIRAS: { id: string; nome: string }[] = [
+  { id: 'li', nome: 'Lidos' }, { id: 'lendo', nome: 'Lendo' }, { id: 'quero', nome: 'Quero ler' },
+  { id: 'relendo', nome: 'Relendo' }, { id: 'pausado', nome: 'Pausados' }, { id: 'abandonei', nome: 'Abandonados' },
+]
+const NOME_PRATELEIRA: Record<string, string> = Object.fromEntries(PRATELEIRAS.map(p => [p.id, p.nome]))
+const ORDENS: { id: string; nome: string }[] = [
+  { id: 'recentes', nome: 'mais recentes' }, { id: 'alfabetica', nome: 'ordem alfabética' },
+  { id: 'autor', nome: 'por autoria' }, { id: 'nota', nome: 'minha nota' },
+]
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
 const num = (n: number) => n.toLocaleString('pt-BR')
 const quando = (t: number) => new Date(t).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+const dia = (t: number) => (t ? new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }) : '')
 const TIPOS: Record<string, string> = { leitor: 'Leitora ou leitor', escritor: 'Escritora ou escritor', ambos: 'Escreve e lê' }
 
 /** O endereço público de um perfil: o @usuario quando existe, o código permanente quando ainda não (RF03). */
@@ -51,6 +70,119 @@ const Estrelas = ({ nota }: { nota: number }) => (
 const Conta = ({ n, nome }: { n: number; nome: string }) => (
   <div className="perfil-numero"><strong>{num(n)}</strong><span>{nome}</span></div>
 )
+
+/** A capa de um livro na estante ou numa resenha; sem capa cadastrada, o título faz as vezes dela. */
+const CapaLivro = ({ capa, titulo }: { capa: string; titulo: string }) =>
+  capa ? <img src={capa} alt="" loading="lazy" /> : <span className="perfil-capa-lisa">{titulo}</span>
+
+/** A aba da estante (6.2): o que o Catálogo já guarda, com busca, prateleiras e ordenação. */
+function AbaEstante({ quem, eu }: { quem: string; eu: boolean }) {
+  const [livros, setLivros] = useState<NaEstante[] | null>(null)
+  const [erro, setErro] = useState('')
+  const [so, setSo] = useState('')
+  const [termo, setTermo] = useState('')
+  const [ordem, setOrdem] = useState('recentes')
+  useEffect(() => { pedir<{ livros: NaEstante[] }>('estante', { quem }).then(r => setLivros(r.livros)).catch(e => setErro((e as Error).message)) }, [quem])
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!livros) return <p className="dica">Abrindo a estante…</p>
+  const conta = (p: string) => (p === 'favorito' ? livros.filter(l => l.favorito).length : livros.filter(l => l.prateleira === p).length)
+  const t = semAcento(termo.trim())
+  const lista = livros
+    .filter(l => (!so ? true : so === 'favorito' ? l.favorito : l.prateleira === so))
+    .filter(l => !t || semAcento(l.titulo + ' ' + l.autores + ' ' + l.genero).includes(t))
+    .sort((a, b) => ordem === 'alfabetica' ? a.titulo.localeCompare(b.titulo, 'pt-BR')
+      : ordem === 'autor' ? (a.autores || 'zzz').localeCompare(b.autores || 'zzz', 'pt-BR')
+      : ordem === 'nota' ? b.nota - a.nota || a.titulo.localeCompare(b.titulo, 'pt-BR')
+      : b.em - a.em)
+  return (
+    <>
+      <div className="chips perfil-prateleiras">
+        <button className={!so ? 'ativo' : ''} onClick={() => setSo('')}>Todos ({livros.length})</button>
+        {PRATELEIRAS.map(p => <button key={p.id} className={so === p.id ? 'ativo' : ''} onClick={() => setSo(p.id)}>{p.nome} ({conta(p.id)})</button>)}
+        <button className={so === 'favorito' ? 'ativo' : ''} title="Favoritos, em qualquer prateleira" onClick={() => setSo('favorito')}>★ Favoritos ({conta('favorito')})</button>
+      </div>
+      {livros.length > 0 && (
+        <div className="perfil-filtros">
+          <input type="search" value={termo} placeholder="Buscar por título, autoria ou gênero" aria-label="Buscar na estante" onChange={e => setTermo(e.target.value)} />
+          <label>Ordenar por <select value={ordem} onChange={e => setOrdem(e.target.value)}>{ORDENS.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}</select></label>
+        </div>
+      )}
+      {!livros.length && <p className="dica">{eu ? 'A sua estante está vazia. Guarde um livro do Catálogo em “Quero ler”, “Estou lendo” ou em outra prateleira, e ele aparece aqui.' : 'Esta pessoa ainda não guardou livros na estante.'}</p>}
+      {!!livros.length && !lista.length && <p className="dica">Nenhum livro aqui com esse filtro.</p>}
+      <div className="perfil-estante">
+        {lista.map(l => (
+          <div key={l.id} className="perfil-livro">
+            <button className="perfil-livro-capa" onClick={() => irParaLivro(l.id)} title={`Ver ${l.titulo} no Catálogo`}>
+              <CapaLivro capa={l.capa} titulo={l.titulo} />
+              {l.favorito && <span className="perfil-favorito" title="Favorito" aria-label="Favorito">★</span>}
+            </button>
+            <strong>{l.titulo}</strong>
+            <small>{l.autores || 'autoria não informada'}</small>
+            <p className="perfil-livro-estado">
+              {l.prateleira ? <span className="perfil-prateleira">{NOME_PRATELEIRA[l.prateleira] ?? l.prateleira}</span> : <span className="dica">só favorito</span>}
+              {l.nota > 0 && <> · <Estrelas nota={l.nota} /></>}
+            </p>
+          </div>
+        ))}
+      </div>
+    </>
+  )
+}
+
+/** A aba das resenhas e avaliações (6.4): o mesmo registro do Catálogo, com as interações que ele já recebeu. */
+function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
+  const [dados, setDados] = useState<{ resenhas: ResenhaCheia[]; avaliacoes: Avaliacao[] } | null>(null)
+  const [erro, setErro] = useState('')
+  const [abertos, setAbertos] = useState<string[]>([])
+  useEffect(() => { pedir<{ resenhas: ResenhaCheia[]; avaliacoes: Avaliacao[] }>('resenhas', { quem }).then(setDados).catch(e => setErro((e as Error).message)) }, [quem])
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!dados) return <p className="dica">Abrindo as resenhas…</p>
+  if (!dados.resenhas.length && !dados.avaliacoes.length)
+    return <p className="dica">{eu ? 'Você ainda não avaliou nem resenhou nenhum livro. As estrelas e as resenhas que você deixar no Catálogo aparecem aqui.' : 'Esta pessoa ainda não publicou resenhas nem avaliações.'}</p>
+  return (
+    <>
+      {dados.resenhas.map(r => {
+        const escondida = r.spoiler && !abertos.includes(r.id)
+        return (
+          <article key={r.id} className="perfil-resenha-cheia">
+            <button className="perfil-livro-capa" onClick={() => irParaLivro(r.livro)} title={`Ver ${r.titulo} no Catálogo`}><CapaLivro capa={r.capa} titulo={r.titulo} /></button>
+            <div>
+              <header>
+                <strong>{r.titulo}</strong>
+                {r.autores && <small>{r.autores}</small>}
+              </header>
+              {r.nota > 0 && <p className="perfil-nota"><Estrelas nota={r.nota} /> <small>{r.nota} de 5</small></p>}
+              {escondida
+                ? <p className="perfil-spoiler">Esta resenha tem aviso de spoiler. <button className="link" onClick={() => setAbertos([...abertos, r.id])}>Mostrar mesmo assim</button></p>
+                : <p className="perfil-resenha-texto">{r.texto}</p>}
+              <p className="perfil-resenha-pe">
+                <span>{dia(r.criadoEm)}{r.editadoEm > r.criadoEm ? ' · editada' : ''}</span>
+                <span>{r.curtidas} {r.curtidas === 1 ? 'brilho' : 'brilhos'}</span>
+                <span>{r.comentarios} {r.comentarios === 1 ? 'comentário' : 'comentários'}</span>
+                <button className="link" onClick={() => irParaLivro(r.livro)}>Ver no Catálogo</button>
+              </p>
+            </div>
+          </article>
+        )
+      })}
+      {dados.avaliacoes.length > 0 && (
+        <>
+          <h3 className="perfil-sub">Avaliações sem resenha</h3>
+          <div className="perfil-estante">
+            {dados.avaliacoes.map(a => (
+              <div key={a.obra} className="perfil-livro">
+                <button className="perfil-livro-capa" onClick={() => irParaLivro(a.livro)} title={`Ver ${a.titulo} no Catálogo`}><CapaLivro capa={a.capa} titulo={a.titulo} /></button>
+                <strong>{a.titulo}</strong>
+                <small>{a.autores || 'autoria não informada'}</small>
+                <p className="perfil-livro-estado"><Estrelas nota={a.nota} /></p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  )
+}
 
 function Editar({ v, onClose, aoSalvar }: { v: Visao; onClose(): void; aoSalvar(n: Visao): void }) {
   const [usuario, setUsuario] = useState(v.usuario)
@@ -94,6 +226,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [v, setV] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
+  const [aba, setAba] = useState<'geral' | 'estante' | 'resenhas'>('geral')
   useEffect(() => {
     let vivo = true
     setV(null); setErro('')
@@ -155,7 +288,15 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
         <Conta n={n.conquistas} nome="Conquistas" />
       </section>
 
-      {vazio && (
+      <div className="perfil-abas" role="tablist" aria-label="Seções do perfil">
+        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['resenhas', 'Resenhas']] as const).map(([id, nome]) =>
+          <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)}>{nome}</button>)}
+      </div>
+
+      {aba === 'estante' && <AbaEstante quem={quem} eu={v.eu} />}
+      {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
+
+      {aba === 'geral' && vazio && (
         <p className="perfil-vazio">
           {v.eu
             ? 'A sua página ainda está em branco. Avalie um livro no Catálogo, ponha um na estante ou publique um trecho no Portal do Escritor: o que você tornar público aparece aqui.'
@@ -163,12 +304,12 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
         </p>
       )}
 
-      {v.obras.length > 0 && (
+      {aba === 'geral' && v.obras.length > 0 && (
         <section className="perfil-bloco">
           <h2 className="titulo-regua">Obras {v.eu ? 'minhas' : 'do escritor'}</h2>
           <div className="perfil-obras">
             {v.obras.map(o => (
-              <button key={o.id} className="perfil-obra" onClick={() => ir({ nome: 'catalogo' })} title={`Ver ${o.titulo} no Catálogo`}>
+              <button key={o.id} className="perfil-obra" onClick={() => irParaLivro(o.id)} title={`Ver ${o.titulo} no Catálogo`}>
                 {o.capa ? <img src={o.capa} alt="" loading="lazy" /> : <span className="perfil-capa-lisa">{o.titulo}</span>}
                 <strong>{o.titulo}</strong>
                 <small>{[o.genero, o.ano || ''].filter(Boolean).join(' · ')}</small>
@@ -178,7 +319,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
         </section>
       )}
 
-      {v.resenhas.length > 0 && (
+      {aba === 'geral' && v.resenhas.length > 0 && (
         <section className="perfil-bloco">
           <h2 className="titulo-regua">Últimas resenhas</h2>
           <div className="perfil-lista">
@@ -187,14 +328,14 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
                 <header><strong>{r.titulo}</strong>{r.autores && <small>{r.autores}</small>}</header>
                 {r.nota > 0 && <Estrelas nota={r.nota} />}
                 <p className={r.spoiler ? 'perfil-spoiler' : ''}>{r.spoiler ? 'Resenha com aviso de spoiler. Abra no Catálogo para ler.' : r.texto}</p>
-                <button className="link" onClick={() => ir({ nome: 'catalogo' })}>Ver no Catálogo</button>
+                <button className="link" onClick={() => (r.livro ? irParaLivro(r.livro) : ir({ nome: 'catalogo' }))}>Ver no Catálogo</button>
               </article>
             ))}
           </div>
         </section>
       )}
 
-      {v.trechos.length > 0 && (
+      {aba === 'geral' && v.trechos.length > 0 && (
         <section className="perfil-bloco">
           <h2 className="titulo-regua">Últimos trechos</h2>
           <div className="perfil-lista">

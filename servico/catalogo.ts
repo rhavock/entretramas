@@ -27,7 +27,7 @@ function capaValida(v: unknown): string {
 /** só dígitos e o X final: é assim que um ISBN é guardado e comparado */
 const soIsbn = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^0-9X]/g, '').slice(0, 13)
 const inteiro = (v: unknown, max: number) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)))
-const ESTADOS = ['quero', 'lendo', 'li', 'favorito', 'abandonei', 'pausado'] as const
+const ESTADOS = ['quero', 'lendo', 'li', 'relendo', 'abandonei', 'pausado'] as const
 const ORDENS = ['relevancia', 'avaliados', 'melhores', 'populares', 'lancamentos', 'alfabetica'] as const
 /** Os estados do cadastro (RF06): na fila da moderação, em poder do responsável, ou já no catálogo público. */
 const NA_FILA: readonly string[] = ['pendente', 'revalidar']
@@ -231,6 +231,12 @@ async function minhaEstante(db: Banco, eu: string) {
   return new Map(r.results.map(x => [x.livro, x.estado]))
 }
 
+/** Os favoritos de quem está pedindo. Favorito não é prateleira: anda ao lado do status de leitura. */
+async function meusFavoritos(db: Banco, eu: string) {
+  const r = await db.prepare('SELECT livro FROM cat_favoritos WHERE dono = ?').bind(eu).all<{ livro: string }>()
+  return new Set(r.results.map(x => x.livro))
+}
+
 /** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
 async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   const termo = sem(cortar(corpo.busca, 120))
@@ -359,6 +365,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
     db.prepare('SELECT estado FROM cat_autorias WHERE livro = ? AND dono = ?').bind(l.id, eu).first<{ estado: string }>(),
     db.prepare('SELECT em FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id).first<{ em: number }>(),
   ])
+  const favorito = !!(await db.prepare('SELECT 1 AS x FROM cat_favoritos WHERE dono = ? AND livro = ?').bind(eu, l.id).first())
   const souDono = !!eu && l.dono === eu
   // RF07: o histórico é do responsável pelo cadastro e da moderação; o leitor comum não precisa dele
   const historico = souDono || adm ? await historicoDe(db, l.id, nomes) : []
@@ -376,7 +383,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const pid = (dono: string) => pids.get(dono) ?? ''
   return {
     // a evidência de publicação é material do cadastro: só o responsável e a moderação a veem
-    livro: { ...fichaDe(l), evidencia: souDono || adm ? l.evidencia : '' }, ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '',
+    livro: { ...fichaDe(l), evidencia: souDono || adm ? l.evidencia : '' }, ...notas(l.obra), minhaNota: minha?.nota ?? 0, naEstante: naEstante.get(l.id) ?? '', favorito,
     souAutor: !!souAutor, souDono, pedidoAutoria: pedido?.estado ?? '', lidoEm: lidoEm?.em ?? 0,
     // RF01/RF05: só o responsável corrige, e só enquanto o cadastro estiver com ele (recusado ou em correção)
     historico, reenvios: historico.filter(h => h.acao === 'reenvio').length, podeEditar: souDono && COM_O_AUTOR.includes(l.estado),
@@ -406,10 +413,16 @@ function anoDaLeitura(v: unknown, agora: number): number {
 async function estante(db: Banco, eu: string) {
   const r = await db.prepare(`SELECT e.estado AS prateleira, e.em, (SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro) AS lidoEm, ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')}
     FROM cat_estante e JOIN cat_livros l ON l.id = e.livro WHERE e.dono = ? ORDER BY e.em DESC LIMIT 500`).bind(eu).all<Livro & { prateleira: string; em: number; lidoEm: number | null }>()
-  const notas = await notasDe(db, r.results.map(l => l.obra))
+  // um favorito pode não estar em prateleira nenhuma: ele entra na lista do mesmo jeito, sem status
+  const f = await db.prepare(`SELECT 0 AS em2, v.em, ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')}
+    FROM cat_favoritos v JOIN cat_livros l ON l.id = v.livro
+    WHERE v.dono = ? AND v.livro NOT IN (SELECT livro FROM cat_estante WHERE dono = ?) ORDER BY v.em DESC LIMIT 500`).bind(eu, eu).all<Livro & { em: number }>()
+  const todos = [...r.results.map(l => ({ l, prateleira: l.prateleira, em: l.em, lidoEm: l.lidoEm ?? 0 })), ...f.results.map(l => ({ l, prateleira: '', em: l.em, lidoEm: 0 }))]
+  const favoritos = await meusFavoritos(db, eu)
+  const notas = await notasDe(db, todos.map(x => x.l.obra))
   const minhas = await db.prepare('SELECT obra, nota FROM cat_notas WHERE dono = ?').bind(eu).all<{ obra: string; nota: number }>()
   const minha = new Map(minhas.results.map(x => [x.obra, x.nota]))
-  return { livros: r.results.map(l => ({ ...fichaDe(l), prateleira: l.prateleira, em: l.em, lidoEm: l.lidoEm ?? 0, ...notas(l.obra), minhaNota: minha.get(l.obra) ?? 0 })) }
+  return { livros: todos.map(x => ({ ...fichaDe(x.l), prateleira: x.prateleira, em: x.em, lidoEm: x.lidoEm, ...notas(x.l.obra), minhaNota: minha.get(x.l.obra) ?? 0, favorito: favoritos.has(x.l.id) })) }
 }
 
 /** O que a moderação precisa ver (RF12): cadastros aguardando, pedidos de autoria, denúncias e os números do catálogo. */
@@ -672,6 +685,17 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     return { ok: true, naEstante: estado, lidoEm: quando, ganhou }
   }
 
+  // Favoritar não mexe na prateleira: um livro pode ser lido e favorito ao mesmo tempo (US do perfil, 6.2)
+  if (rota === 'favoritar') {
+    const l = await obraDoLivro(cortar(corpo.livro, 60))
+    const marcar = corpo.marcar !== false
+    await db.prepare(marcar
+      ? 'INSERT INTO cat_favoritos (dono, livro, obra, em) VALUES (?, ?, ?, ?) ON CONFLICT(dono, livro) DO NOTHING'
+      : 'DELETE FROM cat_favoritos WHERE dono = ? AND livro = ?')
+      .bind(...(marcar ? [eu, l.id, l.obra, agora] : [eu, l.id])).run()
+    return { ok: true, favorito: marcar }
+  }
+
   // só a data da leitura, sem mexer na prateleira (RF: dizer depois quando terminou o livro)
   if (rota === 'quando-li') {
     const alvo = cortar(corpo.livro, 60)
@@ -757,6 +781,7 @@ export const apagarCatalogo = (db: Banco, dono: string) => [
   db.prepare('DELETE FROM cat_denuncias WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cat_notas WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cat_estante WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_favoritos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cat_autorias WHERE dono = ?').bind(dono),
   db.prepare("DELETE FROM cat_capas WHERE livro IN (SELECT id FROM cat_livros WHERE dono = ? AND estado != 'publicado')").bind(dono),
   db.prepare("UPDATE cat_livros SET dono = '' WHERE dono = ?").bind(dono),

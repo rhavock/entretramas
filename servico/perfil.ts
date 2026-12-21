@@ -56,25 +56,28 @@ async function nomeDe(db: Banco, dono: string) {
 
 /** Os números do perfil, todos vindos do que já é público nos outros módulos (RN09, RN10: um registro só, nunca uma cópia). */
 async function numerosDe(db: Banco, dono: string) {
-  const [estante, resenhas, trechos, obras, penas, posts] = await Promise.all([
+  const [estante, favoritos, resenhas, trechos, obras, penas, posts] = await Promise.all([
     db.prepare('SELECT estado, COUNT(*) AS n FROM cat_estante WHERE dono = ? GROUP BY estado').bind(dono).all<{ estado: string; n: number }>(),
+    db.prepare('SELECT COUNT(*) AS n FROM cat_favoritos WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM trechos WHERE dono = ?').bind(dono).first<{ n: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM cat_autorias WHERE dono = ? AND estado = 'aceito'").bind(dono).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n FROM cat_autorias WHERE dono = ? AND estado = 'aceita'").bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
   ])
   const por = (e: string) => estante.results.find(x => x.estado === e)?.n ?? 0
-  return { li: por('li'), lendo: por('lendo'), quero: por('quero'), favoritos: por('favorito'), resenhas: resenhas?.n ?? 0, trechos: trechos?.n ?? 0, obras: obras?.n ?? 0, conquistas: penas?.n ?? 0, publicacoes: posts?.n ?? 0 }
+  return { li: por('li'), lendo: por('lendo'), quero: por('quero'), favoritos: favoritos?.n ?? 0, resenhas: resenhas?.n ?? 0, trechos: trechos?.n ?? 0, obras: obras?.n ?? 0, conquistas: penas?.n ?? 0, publicacoes: posts?.n ?? 0 }
 }
 
 /** O resumo da visão geral: as últimas resenhas, os últimos trechos e as obras com autoria já validada (RN06, RN07). */
 async function resumoDe(db: Banco, dono: string) {
   const [resenhas, trechos, obras] = await Promise.all([
-    db.prepare('SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, o.titulo AS titulo, o.autores AS autores FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 3')
-      .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; titulo: string; autores: string }>(),
+    db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, o.titulo AS titulo, o.autores AS autores,
+        (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro
+      FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 3`)
+      .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; titulo: string; autores: string; livro: string | null }>(),
     db.prepare('SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ? ORDER BY criadoEm DESC LIMIT 3').bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
-    db.prepare("SELECT l.id AS id, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.obra AS obra, l.ano AS ano FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceito' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo LIMIT 6")
+    db.prepare("SELECT l.id AS id, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.obra AS obra, l.ano AS ano FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo LIMIT 6")
       .bind(dono).all<{ id: string; titulo: string; genero: string; capa: string; obra: string; ano: number }>(),
   ])
   // a nota que a pessoa deu a cada obra resenhada, para a resenha aparecer com as estrelas que ela escolheu
@@ -83,13 +86,15 @@ async function resumoDe(db: Banco, dono: string) {
     ? (await db.prepare(`SELECT obra, nota FROM cat_notas WHERE dono = ? AND obra IN (${obrasResenhadas.map(() => '?').join(',')})`).bind(dono, ...obrasResenhadas).all<{ obra: string; nota: number }>()).results
     : []
   return {
-    resenhas: resenhas.results.map(r => ({ id: r.id, obra: r.obra, titulo: r.titulo, autores: r.autores, texto: r.texto.slice(0, 400), spoiler: !!r.spoiler, nota: notas.find(n => n.obra === r.obra)?.nota ?? 0, em: r.criadoEm })),
+    resenhas: resenhas.results.map(r => ({ id: r.id, obra: r.obra, livro: r.livro ?? '', titulo: r.titulo, autores: r.autores, texto: r.texto.slice(0, 400), spoiler: !!r.spoiler, nota: notas.find(n => n.obra === r.obra)?.nota ?? 0, em: r.criadoEm })),
     trechos: trechos.results.map(t => ({ id: t.id, titulo: t.titulo, livro: t.livro, texto: t.texto.slice(0, 300), em: t.criadoEm })),
     obras: obras.results.map(o => ({ id: o.id, obra: o.obra, titulo: o.titulo, genero: o.genero, capa: o.capa, ano: o.ano })),
   }
 }
 
 /** Trata um pedido do perfil literário. `eu` é a conta de quem pede, já conferida pelo serviço. */
+interface LivroNaEstante { id: string; obra: string; titulo: string; autores: string; capa: string; genero: string; ano: number; prateleira: string; em: number; lidoEm: number | null }
+
 export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>) {
   const agora = Date.now()
 
@@ -110,6 +115,64 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
       pid, usuario, nome, bio, foto: foto?.dados ?? '', eu: dono === eu, desde: desde?.criadoEm ?? 0,
       tipo: dados?.tipo ?? 'ambos', leio: dados?.leio ?? '', escrevo: dados?.escrevo ?? '', links: dados?.links ?? '',
       numeros, ...resumo,
+    }
+  }
+
+  // A estante de alguém (6.2): o que o Catálogo já guarda, sem cadastro repetido nenhum. Favorito anda ao lado do
+  // status de leitura, não no lugar dele, então um livro pode vir marcado como lido e favorito ao mesmo tempo.
+  if (rota === 'estante') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    const [naEstante, favoritos, notas] = await Promise.all([
+      db.prepare(`SELECT e.estado AS prateleira, e.em AS em, (SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro) AS lidoEm,
+          l.id AS id, l.obra AS obra, l.titulo AS titulo, l.autores AS autores, l.capa AS capa, l.genero AS genero, l.ano AS ano
+        FROM cat_estante e JOIN cat_livros l ON l.id = e.livro WHERE e.dono = ? AND l.estado = 'publicado' ORDER BY e.em DESC LIMIT 500`)
+        .bind(dono).all<LivroNaEstante>(),
+      db.prepare(`SELECT '' AS prateleira, v.em AS em, 0 AS lidoEm,
+          l.id AS id, l.obra AS obra, l.titulo AS titulo, l.autores AS autores, l.capa AS capa, l.genero AS genero, l.ano AS ano
+        FROM cat_favoritos v JOIN cat_livros l ON l.id = v.livro WHERE v.dono = ? AND l.estado = 'publicado' ORDER BY v.em DESC LIMIT 500`)
+        .bind(dono).all<LivroNaEstante>(),
+      db.prepare('SELECT obra, nota FROM cat_notas WHERE dono = ?').bind(dono).all<{ obra: string; nota: number }>(),
+    ])
+    const marcados = new Set(favoritos.results.map(l => l.id))
+    const soltos = favoritos.results.filter(l => !naEstante.results.some(e => e.id === l.id))
+    const nota = new Map(notas.results.map(x => [x.obra, x.nota]))
+    const livros = [...naEstante.results, ...soltos].map(l => ({
+      id: l.id, obra: l.obra, titulo: l.titulo, autores: l.autores, capa: l.capa, genero: l.genero, ano: l.ano,
+      prateleira: l.prateleira, em: l.em, lidoEm: l.lidoEm ?? 0, nota: nota.get(l.obra) ?? 0, favorito: marcados.has(l.id),
+    }))
+    return { livros, eu: dono === eu }
+  }
+
+  // Todas as resenhas de alguém (6.4). Registro único: é a mesma linha que o Catálogo mostra, com as mesmas
+  // interações, de modo que editar a resenha lá aparece aqui na hora, sem cópia nenhuma.
+  if (rota === 'resenhas') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    const r = await db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, r.editadoEm AS editadoEm,
+        o.titulo AS titulo, o.autores AS autores,
+        (SELECT n.nota FROM cat_notas n WHERE n.obra = r.obra AND n.dono = r.dono) AS nota,
+        (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
+        (SELECT COUNT(*) FROM cat_comentarios m WHERE m.resenha = r.id) AS comentarios,
+        (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro,
+        (SELECT l.capa FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
+      FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 200`)
+      .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; titulo: string; autores: string; nota: number | null; curtidas: number; comentarios: number; livro: string | null; capa: string | null }>()
+    // as notas sem resenha escrita também são avaliações da pessoa, e a aba as mostra ao lado das resenhas
+    const so = await db.prepare(`SELECT n.obra AS obra, n.nota AS nota, n.em AS em, o.titulo AS titulo, o.autores AS autores,
+        (SELECT l.id FROM cat_livros l WHERE l.obra = n.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro,
+        (SELECT l.capa FROM cat_livros l WHERE l.obra = n.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
+      FROM cat_notas n JOIN cat_obras o ON o.id = n.obra
+      WHERE n.dono = ? AND n.obra NOT IN (SELECT obra FROM cat_resenhas WHERE dono = ?) ORDER BY n.em DESC LIMIT 200`)
+      .bind(dono, dono).all<{ obra: string; nota: number; em: number; titulo: string; autores: string; livro: string | null; capa: string | null }>()
+    return {
+      eu: dono === eu,
+      resenhas: r.results.map(x => ({
+        id: x.id, obra: x.obra, livro: x.livro ?? '', capa: x.capa ?? '', titulo: x.titulo, autores: x.autores,
+        texto: x.texto, spoiler: !!x.spoiler, nota: x.nota ?? 0, criadoEm: x.criadoEm, editadoEm: x.editadoEm,
+        curtidas: x.curtidas, comentarios: x.comentarios,
+      })),
+      avaliacoes: so.results.map(x => ({ obra: x.obra, livro: x.livro ?? '', capa: x.capa ?? '', titulo: x.titulo, autores: x.autores, nota: x.nota, em: x.em })),
     }
   }
 

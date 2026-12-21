@@ -97,8 +97,8 @@ interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
 interface Parecida extends FichaLivro { media: number; quantas: number; naEstante: string }
 interface Grupo { motivo: string; termo: string; livros: Parecida[] }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
-interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; favorito: boolean; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
+interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number; favorito: boolean }
 
 /** O ano de uma leitura guardada, e vazio quando a pessoa não disse quando foi. */
 const emAno = (t: number) => (t ? String(new Date(t).getFullYear()) : '')
@@ -112,7 +112,7 @@ export const PRATELEIRAS = [
   { id: 'quero', nome: 'Quero ler', dica: 'Lista de interesse' },
   { id: 'lendo', nome: 'Estou lendo', dica: 'Leitura em andamento' },
   { id: 'li', nome: 'Já li', dica: 'Leitura concluída' },
-  { id: 'favorito', nome: 'Favoritos', dica: 'Obras favoritas' },
+  { id: 'relendo', nome: 'Relendo', dica: 'Leitura repetida' },
   { id: 'abandonei', nome: 'Abandonei', dica: 'Leitura interrompida' },
   { id: 'pausado', nome: 'Pausados', dica: 'Retomar depois' },
 ] as const
@@ -314,6 +314,12 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
                 {PRATELEIRAS.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
               </select>
             </label>
+            <button className={'cat-favorito' + (o.favorito ? ' marcado' : '')} disabled={ocupado || l.estado !== 'publicado'} aria-pressed={o.favorito}
+              title={o.favorito ? 'Tirar dos meus favoritos' : 'Marcar como favorito — vale junto com a prateleira, não no lugar dela'}
+              onClick={() => void agir('favoritar', { marcar: !o.favorito }).then(() => agir('obra', { id }))}>
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M10 15.6l-4.6 2.6 1-5.2L2.6 9.2l5.3-.7L10 3.6l2.1 4.9 5.3.7-3.8 3.8 1 5.2z" fill={o.favorito ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
+              {o.favorito ? 'Favorito' : 'Favoritar'}
+            </button>
             {o.naEstante === 'li' && (
               <label className="cat-quando-li">Terminei de ler em
                 <select value={emAno(o.lidoEm)} disabled={ocupado}
@@ -651,20 +657,22 @@ function Estante({ abrir }: { abrir(id: string): void }) {
   useEffect(() => { pedir<{ livros: NaEstante[] }>('estante').then(v => setLivros(v.livros)).catch(e => setErro((e as Error).message)) }, [])
   if (erro) return <div className="aviso erro" role="alert">{erro}</div>
   if (!livros) return <p className="dica">Abrindo a sua estante…</p>
-  const conta = (p: string) => livros.filter(l => l.prateleira === p).length
-  const lista = so ? livros.filter(l => l.prateleira === so) : livros
+  const conta = (p: string) => (p === 'favorito' ? livros.filter(l => l.favorito).length : livros.filter(l => l.prateleira === p).length)
+  const lista = !so ? livros : so === 'favorito' ? livros.filter(l => l.favorito) : livros.filter(l => l.prateleira === so)
   return (
     <>
       <MetaNaEstante />
       <div className="chips cat-prateleiras">
         <button className={!so ? 'ativo' : ''} onClick={() => setSo('')}>Todos ({livros.length})</button>
         {PRATELEIRAS.map(p => <button key={p.id} className={so === p.id ? 'ativo' : ''} title={p.dica} onClick={() => setSo(p.id)}>{p.nome} ({conta(p.id)})</button>)}
+        <button className={so === 'favorito' ? 'ativo' : ''} title="Favoritos, em qualquer prateleira" onClick={() => setSo('favorito')}>★ Favoritos ({conta('favorito')})</button>
       </div>
       {!livros.length && <p className="dica">A sua estante está vazia. Guarde um livro do catálogo em “Quero ler”, “Estou lendo” ou em outra prateleira, e ele aparece aqui.</p>}
       {!!livros.length && !lista.length && <p className="dica">Nenhum livro nesta prateleira.</p>}
       <div className="cat-grade">{lista.map(l => (
         <div key={l.id} className="cat-item-estante">
           <CardLivro livro={{ ...l, resenhas: 0, naEstante: l.prateleira }} abrir={() => abrir(l.id)} />
+          {l.favorito && <p className="dica cat-marca-favorito">★ Favorito</p>}
           {!!l.minhaNota && <p className="dica">Sua nota: {l.minhaNota} de 5</p>}
           {l.prateleira === 'li' && <p className="dica">{l.lidoEm ? `Lido em ${emAno(l.lidoEm)}` : `Marcado como lido em ${porExtenso(l.em)}`}</p>}
         </div>

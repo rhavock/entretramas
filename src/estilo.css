@@ -2037,3 +2037,46 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .amb-grade + h4, .amb-livros + .dica { margin-top: 22px; }
 .modal-corpo .amb-abas + .amb-busca { margin-top: 0; }
 @media (max-width: 560px) { .amb-grade { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; } }
+
+/* ---------- Perfil: as abas, a estante e as resenhas (entrega 2) ---------- */
+.perfil-abas { display: flex; flex-wrap: wrap; gap: 6px; margin: 26px 0 18px; border-bottom: 1px solid var(--borda); }
+.perfil-abas button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 14px; font: 600 14.5px var(--ui); color: var(--suave); }
+.perfil-abas button:hover { background: none; color: var(--texto); }
+.perfil-abas button.ativo, .perfil-abas button.ativo:hover { background: none; color: var(--tinta); border-bottom-color: var(--ouro); }
+.perfil-prateleiras { margin: 0 0 14px; }
+.perfil-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 18px; }
+.perfil-filtros input { flex: 1 1 280px; }
+.perfil-filtros label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--suave); }
+.perfil-estante { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 18px 16px; }
+.perfil-livro { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.perfil-livro-capa { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; }
+.perfil-livro-capa:hover { background: none; }
+.perfil-livro-capa img, .perfil-livro-capa .perfil-capa-lisa { width: 100%; max-width: 124px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; box-shadow: 0 12px 22px -12px rgba(0,0,0,.55); }
+.perfil-livro-capa:hover img, .perfil-livro-capa:hover .perfil-capa-lisa { box-shadow: 0 16px 28px -12px rgba(0,0,0,.65); transform: translateY(-2px); }
+.perfil-livro-capa img, .perfil-livro-capa .perfil-capa-lisa { transition: transform .16s ease, box-shadow .16s ease; }
+.perfil-favorito { position: absolute; top: 6px; right: calc(50% - 56px); display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: rgba(20,24,30,.78); color: var(--ouro); font-size: 13px; }
+.perfil-livro strong { font: 600 13.5px/1.3 var(--titulo); color: var(--tinta); }
+.perfil-livro small { font-size: 11.5px; color: var(--suave); }
+.perfil-livro-estado { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; margin: 2px 0 0; font-size: 11.5px; color: var(--suave); }
+.perfil-prateleira { padding: 1px 9px; border: 1px solid var(--borda); border-radius: 10px; }
+.perfil-resenha-cheia { display: flex; gap: 18px; margin: 0 0 18px; padding: 18px 20px; border: 1px solid var(--borda); border-radius: 12px; background: color-mix(in srgb, var(--cartao) 70%, transparent); }
+.perfil-resenha-cheia > .perfil-livro-capa { flex: none; width: 86px; }
+.perfil-resenha-cheia > div { flex: 1; min-width: 0; }
+.perfil-resenha-cheia header { display: flex; flex-direction: column; gap: 1px; margin-bottom: 6px; }
+.perfil-resenha-cheia header strong { font: 600 17px/1.3 var(--titulo); color: var(--tinta); }
+.perfil-resenha-cheia header small { font-size: 12.5px; color: var(--suave); }
+.perfil-nota { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; }
+.perfil-nota small { font-size: 12px; color: var(--suave); }
+.perfil-resenha-texto { margin: 0 0 9px; font: 14.5px/1.65 var(--ui); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; }
+.perfil-resenha-pe { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px; margin: 0; font-size: 12.5px; color: var(--suave); }
+.perfil-resenha-pe .link { font-size: 12.5px; }
+.perfil-sub { margin: 28px 0 14px; font: 600 17px var(--titulo); color: var(--tinta); }
+.cat-favorito { display: inline-flex; align-items: center; gap: 7px; }
+.cat-favorito.marcado { color: var(--ouro); border-color: color-mix(in srgb, var(--ouro) 60%, transparent); }
+.cat-marca-favorito { color: var(--ouro); }
+@media (max-width: 560px) {
+  .perfil-estante { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
+  .perfil-resenha-cheia { flex-direction: column; gap: 12px; }
+  .perfil-resenha-cheia > .perfil-livro-capa { width: 70px; }
+  .perfil-favorito { right: 6px; }
+}

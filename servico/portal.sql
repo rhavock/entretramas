@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS cat_denuncias (id TEXT PRIMARY KEY, resenha TEXT NOT 
 -- Estante virtual: 'quero', 'lendo', 'li', 'favorito', 'abandonei', 'pausado'
 CREATE TABLE IF NOT EXISTS cat_estante (dono TEXT NOT NULL, livro TEXT NOT NULL, obra TEXT NOT NULL, estado TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
 CREATE INDEX IF NOT EXISTS cat_estante_dono ON cat_estante (dono, em DESC);
+-- Favorito é independente do status de leitura: um livro pode ser lido e favorito ao mesmo tempo (US do perfil, 6.2)
+CREATE TABLE IF NOT EXISTS cat_favoritos (dono TEXT NOT NULL, livro TEXT NOT NULL, obra TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
+CREATE INDEX IF NOT EXISTS cat_favoritos_dono ON cat_favoritos (dono, em DESC);
 -- Quando a leitura terminou, se a pessoa disser: é por esta data que a meta do ano conta o livro.
 -- Sem linha aqui, vale a data em que o livro foi posto na prateleira (cat_estante.em).
 CREATE TABLE IF NOT EXISTS cat_lidos (dono TEXT NOT NULL, livro TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, livro));
