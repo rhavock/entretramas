@@ -143,20 +143,20 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
       </>}
       {cena === 'chuva' && <>
         <defs>
-          <linearGradient id="ch-noite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0a1220" /><stop offset=".55" stopColor="#15293f" /><stop offset="1" stopColor="#1d3850" /></linearGradient>
-          <radialGradient id="ch-luz" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffcf8a" stopOpacity=".55" /><stop offset="1" stopColor="#ffcf8a" stopOpacity="0" /></radialGradient>
-          <filter id="ch-vidro" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.2" /></filter>
+          <linearGradient id="ch-noite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#070d18" /><stop offset=".5" stopColor="#0f1f30" /><stop offset="1" stopColor="#17303f" /></linearGradient>
+          <radialGradient id="ch-halo" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffcf8a" stopOpacity=".5" /><stop offset="1" stopColor="#ffcf8a" stopOpacity="0" /></radialGradient>
+          <filter id="ch-longe" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="3.4" /></filter>
         </defs>
         <rect width="400" height="240" fill="url(#ch-noite)" />
-        <g filter="url(#ch-vidro)">
-          {[[0,120,40],[36,96,28],[70,132,34],[108,104,26],[140,126,38],[186,88,30],[224,118,32],[262,100,28],[296,130,36],[340,108,44]].map(([x,y,w],i) => <g key={i}><rect x={x} y={y} width={w} height={200-(y as number)} fill="#0c1826" opacity=".88" />{pontos(Math.max(3, Math.floor((w as number)/7)), 9.1+i, (w as number)-8, 180-(y as number)).map(([a,b,k]) => <rect key={k} x={(x as number)+4+Math.floor(a/6)*6} y={(y as number)+6+Math.floor(b/9)*9} width="3" height="4" fill="#ffc87a" opacity={k%3 ? .75 : .35} />)}</g>)}
-          <path d="M0 200h400v40H0z" fill="#07101a" />
-          <ellipse cx="200" cy="206" rx="200" ry="16" fill="url(#ch-luz)" />
+        <g filter="url(#ch-longe)" opacity=".85">
+          {[[0,132,30],[26,112,22],[52,142,26],[82,120,20],[108,138,28],[142,104,24],[172,134,22],[200,118,26],[232,140,30],[266,110,22],[294,136,26],[324,122,30],[360,140,34]].map(([x,y,w],i) => <g key={i}><rect x={x} y={y} width={w} height={210-(y as number)} fill="#0b1626" />{pontos(Math.max(4, Math.floor((w as number)/5)), 9.1+i, (w as number)-7, 196-(y as number)).map(([a,b,k]) => <rect key={k} x={(x as number)+4+Math.floor(a/5)*5} y={(y as number)+6+Math.floor(b/8)*8} width="2.2" height="3" fill={k%4 ? '#ffc87a' : '#9fd0ff'} opacity={k%3 ? .7 : .3} />)}</g>)}
+          <ellipse cx="124" cy="206" rx="110" ry="22" fill="url(#ch-halo)" />
+          <ellipse cx="320" cy="202" rx="90" ry="18" fill="url(#ch-halo)" />
         </g>
-        {pontos(90, 6.4).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-3 ${10+(i%4)*5}`} stroke="#cfe6ff" strokeWidth={i%5 ? .8 : 1.3} opacity={.18+(i%4)*.12} strokeLinecap="round" />)}
-        {pontos(26, 8.8).map(([x,y,i]) => <ellipse key={i} cx={x} cy={y} rx={2+(i%3)*1.6} ry={2.6+(i%3)*2} fill="#9fc4e8" opacity=".16" />)}
-        <path d="M14 10h372v220H14z" fill="none" stroke="#2b1c14" strokeWidth="14" />
-        <path d="M200 10v220M14 120h372" stroke="#2b1c14" strokeWidth="9" />
+        <path d="M0 206c70-6 150-8 400-2v36H0z" fill="#060b12" />
+        <path d="M30 220h90M170 228h130M320 216h70" stroke="#ffc87a" strokeWidth="1.1" opacity=".25" strokeLinecap="round" />
+        {pontos(150, 6.4).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-2 ${5+(i%4)*3}`} stroke="#cfe6ff" strokeWidth=".55" opacity={.14+(i%4)*.09} strokeLinecap="round" />)}
+        {pontos(90, 11.2).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-1.2 ${3+(i%3)*2}`} stroke="#dfeeff" strokeWidth=".4" opacity={.1+(i%3)*.06} strokeLinecap="round" />)}
       </>}
       {cena === 'floresta' && <>
         <defs>

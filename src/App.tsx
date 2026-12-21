@@ -79,7 +79,7 @@ export default function App() {
         <SinoDeAvisos irComunidade={() => setTela({ nome: 'comunidade' })} />
         <button className={'selo' + (tela.nome === 'conta' ? ' aberto' : '')} onClick={() => setTela({ nome: 'conta' })} title="Minha conta e perfil">
           {sub.conta && <FotoDePerfil nome={meuPerfil?.pseudonimo || sub.conta.nome} foto={meuPerfil?.foto} />}
-          {sub.conta?.nome || 'Minha conta'}
+          <span className="selo-nome">{sub.conta?.nome || 'Minha conta'}</span>
         </button>
       </header>
       {erro && <div className="aviso erro">{erro}</div>}

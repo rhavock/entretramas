@@ -99,13 +99,17 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     setEstacao(e)
   }
 
+  const skinEscura = !!SKINS.find(s => s.id === skin)?.escura
+  /** Cenário escuro com paleta clara (ou o contrário) deixa o texto ilegível: aí a paleta vai junto, sem escolha. */
+  const paletaObrigatoria = !!previa?.cena && !!previa.escura !== skinEscura
+
   /** Aplicar guarda na hora (RN03). `onde` diz se o cenário vale só para este manuscrito ou para a oficina toda. */
   function aplicar(onde: 'livro' | 'geral') {
     const amb = previa
     if (!amb) return
     if (onde === 'livro' && livro) editarLivro(livro.id, l => { l.ambiente = amb.id })
     else setConfig({ ambiente: amb.id, cenario: !!amb.cena })
-    if (comPaleta && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
+    if ((comPaleta || paletaObrigatoria) && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
     setPrevia(null)
     void avisar(onde === 'livro' ? `${amb.nome} agora é o ambiente de “${livro?.titulo}”.` : `${amb.nome} agora é o seu ambiente de escrita.`)
   }
@@ -196,7 +200,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
           {previa && (
             <div className="amb-aplicar">
               <p><strong>{previa.nome}</strong> está só de prévia atrás da janela. Onde quer deixá-lo?</p>
-              <label className="amb-paleta-junto"><input type="checkbox" checked={comPaleta} onChange={e => setComPaleta(e.target.checked)} /> usar também a paleta {SKINS.find(s => s.id === previa.paleta)?.nome}</label>
+              <label className="amb-paleta-junto"><input type="checkbox" checked={comPaleta || paletaObrigatoria} disabled={paletaObrigatoria} onChange={e => setComPaleta(e.target.checked)} /> usar também a paleta {SKINS.find(s => s.id === previa.paleta)?.nome}{paletaObrigatoria && <em> — a paleta de agora é {skinEscura ? 'escura' : 'clara'} demais para este cenário e deixaria o texto ilegível</em>}</label>
               <div className="amb-botoes">
                 {livro && <button className="primario" onClick={() => aplicar('livro')}>Só neste manuscrito</button>}
                 <button className={livro ? '' : 'primario'} onClick={() => aplicar('geral')}>Em toda a oficina</button>

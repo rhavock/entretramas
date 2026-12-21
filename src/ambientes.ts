@@ -17,6 +17,7 @@ export const CATEGORIAS: { id: Categoria; nome: string }[] = [
   { id: 'minimalista', nome: 'Minimalista' },
 ]
 
+/** Um ambiente escuro só combina com paleta escura: a clara deixa texto escuro em cima do breu. */
 export interface Ambiente {
   id: string
   nome: string
@@ -34,21 +35,21 @@ export interface Ambiente {
 /** O catálogo. A ordem é a que a galeria mostra quando nenhuma categoria está escolhida. */
 export const AMBIENTES: Ambiente[] = [
   { id: 'biblioteca-classica', nome: 'Biblioteca clássica', categoria: 'historico', cena: 'biblioteca', paleta: 'esmeralda', escura: true, busca: 'livros estante leitura antiga sala' },
-  { id: 'noite-chuvosa', nome: 'Noite chuvosa', categoria: 'suspense', cena: 'chuva', paleta: 'grafite', escura: true, busca: 'janela chuva vidro cidade inverno' },
-  { id: 'floresta-sombria', nome: 'Floresta sombria', categoria: 'terror', cena: 'floresta', paleta: 'bosque', escura: true, busca: 'mata arvores neblina lua escuro' },
-  { id: 'mansao-abandonada', nome: 'Mansão abandonada', categoria: 'terror', cena: 'mansao', paleta: 'grafite', escura: true, busca: 'casa assombrada ruina gotico' },
-  { id: 'reino-esquecido', nome: 'Reino esquecido', categoria: 'fantasia', cena: 'reino', paleta: 'lavanda', escura: true, busca: 'castelo medieval torre penhasco' },
+  { id: 'noite-chuvosa', nome: 'Noite chuvosa', categoria: 'suspense', cena: 'chuva', paleta: 'cosmos', escura: true, busca: 'janela chuva vidro cidade inverno' },
+  { id: 'floresta-sombria', nome: 'Floresta sombria', categoria: 'terror', cena: 'floresta', paleta: 'esmeralda', escura: true, busca: 'mata arvores neblina lua escuro' },
+  { id: 'mansao-abandonada', nome: 'Mansão abandonada', categoria: 'terror', cena: 'mansao', paleta: 'cosmos', escura: true, busca: 'casa assombrada ruina gotico' },
+  { id: 'reino-esquecido', nome: 'Reino esquecido', categoria: 'fantasia', cena: 'reino', paleta: 'cidade', escura: true, busca: 'castelo medieval torre penhasco' },
   { id: 'metropole-futurista', nome: 'Metrópole futurista', categoria: 'ficcao', cena: 'cidade', paleta: 'cidade', escura: true, busca: 'cidade neon noite predios' },
   { id: 'alem-do-universo', nome: 'Além do universo', categoria: 'espacial', cena: 'cosmos', paleta: 'cosmos', escura: true, busca: 'espaco planeta estrelas galaxia' },
-  { id: 'cafe-em-paris', nome: 'Café em Paris', categoria: 'romance', cena: 'cafe', paleta: 'rosa', escura: true, busca: 'cafeteria rua lampiao entardecer' },
-  { id: 'refugio-oriental', nome: 'Refúgio oriental', categoria: 'relaxamento', cena: 'oriente', paleta: 'terracota', escura: true, busca: 'japao templo lanternas bordo agua' },
+  { id: 'cafe-em-paris', nome: 'Café em Paris', categoria: 'romance', cena: 'cafe', paleta: 'cidade', escura: true, busca: 'cafeteria rua lampiao entardecer' },
+  { id: 'refugio-oriental', nome: 'Refúgio oriental', categoria: 'relaxamento', cena: 'oriente', paleta: 'deserto', escura: true, busca: 'japao templo lanternas bordo agua' },
   { id: 'aurora-boreal', nome: 'Aurora boreal', categoria: 'relaxamento', cena: 'aurora', paleta: 'aurora', escura: true, busca: 'norte gelo luzes ceu' },
   { id: 'crepusculo-no-deserto', nome: 'Crepúsculo no deserto', categoria: 'fantasia', cena: 'deserto', paleta: 'deserto', escura: true, busca: 'dunas areia sol poente' },
   { id: 'alvorada-na-serra', nome: 'Alvorada na serra', categoria: 'relaxamento', cena: 'alvorada', paleta: 'alvorada', busca: 'montanhas amanhecer neblina manha' },
   { id: 'vila-ao-entardecer', nome: 'Vila ao entardecer', categoria: 'historico', cena: 'vila', paleta: 'bordo', busca: 'aldeia igreja campo interior' },
   { id: 'colinas-ao-sol', nome: 'Colinas ao sol', categoria: 'relaxamento', cena: 'colinas', paleta: 'pergaminho', busca: 'campo verde nuvens dia' },
   { id: 'mar-aberto', nome: 'Mar aberto', categoria: 'relaxamento', cena: 'mar', paleta: 'oceano', busca: 'praia oceano barco horizonte' },
-  { id: 'noite-serena', nome: 'Noite serena', categoria: 'suspense', cena: 'noite', paleta: 'lavanda', escura: true, busca: 'lua montanha silencio escuro' },
+  { id: 'noite-serena', nome: 'Noite serena', categoria: 'suspense', cena: 'noite', paleta: 'cosmos', escura: true, busca: 'lua montanha silencio escuro' },
   { id: 'pagina-limpa', nome: 'Página limpa', categoria: 'minimalista', cena: '', paleta: 'pergaminho', busca: 'sem cenario nada vazio branco liso' },
 ]
 
