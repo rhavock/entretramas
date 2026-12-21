@@ -450,10 +450,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .popover > div label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0; color: var(--texto); } .foco .popover > div label { color: var(--texto); }
 .vazio-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .selos-lista { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; } .selos-lista li { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; } .selos-lista small { color: var(--suave); padding-left: 4px; }
+/* Alvos de toque. A regra é por ponteiro e não por largura de tela: num mouse 33px é confortável e a densidade
+   vale a pena; num dedo, não. Era 40px e subiu para 44, a medida que iOS e Android recomendam — e faltavam
+   casos, medidos num aparelho de 375px: caixa de seleção com 13px, "0 seguidores" com 22, o abre-fecha dos
+   filtros com 15. */
 @media (pointer: coarse) {
-  button, select, input:not([type=checkbox]):not([type=range]) { min-height: 40px; }
-  .mini button, .mini-mais, button.icone, .status .paginas button, .barra-formato button, .dias-semana button { min-width: 40px; min-height: 40px; }
+  button, select, input:not([type=checkbox]):not([type=range]) { min-height: 44px; }
+  .mini button, .mini-mais, button.icone, .status .paginas button, .barra-formato button, .dias-semana button { min-width: 44px; min-height: 44px; }
   button.link { min-height: 0; padding: 8px 0; }
+  /* redondos e de ícone: sem largura mínima ficavam 34px de largura com 44 de altura */
+  .topo button.sino, .menu-acoes .menu-abre { min-width: 44px; }
+  /* o seletor de baixo (.etiqueta-menu .menu-abre, 34px) vem depois no arquivo e ganharia por ordem: aqui vai
+     um a mais na conta de especificidade, para o dedo mandar sobre a estética do ícone */
+  .menu-acoes.etiqueta-menu .menu-abre { min-width: 44px; min-height: 44px; }
+  /* a caixa de seleção em si continua pequena, mas o alvo é o rótulo inteiro, que já a alterna ao ser tocado */
+  label.check, label.caixa, .cat-grade-filtros label.caixa, .escolhas .caixa, label.som-conquista { min-height: 44px; align-items: center; }
+  label.check > input, label.caixa > input, .escolhas .caixa input, label.som-conquista > input { width: 20px; height: 20px; margin-top: 0; }
+  /* links que ocupam uma linha própria; os que vivem dentro de uma frase ficam de fora logo abaixo */
+  .perfil-laco .link, .versao .link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* O abre-fecha chega a 35px, e não a 44: dar-lhe display:flex centraria o texto mas apagaria o marcador
+     nativo (o ▸), que é como estes aqui se mostram abertos ou fechados. 35px passa o piso de 24px da norma
+     e o marcador continua dizendo o que o controle faz. */
+  summary { padding-block: 10px; }
+  .inspiracoes > summary { padding-block: 15px; }
 }
 @media (max-width: 1000px) {
   .manuscrito, .universo { flex-direction: column; overflow: auto; }

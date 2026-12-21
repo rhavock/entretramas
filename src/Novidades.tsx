@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'alvos-de-toque', em: '2026-12-21', titulo: 'No celular, os botões ficaram do tamanho do dedo', alvo: '.topo nav',
+    texto: 'Medindo o Entretramas num aparelho de 375 pixels, quase nada tinha o tamanho que um dedo acerta: as caixas de seleção dos filtros mediam 13 pixels, o abre-fecha dos filtros 15, “0 seguidores” 22. Agora quem aponta com o dedo encontra 44 pixels de alvo — a medida que iPhone e Android recomendam —, e nas caixas de seleção o alvo é a frase inteira ao lado, não o quadradinho. No computador nada mudou: com o mouse, a densidade de antes continua valendo.' },
   { id: 'perfil-uma-tela', em: '2026-12-21', titulo: 'Meu Perfil e a sua página pública viraram a mesma tela', alvo: '.perfil-abas',
     texto: 'Havia duas telas mostrando você: a de Meu Perfil, com foto, nome de autor(a) e apresentação, e a sua página literária, com o cabeçalho, os números e as abas. Eram a mesma coisa vista de dois lugares, e mudar algo num não aparecia no outro sem sair e voltar. Agora Meu Perfil abre a sua página — a mesma que as outras pessoas veem, por dentro, com “Editar perfil” à mão. O mural de trechos não sumiu: virou a aba Trechos, que já era a lista que aquela aba mostrava, só que agora com os filtros juntos. Ela abre no que você publicou, e Explorar, Seguindo, Salvos e Recentes ficam a um clique. Nada mudou de endereço: o link da sua página continua o mesmo, e o trecho recortado no manuscrito continua caindo direto no formulário de publicação.' },
   { id: 'nomes-das-areas', em: '2026-12-21', titulo: 'As áreas mudaram de nome, e o perfil virou um só', alvo: '.topo nav',
