@@ -27,6 +27,9 @@ interface Env {
   /** Credencial do Openverse para a busca de cenários. Segredo do Worker; sem ela a busca funciona, mas com a cota
       minguada de quem chega sem se identificar — o cache do serviço é o que faz ela render. Nunca vai ao navegador. */
   OPENVERSE?: string
+  /** Chave do Google Books, guardada com `wrangler secret put GOOGLE_BOOKS`. Sem ela a fonte simplesmente não
+   *  entra na busca; com ela, o catálogo passa a achar livro brasileiro por título. Nunca vai ao navegador. */
+  GOOGLE_BOOKS?: string
   /** Banco do Portal do Escritor (D1). */
   PORTAL?: Banco
   LIMITE?: { limit(o: { key: string }): Promise<{ success: boolean }> }
@@ -139,7 +142,7 @@ export default {
       }
       if (noCatalogo) {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await catalogo(env.PORTAL, caminho.slice(10), eu, ehAdmin(env.ADMINS, sessao.email), corpo)) } catch (e) {
+        try { return json(200, await catalogo(env.PORTAL, caminho.slice(10), eu, ehAdmin(env.ADMINS, sessao.email), corpo, env.GOOGLE_BOOKS)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O catálogo não respondeu agora. Tente de novo em instantes.' })
         }
       }

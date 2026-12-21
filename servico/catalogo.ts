@@ -124,11 +124,13 @@ export interface Externo { fonte: string; chave: string; titulo: string; subtitu
 const buscarJson = async (url: string) => { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null }
 
 /** Consulta as bases externas. Qualquer falha devolve lista vazia: a busca interna continua respondendo (CA08). */
-async function externas(termo: string): Promise<Externo[]> {
+async function externas(termo: string, googleBooks?: string): Promise<Externo[]> {
   const isbn = soIsbn(termo)
   const fontes: Promise<Externo[]>[] = []
   if (isbn.length === 10 || isbn.length === 13) fontes.push(porIsbn(isbn))
   fontes.push(porTermo(termo, isbn))
+  // sem a chave guardada, esta fonte não entra: o resto da busca continua igual, sem erro e sem aviso
+  if (googleBooks) fontes.push(porGoogle(termo, isbn, googleBooks))
   const listas = await Promise.all(fontes.map(p => p.catch(() => [] as Externo[])))
   const vistos = new Set<string>()
   return listas.flat().filter(e => !vistos.has(e.chave) && vistos.add(e.chave)).slice(0, 12)
@@ -145,6 +147,33 @@ async function porIsbn(isbn: string): Promise<Externo[]> {
     capa: typeof j.cover_url === 'string' && j.cover_url.startsWith('https://') ? j.cover_url : '',
     sinopse: texto(j.synopsis, 4000), colecao: '', // a BrasilAPI não informa a coleção
   }]
+}
+
+/**
+ * Google Books: a fonte que acha livro brasileiro pelo título, que é o que falta às outras duas — a Open Library
+ * indexa pouco do catálogo em português, e a BrasilAPI só responde a ISBN, e ninguém chega nela digitando um nome.
+ * Pede o recorte em português e traz a sinopse já na busca, sem a segunda ida que a Open Library exige.
+ * Precisa de chave (gratuita, 1000 buscas por dia); sem ela, `externas` nem chama esta função.
+ */
+async function porGoogle(termo: string, isbn: string, chave: string): Promise<Externo[]> {
+  const consulta = isbn.length >= 10 ? `isbn:${isbn}` : termo
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(consulta)}&maxResults=10&printType=books${isbn ? '' : '&langRestrict=pt'}&key=${encodeURIComponent(chave)}`
+  const j = (await buscarJson(url)) as { items?: { id?: string; volumeInfo?: Record<string, unknown> }[] } | null
+  return (j?.items ?? []).map(it => {
+    const v = it.volumeInfo ?? {}
+    const lista = (k: string) => (Array.isArray(v[k]) ? (v[k] as unknown[]) : [])
+    const ids = lista('industryIdentifiers') as { type?: string; identifier?: string }[]
+    const imagens = (v.imageLinks ?? {}) as Record<string, string>
+    // a capa vem em http em muitos registros, e página em https não mostra imagem em http
+    const capa = (imagens.thumbnail ?? imagens.smallThumbnail ?? '').replace(/^http:/, 'https:')
+    return {
+      fonte: 'google', chave: 'gb:' + cortar(it.id, 80), titulo: cortar(v.title, 220), subtitulo: cortar(v.subtitle, 220),
+      autores: lista('authors').map(a => cortar(a, 80)).join(', ').slice(0, 300), editora: cortar(v.publisher, 120),
+      isbn: soIsbn(ids.find(x => x.type === 'ISBN_13')?.identifier ?? ids[0]?.identifier),
+      idioma: cortar(v.language, 8), paginas: inteiro(v.pageCount, 9999), ano: inteiro(String(v.publishedDate ?? '').slice(0, 4), 2100),
+      capa: capa.startsWith('https://') ? capa : '', sinopse: texto(v.description, 4000), colecao: '', // o Google Books não devolve a série nesta busca
+    }
+  }).filter(e => !!e.titulo)
 }
 
 /**
@@ -267,7 +296,7 @@ async function marcarOsQueJaTemos(db: Banco, achados: Externo[]): Promise<Extern
 }
 
 /** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
-async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
+async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, googleBooks?: string) {
   const termo = sem(cortar(corpo.busca, 120))
   const f = (corpo.filtros ?? {}) as Record<string, unknown>
   const ordem = (ORDENS as readonly string[]).includes(String(corpo.ordem)) ? String(corpo.ordem) as typeof ORDENS[number] : (termo ? 'relevancia' : 'populares')
@@ -335,7 +364,7 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   // as bases externas respondem a toda busca, e não só quando o catálogo falha (RF04): o catálogo nasce pequeno,
   // e quem procura "guerra" quer ver também o que ainda não foi importado — não só a única obra que já entrou.
   // O que já está no catálogo não some da lista: aparece marcado, porque sumir sem explicação confunde mais.
-  if (termo && pagina === 1) achados = await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120)))
+  if (termo && pagina === 1) achados = await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120), googleBooks))
   if (termo && pagina === 1) await db.prepare('INSERT INTO cat_buscas (dia, achou, n) VALUES (?, ?, 1) ON CONFLICT(dia, achou) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), total ? 1 : 0).run().catch(() => {})
 
   return {
@@ -486,7 +515,7 @@ async function moderacao(db: Banco) {
 // ---------- Pedidos ----------
 
 /** Trata um pedido do catálogo. `eu` é a conta de quem pede (já conferida) e `adm` diz se ela modera o serviço. */
-export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean, corpo: Record<string, unknown>) {
+export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean, corpo: Record<string, unknown>, googleBooks?: string) {
   const agora = Date.now()
   const obraDoLivro = async (alvo: string) => {
     const l = await db.prepare('SELECT id, obra, estado FROM cat_livros WHERE id = ?').bind(alvo).first<{ id: string; obra: string; estado: string }>()
@@ -496,7 +525,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   /** autoria confirmada nesta obra: o autor não avalia o próprio livro por estrelas (RN08) */
   const autorDaObra = async (obra: string) => !!(await db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros v ON v.id = a.livro WHERE a.dono = ? AND v.obra = ? AND a.estado = 'aceita'").bind(eu, obra).first())
 
-  if (rota === 'explorar') return explorar(db, eu, corpo)
+  if (rota === 'explorar') return explorar(db, eu, corpo, googleBooks)
   // a Open Library que o navegador consulta por conta própria não passa pelo serviço: ele pergunta aqui quais
   // daqueles achados o catálogo já tem, porque só o serviço enxerga o catálogo inteiro, e não só a busca da tela
   if (rota === 'conhecidos') {

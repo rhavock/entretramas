@@ -33,6 +33,9 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
   const so = termo.replace(/[^0-9Xx]/g, '')
   const isbn = so.length === 10 || so.length === 13 ? so : ''
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
+  // Pedir esta mesma busca recortada em português (`&language=por`) foi medido e não muda nada: em quase toda
+  // busca a lista volta idêntica, porque o que falta à Open Library é acervo brasileiro, e não ordenação.
+  // Quem preenche essa falta é o Google Books, no serviço.
   const url = `https://openlibrary.org/search.json?${isbn ? 'isbn=' + isbn : 'q=' + encodeURIComponent(termo)}&limit=10&fields=${campos}`
   const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: sinal })
   if (!r.ok) throw new Error('A Open Library não respondeu agora.')
@@ -305,7 +308,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
             {!!l.paginas && <><dt>Páginas</dt><dd>{numero(l.paginas)}</dd></>}
             {l.idioma && <><dt>Idioma</dt><dd>{IDIOMAS.find(i => i.id === l.idioma)?.nome ?? l.idioma}</dd></>}
             <dt>Formato</dt><dd>{l.formato === 'digital' ? 'digital' : 'físico'}</dd>
-            {l.fonte !== 'manual' && <><dt>Origem dos dados</dt><dd>{l.fonte === 'autor' ? 'cadastrada pelo autor(a)' : l.fonte === 'openlibrary' ? 'Open Library' : l.fonte === 'brasilapi' ? 'BrasilAPI' : l.fonte}</dd></>}
+            {l.fonte !== 'manual' && <><dt>Origem dos dados</dt><dd>{l.fonte === 'autor' ? 'cadastrada pelo autor(a)' : l.fonte === 'openlibrary' ? 'Open Library' : l.fonte === 'brasilapi' ? 'BrasilAPI' : l.fonte === 'google' ? 'Google Books' : l.fonte}</dd></>}
           </dl>
           <div className="cat-acoes">
             <label>Minha estante
@@ -641,7 +644,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
               <div>
                 <strong>{e.titulo}</strong>
                 <small>{[e.autores, e.editora, e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null].filter(Boolean).join(' · ')}</small>
-                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">já está no catálogo</em>}</small>
+                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : e.fonte === 'google' ? 'Google Books' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">já está no catálogo</em>}</small>
               </div>
               {e.jaNoCatalogo
                 ? <button onClick={() => abrir(e.jaNoCatalogo!)}>Ver no catálogo</button>
