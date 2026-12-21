@@ -2218,3 +2218,28 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .amb-fotos small { font-size: .78rem; color: var(--suave); }
 .amb-foto-ver { flex: none; width: 76px; height: 46px; padding: 0; overflow: hidden; border-radius: 7px; }
 .amb-foto-ver img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ---------- Cenários animados (RF08) ---------- */
+/* Movimento lento e contínuo, nunca piscante: só translação e respiração de opacidade, sempre acima de meio
+   segundo por ciclo. Só anda dentro de .animado — fora dele o cenário é a mesma imagem, parada (CA13). */
+.cenario-fundo .cen-chuva, .cenario-fundo .cen-aurora, .cenario-fundo .cen-chama, .cenario-fundo .cen-nevoa { animation: none; }
+.cenario-fundo.animado .cen-chuva { animation: cen-cair 1.15s linear infinite; }
+.cenario-fundo.animado .cen-chuva.lenta { animation-duration: 2.3s; }
+.cenario-fundo.animado .cen-aurora { animation: cen-ondular 23s ease-in-out infinite; transform-origin: 50% 40%; }
+.cenario-fundo.animado .cen-aurora.dois { animation-duration: 31s; animation-direction: reverse; }
+.cenario-fundo.animado .cen-chama { animation: cen-arder 5.5s ease-in-out infinite; transform-origin: 50% 50%; }
+.cenario-fundo.animado .cen-chama.rapida { animation-duration: 3.1s; }
+.cenario-fundo.animado .cen-nevoa { animation: cen-passar 48s linear infinite; }
+.cenario-fundo.animado .cen-nevoa.volta { animation-duration: 67s; animation-direction: reverse; }
+@keyframes cen-cair { from { transform: translateY(0); } to { transform: translateY(240px); } }
+@keyframes cen-ondular { 0%, 100% { transform: translateX(-14px) scaleY(1); opacity: .78; } 50% { transform: translateX(14px) scaleY(1.1); opacity: 1; } }
+@keyframes cen-arder { 0%, 100% { opacity: .82; transform: scale(1); } 50% { opacity: 1; transform: scale(1.035); } }
+@keyframes cen-passar { from { transform: translateX(-70px); } to { transform: translateX(70px); } }
+/* Quem pede menos movimento no sistema recebe o cenário parado, mesmo com a animação ligada na oficina. */
+@media (prefers-reduced-motion: reduce) { .cenario-fundo.animado * { animation: none !important; } }
+.amb-mesa { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.amb-mesa li { display: flex; align-items: center; gap: 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 9px; padding: 6px 11px; }
+.amb-mesa li > span { flex: none; width: 9.5rem; font-size: .88rem; }
+.amb-mesa li > input { flex: 1 1 auto; min-width: 70px; }
+@media (max-width: 560px) { .amb-mesa li { flex-wrap: wrap; } .amb-mesa li > span { width: auto; flex: 1 0 100%; } }
+.amb-move { margin-left: 4px; color: var(--ouro); }

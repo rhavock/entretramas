@@ -8,6 +8,10 @@ export const PINTADAS = new Set<Cena>(['aurora', 'deserto', 'cosmos', 'cidade', 
 const pontos = (n: number, semente: number, w = 400, h = 240) => Array.from({ length: n }, (_, i) => { const a = Math.sin((i + 1) * 12.9898 * semente) * 43758.5453, b = Math.sin((i + 1) * 78.233 * semente) * 12543.123; return [(a - Math.floor(a)) * w, (b - Math.floor(b)) * h, i] as const })
 
 /** Um cenário. As cores vêm de --c1 (fundo), --c2 (cor forte) e --c3 (detalhe), postas por quem o usa. */
+/** As gotas da chuva, desenhadas duas vezes para que a queda emende sem costura quando o cenário anda (RF08). */
+const Gotas = () => <>{pontos(150, 6.4).map(([x, y, i]) => <path key={i} d={`M${x} ${y}l-2 ${5 + (i % 4) * 3}`} stroke="#cfe6ff" strokeWidth=".55" opacity={.14 + (i % 4) * .09} strokeLinecap="round" />)}</>
+const Garoa = () => <>{pontos(90, 11.2).map(([x, y, i]) => <path key={i} d={`M${x} ${y}l-1.2 ${3 + (i % 3) * 2}`} stroke="#dfeeff" strokeWidth=".4" opacity={.1 + (i % 3) * .06} strokeLinecap="round" />)}</>
+
 export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[]; className?: string }) {
   const estilo = { '--c1': cores[0], '--c2': cores[1], '--c3': cores[2] } as React.CSSProperties
   const f = (v: string, o = 1) => ({ fill: `var(${v})`, opacity: o })
@@ -67,8 +71,8 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         <rect width="400" height="240" fill="url(#au-ceu)" />
         {pontos(70, 1.7, 400, 150).map(([x, y, i]) => <circle key={i} cx={x} cy={y} r={i % 5 ? .7 : 1.2} fill="#fff" opacity={.35 + (i % 4) * .15} />)}
         <g filter="url(#au-nevoa)">
-          <path d="M-20 60C60 10 120 90 200 46s150-10 240 30v60C340 96 280 150 200 110S60 150-20 120z" fill="url(#au-faixa)" />
-          <path d="M-20 30C80 70 150 0 240 40s120 20 200-10v50c-90 40-130-10-210 20S70 110-20 80z" fill="url(#au-faixa2)" />
+          <path className="cen-aurora" d="M-20 60C60 10 120 90 200 46s150-10 240 30v60C340 96 280 150 200 110S60 150-20 120z" fill="url(#au-faixa)" />
+          <path className="cen-aurora dois" d="M-20 30C80 70 150 0 240 40s120 20 200-10v50c-90 40-130-10-210 20S70 110-20 80z" fill="url(#au-faixa2)" />
         </g>
         <path d="M0 176l46-40 30 22 44-52 40 44 34-26 52 46 40-30 54 44 60-36v92H0z" fill="#0a2030" />
         <path d="M0 196l70-30 50 20 70-34 60 36 60-22 90 34v40H0z" fill="#071722" />
@@ -155,8 +159,8 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         </g>
         <path d="M0 206c70-6 150-8 400-2v36H0z" fill="#060b12" />
         <path d="M30 220h90M170 228h130M320 216h70" stroke="#ffc87a" strokeWidth="1.1" opacity=".25" strokeLinecap="round" />
-        {pontos(150, 6.4).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-2 ${5+(i%4)*3}`} stroke="#cfe6ff" strokeWidth=".55" opacity={.14+(i%4)*.09} strokeLinecap="round" />)}
-        {pontos(90, 11.2).map(([x,y,i]) => <path key={i} d={`M${x} ${y}l-1.2 ${3+(i%3)*2}`} stroke="#dfeeff" strokeWidth=".4" opacity={.1+(i%3)*.06} strokeLinecap="round" />)}
+        <g className="cen-chuva"><Gotas /><g transform="translate(0,-240)"><Gotas /></g></g>
+        <g className="cen-chuva lenta"><Garoa /><g transform="translate(0,-240)"><Garoa /></g></g>
       </>}
       {cena === 'floresta' && <>
         <defs>
@@ -168,8 +172,8 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         <circle cx="206" cy="62" r="90" fill="url(#fl-lua)" />
         <circle cx="206" cy="62" r="17" fill="#eef7ea" opacity=".85" />
         {[[26,13],[58,9],[96,16],[132,8],[168,11],[214,10],[252,15],[292,9],[330,14],[372,11]].map(([x,w],i) => <g key={i} opacity={.55+(i%3)*.2}><path d={`M${x} 240V${40+(i%4)*22}c0-6 ${(i%2?-1:1)*5} -14 ${(i%2?-1:1)*2} -20`} stroke="#07130e" strokeWidth={w as number} fill="none" strokeLinecap="round" /><path d={`M${x} ${90+(i%3)*18}l${(i%2?-1:1)*22} -18M${x} ${130+(i%3)*14}l${(i%2?1:-1)*18} -14`} stroke="#07130e" strokeWidth={Math.max(2,(w as number)/3)} strokeLinecap="round" /></g>)}
-        <ellipse cx="200" cy="186" rx="250" ry="26" fill="#9dc4ae" opacity=".22" filter="url(#fl-nevoa)" />
-        <ellipse cx="120" cy="214" rx="210" ry="20" fill="#bcd9c0" opacity=".16" filter="url(#fl-nevoa)" />
+        <ellipse className="cen-nevoa" cx="200" cy="186" rx="250" ry="26" fill="#9dc4ae" opacity=".22" filter="url(#fl-nevoa)" />
+        <ellipse className="cen-nevoa volta" cx="120" cy="214" rx="210" ry="20" fill="#bcd9c0" opacity=".16" filter="url(#fl-nevoa)" />
         <path d="M0 220c90-14 200-16 400-4v24H0z" fill="#05100b" />
         {pontos(16, 7.7, 400, 200).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r={i%4 ? 1 : 1.8} fill="#cfe8a8" opacity={.3+(i%3)*.25} />)}
       </>}
@@ -280,8 +284,8 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
           <path d="M66 206V128" /><path d="M66 164c-16-10-24-26-22-44M66 146c16-8 26-22 26-40M66 176c14-6 24-16 28-28" />
         </g>
         <path d="M0 206c90-10 200-12 400-2v36H0z" fill="#0c0e16" />
-        <ellipse cx="200" cy="202" rx="240" ry="20" fill="#9aa6b0" opacity=".3" filter="url(#ma-nevoa)" />
-        <ellipse cx="110" cy="222" rx="190" ry="14" fill="#9aa6b0" opacity=".22" filter="url(#ma-nevoa)" />
+        <ellipse className="cen-nevoa" cx="200" cy="202" rx="240" ry="20" fill="#9aa6b0" opacity=".3" filter="url(#ma-nevoa)" />
+        <ellipse className="cen-nevoa volta" cx="110" cy="222" rx="190" ry="14" fill="#9aa6b0" opacity=".22" filter="url(#ma-nevoa)" />
         {[120,140,300,322].map((x,i) => <path key={i} d={`M${x} 208l-5 0 5-${12+(i%3)*4} 5 ${12+(i%3)*4}z`} fill="#0a0c14" />)}
       </>}
 
@@ -298,14 +302,14 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         {pontos(18, 4.1, 120, 100).map(([x,y,i]) => <circle key={i} cx={240 + x} cy={40 + y} r={i%4 ? .9 : 1.5} fill="#e8eeff" opacity={.3+(i%3)*.25} />)}
         <circle cx="330" cy="68" r="13" fill="#f2eede" opacity=".75" />
         <g stroke="#4a3620" strokeWidth="5" fill="none"><rect x="232" y="34" width="132" height="116" rx="5" /><path d="M298 34v116M232 92h132" /></g>
-        <ellipse cx="150" cy="104" rx="118" ry="96" fill="url(#rf-luz)" />
+        <ellipse className="cen-chama" cx="150" cy="104" rx="118" ry="96" fill="url(#rf-luz)" />
         <path d="M0 150h400v90H0z" fill="#20150d" />
         <rect x="42" y="142" width="196" height="12" rx="3" fill="#6b4a28" />
         <rect x="56" y="154" width="12" height="60" fill="#4a3219" /><rect x="212" y="154" width="12" height="60" fill="#4a3219" />
         <g fill="#f3e4c6"><rect x="96" y="120" width="70" height="22" rx="2" transform="rotate(-4 131 131)" /><rect x="104" y="112" width="58" height="16" rx="2" transform="rotate(3 133 120)" opacity=".8" /></g>
         <path d="M150 112l3-26" stroke="#8a6a3c" strokeWidth="2.6" strokeLinecap="round" />
         <g fill="#c58a3c"><rect x="60" y="104" width="10" height="38" rx="3" /><ellipse cx="65" cy="100" rx="17" ry="11" /></g>
-        <circle cx="65" cy="100" r="7" fill="#ffe2a8" opacity=".9" />
+        <circle className="cen-chama rapida" cx="65" cy="100" r="7" fill="#ffe2a8" opacity=".9" />
         <g fill="#7a5530">{[[182,112],[194,108],[205,114]].map(([x,h],i) => <rect key={i} x={x} y={142-h+28} width="9" height={h-86} rx="1.5" />)}</g>
       </>}
 
@@ -328,8 +332,8 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
             <path d={`M${x} ${100+(i%3)*20}l${(i%2?-1:1)*24} -20`} stroke="#9fd0e8" strokeWidth="1" opacity=".5" />
           </g>
         ))}
-        <ellipse cx="200" cy="190" rx="250" ry="24" fill="#bcd9ea" opacity=".2" filter="url(#fu-nev)" />
-        <ellipse cx="140" cy="216" rx="200" ry="18" fill="#d6ecf6" opacity=".14" filter="url(#fu-nev)" />
+        <ellipse className="cen-nevoa" cx="200" cy="190" rx="250" ry="24" fill="#bcd9ea" opacity=".2" filter="url(#fu-nev)" />
+        <ellipse className="cen-nevoa volta" cx="140" cy="216" rx="200" ry="18" fill="#d6ecf6" opacity=".14" filter="url(#fu-nev)" />
         {pontos(14, 9.1, 360, 90).map(([x,y,i]) => <circle key={i} cx={20+x} cy={120+y} r={i%3 ? 1.2 : 2} fill="#cfeaff" opacity={.35+(i%3)*.2} />)}
       </>}
 

@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'cenarios-vivos-e-sons-somados', em: '2026-12-21', titulo: 'A chuva cai, e os sons se somam', alvo: '.amb-abas',
+    texto: 'Os cenários ganharam movimento: a chuva cai de verdade na Noite chuvosa, a aurora ondula, a chama do Refúgio respira e a névoa passa pela Mansão e pelas florestas. Devagar, sem nada piscando, e parado para quem pediu menos movimento ou escreve num aparelho de pouca força. No Rádio Ecos, as estações agora se somam: chuva com lareira, mar com vento, cada uma no seu volume. A mistura fica guardada — e um manuscrito pode ter a sua, que manda enquanto ele estiver aberto. Entrou também a Biblioteca silenciosa, que é quase só o ar parado de uma sala grande e uma página virando de longe em longe.' },
   { id: 'cenarios-de-fotografia', em: '2026-12-21', titulo: 'Cenários de fotografia, do mundo inteiro', alvo: '.amb-abas',
     texto: 'A aba Explorar procura fotografias de licença aberta em acervos do mundo todo e põe a que você escolher atrás da oficina. O crédito de quem fez vem junto e fica à vista — guardamos só o endereço e a autoria, nunca uma cópia da imagem. E a paleta automática também lê as cores de uma fotografia: a oficina se veste do lugar que você escolheu.' },
   {

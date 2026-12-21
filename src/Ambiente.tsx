@@ -3,7 +3,7 @@ import { useApp } from './store'
 import { completo } from './planos'
 import { Cenario, PINTADAS, type Cena } from './Cenario'
 import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, fotoComoAmbiente, liberado, type Ambiente as Amb, type Categoria } from './ambientes'
-import { ESTACOES, tocar, type Estacao } from './radio'
+import { ESTACOES, abrirMesa, type Estacao, type Mesa } from './radio'
 import { Modal, avisar } from './ui'
 import { carregarPenas, usePenas } from './penas'
 import { identidade, STRELLA } from './extracao'
@@ -29,6 +29,24 @@ export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]
   { id: 'alvorada', nome: 'Alvorada na serra', basica: true, cores: ['#f6efe9', '#3d5f8a', '#d9794a'], cena: 'alvorada' },
 ]
 const NIVEIS = [['sem', 'Sem'], ['leve', 'Leve'], ['forte', 'Forte']] as const
+
+/** Cenas que têm movimento desenhado (RF08); nas outras, ligar a animação não muda nada. */
+const ANIMADAS = new Set(['chuva', 'aurora', 'refugio', 'mansao', 'floresta', 'florestalunar'])
+
+/**
+ * O movimento anda por padrão, menos onde não deve: quem pede movimento reduzido no sistema operacional e
+ * aparelhos de pouca força recebem o cenário parado sem precisar pedir. 'sim' e 'nao' são a palavra final de
+ * quem escreve, e valem sobre o palpite (CA13).
+ */
+export function animar(escolha: 'auto' | 'sim' | 'nao' | undefined): boolean {
+  if (escolha === 'sim') return true
+  if (escolha === 'nao') return false
+  if (typeof window === 'undefined') return false
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false
+  const nucleos = navigator.hardwareConcurrency ?? 8
+  const memoria = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8
+  return nucleos > 4 && memoria > 4
+}
 
 /** Um resultado da busca em bancos de imagens, como o serviço o devolve, com o crédito já junto. */
 interface Achado { id: string; fornecedor: string; titulo: string; autor: string; autorUrl: string; licenca: string; licencaUrl: string; origem: string; url: string; miniatura: string; largura: number; altura: number; atribuicao: string }
@@ -63,7 +81,7 @@ export function CenarioFundo({ livroId }: { livroId?: string }) {
   const luz = Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO)), escuro = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
   const cores = SKINS.find(s => s.id === amb.paleta)?.cores ?? SKINS[0].cores
   return (
-    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.escura ? ' escura' : '') + (amb.foto || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
+    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.escura ? ' escura' : '') + (amb.foto || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
       {amb.foto ? <img className="cenario-foto" src={amb.foto.url} alt="" /> : <Cenario cena={amb.cena as Cena} cores={cores} />}
     </div>
   )
@@ -94,13 +112,12 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const [categoria, setCategoria] = useState<Categoria | ''>('')
   const [previa, setPrevia] = useState<Amb | null>(null)
   const [comPaleta, setComPaleta] = useState(true)
-  const [estacao, setEstacao] = useState<Estacao | null>(null)
+
   const [tirando, setTirando] = useState(false)
   const [proposta, setProposta] = useState<PaletaPropria | null>(null)
   const penas = usePenas(s => s.estado)
   const forno = useRef<HTMLDivElement | null>(null)
-  const [volume, setVolume] = useState(0.5)
-  const som = useRef<ReturnType<typeof tocar> | null>(null)
+  const mesa = useRef<Mesa | null>(null)
 
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
   const escurecer = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
@@ -113,7 +130,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
-  useEffect(() => () => som.current?.parar(), [])
+  useEffect(() => () => { mesa.current?.fechar(); mesa.current = null }, [])
   // a galeria precisa saber o que a Estrela já validou para dizer o que está aberto e o que ainda tem cadeado (CA09)
   useEffect(() => { if (aberto && !penas) void carregarPenas() }, [aberto])
   // a paleta própria é vestida enquanto estiver guardada, e some inteira quando o escritor volta a uma skin (RN05)
@@ -131,11 +148,62 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   useEffect(() => { verPrevia(previa?.id ?? null) }, [previa])
   useEffect(() => () => verPrevia(null), [])
 
-  function sintonizar(e: Estacao | null) {
-    som.current?.parar()
-    som.current = e ? tocar(e, volume) : null
-    setEstacao(e)
+  // ---- Sons ambientes (RF09) ----
+  // A mistura do manuscrito manda sobre a geral, como o cenário (RN02). Silêncio é o padrão: nada toca sozinho.
+  const mistura = livro?.sons ?? config.sons ?? {}
+  const volumeSom = config.volumeSom ?? 0.5
+  const tocando = Object.keys(mistura)
+
+  /** Põe a mesa de pé na primeira vez que alguém liga um som — e nunca antes disso. */
+  function pegarMesa() {
+    if (!mesa.current) mesa.current = abrirMesa(volumeSom)
+    mesa.current.acordar()
+    return mesa.current
   }
+  /**
+   * Guarda a mistura onde ela vale: no manuscrito se ele já tem a sua, senão na oficina toda (RN03).
+   * Num manuscrito com som próprio, mistura vazia quer dizer silêncio aqui — e não “volte a usar a geral”:
+   * quem desfaz a mistura própria é a caixa de seleção, nunca o ato de desligar a última estação.
+   */
+  const guardarMistura = (nova: Record<string, number>) => {
+    if (livro && livro.sons) editarLivro(livro.id, x => { x.sons = nova })
+    else setConfig({ sons: Object.keys(nova).length ? nova : undefined })
+  }
+  function alternarSom(e: Estacao) {
+    const m = pegarMesa()
+    const nova = { ...mistura }
+    if (e in nova) { delete nova[e]; m.desligar(e) }
+    else { nova[e] = 0.7; m.ligar(e, 0.7) }
+    guardarMistura(nova)
+  }
+  function volumeDaEstacao(e: Estacao, v: number) {
+    mesa.current?.volumeDe(e, v)
+    guardarMistura({ ...mistura, [e]: v })
+  }
+  /** Calar tudo de uma vez, que é o pedido de quem precisa de silêncio agora (RF09). */
+  function calarTudo() {
+    tocando.forEach(e => mesa.current?.desligar(e as Estacao))
+    mesa.current?.fechar()
+    mesa.current = null
+    guardarMistura({})
+  }
+  /** A mistura deste manuscrito começa como cópia da geral, e daí segue a vida dela (RN02). */
+  function misturaPropria(propria: boolean) {
+    if (!livro) return
+    editarLivro(livro.id, x => { x.sons = propria ? { ...(config.sons ?? {}) } : undefined })
+  }
+  // o navegador não deixa o som começar sem um gesto; quando a janela abre, a mesa volta ao que estava guardado
+  useEffect(() => {
+    if (!aberto || !tocando.length) return
+    const m = pegarMesa()
+    const jaTocam = new Set(m.quaisTocam())
+    tocando.forEach(e => { if (!jaTocam.has(e as Estacao)) m.ligar(e as Estacao, mistura[e]) })
+    jaTocam.forEach(e => { if (!(e in mistura)) m.desligar(e) })
+  }, [aberto])
+  useEffect(() => { mesa.current?.volumeGeral(volumeSom) }, [volumeSom])
+
+  const animando = animar(config.animacao)
+  const temMovimento = ANIMADAS.has((previa ?? valendo)?.cena ?? '')
 
   const skinEscura = !!SKINS.find(s => s.id === skin)?.escura
   /** Cenário escuro com paleta clara (ou o contrário) deixa o texto ilegível: aí a paleta vai junto, sem escolha. */
@@ -209,7 +277,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
           <span className="amb-mini"><Miniatura amb={amb} />{exige && !aberto && (
             <span className="amb-cadeado" aria-hidden="true"><svg viewBox="0 0 20 20" width="15" height="15"><path d="M6 9V6.5a4 4 0 018 0V9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><rect x="3.6" y="9" width="12.8" height="8.4" rx="2" fill="currentColor" /></svg></span>)}</span>
           <span className="amb-nome">{amb.nome}</span>
-          <span className="amb-cat">{exige ? (aberto ? `Conquistado · ${exige}` : `Fechado · abre com a ${exige}`) : CATEGORIAS.find(c => c.id === amb.categoria)?.nome}</span>
+          <span className="amb-cat">{exige ? (aberto ? `Conquistado · ${exige}` : `Fechado · abre com a ${exige}`) : CATEGORIAS.find(c => c.id === amb.categoria)?.nome}{ANIMADAS.has(amb.cena) && <span className="amb-move" title="Este cenário tem movimento">· em movimento</span>}</span>
         </button>
         <button className={'amb-guardar' + (favoritos.includes(amb.id) ? ' marcado' : '')} title={favoritos.includes(amb.id) ? 'Tirar da minha coleção' : 'Guardar na minha coleção'} aria-pressed={favoritos.includes(amb.id)} onClick={() => guardar(amb)}>
           <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M10 15.6l-4.6 2.6 1-5.2L2.6 9.2l5.3-.7L10 3.6l2.1 4.9 5.3.7-3.8 3.8 1 5.2z" fill={favoritos.includes(amb.id) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
@@ -220,7 +288,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
 
   return (
     <div className="ambiente">
-      <button onClick={() => setAberto(true)} aria-expanded={aberto} title="Ambientes de escrita, aparência da oficina e rádio Ecos">{estacao ? '♪ ' : ''}Ambiente</button>
+      <button onClick={() => setAberto(true)} aria-expanded={aberto} title="Ambientes de escrita, aparência da oficina e rádio Ecos">{tocando.length ? '♪ ' : ''}Ambiente</button>
       {aberto && (
         <Modal titulo="Ambientes de escrita" largo onClose={() => { setPrevia(null); setAberto(false) }}>
           <div className="amb-abas" role="tablist" aria-label="Seções do ambiente">
@@ -315,17 +383,44 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             <label>Transparência dos painéis<input type="range" min={0} max={90} step={2} value={transp} aria-valuetext={transp + '%'} onChange={e => setConfig({ transparencia: +e.target.value })} /></label>
             <label>Luminosidade do cenário<input type="range" min={10} max={100} step={5} disabled={!valendo} value={luzCenario} aria-valuetext={luzCenario + '%'} onChange={e => setConfig({ luzCenario: +e.target.value })} /></label>
             <label>Escurecimento<input type="range" min={0} max={80} step={5} disabled={!valendo} value={escurecer} aria-valuetext={escurecer + '%'} onChange={e => setConfig({ escurecer: +e.target.value })} /></label>
-            <p className="amb-restaurar"><button className="link" onClick={() => setConfig({ transparencia: TRANSP_PADRAO, escurecer: ESCURECER_PADRAO, luzCenario: LUZ_PADRAO, blurPainel: 'forte', blurCenario: 'sem' })}>Restaurar a aparência padrão</button></p>
+            <div className="ajuste"><div><strong>Movimento no cenário</strong><small>{temMovimento
+              ? (animando ? 'A chuva cai, a aurora ondula, a chama respira e a névoa passa — devagar, sem nada piscando.' : 'Este cenário tem movimento, mas ele está parado agora.')
+              : 'Este cenário é parado de nascença: a escolha vale para os que têm movimento — chuva, aurora, refúgio, mansão e as florestas.'}</small></div>
+              <div className="segmentos" role="group" aria-label="Movimento no cenário">{([['auto', 'Automático'], ['sim', 'Sempre'], ['nao', 'Nunca']] as const).map(([id, n]) =>
+                <button key={id} className={(config.animacao ?? 'auto') === id ? 'ativo' : ''} aria-pressed={(config.animacao ?? 'auto') === id} onClick={() => setConfig({ animacao: id })}>{n}</button>)}</div></div>
+            <p className="dica">No automático, o movimento para sozinho em aparelhos de pouca força e para quem pediu movimento reduzido no sistema — sem precisar vir aqui dizer.</p>
+
+            <p className="amb-restaurar"><button className="link" onClick={() => setConfig({ transparencia: TRANSP_PADRAO, escurecer: ESCURECER_PADRAO, luzCenario: LUZ_PADRAO, blurPainel: 'forte', blurCenario: 'sem', animacao: 'auto' })}>Restaurar a aparência padrão</button></p>
             <p className="dica">A folha do manuscrito continua igual à do livro impresso em qualquer cor, e nada disso entra no PDF, no Word ou em qualquer arquivo exportado.</p>
           </>}
 
           {aba === 'sons' && <>
             <h4>Rádio Ecos</h4>
             <div className="opcoes">
-              {ESTACOES.map(e => <button key={e.id} className={estacao === e.id ? 'ativo' : ''} aria-pressed={estacao === e.id} onClick={() => sintonizar(estacao === e.id ? null : e.id)}>{e.nome}</button>)}
+              {ESTACOES.map(e => <button key={e.id} className={e.id in mistura ? 'ativo' : ''} aria-pressed={e.id in mistura} onClick={() => alternarSom(e.id)}>{e.nome}</button>)}
             </div>
-            <label>Volume<input type="range" min={0} max={1} step={0.05} value={volume} aria-label="Volume" onChange={e => { const v = +e.target.value; setVolume(v); som.current?.volume(v) }} /></label>
-            <p className="dica">{estacao ? 'Tocando. Clique de novo na estação para desligar.' : 'Sons de ambiente e um lo-fi para escrever, feitos na hora pelo próprio navegador — nada é baixado, e nada começa sozinho.'} O som é independente do cenário: dá para ter um sem o outro.</p>
+            <p className="dica">Dá para somar quantos quiser: chuva com lareira, mar com vento. Cada um guarda o seu próprio volume.</p>
+
+            {tocando.length > 0 && <ul className="amb-mesa">
+              {ESTACOES.filter(e => e.id in mistura).map(e => (
+                <li key={e.id}>
+                  <span>{e.nome}</span>
+                  <input type="range" min={0.05} max={1} step={0.05} value={mistura[e.id]} aria-label={`Volume de ${e.nome}`} onChange={ev => volumeDaEstacao(e.id, +ev.target.value)} />
+                  <button className="link" aria-label={`Desligar ${e.nome}`} onClick={() => alternarSom(e.id)}>desligar</button>
+                </li>))}
+            </ul>}
+
+            <label>Volume de tudo<input type="range" min={0} max={1} step={0.05} value={volumeSom} aria-label="Volume geral" onChange={e => setConfig({ volumeSom: +e.target.value })} /></label>
+            {tocando.length > 0 && <button onClick={calarTudo}>Silêncio total</button>}
+
+            {livro && <label className="amb-opcao">
+              <input type="checkbox" checked={!!livro.sons} onChange={e => misturaPropria(e.target.checked)} />
+              som próprio de <strong>{livro.titulo}</strong> — enquanto ele estiver aberto, manda esta mistura e não a geral
+            </label>}
+
+            <p className="dica">{tocando.length
+              ? `Tocando ${tocando.length === 1 ? 'uma estação' : `${tocando.length} estações juntas`}. A mistura fica guardada e volta quando você abrir esta janela de novo.`
+              : 'Sons de ambiente e um lo-fi para escrever, feitos na hora pelo próprio navegador — nada é baixado, e nada começa sozinho.'} O som é independente do cenário: dá para ter um sem o outro (RN06).</p>
           </>}
 
           {aba === 'colecao' && <>

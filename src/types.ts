@@ -443,6 +443,8 @@ export interface Livro {
   somenteLeitura?: boolean
   /** o ambiente de escrita deste manuscrito; sem valor, vale o ambiente geral (RN02) */
   ambiente?: string
+  /** a mistura de sons deste manuscrito; sem valor, vale a mistura geral (RF09, RN02) */
+  sons?: Record<string, number>
   capaVersoes?: VersaoCapa[]
   /** versão oficial por formato de publicação */
   capaOficial?: { impressa?: string; digital?: string }
@@ -553,6 +555,12 @@ export interface Config {
   luzCenario?: number
   /** ambientes que o autor guardou na coleção */
   favoritos?: string[]
+  /** a mistura de sons ambientes: estação -> volume de 0 a 1 (RF09). Vazio quer dizer silêncio, e silêncio é o padrão */
+  sons?: Record<string, number>
+  /** o volume de tudo junto, por cima dos volumes de cada estação */
+  volumeSom?: number
+  /** movimento nos cenários (RF08): 'auto' respeita o aparelho e a preferência de movimento reduzido */
+  animacao?: 'auto' | 'sim' | 'nao'
   /** cenários de fotografia guardados da busca (RF02): só a referência e o crédito, nunca a imagem copiada */
   fotos?: FotoCenario[]
   /** a paleta tirada das cores de um cenário (RF06); vestida por cima da skin enquanto estiver aqui */

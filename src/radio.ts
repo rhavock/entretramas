@@ -12,6 +12,7 @@ export const ESTACOES = [
   { id: 'floresta', nome: 'Floresta' },
   { id: 'grilos', nome: 'Noite de grilos' },
   { id: 'cafe', nome: 'Café' },
+  { id: 'biblioteca', nome: 'Biblioteca silenciosa' },
   { id: 'lofi', nome: 'Lo-fi' },
 ] as const
 export type Estacao = (typeof ESTACOES)[number]['id']
@@ -19,7 +20,7 @@ export type Estacao = (typeof ESTACOES)[number]['id']
 /** Cada estação tem o seu volume de fábrica, para que a troca não dê susto. */
 const NIVEL: Record<Estacao, number> = {
   chuva: 0.62, tempestade: 0.5, lareira: 1, mar: 1.5, vento: 1.15,
-  floresta: 2.1, grilos: 3, cafe: 2.1, lofi: 0.45,
+  floresta: 2.1, grilos: 3, cafe: 2.1, biblioteca: 2.6, lofi: 0.45,
 }
 
 type Tipo = 'branco' | 'rosa' | 'marrom'
@@ -303,6 +304,49 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
     daqui(sorte(5000, 15000), vapor)
   }
 
+  else if (estacao === 'biblioteca') {
+    // ---- Biblioteca silenciosa: quase nada. O ar parado de uma sala grande, e de longe em longe
+    // uma página virando ou a madeira se ajeitando. O silêncio é o som; o resto é só lembrete de que há mundo ----
+    const ar = ganho(0.09)
+    ruido('marrom').connect(filtro('lowpass', 190)).connect(ar).connect(saida)
+    balanco(ar.gain, 0.06, 0.02)
+    // o zumbido mínimo de uma sala alta, no limiar de se ouvir
+    const sala = ctx.createOscillator(), gs = ganho(0.006)
+    sala.type = 'sine'
+    sala.frequency.value = 58
+    sala.connect(gs).connect(saida)
+    sala.start()
+    relogios.push(deriva(gs.gain, 0.003, 0.009, 7))
+
+    // uma página virando: um sopro curto de ruído agudo, com a dobra no fim
+    const pagina = () => {
+      const t = ctx.currentTime, p = lado(sorte(-0.5, 0.5)), f = filtro('bandpass', sorte(2200, 4200), 0.9)
+      const n = ruido('branco'), g = ganho(0)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(sorte(0.03, 0.08), t + 0.05)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34)
+      n.connect(f).connect(g).connect(p).connect(saida)
+      daqui(600, () => { try { n.stop() } catch { /* já parou */ } g.disconnect() })
+      daqui(sorte(9000, 26000), pagina)
+    }
+    daqui(sorte(4000, 12000), pagina)
+
+    // a madeira de uma estante velha se ajeitando: um estalo grave e sozinho
+    const madeira = () => {
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ganho(0)
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(sorte(150, 280), t)
+      o.frequency.exponentialRampToValueAtTime(sorte(70, 120), t + 0.18)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(sorte(0.02, 0.05), t + 0.008)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3)
+      o.connect(g).connect(lado(sorte(-0.7, 0.7))).connect(saida)
+      o.start(t); o.stop(t + 0.4)
+      daqui(sorte(20000, 60000), madeira)
+    }
+    daqui(sorte(12000, 30000), madeira)
+  }
+
   else {
     // ---- Lo-fi: acordes macios, uma melodia esparsa, bateria arrastada e o chiado do vinil ----
     const bpm = 72, colcheia = 60 / bpm / 2
@@ -439,30 +483,63 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
   return { parar }
 }
 
-/** Liga uma estação. Devolve como mudar o volume e como desligar, sempre com um fade para não estalar. */
-export function tocar(estacao: Estacao, volume: number) {
+/**
+ * A mesa: várias estações tocando juntas, cada uma com o seu próprio volume (RF09). Um contexto de áudio só,
+ * um limitador no fim para a soma não estourar, e cada estação entra e sai com um fade para não estalar.
+ * Nada toca sozinho — quem liga é sempre um gesto de quem está escrevendo.
+ */
+export function abrirMesa(geral: number) {
   const ctx = new AudioContext()
   const mestre = ctx.createGain()
-  mestre.gain.value = 0
+  mestre.gain.value = geral
   const limite = ctx.createDynamicsCompressor()
-  limite.threshold.value = -12
-  limite.ratio.value = 6
+  limite.threshold.value = -14
+  limite.ratio.value = 8
   mestre.connect(limite).connect(ctx.destination)
-  const bus = ctx.createGain()
-  bus.gain.value = NIVEL[estacao]
-  bus.connect(mestre)
-  const peca = montar(estacao, ctx, bus)
-  mestre.gain.linearRampToValueAtTime(volume, ctx.currentTime + 0.8)
+  const tocando = new Map<Estacao, { bus: GainNode; peca: Peca }>()
+
+  const ligar = (e: Estacao, v: number) => {
+    if (tocando.has(e)) { volumeDe(e, v); return }
+    const bus = ctx.createGain()
+    bus.gain.value = 0
+    bus.connect(mestre)
+    const peca = montar(e, ctx, bus)
+    bus.gain.linearRampToValueAtTime(v * NIVEL[e], ctx.currentTime + 0.8)
+    tocando.set(e, { bus, peca })
+  }
+  const desligar = (e: Estacao) => {
+    const t = tocando.get(e)
+    if (!t) return
+    tocando.delete(e)
+    t.peca.parar?.()
+    try {
+      t.bus.gain.cancelScheduledValues(ctx.currentTime)
+      t.bus.gain.setValueAtTime(t.bus.gain.value, ctx.currentTime)
+      t.bus.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35)
+    } catch { /* o contexto já estava indo embora */ }
+    setTimeout(() => { try { t.bus.disconnect() } catch { /* já foi */ } }, 450)
+  }
+  const volumeDe = (e: Estacao, v: number) => {
+    const t = tocando.get(e)
+    if (!t) return
+    t.bus.gain.cancelScheduledValues(ctx.currentTime)
+    t.bus.gain.linearRampToValueAtTime(v * NIVEL[e], ctx.currentTime + 0.08)
+  }
   return {
-    volume: (v: number) => { mestre.gain.cancelScheduledValues(ctx.currentTime); mestre.gain.linearRampToValueAtTime(v, ctx.currentTime + 0.08) },
-    parar: () => {
-      peca.parar?.()
+    ligar, desligar, volumeDe,
+    /** o volume de tudo junto, que é o que a barra geral mexe */
+    volumeGeral: (v: number) => { mestre.gain.cancelScheduledValues(ctx.currentTime); mestre.gain.linearRampToValueAtTime(v, ctx.currentTime + 0.08) },
+    /** o navegador só deixa o som começar depois de um gesto; isto acorda o contexto quando ele vem */
+    acordar: () => { if (ctx.state === 'suspended') void ctx.resume() },
+    quaisTocam: () => [...tocando.keys()],
+    fechar: () => {
+      tocando.forEach((t, e) => { t.peca.parar?.(); desligar(e) })
       try {
         mestre.gain.cancelScheduledValues(ctx.currentTime)
-        mestre.gain.setValueAtTime(mestre.gain.value, ctx.currentTime)
-        mestre.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35)
-      } catch { /* o contexto já estava indo embora */ }
-      setTimeout(() => void ctx.close(), 450)
+        mestre.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.3)
+      } catch { /* já estava fechando */ }
+      setTimeout(() => void ctx.close(), 420)
     },
   }
 }
+export type Mesa = ReturnType<typeof abrirMesa>
