@@ -10,6 +10,14 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
   {
+    id: 'vitrine-do-perfil',
+    em: '2026-12-21',
+    titulo: 'O perfil ganha vitrine, capa e obra em destaque',
+    texto: 'O perfil tem agora uma aba de Conquistas: as penas que você ganhou escrevendo, as conquistas especiais e as de leitura, cada uma com a data em que chegou, e no alto as páginas validadas e o seu PenScore. Nada disso é prêmio novo — é o que a tela de Conquistas já contava, agora numa página que pode ser mostrada a quem visita. E é você que decide o que mostrar: cada medalha traz um botão de À vista, e o que você esconder some para quem visita, continuando inteiro para você. O bloco de páginas e PenScore também se esconde, por ser o único que diz quanto manuscrito existe. Fora isso, o alto da página aceita uma imagem de capa sua, e qualquer obra sua — publicada no Catálogo ou em desenvolvimento — pode ser posta em destaque, com capa e sinopse, logo acima da visão geral. Uma obra em desenvolvimento que você guardou continua guardada: em destaque ou não, só você a vê.',
+    alvo: '.perfil-abas',
+  },
+
+  {
     id: 'seguidores-e-busca',
     em: '2026-12-21',
     titulo: 'Dá para acompanhar quem escreve',

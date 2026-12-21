@@ -5,6 +5,8 @@
 import { Recusa, type Banco } from './portal'
 import { denunciar, estaSuspenso, ocultos, suspensos } from './moderacao'
 import { haMuro, muros, queSigo } from './social'
+import { pontosDe } from './leitor'
+import { paginasDe, penasAte } from '../src/penasRegras'
 
 /** Eu sigo esta pessoa? */
 const sigo = async (db: Banco, eu: string, alvo: string) => !!(await db.prepare('SELECT 1 AS x FROM com_seguidores WHERE quem = ? AND segue = ?').bind(eu, alvo).first())
@@ -71,6 +73,32 @@ async function cartaoDe(db: Banco, dono: string) {
   return { pid, usuario: usuario?.usuario ?? '', nome, bio: cortar(bio, 120), foto: foto?.dados ?? '', papel: dados?.tipo ?? 'ambos' }
 }
 
+/**
+ * O que o dono escondeu da vitrine (6.6). Guardamos o que ele tirou, não o que deixou: assim toda conquista nova já
+ * nasce à vista, sem precisar que ele volte aqui para liberar cada uma. O identificador reservado `resumo` esconde o
+ * bloco de páginas e PenScore, que é o único que conta volume de manuscrito.
+ */
+const escondidas = async (db: Banco, dono: string) =>
+  new Set((await db.prepare('SELECT id FROM perfil_ocultas WHERE dono = ?').bind(dono).all<{ id: string }>()).results.map(o => o.id))
+
+/** A obra em destaque (6.1), resolvida no que ela é hoje: um livro do Catálogo ou uma obra em desenvolvimento. */
+async function destaqueDe(db: Banco, dono: string, meu: boolean) {
+  const d = await db.prepare('SELECT tipo, alvo FROM perfil_destaque WHERE dono = ?').bind(dono).first<{ tipo: string; alvo: string }>()
+  if (!d) return null
+  if (d.tipo === 'livro') {
+    // só segue valendo enquanto a autoria continuar aceita: um destaque não é atalho para se dizer autor de nada
+    const l = await db.prepare(`SELECT l.id AS id, l.obra AS obra, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.ano AS ano, l.sinopse AS sinopse
+      FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro
+      WHERE a.dono = ? AND a.livro = ? AND a.estado = 'aceita' AND l.estado = 'publicado'`).bind(dono, d.alvo)
+      .first<{ id: string; obra: string; titulo: string; genero: string; capa: string; ano: number; sinopse: string | null }>()
+    return l ? { tipo: 'livro', id: l.id, obra: l.obra, titulo: l.titulo, genero: l.genero, capa: l.capa, ano: l.ano, sinopse: (l.sinopse ?? '').slice(0, 400), provisorio: false, situacao: '' } : null
+  }
+  const j = await db.prepare(`SELECT id, titulo, genero, capa, sinopse, situacao, provisorio, visivel FROM perfil_projetos WHERE dono = ? AND id = ?`).bind(dono, d.alvo)
+    .first<{ id: string; titulo: string; genero: string; capa: string; sinopse: string; situacao: string; provisorio: number; visivel: number }>()
+  if (!j || (!meu && !j.visivel)) return null
+  return { tipo: 'projeto', id: j.id, obra: '', titulo: j.titulo, genero: j.genero, capa: j.capa, ano: 0, sinopse: j.sinopse.slice(0, 400), provisorio: !!j.provisorio, situacao: j.situacao }
+}
+
 /** Os números do perfil, todos vindos do que já é público nos outros módulos (RN09, RN10: um registro só, nunca uma cópia). */
 async function numerosDe(db: Banco, dono: string, meu: boolean, leitor = false) {
   const [estante, favoritos, resenhas, trechos, obras, penas, posts] = await Promise.all([
@@ -79,11 +107,15 @@ async function numerosDe(db: Banco, dono: string, meu: boolean, leitor = false) 
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : leitor ? " AND visibilidade IN ('todos', 'seguidores')" : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')`).bind(dono).first<{ n: number }>(),
     db.prepare(`SELECT (SELECT COUNT(*) FROM cat_autorias WHERE dono = ? AND estado = 'aceita') + (SELECT COUNT(*) FROM perfil_projetos WHERE dono = ?${meu ? '' : ' AND visivel = 1'}) AS n`).bind(dono, dono).first<{ n: number }>(),
-    db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
+    db.prepare('SELECT id FROM penas_conquistas WHERE dono = ?').bind(dono).all<{ id: string }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
   ])
+  // as penas não ficam guardadas: saem da conta das páginas, como na aba de Conquistas, para os dois números baterem
+  const r = await db.prepare('SELECT palavras FROM penas_resumo WHERE dono = ?').bind(dono).first<{ palavras: number }>()
+  const escondeu = meu ? new Set<string>() : await escondidas(db, dono)
+  const todas = new Set([...penasAte(paginasDe(r?.palavras ?? 0)), ...penas.results.map(c => c.id)])
   const por = (e: string) => estante.results.find(x => x.estado === e)?.n ?? 0
-  return { li: por('li'), lendo: por('lendo'), quero: por('quero'), favoritos: favoritos?.n ?? 0, resenhas: resenhas?.n ?? 0, trechos: trechos?.n ?? 0, obras: obras?.n ?? 0, conquistas: penas?.n ?? 0, publicacoes: posts?.n ?? 0 }
+  return { li: por('li'), lendo: por('lendo'), quero: por('quero'), favoritos: favoritos?.n ?? 0, resenhas: resenhas?.n ?? 0, trechos: trechos?.n ?? 0, obras: obras?.n ?? 0, conquistas: [...todas].filter(id => !escondeu.has(id)).length, publicacoes: posts?.n ?? 0 }
 }
 
 /** O resumo da visão geral: as últimas resenhas, os últimos trechos e as obras com autoria já validada (RN06, RN07). */
@@ -129,6 +161,11 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
       db.prepare('SELECT tipo, leio, escrevo, links FROM perfil_dados WHERE dono = ?').bind(dono).first<{ tipo: string; leio: string; escrevo: string; links: string }>(),
       db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(dono).first<{ dados: string }>(),
     ])
+    // a personalização do alto da página (RF01, 6.1): a imagem de capa e a obra que o dono pôs em destaque
+    const [capa, destaque] = await Promise.all([
+      db.prepare('SELECT dados FROM perfil_capas WHERE dono = ?').bind(dono).first<{ dados: string }>(),
+      destaqueDe(db, dono, dono === eu),
+    ])
     const desde = await db.prepare('SELECT criadoEm FROM contas WHERE dono = ?').bind(dono).first<{ criadoEm: number }>()
     // o laço social: quantos acompanham, quantos ela acompanha, e de que lado do muro estamos
     const [laco, euSigo, bloqueei, bloqueou] = await Promise.all([
@@ -141,20 +178,21 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     // do outro lado de um muro a página fecha, sem dizer de que lado ele foi levantado
     if ((bloqueei || bloqueou) && dono !== eu) return {
       pid, usuario, nome, bio: '', foto: '', eu: false, desde: 0, tipo: 'ambos', leio: '', escrevo: '', links: '',
-      murado: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
+      capa: '', destaque: null, murado: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
       resenhas: [], trechos: [], obras: [],
     }
     // suspenso: a área social fecha para os visitantes, mas o dono continua vendo a própria página e a sua biblioteca
     const suspenso = await db.prepare('SELECT motivo, em FROM mod_suspensos WHERE dono = ?').bind(dono).first<{ motivo: string; em: number }>()
     if (suspenso && dono !== eu) return {
       pid, usuario, nome, bio: '', foto: '', eu: false, desde: 0, tipo: 'ambos', leio: '', escrevo: '', links: '',
-      suspenso: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
+      capa: '', destaque: null, suspenso: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
       resenhas: [], trechos: [], obras: [],
     }
     return {
       suspenso: !!suspenso, suspensoMotivo: suspenso?.motivo ?? '', ...social,
       pid, usuario, nome, bio, foto: foto?.dados ?? '', eu: dono === eu, desde: desde?.criadoEm ?? 0,
       tipo: dados?.tipo ?? 'ambos', leio: dados?.leio ?? '', escrevo: dados?.escrevo ?? '', links: dados?.links ?? '',
+      capa: capa?.dados ?? '', destaque,
       numeros, ...resumo,
     }
   }
@@ -405,6 +443,69 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   }
 
   // Denunciar um perfil: qualquer pessoa com conta pode (tabela da seção 9); quem decide é a moderação, no painel.
+  // A vitrine de conquistas (6.6). O serviço só diz quais foram ganhas e quando; quem sabe o nome e o que cada uma
+  // significa é o site, que já tem essas regras para a tela de Conquistas. Nenhum número de manuscrito sai daqui sem
+  // o dono ter deixado: as páginas e o PenScore andam juntos sob o identificador reservado `resumo`.
+  if (rota === 'conquistas') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    const meu = dono === eu
+    if (!meu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { conquistas: [], paginas: 0, pontos: 0, resumoAberto: false, ocultas: [], meu: false }
+    const [r, ganhas, ocultas, pontos] = await Promise.all([
+      db.prepare('SELECT palavras FROM penas_resumo WHERE dono = ?').bind(dono).first<{ palavras: number }>(),
+      db.prepare('SELECT id, em FROM penas_conquistas WHERE dono = ? ORDER BY em DESC, id').bind(dono).all<{ id: string; em: number }>(),
+      escondidas(db, dono),
+      pontosDe(db, dono),
+    ])
+    const paginas = paginasDe(r?.palavras ?? 0)
+    const resumoAberto = !ocultas.has('resumo')
+    // a pena entra pela conta das páginas e também fica gravada quando é concedida: juntamos as duas fontes por
+    // identificador, ficando com a data gravada quando existe, para a mesma pena nunca aparecer duas vezes (RN16)
+    const por = new Map<string, { id: string; em: number }>(penasAte(paginas).map(id => [id, { id, em: 0 }]))
+    for (const c of ganhas.results) por.set(c.id, c)
+    const lista = [...por.values()]
+    return {
+      meu, paginas: meu || resumoAberto ? paginas : 0, pontos: meu || resumoAberto ? pontos : 0, resumoAberto,
+      conquistas: meu ? lista : lista.filter(c => !ocultas.has(c.id)),
+      ocultas: meu ? [...ocultas] : [],
+    }
+  }
+
+  // O dono escolhe o que a vitrine mostra. Chega a lista inteira do que ele quer esconder e ela substitui a anterior.
+  if (rota === 'vitrine') {
+    const ocultar = (Array.isArray(corpo.ocultar) ? corpo.ocultar : []).map(v => cortar(v, 40)).filter(Boolean).slice(0, 200)
+    await db.batch([
+      db.prepare('DELETE FROM perfil_ocultas WHERE dono = ?').bind(eu),
+      ...ocultar.map(id => db.prepare('INSERT OR IGNORE INTO perfil_ocultas (dono, id) VALUES (?, ?)').bind(eu, id)),
+    ])
+    return { ocultas: ocultar }
+  }
+
+  // A imagem de capa do perfil (RF01): guardada como a foto, no mesmo formato e com o mesmo teto. Vazio tira a capa.
+  if (rota === 'capa') {
+    const dados = String(corpo.dados ?? '')
+    if (!dados) { await db.prepare('DELETE FROM perfil_capas WHERE dono = ?').bind(eu).run(); return { capa: '' } }
+    if (!dados.startsWith('data:image/')) throw new Recusa(400, 'A capa precisa ser uma imagem.')
+    if (dados.length > 700_000) throw new Recusa(400, 'Esta imagem é grande demais. Tente uma menor.')
+    await db.prepare('INSERT INTO perfil_capas (dono, dados, em) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET dados = excluded.dados, em = excluded.em').bind(eu, dados, agora).run()
+    return { capa: dados }
+  }
+
+  // A obra em destaque (6.1). Guardamos só a referência; o que ela mostra é lido na hora, do Catálogo ou das obras
+  // em desenvolvimento, para o destaque nunca ficar contando uma versão velha do que já mudou de lugar.
+  if (rota === 'destaque') {
+    const tipo = cortar(corpo.tipo, 10)
+    const alvo = cortar(corpo.alvo, 60)
+    if (!tipo || !alvo) { await db.prepare('DELETE FROM perfil_destaque WHERE dono = ?').bind(eu).run(); return { destaque: null } }
+    if (tipo !== 'livro' && tipo !== 'projeto') throw new Recusa(400, 'Só dá para destacar uma obra sua.')
+    const existe = tipo === 'livro'
+      ? await db.prepare("SELECT 1 AS x FROM cat_autorias WHERE dono = ? AND livro = ? AND estado = 'aceita'").bind(eu, alvo).first()
+      : await db.prepare('SELECT 1 AS x FROM perfil_projetos WHERE dono = ? AND id = ?').bind(eu, alvo).first()
+    if (!existe) throw new Recusa(403, 'Só dá para destacar uma obra sua.')
+    await db.prepare('INSERT INTO perfil_destaque (dono, tipo, alvo, em) VALUES (?, ?, ?, ?) ON CONFLICT(dono) DO UPDATE SET tipo = excluded.tipo, alvo = excluded.alvo, em = excluded.em').bind(eu, tipo, alvo, agora).run()
+    return { destaque: await destaqueDe(db, eu, true) }
+  }
+
   if (rota === 'denunciar') return denunciar(db, eu, { ...corpo, tipo: 'perfil' })
 
   if (rota === 'salvar') {

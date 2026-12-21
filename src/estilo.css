@@ -2156,3 +2156,31 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .portal-descobrir { flex-direction: column; align-items: stretch; }
   .portal-busca input { flex: 1; min-width: 0; }
 }
+
+/* ---------- Conquistas, capa e destaque do perfil (entrega 7) ---------- */
+/* A faixa de capa fica atrás do cartão de identidade: por isso a altura é fixa e a imagem é cortada, nunca esticada. */
+.perfil-faixa { position: relative; height: 180px; border-radius: 14px 14px 0 0; overflow: hidden; margin: -14px -14px 14px; background: linear-gradient(120deg, var(--vinho), var(--madeira)); }
+.perfil-faixa.vazia { height: 92px; opacity: .5; }
+.perfil-faixa img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.perfil-faixa-acoes { position: absolute; right: 10px; bottom: 8px; margin: 0; display: flex; gap: 10px; background: var(--transp); backdrop-filter: blur(var(--desfoque)); padding: 4px 10px; border-radius: 999px; }
+.perfil-faixa-acoes .link { color: var(--texto); font-size: .82rem; cursor: pointer; }
+
+.perfil-destaque .perfil-obra-cheia { border-color: var(--ouro); }
+
+.perfil-conquistas .conq-resumo { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; background: var(--papel); border: 1px solid var(--borda); border-radius: 12px; padding: 12px 16px; margin: 0 0 14px; }
+.perfil-conquistas .conq-resumo p { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+.perfil-conquistas .conq-resumo strong { font-size: 1.5rem; font-family: var(--titulo); color: var(--vinho); }
+.conq-lista { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.conq-medalha { display: flex; align-items: flex-start; gap: 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; }
+.conq-selo { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--vinho); color: #fff; font-size: 1rem; }
+.conq-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.conq-texto small { color: var(--suave); font-size: .8rem; }
+.conq-quando { font-style: italic; }
+.conq-olho { margin-left: auto; flex: none; font-size: .78rem; align-self: center; }
+/* escondida: continua inteira para o dono, mas com a cor baixa, para ele ver de relance o que não está à mostra */
+.conq-escondida { opacity: .55; border-style: dashed; }
+
+@media (max-width: 620px) {
+  .perfil-faixa { height: 120px; }
+  .conq-lista { grid-template-columns: 1fr; }
+}

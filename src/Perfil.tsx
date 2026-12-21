@@ -4,6 +4,8 @@ import { identidade, STRELLA } from './extracao'
 import { FotoDePerfil } from './Comunidade'
 import { Denunciar } from './Portal'
 import type { Tela } from './App'
+import { ESPECIAIS, nomeConquista, PENAS, penScoreTotal } from './penasRegras'
+import { CONQUISTAS_LEITOR } from './leituraRegras'
 
 /* O perfil literário: a página individual de cada pessoa (US Perfil Literário, entrega 1). Junta num lugar só o que
    ela já tornou público nos outros módulos e não sabe nada da biblioteca privada — manuscrito, capítulo, ficha,
@@ -44,7 +46,33 @@ export interface Visao {
   /** O laço social: quantos acompanham esta pessoa, quantos ela acompanha, e de que lado do muro estamos (RF04). */
   seguidores: number; seguindo: number; sigo: boolean; bloqueei: boolean; bloqueou: boolean; murado?: boolean
   tipo: string; leio: string; escrevo: string; links: string
+  /** A personalização do alto da página (RF01, 6.1): a imagem de capa e a obra que a pessoa pôs em destaque. */
+  capa: string; destaque: Destaque | null
   numeros: Numeros; resenhas: Resenha[]; trechos: Trecho[]; obras: Obra[]
+}
+
+/** A obra em destaque, já resolvida pelo serviço: pode ser um livro do Catálogo ou uma obra em desenvolvimento. */
+export interface Destaque { tipo: 'livro' | 'projeto'; id: string; obra: string; titulo: string; genero: string; capa: string; ano: number; sinopse: string; provisorio: boolean; situacao: string }
+
+/**
+ * A imagem de capa do perfil: uma faixa larga, cortada no centro e reduzida a 1200×360, que é o bastante para a tela
+ * mais larga e cabe com folga no limite do serviço. O mesmo caminho da foto, só que deitado.
+ */
+async function reduzirFaixa(arq: File): Promise<string> {
+  if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) throw new Error('Escolha uma imagem JPG, PNG ou WebP.')
+  const url = URL.createObjectURL(arq)
+  try {
+    const img = new Image()
+    await new Promise<void>((ok, falha) => { img.onload = () => ok(); img.onerror = () => falha(new Error('Não foi possível abrir esta imagem.')); img.src = url })
+    const [L, A] = [1200, 360]
+    // corta o maior retângulo de 10:3 que cabe na imagem, pelo centro, para a faixa nunca sair esticada
+    const escala = Math.max(L / img.naturalWidth, A / img.naturalHeight)
+    const cl = L / escala, ca = A / escala
+    const cv = document.createElement('canvas'); cv.width = L; cv.height = A
+    const g = cv.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, L, A); g.imageSmoothingQuality = 'high'
+    g.drawImage(img, (img.naturalWidth - cl) / 2, (img.naturalHeight - ca) / 2, cl, ca, 0, 0, L, A)
+    return cv.toDataURL('image/jpeg', 0.82)
+  } finally { URL.revokeObjectURL(url) }
 }
 
 async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Promise<T> {
@@ -255,7 +283,110 @@ function ListaDeGente({ quem, qual, nome, aoFechar, ir }: { quem: string; qual: 
 
 /** A aba das obras autorais (6.3): as publicadas, que vêm do Catálogo com a autoria já validada, e as em
     desenvolvimento, que o autor escreve e mostra se quiser. */
-function AbaObras({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
+/* ---------- A aba de Conquistas (6.6) ---------- */
+
+interface VitrineConquistas { meu: boolean; paginas: number; pontos: number; resumoAberto: boolean; conquistas: { id: string; em: number }[]; ocultas: string[] }
+
+/** Uma conquista na vitrine. O olho só aparece para o dono, e é o que decide se ela fica à vista de quem visita. */
+function Medalha({ id, em, oculta, meu, aoVirar }: { id: string; em: number; oculta: boolean; meu: boolean; aoVirar?(): void }) {
+  const c = nomeConquista(id)
+  const cor = c.tipo ? PENAS.find(p => p.tipo === c.tipo)?.cor : ''
+  return (
+    <li className={`conq-medalha${oculta ? ' conq-escondida' : ''}`}>
+      <span className="conq-selo" style={cor ? { background: cor } : undefined} aria-hidden="true">{c.tipo ? '✒' : id.startsWith('leitor-') ? '◈' : '★'}</span>
+      <span className="conq-texto">
+        <strong>{c.nome}</strong>
+        <small>{c.detalhe}</small>
+        {em > 0 && <small className="conq-quando">Conquistada em {quando(em)}</small>}
+      </span>
+      {meu && aoVirar && (
+        <button className="link conq-olho" onClick={aoVirar} aria-pressed={!oculta}
+          title={oculta ? 'Mostrar esta conquista a quem visita o seu perfil' : 'Esconder esta conquista de quem visita o seu perfil'}>
+          {oculta ? 'Escondida' : 'À vista'}
+        </button>
+      )}
+    </li>
+  )
+}
+
+/**
+ * As conquistas que a pessoa quis mostrar. O que o dono vê é a vitrine inteira, com o botão de esconder em cada peça;
+ * quem visita vê só o que ficou à vista. As penas e as medalhas são as mesmas da tela de Conquistas, lidas das mesmas
+ * regras (RN16): esta aba não inventa prêmio nenhum, só mostra o que já foi ganho.
+ */
+function AbaConquistas({ quem, eu }: { quem: string; eu: boolean }) {
+  const [d, setD] = useState<VitrineConquistas | null>(null)
+  const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  useEffect(() => { pedir<VitrineConquistas>('conquistas', { quem }).then(setD).catch(e => setErro((e as Error).message)) }, [quem])
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!d) return <p className="dica">Abrindo a vitrine…</p>
+
+  const ocultas = new Set(d.ocultas)
+  const virar = async (id: string) => {
+    const novas = new Set(ocultas)
+    novas.has(id) ? novas.delete(id) : novas.add(id)
+    setD({ ...d, ocultas: [...novas], resumoAberto: !novas.has('resumo') })
+    setSalvando(true)
+    try { await pedir('vitrine', { ocultar: [...novas] }) }
+    catch (e) { void avisar((e as Error).message); setD(await pedir<VitrineConquistas>('conquistas', { quem })) }
+    finally { setSalvando(false) }
+  }
+
+  // as penas vêm com identificador "tipo:n"; o resto é conquista especial ou de leitura
+  const penas = d.conquistas.filter(c => PENAS.some(p => c.id.startsWith(`${p.tipo}:`)))
+  const especiais = d.conquistas.filter(c => ESPECIAIS.some(e => e.id === c.id))
+  const leitura = d.conquistas.filter(c => CONQUISTAS_LEITOR.some(l => l.id === c.id))
+  const nada = !d.conquistas.length && !(eu || d.resumoAberto)
+
+  return (
+    <section className="perfil-bloco perfil-conquistas">
+      {eu && <p className="dica">Esta é a sua vitrine. Tudo o que você ganha entra aqui já à vista; use <strong>À vista</strong> para esconder o que preferir guardar só para você. O que você esconde some para quem visita, mas continua valendo na sua tela de Conquistas.{salvando && <> Guardando…</>}</p>}
+
+      {(eu || d.resumoAberto) && (
+        <div className={`conq-resumo${eu && !d.resumoAberto ? ' conq-escondida' : ''}`}>
+          <p><strong>{num(d.paginas)}</strong> <span>{d.paginas === 1 ? 'página validada' : 'páginas validadas'}</span></p>
+          <p><strong>{num(penScoreTotal(d.paginas, d.pontos))}</strong> <span>de PenScore</span></p>
+          {eu && (
+            <button className="link conq-olho" onClick={() => void virar('resumo')} aria-pressed={d.resumoAberto}
+              title={d.resumoAberto ? 'Esconder as páginas e o PenScore de quem visita' : 'Mostrar as páginas e o PenScore a quem visita'}>
+              {d.resumoAberto ? 'À vista' : 'Escondido'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {penas.length > 0 && <>
+        <h3 className="titulo-regua">Penas</h3>
+        <ul className="conq-lista">{penas.map(c => <Medalha key={c.id} id={c.id} em={c.em} oculta={ocultas.has(c.id)} meu={d.meu} aoVirar={() => void virar(c.id)} />)}</ul>
+      </>}
+      {especiais.length > 0 && <>
+        <h3 className="titulo-regua">Conquistas especiais</h3>
+        <ul className="conq-lista">{especiais.map(c => <Medalha key={c.id} id={c.id} em={c.em} oculta={ocultas.has(c.id)} meu={d.meu} aoVirar={() => void virar(c.id)} />)}</ul>
+      </>}
+      {leitura.length > 0 && <>
+        <h3 className="titulo-regua">Como leitor</h3>
+        <ul className="conq-lista">{leitura.map(c => <Medalha key={c.id} id={c.id} em={c.em} oculta={ocultas.has(c.id)} meu={d.meu} aoVirar={() => void virar(c.id)} />)}</ul>
+      </>}
+
+      {nada && <p className="perfil-vazio">Esta pessoa ainda não pôs conquistas à vista.</p>}
+      {eu && !d.conquistas.length && <p className="perfil-vazio">Você ainda não tem conquistas. Valide páginas do seu manuscrito ou marque um livro como lido no Catálogo: as primeiras chegam rápido.</p>}
+    </section>
+  )
+}
+
+/** Pôr uma obra no alto da página, ou tirar a que já está lá (6.1). Uma de cada vez: o destaque é um lugar só. */
+function BotaoDestaque({ tipo, id, destaque, aoDestacar }: { tipo: 'livro' | 'projeto'; id: string; destaque: Destaque | null; aoDestacar(tipo: '' | 'livro' | 'projeto', alvo: string): void }) {
+  const ehEsta = destaque?.tipo === tipo && destaque.id === id
+  return (
+    <button className="link" onClick={() => aoDestacar(ehEsta ? '' : tipo, ehEsta ? '' : id)}
+      title={ehEsta ? 'Tirar esta obra do alto do seu perfil' : 'Pôr esta obra no alto do seu perfil'}>
+      {ehEsta ? 'Tirar do destaque' : 'Pôr em destaque'}
+    </button>
+  )
+}
+
+function AbaObras({ quem, eu, ir, destaque, aoDestacar }: { quem: string; eu: boolean; ir(t: Tela): void; destaque: Destaque | null; aoDestacar(tipo: '' | 'livro' | 'projeto', alvo: string): void }) {
   const [d, setD] = useState<{ publicadas: Publicada[]; projetos: Projeto[]; pedidos: PedidoAutoria[] } | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState<null | Projeto | 'nova'>(null)
@@ -292,6 +423,7 @@ function AbaObras({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): vo
                     : <span>ainda sem avaliações</span>}
                   <span>{num(o.resenhas)} {o.resenhas === 1 ? 'resenha' : 'resenhas'}</span>
                   <button className="link" onClick={() => irParaLivro(o.id)}>Ver no Catálogo</button>
+                  {eu && <BotaoDestaque tipo="livro" id={o.id} destaque={destaque} aoDestacar={aoDestacar} />}
                 </p>
                 {!!o.compra.length && (
                   <p className="perfil-compra">Onde comprar: {o.compra.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').split('/')[0]}</a>)}</p>
@@ -317,6 +449,7 @@ function AbaObras({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): vo
                 <p className="perfil-resenha-pe">
                   <span>{p.trechos ? `${num(p.trechos)} ${p.trechos === 1 ? 'trecho publicado' : 'trechos publicados'}` : 'sem trechos publicados ainda'}</span>
                   {eu && <button className="link" onClick={() => setEditando(p)}>Editar</button>}
+                  {eu && p.visivel && <BotaoDestaque tipo="projeto" id={p.id} destaque={destaque} aoDestacar={aoDestacar} />}
                 </p>
               </div>
             </article>
@@ -500,7 +633,8 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [v, setV] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
-  const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'resenhas' | 'trechos'>('geral')
+  const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'conquistas' | 'resenhas' | 'trechos'>('geral')
+  const [faixa, setFaixa] = useState(false)
   const [denunciando, setDenunciando] = useState(false)
   const [lista, setLista] = useState<null | 'seguidores' | 'seguindo'>(null)
   const [indo, setIndo] = useState(false)
@@ -519,6 +653,17 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
     finally { setIndo(false) }
   }
   const seguir = (ligar: boolean) => refazer(pedir('seguir', { quem, seguir: ligar }))
+  /** A imagem de capa e o destaque mudam o alto da página: guardar e reler deixa os dois sempre de acordo (6.1). */
+  const trocarFaixa = async (arq: File | null) => {
+    setFaixa(true)
+    try {
+      const dados = arq ? await reduzirFaixa(arq) : ''
+      await pedir('capa', { dados })
+      setV(await pedir<Visao>('ver', { quem }))
+    } catch (e) { void avisar((e as Error).message) }
+    finally { setFaixa(false) }
+  }
+  const destacar = (tipo: '' | 'livro' | 'projeto', alvo: string) => void refazer(pedir('destaque', { tipo, alvo }))
   const bloquear = async (ligar: boolean) => {
     if (ligar && !await confirmar('Bloquear esta pessoa? Ela deixa de seguir você, você deixa de segui-la, e os dois perfis somem um para o outro. Dá para desfazer depois.')) return
     await refazer(pedir('bloquear', { quem, bloquear: ligar }))
@@ -539,7 +684,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   if (!v) return <div className="pagina-largura perfil"><p className="dica">Abrindo o perfil…</p></div>
 
   const n = v.numeros
-  const vazio = !n.li && !n.lendo && !n.quero && !n.resenhas && !n.trechos && !n.obras
+  const vazio = !n.li && !n.lendo && !n.quero && !n.resenhas && !n.trechos && !n.obras && !v.destaque
 
   // bloqueio: a página fecha dos dois lados, e não diz quem levantou o muro — só o próprio bloqueio é dito a quem o fez
   if (v.murado) return (
@@ -579,6 +724,21 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   return (
     <div className="pagina-largura perfil">
       <header className="perfil-capa">
+        {(v.capa || v.eu) && (
+          <div className={`perfil-faixa${v.capa ? '' : ' vazia'}`}>
+            {v.capa && <img src={v.capa} alt="" />}
+            {v.eu && (
+              <p className="perfil-faixa-acoes">
+                <label className="link">
+                  {faixa ? 'Guardando…' : v.capa ? 'Trocar a imagem' : 'Pôr uma imagem de capa'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={faixa}
+                    onChange={e => { const a = e.target.files?.[0]; e.target.value = ''; if (a) void trocarFaixa(a) }} />
+                </label>
+                {v.capa && <button className="link" disabled={faixa} onClick={() => void trocarFaixa(null)}>Tirar</button>}
+              </p>
+            )}
+          </div>
+        )}
         <div className="perfil-id">
           <span className="perfil-foto"><FotoDePerfil nome={v.nome} foto={v.foto} /></span>
           <div className="perfil-quem">
@@ -629,16 +789,41 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       </section>
 
       <div className="perfil-abas" role="tablist" aria-label="Seções do perfil">
-        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['obras', 'Obras'], ['resenhas', 'Resenhas'], ['trechos', 'Trechos']] as const).map(([id, nome]) =>
+        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['obras', 'Obras'], ['conquistas', 'Conquistas'], ['resenhas', 'Resenhas'], ['trechos', 'Trechos']] as const).map(([id, nome]) =>
           <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)}>{nome}</button>)}
       </div>
 
       {aba === 'estante' && <AbaEstante quem={quem} eu={v.eu} />}
       {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
-      {aba === 'obras' && <AbaObras quem={quem} eu={v.eu} ir={ir} />}
+      {aba === 'obras' && <AbaObras quem={quem} eu={v.eu} ir={ir} destaque={v.destaque} aoDestacar={destacar} />}
+      {aba === 'conquistas' && <AbaConquistas quem={quem} eu={v.eu} />}
       {aba === 'trechos' && <AbaTrechos quem={quem} eu={v.eu} ir={ir} />}
 
       {v.suspenso && v.eu && <div className="aviso atencao" role="alert"><strong>Seu perfil está suspenso da área social.</strong> Enquanto a medida durar, a sua estante, as suas resenhas e os seus trechos não aparecem para outras pessoas, e você não publica nem comenta. {v.suspensoMotivo && <>Motivo registrado: {v.suspensoMotivo}. </>}Sua biblioteca continua inteira, privada e só sua — manuscritos, capítulos, fichas, mapas e rascunhos não foram tocados.</div>}
+
+      {aba === 'geral' && v.destaque && (
+        <section className="perfil-bloco perfil-destaque">
+          <h2 className="titulo-regua">Em destaque</h2>
+          <article className="perfil-obra-cheia">
+            {v.destaque.tipo === 'livro'
+              ? <button className="perfil-livro-capa" onClick={() => irParaLivro(v.destaque!.id)} title={`Ver ${v.destaque.titulo} no Catálogo`}><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} /></button>
+              : <span className="perfil-livro-capa estatica"><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} /></span>}
+            <div>
+              <header>
+                <strong>{v.destaque.titulo}{v.destaque.provisorio && <em className="perfil-provisorio"> (título provisório)</em>}</strong>
+                <small>{[v.destaque.genero, v.destaque.tipo === 'livro' ? (v.destaque.ano || '') : NOME_SITUACAO[v.destaque.situacao] ?? v.destaque.situacao].filter(Boolean).join(' · ')}</small>
+              </header>
+              {v.destaque.sinopse && <p className="perfil-sinopse">{v.destaque.sinopse}</p>}
+              <p className="perfil-resenha-pe">
+                {v.destaque.tipo === 'livro'
+                  ? <button className="link" onClick={() => irParaLivro(v.destaque!.id)}>Ver no Catálogo</button>
+                  : <span>Obra em desenvolvimento</span>}
+                {v.eu && <button className="link" onClick={() => destacar('', '')}>Tirar do destaque</button>}
+              </p>
+            </div>
+          </article>
+        </section>
+      )}
 
       {aba === 'geral' && vazio && (
         <p className="perfil-vazio">
