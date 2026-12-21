@@ -444,7 +444,17 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 :root { --suave: #675a4c; } [data-skin=nevoa] { --suave: #56616b; } [data-skin=bosque] { --suave: #586150; } [data-skin=rosa] { --suave: #6b5956; }
 input, select, textarea { border-color: var(--borda-forte); }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--vinho); outline-offset: 2px; }
-.topo button:focus-visible, .foco button:focus-visible, .foco select:focus-visible, .foco input:focus-visible, button.ativo:focus-visible, button.primario:focus-visible { outline-color: var(--ouro-claro); }
+/* O anel de foco é como quem anda de teclado sabe onde está, e era --vinho nos dois tons: no escuro,
+   azul médio sobre quase-preto, de 2,49 a 2,73 — abaixo dos 3:1 que um indicador de foco pede. Mesma
+   troca já feita no texto das conquistas e nos títulos da Central: --ouro passa nos cinco escuros,
+   de 5,96 a 9,74. */
+[data-tom=escuro] button:focus-visible, [data-tom=escuro] input:focus-visible, [data-tom=escuro] select:focus-visible,
+[data-tom=escuro] textarea:focus-visible, [data-tom=escuro] summary:focus-visible, [data-tom=escuro] [tabindex]:focus-visible { outline-color: var(--ouro); }
+/* Esta exceção dourada cobria o topo e os botões ativo e primário, que seguem a cor do tema: nos onze
+   temas claros o anel deles media de 1,45 a 1,49 — ouro pálido sobre papel, quase invisível. Agora ela
+   fica só com o modo imersivo, que pinta um fundo escuro próprio (#1d1714) seja qual for o tema, e por
+   isso é o único lugar onde o dourado vale nos dois tons. O resto segue o tom, pela regra acima. */
+.foco button:focus-visible, .foco select:focus-visible, .foco input:focus-visible { outline-color: var(--ouro-claro); }
 .modal:focus { outline: none; }
 .dica.perigo { color: var(--perigo); }
 .capitulos > button.ativo, .capitulos > button.ativo:hover:not(:disabled) { color: #fbf4e4; border-style: solid; }
@@ -657,7 +667,8 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .topo .selo { border: 1px solid color-mix(in srgb, var(--ouro) 60%, transparent); border-radius: 999px; color: color-mix(in srgb, var(--ouro) 60%, #2a2416); background: rgba(255,255,255,.45); }
 .topo .selo:hover:not(:disabled) { background: rgba(255,255,255,.75); }
 .topo .selo.expirado { background: #7a2f28; color: #f6dcd2; border-color: #7a2f28; }
-.topo button:focus-visible { outline-color: var(--ouro); }
+/* o anel do topo seguia dourado em todo tema; nos claros dava 2,89 (oceano) e 2,93 (alvorada). Sem esta
+   linha ele cai na regra por tom, que no claro usa --vinho: de 5,70 a 10,22 sobre o vidro do topo. */
 .ambiente-caixa { border-radius: var(--raio); border: 1px solid var(--vidro-borda); border-top: 1px solid var(--vidro-borda); background: rgba(255, 253, 247, .94); backdrop-filter: var(--desfoque); box-shadow: 0 24px 50px -18px rgba(28,42,34,.45); }
 .versao { background: none; border-top: 0; padding: 4px 30px 6px; }
 
