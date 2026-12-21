@@ -1,7 +1,10 @@
 -- Banco do Portal do Escritor (Cloudflare D1). Aplicar com:
 --   npx wrangler d1 execute entretramas-portal --remote --file servico/portal.sql --config servico/wrangler.toml
 CREATE TABLE IF NOT EXISTS perfis (dono TEXT PRIMARY KEY, pseudonimo TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, imagem TEXT NOT NULL DEFAULT '', visibilidade TEXT NOT NULL DEFAULT 'todos', comentar INTEGER NOT NULL DEFAULT 1, spoiler INTEGER NOT NULL DEFAULT 0, fixado INTEGER NOT NULL DEFAULT 0, palavras INTEGER NOT NULL DEFAULT 0, editadoEm INTEGER NOT NULL DEFAULT 0);
+-- Guardar o trecho de outra pessoa é só um marcador: o trecho continua sendo um registro só (US do perfil, 6.5)
+CREATE TABLE IF NOT EXISTS trechos_salvos (dono TEXT NOT NULL, trecho TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, trecho));
+CREATE INDEX IF NOT EXISTS trechos_salvos_dono ON trechos_salvos (dono, em DESC);
 CREATE TABLE IF NOT EXISTS comentarios (id TEXT PRIMARY KEY, trecho TEXT NOT NULL, dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS brilhos (trecho TEXT NOT NULL, dono TEXT NOT NULL, PRIMARY KEY (trecho, dono));
 CREATE INDEX IF NOT EXISTS comentarios_trecho ON comentarios (trecho);

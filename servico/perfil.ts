@@ -55,12 +55,12 @@ async function nomeDe(db: Banco, dono: string) {
 }
 
 /** Os números do perfil, todos vindos do que já é público nos outros módulos (RN09, RN10: um registro só, nunca uma cópia). */
-async function numerosDe(db: Banco, dono: string) {
+async function numerosDe(db: Banco, dono: string, meu: boolean) {
   const [estante, favoritos, resenhas, trechos, obras, penas, posts] = await Promise.all([
     db.prepare('SELECT estado, COUNT(*) AS n FROM cat_estante WHERE dono = ? GROUP BY estado').bind(dono).all<{ estado: string; n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_favoritos WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
-    db.prepare('SELECT COUNT(*) AS n FROM trechos WHERE dono = ?').bind(dono).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"}`).bind(dono).first<{ n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM cat_autorias WHERE dono = ? AND estado = 'aceita'").bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
@@ -70,13 +70,13 @@ async function numerosDe(db: Banco, dono: string) {
 }
 
 /** O resumo da visão geral: as últimas resenhas, os últimos trechos e as obras com autoria já validada (RN06, RN07). */
-async function resumoDe(db: Banco, dono: string) {
+async function resumoDe(db: Banco, dono: string, meu: boolean) {
   const [resenhas, trechos, obras] = await Promise.all([
     db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, o.titulo AS titulo, o.autores AS autores,
         (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro
       FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 3`)
       .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; titulo: string; autores: string; livro: string | null }>(),
-    db.prepare('SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ? ORDER BY criadoEm DESC LIMIT 3').bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
+    db.prepare(`SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} ORDER BY fixado DESC, criadoEm DESC LIMIT 3`).bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
     db.prepare("SELECT l.id AS id, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.obra AS obra, l.ano AS ano FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo LIMIT 6")
       .bind(dono).all<{ id: string; titulo: string; genero: string; capa: string; obra: string; ano: number }>(),
   ])
@@ -105,8 +105,8 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
       nomeDe(db, dono),
       usuarioDe(db, dono),
       pidDe(db, dono),
-      numerosDe(db, dono),
-      resumoDe(db, dono),
+      numerosDe(db, dono, dono === eu),
+      resumoDe(db, dono, dono === eu),
       db.prepare('SELECT tipo, leio, escrevo, links FROM perfil_dados WHERE dono = ?').bind(dono).first<{ tipo: string; leio: string; escrevo: string; links: string }>(),
       db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(dono).first<{ dados: string }>(),
     ])
@@ -173,6 +173,33 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
         curtidas: x.curtidas, comentarios: x.comentarios,
       })),
       avaliacoes: so.results.map(x => ({ obra: x.obra, livro: x.livro ?? '', capa: x.capa ?? '', titulo: x.titulo, autores: x.autores, nota: x.nota, em: x.em })),
+    }
+  }
+
+  // Os trechos de alguém (6.5). É o mesmo registro do Portal do Escritor, com os mesmos brilhos e comentários:
+  // nenhuma cópia, de modo que o trecho acessado por aqui ou por lá é um só. O fixado vem na frente.
+  if (rota === 'trechos') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    const meu = dono === eu
+    const r = await db.prepare(`SELECT t.id AS id, t.titulo AS titulo, t.texto AS texto, t.livro AS livro, t.capitulo AS capitulo, t.imagem AS imagem,
+        t.visibilidade AS visibilidade, t.comentar AS comentar, t.spoiler AS spoiler, t.fixado AS fixado, t.palavras AS palavras,
+        t.criadoEm AS criadoEm, t.editadoEm AS editadoEm,
+        (SELECT COUNT(*) FROM brilhos b WHERE b.trecho = t.id) AS brilhos,
+        (SELECT COUNT(*) FROM comentarios c WHERE c.trecho = t.id) AS comentarios,
+        (SELECT COUNT(*) FROM brilhos b WHERE b.trecho = t.id AND b.dono = ?) AS brilhei,
+        (SELECT COUNT(*) FROM trechos_salvos g WHERE g.trecho = t.id AND g.dono = ?) AS guardei
+      FROM trechos t WHERE t.dono = ?${meu ? '' : " AND t.visibilidade = 'todos'"} ORDER BY t.fixado DESC, t.criadoEm DESC LIMIT 200`)
+      .bind(eu, eu, dono).all<{ id: string; titulo: string; texto: string; livro: string; capitulo: string; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; criadoEm: number; editadoEm: number; brilhos: number; comentarios: number; brilhei: number; guardei: number }>()
+    return {
+      eu: meu,
+      trechos: r.results.map(t => ({
+        id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, imagem: t.imagem,
+        visibilidade: t.visibilidade, comentar: !!t.comentar, spoiler: !!t.spoiler, fixado: !!t.fixado,
+        palavras: t.palavras || t.texto.split(/\s+/).filter(Boolean).length,
+        criadoEm: t.criadoEm, editadoEm: t.editadoEm, brilhos: t.brilhos, comentarios: t.comentarios,
+        brilhei: !!t.brilhei, guardei: !!t.guardei,
+      })),
     }
   }
 

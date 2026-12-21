@@ -2080,3 +2080,25 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .perfil-resenha-cheia > .perfil-livro-capa { width: 70px; }
   .perfil-favorito { right: 6px; }
 }
+
+/* ---------- Trechos autorais: as escolhas da publicação (entrega 3) ---------- */
+.trecho-pub.fixado { border-color: color-mix(in srgb, var(--ouro) 45%, var(--borda)); }
+.trecho-fixado { margin: 0 0 8px; font: 600 12px var(--ui); color: var(--ouro); letter-spacing: .04em; text-transform: uppercase; }
+.trecho-imagem { display: block; width: 100%; max-height: 260px; object-fit: cover; margin: 0 0 14px; border-radius: 8px; }
+.trecho-spoiler, .perfil-spoiler { margin: 0 0 10px; padding: 14px 16px; border: 1px dashed var(--borda-forte); border-radius: 8px; font-size: 14px; color: var(--suave); background: color-mix(in srgb, var(--cartao) 55%, transparent); }
+.origem .etiqueta, .perfil-trecho-cheia .etiqueta { margin-left: 8px; }
+.trecho-imagem-campo { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.trecho-imagem-campo input[type=file] { flex: 1 1 200px; font-size: 12.5px; }
+.escolhas { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 2px 0 14px; }
+.escolhas .caixa { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--texto); }
+.escolhas .caixa input { width: auto; margin: 0; }
+.trecho-pub.previa { margin: 0 0 16px; border-style: dashed; }
+.acoes-pub .link.ativo { color: var(--ouro); font-weight: 600; }
+.perfil-trecho-cheio { margin: 0 0 18px; padding: 20px 22px; border: 1px solid var(--borda); border-radius: 12px; background: color-mix(in srgb, var(--cartao) 70%, transparent); }
+.perfil-trecho-cheio.fixado { border-color: color-mix(in srgb, var(--ouro) 45%, var(--borda)); }
+.perfil-trecho-cheio header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.perfil-trecho-cheio header strong { font: 600 18px/1.3 var(--titulo); color: var(--tinta); }
+.perfil-trecho-cheio header small { font-size: 12.5px; color: var(--suave); }
+.perfil-trecho-texto { margin: 0 0 12px; font: 15px/1.75 var(--leitura, var(--ui)); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; }
+.perfil-trecho-cheio .trecho-imagem { max-height: 220px; }
+.perfil-resenha-pe .link.ativo { color: var(--ouro); font-weight: 600; }

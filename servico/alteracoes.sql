@@ -11,3 +11,14 @@ ALTER TABLE cat_livros ADD COLUMN colecao TEXT NOT NULL DEFAULT '';
 -- e o status de leitura fica em branco, porque a prateleira antiga não dizia se o livro tinha sido lido.
 INSERT OR IGNORE INTO cat_favoritos (dono, livro, obra, em) SELECT dono, livro, obra, em FROM cat_estante WHERE estado = 'favorito';
 DELETE FROM cat_estante WHERE estado = 'favorito';
+
+-- 2026-12-21 · o trecho publicado ganhou o que a estória do perfil literário pede (6.5): imagem de divulgação,
+-- visibilidade, permissão de comentário, aviso de spoiler, fixar no topo, contagem de palavras e data de edição.
+-- Uma linha de cada vez; o banco novo já nasce com elas, estas são para o que já existia.
+ALTER TABLE trechos ADD COLUMN imagem TEXT NOT NULL DEFAULT '';
+ALTER TABLE trechos ADD COLUMN visibilidade TEXT NOT NULL DEFAULT 'todos';
+ALTER TABLE trechos ADD COLUMN comentar INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE trechos ADD COLUMN spoiler INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trechos ADD COLUMN fixado INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trechos ADD COLUMN palavras INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE trechos ADD COLUMN editadoEm INTEGER NOT NULL DEFAULT 0;

@@ -13,6 +13,14 @@ interface Resenha { id: string; obra: string; livro: string; titulo: string; aut
 interface NaEstante { id: string; obra: string; titulo: string; autores: string; capa: string; genero: string; ano: number; prateleira: string; em: number; lidoEm: number; nota: number; favorito: boolean }
 interface ResenhaCheia { id: string; obra: string; livro: string; capa: string; titulo: string; autores: string; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number }
 interface Avaliacao { obra: string; livro: string; capa: string; titulo: string; autores: string; nota: number; em: number }
+interface TrechoCheio { id: string; titulo: string; texto: string; livro: string; capitulo: string; imagem: string; visibilidade: string; comentar: boolean; spoiler: boolean; fixado: boolean; palavras: number; criadoEm: number; editadoEm: number; brilhos: number; comentarios: number; brilhei: boolean; guardei: boolean }
+
+/** O brilho e o guardar são do Portal: o trecho é um registro só, e daqui mexemos nele pelas mesmas rotas (6.5). */
+async function noPortal(rota: string, corpo: Record<string, unknown>) {
+  const resp = await fetch(`${STRELLA}/portal/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok) throw new Error(j?.erro || 'O Portal não respondeu agora. Tente de novo em instantes.')
+}
 interface Trecho { id: string; titulo: string; livro: string; texto: string; em: number }
 interface Obra { id: string; obra: string; titulo: string; genero: string; capa: string; ano: number }
 export interface Visao {
@@ -184,6 +192,63 @@ function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
   )
 }
 
+/** A aba dos trechos autorais (6.5): o mesmo registro do Portal do Escritor, com o fixado à frente. */
+function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
+  const [trechos, setTrechos] = useState<TrechoCheio[] | null>(null)
+  const [erro, setErro] = useState('')
+  const [abertos, setAbertos] = useState<string[]>([])
+  const [ocupado, setOcupado] = useState('')
+  const carregar = () => pedir<{ trechos: TrechoCheio[] }>('trechos', { quem }).then(r => setTrechos(r.trechos)).catch(e => setErro((e as Error).message))
+  useEffect(() => { void carregar() }, [quem])
+  const mexer = async (rota: string, id: string) => {
+    setOcupado(id)
+    try { await noPortal(rota, { ...(rota === 'brilho' ? { trecho: id } : { id }) }); await carregar() }
+    catch (e) { void avisar((e as Error).message) } finally { setOcupado('') }
+  }
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!trechos) return <p className="dica">Abrindo os trechos…</p>
+  if (!trechos.length) return (
+    <p className="dica">
+      {eu ? 'Você ainda não publicou trechos. ' : 'Esta pessoa ainda não publicou trechos.'}
+      {eu && <button className="link" onClick={() => ir({ nome: 'portal' })}>Publicar o primeiro no Portal do Escritor</button>}
+    </p>
+  )
+  return (
+    <>
+      {eu && <p className="perfil-filtros"><button className="primario" onClick={() => ir({ nome: 'portal' })}>Publicar um trecho</button></p>}
+      {trechos.map(t => {
+        const escondido = t.spoiler && !abertos.includes(t.id)
+        return (
+          <article key={t.id} className={'perfil-trecho-cheio' + (t.fixado ? ' fixado' : '')}>
+            {t.fixado && <p className="trecho-fixado">✛ Fixado no topo</p>}
+            {t.imagem && <img className="trecho-imagem" src={t.imagem} alt="" loading="lazy" />}
+            <header>
+              <strong>{t.titulo}</strong>
+              <small>
+                {t.livro ? <>de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · </> : null}{dia(t.criadoEm)}
+                {!!t.editadoEm && ' · editado'} · {num(t.palavras)} {t.palavras === 1 ? 'palavra' : 'palavras'}
+                {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Enquanto os seguidores não chegam, só você vê este trecho">Só seguidores</span>}
+              </small>
+            </header>
+            {escondido
+              ? <p className="perfil-spoiler">Este trecho tem aviso de spoiler. <button className="link" onClick={() => setAbertos([...abertos, t.id])}>Ler mesmo assim</button></p>
+              : <div className="perfil-trecho-texto">{t.texto}</div>}
+            <p className="perfil-resenha-pe">
+              {eu
+                ? <span title="O brilho é dos leitores">✦ {num(t.brilhos)} {t.brilhos === 1 ? 'brilho' : 'brilhos'}</span>
+                : <button className={'link' + (t.brilhei ? ' ativo' : '')} disabled={ocupado === t.id} onClick={() => void mexer('brilho', t.id)}>✦ {t.brilhei ? 'Brilhou' : 'Dar brilho'} · {num(t.brilhos)}</button>}
+              <span>{num(t.comentarios)} {t.comentarios === 1 ? 'comentário' : 'comentários'}</span>
+              {!eu && <button className={'link' + (t.guardei ? ' ativo' : '')} disabled={ocupado === t.id} onClick={() => void mexer('guardar', t.id)}>{t.guardei ? 'Guardado' : 'Guardar'}</button>}
+              {eu && <button className="link" disabled={ocupado === t.id} onClick={() => void mexer('fixar', t.id)}>{t.fixado ? 'Soltar do topo' : 'Fixar no topo'}</button>}
+              <button className="link" onClick={() => ir({ nome: 'portal' })}>{t.comentar ? 'Comentar no Portal' : 'Ver no Portal'}</button>
+            </p>
+          </article>
+        )
+      })}
+    </>
+  )
+}
+
 function Editar({ v, onClose, aoSalvar }: { v: Visao; onClose(): void; aoSalvar(n: Visao): void }) {
   const [usuario, setUsuario] = useState(v.usuario)
   const [tipo, setTipo] = useState(v.tipo)
@@ -226,7 +291,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [v, setV] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
-  const [aba, setAba] = useState<'geral' | 'estante' | 'resenhas'>('geral')
+  const [aba, setAba] = useState<'geral' | 'estante' | 'resenhas' | 'trechos'>('geral')
   useEffect(() => {
     let vivo = true
     setV(null); setErro('')
@@ -289,12 +354,13 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       </section>
 
       <div className="perfil-abas" role="tablist" aria-label="Seções do perfil">
-        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['resenhas', 'Resenhas']] as const).map(([id, nome]) =>
+        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['resenhas', 'Resenhas'], ['trechos', 'Trechos']] as const).map(([id, nome]) =>
           <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)}>{nome}</button>)}
       </div>
 
       {aba === 'estante' && <AbaEstante quem={quem} eu={v.eu} />}
       {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
+      {aba === 'trechos' && <AbaTrechos quem={quem} eu={v.eu} ir={ir} />}
 
       {aba === 'geral' && vazio && (
         <p className="perfil-vazio">

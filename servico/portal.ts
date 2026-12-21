@@ -14,14 +14,34 @@ const id = () => crypto.randomUUID()
 
 export class Recusa extends Error { constructor(public status: number, msg: string) { super(msg) } }
 
+const contarPalavras = (t: string) => t.split(/\s+/).filter(Boolean).length
+/** Quem pode ler o trecho: todo mundo, ou só quem segue o autor. Sem seguidores ainda, 'seguidores' guarda o trecho para o dono. */
+const visibilidadeDe = (v: unknown) => (String(v ?? '') === 'seguidores' ? 'seguidores' : 'todos')
+/** A imagem de divulgação, quando o autor põe uma: só PNG, JPEG ou WebP embutidos, e pequena. */
+function imagemDe(v: unknown) {
+  const d = String(v ?? '').trim()
+  if (!d) return ''
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d)) throw new Recusa(400, 'A imagem de divulgação precisa ser PNG, JPEG ou WebP.')
+  if (d.length > 700_000) throw new Recusa(413, 'A imagem de divulgação passa de 500 KB. Escolha uma menor.')
+  return d
+}
+/** Os campos que o autor controla em cada publicação (US do perfil, 6.5). */
+const opcoesDe = (c: Record<string, unknown>) => ({
+  imagem: imagemDe(c.imagem), visibilidade: visibilidadeDe(c.visibilidade),
+  comentar: c.comentar === false ? 0 : 1, spoiler: c.spoiler === true ? 1 : 0,
+})
+
+
+interface LinhaTrecho { id: string; dono: string; titulo: string; texto: string; livro: string; capitulo: string; criadoEm: number; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; editadoEm: number }
 
 async function ler(db: Banco, eu: string) {
-  const [perfis, trechos, comentarios, brilhos, pessoas] = await Promise.all([
+  const [perfis, trechos, comentarios, brilhos, pessoas, salvos] = await Promise.all([
     db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>(),
-    db.prepare('SELECT id, dono, titulo, texto, livro, capitulo, criadoEm FROM trechos ORDER BY criadoEm DESC LIMIT 200').all<{ id: string; dono: string; titulo: string; texto: string; livro: string; capitulo: string; criadoEm: number }>(),
+    db.prepare('SELECT id, dono, titulo, texto, livro, capitulo, criadoEm, imagem, visibilidade, comentar, spoiler, fixado, palavras, editadoEm FROM trechos ORDER BY fixado DESC, criadoEm DESC LIMIT 200').all<LinhaTrecho>(),
     db.prepare('SELECT id, trecho, dono, texto, criadoEm FROM comentarios ORDER BY criadoEm').all<{ id: string; trecho: string; dono: string; texto: string; criadoEm: number }>(),
     db.prepare('SELECT trecho, dono FROM brilhos').all<{ trecho: string; dono: string }>(),
     db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>(),
+    db.prepare('SELECT trecho FROM trechos_salvos WHERE dono = ?').bind(eu).all<{ trecho: string }>(),
   ])
   // o código público de quem publicou: é por ele que o nome no Portal leva ao perfil literário (RN04)
   const pids = new Map(pessoas.results.map(p => [p.dono, p.pid]))
@@ -31,10 +51,12 @@ async function ler(db: Banco, eu: string) {
   return {
     pseudonimo: perfil.get(eu)?.pseudonimo ?? '',
     bio: perfil.get(eu)?.bio ?? '',
-    trechos: trechos.results.map(t => {
+    trechos: trechos.results.filter(t => t.dono === eu || t.visibilidade === 'todos').map(t => {
       const b = brilhos.results.filter(x => x.trecho === t.id)
       return {
         id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, criadoEm: t.criadoEm,
+        imagem: t.imagem, visibilidade: t.visibilidade, comentar: !!t.comentar, spoiler: !!t.spoiler, fixado: !!t.fixado,
+        palavras: t.palavras || contarPalavras(t.texto), editadoEm: t.editadoEm, guardei: salvos.results.some(x => x.trecho === t.id),
         autor: nome(t.dono), pid: pid(t.dono), sobre: perfil.get(t.dono)?.bio ?? '', meu: t.dono === eu,
         brilhos: b.length, brilhei: b.some(x => x.dono === eu),
         comentarios: comentarios.results.filter(c => c.trecho === t.id).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
@@ -54,20 +76,56 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     if (texto.split(/\s+/).filter(Boolean).length > MAX_PALAVRAS) throw new Recusa(413, `O trecho passa de ${MAX_PALAVRAS} palavras.`)
     const tenho = await db.prepare('SELECT COUNT(*) AS n FROM trechos WHERE dono = ?').bind(eu).first<{ n: number }>()
     if ((tenho?.n ?? 0) >= MAX_TRECHOS) throw new Recusa(409, `Você já tem ${MAX_TRECHOS} trechos no Portal. Retire algum para publicar outro.`)
-    await db.prepare('INSERT INTO trechos (id, dono, titulo, texto, livro, capitulo, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id(), eu, cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), agora).run()
+    const o = opcoesDe(corpo)
+    await db.prepare('INSERT INTO trechos (id, dono, titulo, texto, livro, capitulo, criadoEm, imagem, visibilidade, comentar, spoiler, palavras) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id(), eu, cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), agora, o.imagem, o.visibilidade, o.comentar, o.spoiler, contarPalavras(texto)).run()
     await registrar(db, eu, 'publicacao', { alvo: cortar(corpo.titulo, 80) || 'Sem título', detalhe: 'Trecho publicado no Portal do Escritor' })
+  } else if (rota === 'editar') {
+    // o trecho publicado é uma cópia parada no tempo: editar aqui não toca no manuscrito, e mudar o manuscrito não toca aqui (6.5)
+    const alvo = cortar(corpo.id, 60)
+    const t = await db.prepare('SELECT dono FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string }>()
+    if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    if (t.dono !== eu) throw new Recusa(403, 'Só quem publicou pode editar o trecho.')
+    const texto = cortar(corpo.texto, 20_000)
+    if (!texto) throw new Recusa(400, 'O trecho está vazio.')
+    if (contarPalavras(texto) > MAX_PALAVRAS) throw new Recusa(413, `O trecho passa de ${MAX_PALAVRAS} palavras.`)
+    const o = opcoesDe(corpo)
+    await db.prepare('UPDATE trechos SET titulo = ?, texto = ?, livro = ?, capitulo = ?, imagem = ?, visibilidade = ?, comentar = ?, spoiler = ?, palavras = ?, editadoEm = ? WHERE id = ? AND dono = ?')
+      .bind(cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), o.imagem, o.visibilidade, o.comentar, o.spoiler, contarPalavras(texto), agora, alvo, eu).run()
+  } else if (rota === 'fixar') {
+    // um trecho de cada vez no topo do perfil: fixar outro solta o anterior
+    const alvo = cortar(corpo.id, 60)
+    const t = await db.prepare('SELECT dono, fixado FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; fixado: number }>()
+    if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    if (t.dono !== eu) throw new Recusa(403, 'Só quem publicou pode fixar o trecho.')
+    await db.batch([
+      db.prepare('UPDATE trechos SET fixado = 0 WHERE dono = ?').bind(eu),
+      db.prepare('UPDATE trechos SET fixado = ? WHERE id = ? AND dono = ?').bind(t.fixado ? 0 : 1, alvo, eu),
+    ])
+  } else if (rota === 'guardar') {
+    // guardar é do leitor, e não aparece para o autor: só muda o que a pessoa vê marcado
+    const alvo = cortar(corpo.id, 60)
+    const t = await db.prepare('SELECT dono, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; visibilidade: string }>()
+    if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    if (t.dono !== eu && t.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
+    const ja = await db.prepare('SELECT 1 AS x FROM trechos_salvos WHERE dono = ? AND trecho = ?').bind(eu, alvo).first()
+    await db.prepare(ja ? 'DELETE FROM trechos_salvos WHERE dono = ? AND trecho = ?' : 'INSERT INTO trechos_salvos (dono, trecho, em) VALUES (?, ?, ?)')
+      .bind(...(ja ? [eu, alvo] : [eu, alvo, agora])).run()
   } else if (rota === 'retirar') {
     const alvo = cortar(corpo.id, 60)
     const t = await db.prepare('SELECT dono FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string }>()
     if (t && t.dono !== eu) throw new Recusa(403, 'Só quem publicou pode retirar o trecho.')
     if (t) {
-      await db.batch([db.prepare('DELETE FROM comentarios WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM brilhos WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM trechos WHERE id = ?').bind(alvo)])
+      await db.batch([db.prepare('DELETE FROM comentarios WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM brilhos WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM trechos_salvos WHERE trecho = ?').bind(alvo), db.prepare('DELETE FROM trechos WHERE id = ?').bind(alvo)])
       await registrar(db, eu, 'publicacao', { detalhe: 'Trecho retirado do Portal do Escritor' })
     }
   } else if (rota === 'comentar') {
     const texto = cortar(corpo.texto, 600), alvo = cortar(corpo.trecho, 60)
     if (!texto) throw new Recusa(400, 'O comentário está vazio.')
-    if (!(await db.prepare('SELECT id FROM trechos WHERE id = ?').bind(alvo).first())) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    const dele = await db.prepare('SELECT dono, comentar, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; comentar: number; visibilidade: string }>()
+    if (!dele) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    if (dele.dono !== eu && dele.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
+    if (!dele.comentar) throw new Recusa(403, 'Quem publicou este trecho preferiu não receber comentários.')
     const n = await db.prepare('SELECT COUNT(*) AS n FROM comentarios WHERE trecho = ?').bind(alvo).first<{ n: number }>()
     if ((n?.n ?? 0) >= 200) throw new Recusa(409, 'Este trecho já chegou ao limite de comentários.')
     await db.prepare('INSERT INTO comentarios (id, trecho, dono, texto, criadoEm) VALUES (?, ?, ?, ?, ?)').bind(id(), alvo, eu, texto, agora).run()
@@ -75,9 +133,10 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     await db.prepare('DELETE FROM comentarios WHERE id = ? AND dono = ?').bind(cortar(corpo.id, 60), eu).run()
   } else if (rota === 'brilho') {
     const alvo = cortar(corpo.trecho, 60)
-    const t = await db.prepare('SELECT dono FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string }>()
+    const t = await db.prepare('SELECT dono, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; visibilidade: string }>()
     if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
     if (t.dono === eu) throw new Recusa(400, 'O brilho é dos leitores: não dá para brilhar o próprio trecho.')
+    if (t.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
     const ja = await db.prepare('SELECT 1 AS x FROM brilhos WHERE trecho = ? AND dono = ?').bind(alvo, eu).first()
     await db.prepare(ja ? 'DELETE FROM brilhos WHERE trecho = ? AND dono = ?' : 'INSERT INTO brilhos (trecho, dono) VALUES (?, ?)').bind(alvo, eu).run()
   } else if (rota !== 'ler') throw new Recusa(404, 'Pedido desconhecido.')

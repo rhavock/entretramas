@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
-import { Modal } from './ui'
+import { Modal, avisar } from './ui'
 import { NomeDePessoa } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
@@ -11,7 +11,13 @@ const quando = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-
 
 /** O Portal como a tela o mostra, venha ele do serviço (convidados) ou deste navegador (prévia local). */
 interface Comentario { id: string; autor: string; pid?: string; texto: string; criadoEm: number; meu: boolean }
-interface Publicado { id: string; titulo: string; texto: string; livro: string; capitulo: string; autor: string; pid?: string; sobre?: string; criadoEm: number; meu: boolean; brilhos: number; brilhei: boolean; comentarios: Comentario[] }
+interface Publicado { id: string; titulo: string; texto: string; livro: string; capitulo: string; autor: string; pid?: string; sobre?: string; criadoEm: number; meu: boolean; brilhos: number; brilhei: boolean; comentarios: Comentario[]
+  /** As escolhas do autor sobre a publicação (US do perfil literário, 6.5). Trechos antigos não as têm: valem os padrões. */
+  imagem?: string; visibilidade?: string; comentar?: boolean; spoiler?: boolean; fixado?: boolean; palavras?: number; editadoEm?: number; guardei?: boolean }
+
+/** Um trecho recortado no editor de manuscritos, à espera de virar publicação (a terceira porta de publicação, 6.5). */
+let doEditor: { titulo: string; texto: string; livro: string; capitulo: string } | null = null
+export const publicarTrechoDoEditor = (d: { titulo: string; texto: string; livro: string; capitulo: string }) => { doEditor = d; location.hash = '#/portal' }
 interface Visao { pseudonimo: string; bio: string; trechos: Publicado[] }
 type Pedido = (rota: string, corpo?: Record<string, unknown>) => Promise<boolean>
 
@@ -61,13 +67,14 @@ export default function Portal() {
   const { livros, portal, setPortal, sub } = useApp()
   const noAr = EXIGE_CONVITE && !!sub.conta
   const servico = useServico(noAr)
-  const [novo, setNovo] = useState(false)
+  const [novo, setNovo] = useState<null | { editando?: Publicado; partida?: { titulo: string; texto: string; livro: string; capitulo: string } }>(doEditor ? { partida: doEditor } : null)
+  useEffect(() => { doEditor = null }, [])
   const [aberto, setAberto] = useState<string | null>(null)
   const [fala, setFala] = useState<Record<string, string>>({})
   const [excluir, setExcluir] = useState<string | null>(null)
   const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string } | null>(null) // rascunho do perfil enquanto digita (no ar, grava ao sair do campo)
 
-  const local: Visao = { pseudonimo: portal.pseudonimo, bio: portal.bio, trechos: portal.trechos.map(t => ({ ...t, meu: true, brilhos: t.brilho ? 1 : 0, brilhei: t.brilho, comentarios: t.comentarios.map(c => ({ ...c, meu: true })) })) }
+  const local: Visao = { pseudonimo: portal.pseudonimo, bio: portal.bio, trechos: [...portal.trechos].sort((a, b) => Number(!!b.fixado) - Number(!!a.fixado)).map(t => ({ ...t, meu: true, brilhos: t.brilho ? 1 : 0, brilhei: t.brilho, comentarios: t.comentarios.map(c => ({ ...c, meu: true })) })) }
   const visao = noAr ? servico.visao : local
   const nome = portal.pseudonimo.trim() || 'Você'
   /** Na prévia local, os pedidos mexem só no que está guardado neste navegador. */
@@ -75,7 +82,9 @@ export default function Portal() {
     setPortal(p => {
       const t = p.trechos.find(y => y.id === (c.trecho ?? c.id))
       if (rota === 'perfil') { p.pseudonimo = String(c.pseudonimo); p.bio = String(c.bio) }
-      else if (rota === 'publicar') p.trechos.unshift({ id: uid(), titulo: String(c.titulo), texto: String(c.texto), livro: String(c.livro), capitulo: String(c.capitulo), autor: p.pseudonimo.trim() || String(c.autorDoLivro || '') || 'Autor(a)', criadoEm: Date.now(), brilho: false, comentarios: [] })
+      else if (rota === 'publicar') p.trechos.unshift({ id: uid(), titulo: String(c.titulo), texto: String(c.texto), livro: String(c.livro), capitulo: String(c.capitulo), autor: p.pseudonimo.trim() || String(c.autorDoLivro || '') || 'Autor(a)', criadoEm: Date.now(), brilho: false, comentarios: [], imagem: String(c.imagem ?? ''), visibilidade: String(c.visibilidade ?? 'todos'), comentar: c.comentar !== false, spoiler: c.spoiler === true })
+      else if (rota === 'editar' && t) Object.assign(t, { titulo: String(c.titulo), texto: String(c.texto), livro: String(c.livro), capitulo: String(c.capitulo), imagem: String(c.imagem ?? ''), visibilidade: String(c.visibilidade ?? 'todos'), comentar: c.comentar !== false, spoiler: c.spoiler === true, editadoEm: Date.now() })
+      else if (rota === 'fixar' && t) { const estava = t.fixado; p.trechos.forEach(y => { y.fixado = false }); t.fixado = !estava }
       else if (rota === 'retirar') p.trechos = p.trechos.filter(y => y.id !== c.id)
       else if (rota === 'comentar' && t) t.comentarios.push({ id: uid(), autor: nome, texto: String(c.texto), criadoEm: Date.now() })
       else if (rota === 'descomentar') p.trechos.forEach(y => { y.comentarios = y.comentarios.filter(x => x.id !== c.id) })
@@ -97,7 +106,7 @@ export default function Portal() {
           <h1>Portal do Escritor</h1>
           <p className="sub">Compartilhe trechos do que está escrevendo, receba comentários e brilhos e colecione selos.</p>
         </div>
-        <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo(true)}>Publicar um trecho</button></div>
+        <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo({})}>Publicar um trecho</button></div>
       </div>
       {noAr
         ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o resto do manuscrito não é publicado.</p>
@@ -121,30 +130,46 @@ export default function Portal() {
       {visao.trechos.map(t => {
         const inteiro = aberto === t.id
         return (
-          <article key={t.id} className="trecho-pub">
+          <article key={t.id} className={'trecho-pub' + (t.fixado ? ' fixado' : '')}>
+            {t.fixado && <p className="trecho-fixado">✛ Fixado no topo do perfil</p>}
+            {t.imagem && <img className="trecho-imagem" src={t.imagem} alt="" loading="lazy" />}
             <h3>{t.titulo}</h3>
-            <p className="origem"><NomeDePessoa nome={t.autor} pid={t.pid} />{noAr && t.meu && ' (você)'} · de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · {quando(t.criadoEm)} · {contar(t.texto).toLocaleString('pt-BR')} palavras</p>
-            <div className={'leitura' + (inteiro ? ' inteiro' : '')}>{inteiro || t.texto.length < 900 ? t.texto : t.texto.slice(0, 900).replace(/\s+\S*$/, '') + '…'}</div>
+            <p className="origem">
+              <NomeDePessoa nome={t.autor} pid={t.pid} />{noAr && t.meu && ' (você)'} · de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · {quando(t.criadoEm)}
+              {!!t.editadoEm && ' · editado'} · {contar(t.texto).toLocaleString('pt-BR')} palavras
+              {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Só quem segue você verá este trecho; enquanto os seguidores não chegam, ele fica guardado para você">Só seguidores</span>}
+              {t.spoiler && <span className="etiqueta">Spoiler</span>}
+            </p>
+            {t.spoiler && !inteiro
+              ? <p className="trecho-spoiler">Este trecho tem aviso de spoiler. <button className="link" onClick={() => setAberto(t.id)}>Ler mesmo assim</button></p>
+              : <div className={'leitura' + (inteiro ? ' inteiro' : '')}>{inteiro || t.texto.length < 900 ? t.texto : t.texto.slice(0, 900).replace(/\s+\S*$/, '') + '…'}</div>}
             <div className="acoes-pub">
-              {t.texto.length >= 900 && <button className="link" onClick={() => setAberto(inteiro ? null : t.id)}>{inteiro ? 'Recolher' : 'Ler o trecho inteiro'}</button>}
+              {!(t.spoiler && !inteiro) && t.texto.length >= 900 && <button className="link" onClick={() => setAberto(inteiro ? null : t.id)}>{inteiro ? 'Recolher' : 'Ler o trecho inteiro'}</button>}
               {noAr && t.meu
                 ? <span className="dica" title="O brilho é dos leitores">✦ {t.brilhos} {t.brilhos === 1 ? 'brilho' : 'brilhos'}</span>
                 : <button className={'brilho' + (t.brilhei ? ' ativo' : '')} aria-pressed={t.brilhei} disabled={servico.ocupado} onClick={() => void pedir('brilho', { trecho: t.id })}>✦ {t.brilhei ? 'Brilhou' : 'Dar brilho'} · {t.brilhos}</button>}
               <span className="dica">{t.comentarios.length} {t.comentarios.length === 1 ? 'comentário' : 'comentários'}</span>
-              {t.meu && <button className="link perigo" style={{ marginLeft: 'auto' }} onClick={() => setExcluir(t.id)}>Retirar do Portal</button>}
+              {!t.meu && noAr && <button className={'link' + (t.guardei ? ' ativo' : '')} disabled={servico.ocupado} onClick={() => void pedir('guardar', { id: t.id })}>{t.guardei ? 'Guardado' : 'Guardar'}</button>}
+              {t.meu && <button className="link" style={{ marginLeft: 'auto' }} onClick={() => setNovo({ editando: t })}>Editar</button>}
+              {t.meu && <button className="link" title="Um trecho de cada vez fica no topo do seu perfil" disabled={servico.ocupado} onClick={() => void pedir('fixar', { id: t.id })}>{t.fixado ? 'Soltar do topo' : 'Fixar no topo'}</button>}
+              {t.meu && <button className="link perigo" onClick={() => setExcluir(t.id)}>Retirar do Portal</button>}
             </div>
             {t.comentarios.map(c => <div key={c.id} className="comentario"><NomeDePessoa nome={c.autor} pid={c.pid} /><small>{quando(c.criadoEm)}</small>{c.meu && <button className="link" style={{ marginLeft: 8 }} disabled={servico.ocupado} onClick={() => void pedir('descomentar', { id: c.id })}>Apagar</button>}<div>{c.texto}</div></div>)}
-            <form className="comentar" onSubmit={async e => { e.preventDefault(); const texto = (fala[t.id] ?? '').trim(); if (!texto) return; if (await pedir('comentar', { trecho: t.id, texto })) setFala(f => ({ ...f, [t.id]: '' })) }}>
-              <input value={fala[t.id] ?? ''} placeholder="Escreva um comentário" aria-label={`Comentar “${t.titulo}”`} maxLength={600} onChange={e => setFala({ ...fala, [t.id]: e.target.value })} />
-              <button disabled={!(fala[t.id] ?? '').trim() || servico.ocupado}>Comentar</button>
-            </form>
+            {t.comentar === false
+              ? <p className="dica">Quem publicou este trecho preferiu não receber comentários.</p>
+              : (
+                <form className="comentar" onSubmit={async e => { e.preventDefault(); const texto = (fala[t.id] ?? '').trim(); if (!texto) return; if (await pedir('comentar', { trecho: t.id, texto })) setFala(f => ({ ...f, [t.id]: '' })) }}>
+                  <input value={fala[t.id] ?? ''} placeholder="Escreva um comentário" aria-label={`Comentar “${t.titulo}”`} maxLength={600} onChange={e => setFala({ ...fala, [t.id]: e.target.value })} />
+                  <button disabled={!(fala[t.id] ?? '').trim() || servico.ocupado}>Comentar</button>
+                </form>
+              )}
           </article>
         )
       })}
 
       </>}
 
-      {novo && <Publicar noAr={noAr} pedir={pedir} onClose={() => setNovo(false)} />}
+      {novo && <Publicar noAr={noAr} pedir={pedir} editando={novo.editando} partida={novo.partida} onClose={() => setNovo(null)} />}
       {alvo && (
         <Modal titulo="Retirar do Portal" onClose={() => setExcluir(null)}>
           <p>Retirar <strong>{alvo.titulo}</strong> do Portal, com os comentários dele? O texto continua intacto no seu manuscrito.</p>
@@ -155,17 +180,30 @@ export default function Portal() {
   )
 }
 
-function Publicar({ noAr, pedir, onClose }: { noAr: boolean; pedir: Pedido; onClose(): void }) {
+/** Publicar um trecho, ou reabrir um já publicado para mudar o que ele mostra (6.5). O manuscrito não é tocado nem num caso nem no outro. */
+function Publicar({ noAr, pedir, editando, partida, onClose }: { noAr: boolean; pedir: Pedido; editando?: Publicado; partida?: { titulo: string; texto: string; livro: string; capitulo: string }; onClose(): void }) {
   const { livros } = useApp()
   const [enviando, setEnviando] = useState(false)
-  const [falhou, setFalhou] = useState(false)
-  const [livroId, setLivroId] = useState(livros[0]?.id ?? '')
+  const [falhou, setFalhou] = useState('')
+  // de onde vem o trecho: o livro escolhido aqui, ou o recorte que chegou do editor de manuscritos
+  const deFora = editando ?? partida
+  const [livroId, setLivroId] = useState(deFora ? (livros.find(l => l.titulo === deFora.livro)?.id ?? '') : (livros[0]?.id ?? ''))
   const livro = livros.find(l => l.id === livroId)
   const caps = livro?.capitulos.filter(c => textoDe(c.html).trim()) ?? []
   const [capId, setCapId] = useState('')
-  const [titulo, setTitulo] = useState('')
-  const [texto, setTexto] = useState('')
+  const [tituloObra, setTituloObra] = useState(deFora?.livro ?? '')
+  const [capitulo, setCapitulo] = useState(deFora?.capitulo ?? '')
+  const [titulo, setTitulo] = useState(deFora?.titulo ?? '')
+  const [texto, setTexto] = useState(deFora?.texto ?? '')
+  const [imagem, setImagem] = useState(editando?.imagem ?? '')
+  const [visibilidade, setVisibilidade] = useState(editando?.visibilidade ?? 'todos')
+  const [comentar, setComentar] = useState(editando?.comentar !== false)
+  const [spoiler, setSpoiler] = useState(editando?.spoiler === true)
+  const [previa, setPrevia] = useState(false)
+  const refImagem = useRef<HTMLInputElement>(null)
   const n = contar(texto)
+  const obra = deFora ? tituloObra : (livro?.titulo ?? '')
+  const cap = deFora ? capitulo : (livro?.capitulos.find(c => c.id === capId)?.titulo ?? '')
 
   /** Ao escolher o capítulo, o campo recebe o começo dele (cerca de 400 palavras, em parágrafos inteiros) para o autor recortar. */
   function escolher(id: string) {
@@ -178,26 +216,83 @@ function Publicar({ noAr, pedir, onClose }: { noAr: boolean; pedir: Pedido; onCl
     if (!titulo.trim()) setTitulo(c.titulo)
   }
 
+  /** A imagem de divulgação, opcional: fica guardada junto da publicação, não do manuscrito. */
+  async function pegarImagem(f: File | undefined) {
+    if (!f) return
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { void avisar('A imagem precisa ser PNG, JPEG ou WebP.'); return }
+    if (f.size > 500_000) { void avisar('A imagem passa de 500 KB. Escolha uma menor.'); return }
+    setImagem(await new Promise<string>((ok, nao) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => nao(l.error); l.readAsDataURL(f) }).catch(() => ''))
+  }
+
+  const podeEnviar = !!texto.trim() && n <= MAX_PALAVRAS && !enviando && (!!editando || !!partida || !!livro)
   return (
-    <Modal titulo="Publicar um trecho" onClose={onClose} largo>
+    <Modal titulo={editando ? 'Editar a publicação' : 'Publicar um trecho'} onClose={onClose} largo>
       <form onSubmit={async e => {
         e.preventDefault()
-        if (!livro || !texto.trim() || n > MAX_PALAVRAS || enviando) return
-        setEnviando(true); setFalhou(false)
-        const ok = await pedir('publicar', { titulo: titulo.trim() || 'Sem título', texto: texto.trim(), livro: livro.titulo, capitulo: livro.capitulos.find(c => c.id === capId)?.titulo ?? '', ...(noAr ? {} : { autorDoLivro: livro.autor }) })
+        if (!podeEnviar) return
+        setEnviando(true); setFalhou('')
+        const dados = { titulo: titulo.trim() || 'Sem título', texto: texto.trim(), livro: obra, capitulo: cap, imagem, visibilidade, comentar, spoiler, ...(noAr ? {} : { autorDoLivro: livro?.autor }) }
+        const ok = await pedir(editando ? 'editar' : 'publicar', editando ? { ...dados, id: editando.id } : dados)
         setEnviando(false)
-        if (ok) onClose(); else setFalhou(true)
+        if (ok) onClose(); else setFalhou(editando ? 'Não foi possível guardar as mudanças agora. Tente de novo em instantes.' : 'Não foi possível publicar agora. O trecho continua aqui: tente de novo em instantes.')
       }}>
-        <div className="duas">
-          <label>Livro<select value={livroId} onChange={e => { setLivroId(e.target.value); setCapId(''); setTexto('') }}>{livros.map(l => <option key={l.id} value={l.id}>{l.titulo}</option>)}</select></label>
-          <label>Capítulo<select value={capId} onChange={e => escolher(e.target.value)}><option value="">Escolha de onde vem o trecho…</option>{caps.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}</select></label>
+        {previa ? (
+          <article className="trecho-pub previa">
+            {imagem && <img className="trecho-imagem" src={imagem} alt="" />}
+            <h3>{titulo.trim() || 'Sem título'}</h3>
+            <p className="origem">
+              {obra ? <>de “{obra}”{cap && `, ${cap}`} · </> : null}{n.toLocaleString('pt-BR')} palavras
+              {visibilidade === 'seguidores' && <span className="etiqueta">Só seguidores</span>}
+              {spoiler && <span className="etiqueta">Spoiler</span>}
+            </p>
+            <div className="leitura inteiro">{texto}</div>
+            <p className="dica">{comentar ? 'Quem puder ler poderá comentar.' : 'Os comentários ficarão fechados.'}</p>
+          </article>
+        ) : (
+          <>
+            {deFora ? (
+              <div className="duas">
+                <label>Obra relacionada<input value={tituloObra} maxLength={160} placeholder="Opcional" onChange={e => setTituloObra(e.target.value)} /></label>
+                <label>Capítulo de origem<input value={capitulo} maxLength={160} placeholder="Opcional" onChange={e => setCapitulo(e.target.value)} /></label>
+              </div>
+            ) : (
+              <div className="duas">
+                <label>Livro<select value={livroId} onChange={e => { setLivroId(e.target.value); setCapId(''); setTexto('') }}>{livros.map(l => <option key={l.id} value={l.id}>{l.titulo}</option>)}</select></label>
+                <label>Capítulo<select value={capId} onChange={e => escolher(e.target.value)}><option value="">Escolha de onde vem o trecho…</option>{caps.map(c => <option key={c.id} value={c.id}>{c.titulo}</option>)}</select></label>
+              </div>
+            )}
+            <label>Título da publicação<input value={titulo} onChange={e => setTitulo(e.target.value)} placeholder="Ex.: A noite do clarão" /></label>
+            <label>Trecho<textarea rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escolha um capítulo para trazer o começo dele, ou cole aqui o trecho que quer compartilhar." /></label>
+            <p className={'dica' + (n > MAX_PALAVRAS ? ' perigo' : '')}>{n.toLocaleString('pt-BR')} de até {MAX_PALAVRAS.toLocaleString('pt-BR')} palavras. O campo é uma cópia: editar aqui não altera o manuscrito.</p>
+            <div className="duas">
+              <label>Quem poderá ler?
+                <select value={visibilidade} onChange={e => setVisibilidade(e.target.value)}>
+                  <option value="todos">Quem tem conta no Entretramas</option>
+                  <option value="seguidores">Apenas meus seguidores</option>
+                </select>
+              </label>
+              <label>Imagem de divulgação
+                <span className="trecho-imagem-campo">
+                  <input ref={refImagem} type="file" accept="image/png,image/jpeg,image/webp" onChange={e => { void pegarImagem(e.target.files?.[0]); e.target.value = '' }} />
+                  {imagem && <button type="button" className="link" onClick={() => setImagem('')}>Tirar a imagem</button>}
+                </span>
+              </label>
+            </div>
+            {visibilidade === 'seguidores' && <p className="dica">Os seguidores ainda estão por vir. Até eles chegarem, um trecho assim fica guardado só para você — ninguém mais o vê.</p>}
+            <div className="escolhas">
+              <label className="caixa"><input type="checkbox" checked={comentar} onChange={e => setComentar(e.target.checked)} /> Permitir comentários</label>
+              <label className="caixa"><input type="checkbox" checked={spoiler} onChange={e => setSpoiler(e.target.checked)} /> Adicionar aviso de spoiler</label>
+            </div>
+            {imagem && <img className="trecho-imagem" src={imagem} alt="Imagem de divulgação escolhida" />}
+          </>
+        )}
+        <div className="aviso"><strong>Sua obra continua protegida.</strong> {noAr ? 'Vai para o Entretramas somente o trecho que você escolheu; o manuscrito inteiro continua privado, e depois de publicado o trecho não acompanha as mudanças que você fizer nele.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
+        {falhou && <div className="aviso erro" role="alert">{falhou}</div>}
+        <div className="rodape">
+          <button type="button" onClick={onClose}>Cancelar</button>
+          <button type="button" disabled={!texto.trim()} onClick={() => setPrevia(!previa)}>{previa ? 'Voltar a editar' : 'Pré-visualizar'}</button>
+          <button className="primario" disabled={!podeEnviar}>{enviando ? (editando ? 'Guardando…' : 'Publicando…') : (editando ? 'Guardar' : 'Publicar')}</button>
         </div>
-        <label>Título da publicação<input value={titulo} onChange={e => setTitulo(e.target.value)} placeholder="Ex.: A noite do clarão" /></label>
-        <label>Trecho<textarea rows={12} value={texto} onChange={e => setTexto(e.target.value)} placeholder="Escolha um capítulo para trazer o começo dele, ou cole aqui o trecho que quer compartilhar." /></label>
-        <p className={'dica' + (n > MAX_PALAVRAS ? ' perigo' : '')}>{n.toLocaleString('pt-BR')} de até {MAX_PALAVRAS.toLocaleString('pt-BR')} palavras. O campo é uma cópia: editar aqui não altera o manuscrito.</p>
-        <div className="aviso">{noAr ? 'Ao publicar, este trecho (título, texto, nome do livro e do capítulo) é enviado ao serviço do Entretramas e fica visível para quem tem conta no Entretramas. Você pode retirá-lo quando quiser.' : 'Prévia local: o trecho fica guardado só neste navegador e ninguém mais vê.'}</div>
-        {falhou && <div className="aviso erro" role="alert">Não foi possível publicar agora. O trecho continua aqui: tente de novo em instantes.</div>}
-        <div className="rodape"><button type="button" onClick={onClose}>Cancelar</button><button className="primario" disabled={!texto.trim() || n > MAX_PALAVRAS || enviando}>{enviando ? 'Publicando…' : 'Publicar'}</button></div>
       </form>
     </Modal>
   )

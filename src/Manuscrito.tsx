@@ -14,6 +14,7 @@ import { ListaNotas, notasDe } from './notas'
 import { estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { renumerar, tituloNovo, transicao, type Passo } from './capitulos'
+import { publicarTrechoDoEditor } from './Portal'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
@@ -402,6 +403,13 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           <button className={editor.isActive('heading', { level: 3 }) ? 'ativo' : ''} aria-pressed={editor.isActive('heading', { level: 3 })} title="Subtítulo" onClick={() => estilo('h3')}>Subtítulo</button>
           <span className="sep" />
           <button title="Tira negrito, itálico, sublinhado, fonte, tamanho e cor do trecho" onClick={() => editor.chain().focus().unsetAllMarks().run()}>Limpar</button>
+          <span className="sep" />
+          <button title="Levar este trecho ao Portal do Escritor. Vai só o que está selecionado: o manuscrito continua privado" onClick={() => {
+            // a terceira porta de publicação (US do perfil literário, 6.5): o recorte parte daqui já pronto para o formulário do Portal
+            const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id))
+            const sel = editor.state.doc.textBetween(from, to, '\n\n', ' ').replace(/\n{3,}/g, '\n\n').trim()
+            publicarTrechoDoEditor({ titulo: cap.titulo || 'Sem título', texto: sel, livro: l?.titulo ?? '', capitulo: cap.titulo ?? '' })
+          }}>Publicar trecho</button>
         </div>, document.body)
     }
   }

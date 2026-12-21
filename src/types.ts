@@ -496,6 +496,13 @@ export interface Trecho {
   criadoEm: number
   brilho: boolean
   comentarios: { id: string; autor: string; texto: string; criadoEm: number }[]
+  /** Escolhas do autor sobre a publicação (US do perfil literário, 6.5); ausentes nos trechos antigos. */
+  imagem?: string
+  visibilidade?: string
+  comentar?: boolean
+  spoiler?: boolean
+  fixado?: boolean
+  editadoEm?: number
 }
 /** Frase, imagem mental ou referência que o autor guarda na estante para voltar a ela. */
 export interface Inspiracao { id: string; texto: string; fonte: string }
