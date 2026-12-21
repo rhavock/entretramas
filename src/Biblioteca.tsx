@@ -172,8 +172,9 @@ function LivroEmPe({ livro, aberto, escolher, abrir, ficha, excluir }: { livro: 
 }
 
 /**
- * O livro como objeto: a capa de frente, a lombada à esquerda e o corte das folhas à direita, de leve
- * perfil. Serve na estante e, maior, na janela de informações.
+ * O livro como objeto: a capa inteira, de frente, com a sombra que a apoia. Sem lombada nem corte de folhas à
+ * vista — o que se quer ver aqui é a arte da capa, e qualquer faixa ao lado dela disputava a atenção.
+ * Serve na estante e, maior, na janela de informações.
  */
 export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: number }) {
   const src = useMiniatura(livro)
@@ -185,8 +186,6 @@ export function LivroTridimensional({ livro, altura }: { livro: Livro; altura: n
   return (
     <span className="l3d" style={{ '--alt': altura + 'px', '--esp': esp + 'px', '--cor': livro.cor || '#2f4f43', '--prop': proporcaoDo(livro) } as React.CSSProperties}>
       <span className="l3d-corpo">
-        <span className="l3d-folhas" />
-        <span className="l3d-lombada"><span className="l3d-lomb-tit">{livro.titulo}</span></span>
         <span className="l3d-frente">
           {src && falhou !== src
             ? <img src={src} alt="" loading="lazy" onError={() => setFalhou(src)} />
