@@ -177,6 +177,22 @@ async function porGoogle(termo: string, isbn: string, chave: string): Promise<Ex
 }
 
 /**
+ * A mesma peneira que o navegador aplica (ver `semOsSemNada` no Catálogo), para o caso de esta consulta de
+ * reserva voltar a funcionar: sem ela o ruído da Open Library entraria por aqui. A regra e o porquê de cada
+ * trava estão explicados lá, junto com as buscas em que foi medida.
+ */
+function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
+  const parem = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
+  const picar = (t: string) => sem(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+  const chaves = picar(termo).filter(p => p.length > 2 && !parem.has(p))
+  if (chaves.length < 2) return achados
+  const forte = (e: Externo) => { const p = new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`)); return chaves.every(c => p.has(c)) }
+  const autores = new Set(achados.filter(forte).flatMap(e => e.autores.split(/\s*,\s*/)).filter(Boolean))
+  const fica = achados.filter(e => forte(e) || e.autores.split(/\s*,\s*/).some(a => a && autores.has(a)))
+  return fica.length ? fica : achados
+}
+
+/**
  * Busca por título, autor ou ISBN na Open Library. De dentro da rede da Cloudflare o openlibrary.org
  * responde 521, então na prática quem traz esses resultados é o navegador (ver `openLibrary` no
  * Catálogo); esta consulta fica como reserva, para o dia em que o caminho de cá voltar a funcionar.
@@ -185,7 +201,7 @@ async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
   const consulta = isbn.length >= 10 ? `isbn=${isbn}` : `q=${encodeURIComponent(termo)}`
   const j = (await buscarJson(`https://openlibrary.org/search.json?${consulta}&limit=10&fields=${campos}`)) as { docs?: Record<string, unknown>[] } | null
-  return (j?.docs ?? []).map(d => {
+  const achados = (j?.docs ?? []).map(d => {
     const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
     return {
       fonte: 'openlibrary', chave: 'ol:' + cortar(d.key, 80), titulo: cortar(d.title, 220), subtitulo: cortar(d.subtitle, 220),
@@ -195,6 +211,7 @@ async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
       capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '', // a série vem das edições, que o navegador consulta ao importar
     }
   }).filter(e => !!e.titulo)
+  return isbn ? achados : semOsSemNada(termo, achados)
 }
 
 /** A sinopse de uma obra da Open Library, buscada só na hora de importar. */

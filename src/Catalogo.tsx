@@ -25,6 +25,30 @@ const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
 interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
 /**
+ * Tira do resultado da Open Library o que não tem nada a ver com a busca. Ela casa por campos que não vemos, e
+ * devolve junto livros que não trazem nenhuma palavra do que foi pedido — procurar "cem anos de solidão" trazia
+ * oito devocionais atrás dos dois livros certos.
+ *
+ * A regra, medida contra buscas reais antes de entrar: vale só para busca de duas palavras significativas ou
+ * mais, porque com uma só a palavra pedida é toda a relevância que existe, e exigi-la jogaria fora a tradução
+ * ("guerra" não casa com "war"). Fica quem traz todas as palavras no título, subtítulo ou autoria — e também
+ * quem é do mesmo autor de alguém que as traz, que é o que salva as edições em outras línguas: "senhor dos
+ * anéis" continua trazendo "The Lord of the Rings", de Tolkien. Se a peneira zerar a lista, ela não se aplica:
+ * uma busca que só casa por outra língua é melhor respondida com os resultados de lá do que com o silêncio.
+ */
+function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
+  const parem = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
+  const picar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+  const chaves = picar(termo).filter(p => p.length > 2 && !parem.has(p))
+  if (chaves.length < 2) return achados
+  const palavrasDe = (e: Externo) => new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`))
+  const forte = (e: Externo) => { const p = palavrasDe(e); return chaves.every(c => p.has(c)) }
+  const autores = new Set(achados.filter(forte).flatMap(e => e.autores.split(/\s*,\s*/)).filter(Boolean))
+  const fica = achados.filter(e => forte(e) || e.autores.split(/\s*,\s*/).some(a => a && autores.has(a)))
+  return fica.length ? fica : achados
+}
+
+/**
  * A Open Library é consultada pelo navegador, e não pelo serviço: de dentro da rede da Cloudflare o
  * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
  * pelo ISBN) continua vindo de lá, e as duas listas se juntam sem repetir a mesma obra.
@@ -42,7 +66,7 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
   const j = await r.json() as { docs?: Record<string, unknown>[] }
   const txt = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
   const num = (v: unknown, teto: number) => { const i = Math.floor(Number(v)); return Number.isFinite(i) && i > 0 && i <= teto ? i : 0 }
-  return (j.docs ?? []).map(d => {
+  const achados = (j.docs ?? []).map(d => {
     const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
     const todosIsbn = lista('isbn').map(x => txt(x, 20).replace(/[^0-9Xx]/g, ''))
     return {
@@ -53,6 +77,8 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
       capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '',
     }
   }).filter(e => !!e.titulo)
+  // o ISBN é pedido exato: ali não há ruído a tirar, e a peneira de palavras não faria sentido
+  return isbn ? achados : semOsSemNada(termo, achados)
 }
 
 /** O nome da coleção sem o número do volume: é por ele que os livros de uma mesma série se reconhecem. */

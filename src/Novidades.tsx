@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'busca-sem-ruido', em: '2026-12-21', titulo: 'A busca parou de trazer o que não tem nada a ver', alvo: '.cat-busca',
+    texto: 'A Open Library casa por campos que não aparecem, e enfiava no resultado livros sem nenhuma palavra do que você pediu: “cem anos de solidão” trazia os dois livros certos e oito devocionais atrás deles. Agora, em busca de duas palavras ou mais, fica quem traz todas elas no título, no subtítulo ou na autoria — e também quem é do mesmo autor de quem as traz, que é o que mantém as edições em outras línguas: “senhor dos anéis” continua trazendo o volume em inglês. Busca de uma palavra só não é filtrada, porque ali a palavra pedida é toda a relevância que existe.' },
   { id: 'busca-sempre-fora', em: '2026-12-21', titulo: 'A busca do catálogo olha para fora também', alvo: '.cat-busca',
     texto: 'Antes, as bases bibliográficas só eram consultadas quando o catálogo não achava nada — bastava uma obra responder para o resto do mundo sumir. Agora toda busca traz as duas coisas: o que já está aqui, em cima, e abaixo o que ainda não foi importado, pronto para entrar com um clique. O que já está no catálogo não é oferecido para importar outra vez: vem marcado como “já está no catálogo”, com o caminho para a página dele. A conferência é pelo ISBN, pela chave da fonte e pela obra, e não só pelo título.' },
   { id: 'faixa-privacidade', em: '2026-12-21', titulo: 'Onde ficam as respostas sobre as suas obras', alvo: '.faixa-priv',
