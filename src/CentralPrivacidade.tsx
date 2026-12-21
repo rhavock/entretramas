@@ -229,7 +229,7 @@ export default function CentralPrivacidade() {
 
   if (!centralLigada()) return (
     <div className="bloco">
-      <h3>Central de Privacidade</h3>
+      <h2>Central de Privacidade</h2>
       <p>A Central abre quando você entra na sua conta: é lá que ficam as permissões, o histórico e os certificados. <LinkPrivacidade>Veja o que o Entretramas guarda sobre você</LinkPrivacidade>.</p>
     </div>
   )
@@ -260,7 +260,7 @@ export default function CentralPrivacidade() {
   return (
     <div className="bloco priv-central">
       <header className="priv-topo">
-        <div><h3>Central de Privacidade</h3><p className="dica">Gerencie a segurança das suas obras. Tudo o que está aqui vale para qualquer conta, em qualquer plano.</p></div>
+        <div><h2>Central de Privacidade</h2><p className="dica">Gerencie a segurança das suas obras. Tudo o que está aqui vale para qualquer conta, em qualquer plano.</p></div>
         <em className="priv-selo">Privado</em>
       </header>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
@@ -273,7 +273,7 @@ export default function CentralPrivacidade() {
         <Garantia titulo="Cadastro no catálogo não muda a privacidade" texto="O catálogo literário é de obras já publicadas e guarda só os dados bibliográficos: título, autoria, editora, ISBN, sinopse e capa. O manuscrito da oficina continua privado, sem ligação com o registro público." estado="ativa" />
         <Garantia titulo="Isolamento entre contas" texto="Cada conta só alcança os próprios dados: o serviço filtra por dono em toda consulta, e o pedido pela obra de outra pessoa é recusado sem revelar se ela existe." estado="ativa" />
         <Garantia titulo="Criptografia ponta a ponta" texto="Os livros vão cifrados para a nuvem, mas a chave é guardada pelo serviço, para você entrar em outro aparelho só com a senha da conta. Quem administra tem meios técnicos de abrir o conteúdo, como em qualquer editor de texto on-line." estado="parcial" />
-        <h4>Suas obras</h4>
+        <h3>Suas obras</h3>
         {livros.length ? (
           <ul className="priv-lista">
             {livros.map(l => {
@@ -296,7 +296,7 @@ export default function CentralPrivacidade() {
         <Garantia titulo="Retirar vale em todos os lugares" texto="Ao retirar uma publicação, ela sai do Portal, do perfil e de onde mais aparecia, com os comentários dela. O que a plataforma não alcança são as cópias: quem leu enquanto estava no ar pode ter guardado o texto ou uma captura, e isso não volta atrás." estado="parcial" />
         <Garantia titulo="As permissões são conferidas no serviço" texto="Quem pode o quê não é decidido pela tela: o serviço confere a cada pedido, inclusive quando alguém digita o endereço direto de um conteúdo restrito. Um trecho só de seguidores, um perfil suspenso ou uma publicação oculta são recusados pelo serviço, não escondidos pela página." estado="ativa" />
         <Garantia titulo="Seus dados cadastrais não aparecem" texto="E-mail, senha e dados de cadastro não são exibidos no perfil nem em nenhum ambiente social. O que identifica você por lá é o nome, o @usuario e o que você escreveu na sua biografia." estado="ativa" />
-        <h4>Quem pode o quê</h4>
+        <h3>Quem pode o quê</h3>
         <div className="priv-rolagem"><table className="priv-permissoes">
           <thead><tr><th>Ação</th><th>Você</th><th>Outras pessoas</th><th>Administração</th></tr></thead>
           <tbody>
@@ -308,14 +308,14 @@ export default function CentralPrivacidade() {
 
       <Cartao titulo="Inteligência artificial · Strella" resumo="Gerenciamento de permissões de análise" selo={bloqueados ? `${bloqueados} ${bloqueados === 1 ? 'obra fora' : 'obras fora'}` : 'por manuscrito'} aberto={aberto === 'ia'} abrir={() => setAberto(aberto === 'ia' ? '' : 'ia')}>
         <p>A Strella só recebe texto quando você pede e autoriza, pedido a pedido. Além disso, você escolhe manuscrito a manuscrito o que ela pode ler — e o serviço recusa qualquer envio que contrarie essa escolha, não apenas a tela.</p>
-        <h4>Finalidades, fornecedores e retenção</h4>
+        <h3>Finalidades, fornecedores e retenção</h3>
         <ul className="priv-fichas">
           <li><strong>Para que serve</strong><p>Montar o universo (fichas de personagens, lugares e objetos), revisar o texto, criar retratos e imagens, e conferir se as páginas enviadas às penas são escrita de verdade.</p></li>
           <li><strong>Quem processa</strong><p>O pedido sai do seu navegador para o serviço do Entretramas, na Cloudflare, e de lá para o Gemini, do Google, que produz a resposta sob os termos dele. Nenhum outro fornecedor recebe o seu texto.</p></li>
           <li><strong>Quanto tempo fica</strong><p>O serviço do Entretramas não guarda o texto enviado: ele existe durante o pedido e some com a resposta. Do lado das penas, fica apenas uma marca de cada parágrafo já contado, da qual não se recupera o texto.</p></li>
           <li><strong>Treinamento de modelos</strong><p>Não autorizado pela plataforma. A proteção é contratual — os termos do fornecedor — e não há como o Entretramas auditá-la por fora. É a única garantia desta lista que não depende só de nós.</p></li>
         </ul>
-        <h4>Permissões de cada manuscrito</h4>
+        <h3>Permissões de cada manuscrito</h3>
         {livros.length ? (
           <ul className="priv-lista">
             {livros.map(l => {
@@ -354,7 +354,7 @@ export default function CentralPrivacidade() {
             ))}
           </ul>
         ) : <p className="dica">Nenhum certificado emitido ainda. Abra uma obra, em “Privacidade dos manuscritos”, para emitir o primeiro.</p>}
-        <h4>Verificar um certificado</h4>
+        <h3>Verificar um certificado</h3>
         <form onSubmit={e => { e.preventDefault(); if (codigo.trim()) location.hash = '#/verificar/' + encodeURIComponent(codigo.trim().replace(/\s+/g, '')) }}>
           <label>Código de verificação impresso no documento<input value={codigo} onChange={e => setCodigo(e.target.value)} placeholder="por exemplo, a1b2c3d4e5f60718293a4b5c" /></label>
           <div className="acoes"><button className="primario" disabled={!codigo.trim()}>Verificar</button></div>
@@ -372,7 +372,7 @@ export default function CentralPrivacidade() {
           ))}
         </ul>
         <div className="acoes"><button className="perigo" disabled={!!ocupado || aparelhos.length < 2} onClick={() => void tentar('ap', async () => { if (await confirmar('Encerrar todos os outros aparelhos? Só esta sessão continua aberta.', 'Encerrar os outros', true)) await encerrarOutros() })}>Encerrar os outros aparelhos</button></div>
-        <h4>O que já protege a entrada, e o que ainda falta</h4>
+        <h3>O que já protege a entrada, e o que ainda falta</h3>
         <Garantia titulo="Proteção contra tentativas repetidas" texto="Depois de oito senhas erradas para o mesmo e-mail, a entrada fica suspensa por quinze minutos. As tentativas recusadas entram no histórico de segurança." estado="ativa" />
         <Garantia titulo="Aviso de acesso novo" texto="Toda entrada na conta fica registrada no histórico de atividades, com o aparelho. Ainda não há aviso por e-mail no momento do acesso." estado="parcial" />
         <Garantia titulo="Autenticação em dois fatores" texto="Ainda não existe. Está na fase 2 do roteiro, junto com a recuperação de senha por e-mail — que também não existe: quem esquece a senha da conta perde o acesso a ela." estado="ausente" />
@@ -401,16 +401,16 @@ export default function CentralPrivacidade() {
       </Cartao>
 
       <Cartao titulo="Meus dados" resumo="Exportação e exclusão de informações" selo={exclusao ? 'exclusão pedida' : 'em dia'} chave="dados" aberto={aberto === 'dados'} abrir={() => setAberto(aberto === 'dados' ? '' : 'dados')}>
-        <h4>Levar os seus dados</h4>
+        <h3>Levar os seus dados</h3>
         <p>As obras saem inteiras pelo backup da estante, um ZIP com todos os livros, fichas, enredo, mapas, capas e imagens — e, livro a livro, pelas exportações em DOCX, PDF e EPUB, na aba Exportar de cada obra. Aqui você baixa a outra metade: tudo o que o <strong>serviço</strong> guarda sobre a sua conta.</p>
         <div className="acoes">
           <button className="primario" disabled={!!ocupado} onClick={() => void baixarDados()}>{ocupado === 'dados' ? 'Reunindo…' : 'Baixar os meus dados do serviço (JSON)'}</button>
           {sincDisponivel() && <span className="dica">O backup da estante fica em Minhas Obras, em “Backup da estante”.</span>}
         </div>
         <p className="dica">O arquivo traz o cadastro, o aceite dos termos, o perfil, o que você publicou no Portal e na Comunidade, a sua estante e avaliações do catálogo, as penas e conquistas, os certificados, as permissões da Strella, os aparelhos, os pedidos de acesso e o histórico de segurança. Não traz o texto das obras, que vai no backup da estante.</p>
-        <h4>Excluir obras, uma a uma</h4>
+        <h3>Excluir obras, uma a uma</h3>
         <p className="dica">Em Minhas Obras, cada livro tem “Excluir”: ele vai para a lixeira deste aparelho por 30 dias e sai da nuvem da conta na mesma hora. Esvaziar a lixeira apaga de vez o livro, as imagens, o arquivo original e o histórico de versões.</p>
-        <h4>Excluir a conta</h4>
+        <h3>Excluir a conta</h3>
         {exclusao ? <>
           <p className="aviso atencao">Pedido feito em {dia(exclusao.pedidoEm)}. A exclusão passa a valer em <strong>{dia(exclusao.efetivaEm)}</strong> e acontece no seu primeiro contato com o serviço a partir dessa data. Até lá nada foi apagado, e você pode desistir.</p>
           <div className="acoes"><button className="primario" disabled={!!ocupado} onClick={() => void tentar('cancelar', () => cancelarExclusao())}>Cancelar o pedido de exclusão</button></div>
@@ -419,7 +419,7 @@ export default function CentralPrivacidade() {
           <div className="acoes"><button className="perigo" disabled={!!ocupado} onClick={() => void pedirAExclusao()}>Pedir a exclusão definitiva da conta</button></div>
           <p className="dica">Se preferir que tudo saia agora, sem espera, use “Excluir a conta” em Sua conta, logo acima: ali a exclusão é imediata e pede a sua senha.</p>
         </>}
-        <h4>Prazos, backups e retenções</h4>
+        <h3>Prazos, backups e retenções</h3>
         <ul className="priv-fichas">
           <li><strong>Quando acontece</strong><p>A exclusão imediata apaga tudo no mesmo pedido. A pedida com prazo vale a partir de {EXCLUSAO_DIAS} dias e se cumpre no primeiro contato da conta com o serviço depois dessa data — o serviço não roda sozinho fora dos pedidos.</p></li>
           <li><strong>Backups</strong><p>O banco do serviço fica na Cloudflare, que mantém cópias próprias de recuperação por um período definido por ela. Um dado apagado some das consultas na hora e deixa de existir nas cópias quando elas se renovam.</p></li>

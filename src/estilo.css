@@ -147,7 +147,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .retomar { display: flex; align-items: center; gap: 26px; margin: 26px 0 8px; padding: 20px 24px; border: 1px solid var(--vidro-borda); border-radius: var(--raio, 12px); background: var(--vidro); backdrop-filter: var(--desfoque); box-shadow: var(--vidro-sombra); }
 .retomar-capa { flex: none; padding: 0; border: 0; background: none; box-shadow: none; cursor: pointer; }
 .retomar-dados { flex: 1; min-width: 0; }
-.retomar-dados h4 { margin-bottom: .5em; }
+.retomar-dados h2 { margin-bottom: .5em; }
 .retomar-tit { display: block; font: 600 27px/1.15 var(--titulo); color: var(--tinta); }
 .retomar-dados .progresso { margin: 12px 0 6px; max-width: 460px; }
 .retomar-dados .acoes { margin-top: 14px; }
@@ -1195,7 +1195,11 @@ label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; acc
 
 /* ---- Comunidade: o mural de publicações ---- */
 .comunidade { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; display: grid; gap: 14px; }
-.comunidade h2 { margin: 0; } .comunidade .dica { margin: 0; }
+.comunidade h1, .comunidade h2 { margin: 0; } .comunidade .dica { margin: 0; }
+/* A tela não tinha h1 nenhum: o título era um h2, e quem usa leitor de tela entrava numa página sem
+   começo. Virou h1 e fica do tamanho de antes — a hierarquia que se arrumou é a do documento, não a
+   da vista. Mesma razão para os títulos de bloco das conquistas, logo abaixo. */
+.comunidade h1 { font-size: 28px; }
 .com-topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .com-busca { display: flex; gap: 8px; align-items: center; } .com-busca input { flex: 1; min-width: 0; }
 .com-compor, .com-post { border: 1px solid var(--borda); border-radius: 12px; padding: 14px 16px; background: color-mix(in srgb, var(--papel) 55%, transparent); display: grid; gap: 10px; }
@@ -1766,7 +1770,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 /* a retomada tem a altura dos dois indicadores somados com o vão entre eles: 66 + 12 + 66 */
 .retomar { height: 144px; padding: 16px; border-radius: 10px; gap: 18px; }
 .retomar-dados { display: flex; flex-direction: column; justify-content: center; height: 100%; gap: 2px; }
-.retomar-dados h4 { margin: 0; font: italic 400 13px/1.3 var(--titulo); color: var(--suave); letter-spacing: .01em; text-transform: none; }
+.retomar-dados h2 { margin: 0; font: italic 400 13px/1.3 var(--titulo); color: var(--suave); letter-spacing: .01em; text-transform: none; }
 .retomar-tit { font-size: 20px; line-height: 1.2; }
 .retomar-caps { display: flex; align-items: center; gap: 7px; margin: 4px 0 0; font-size: 13px; }
 .retomar-caps svg { flex: none; opacity: .8; }
@@ -2219,6 +2223,15 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .conq-medalha { display: flex; align-items: flex-start; gap: 10px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; }
 .conq-selo { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--vinho); color: #fff; font-size: 1rem; }
 .conq-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Minha conta tinha o mesmo pulo: h1 e logo h3, com h4 dentro. Os níveis subiram um degrau e a aparência
+   ficou onde estava — nesta página todo h2 é título de bloco (a cara do antigo h3) e todo h3 é rótulo
+   miúdo (a cara do antigo h4). */
+.pagina.conta h2 { font-size: 22px; color: var(--vinho); }
+[data-tom=escuro] .pagina.conta h2 { color: var(--ouro-claro); }
+.pagina.conta h3 { font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); margin-bottom: .8em; }
+.pagina.conta .priv-corpo > h3 { margin-top: 18px; }
+.pagina.conquistas h2 { font-size: 22px; color: var(--vinho); }
+[data-tom=escuro] .pagina.conquistas h2 { color: var(--ouro-claro); }
 .conq-texto small { color: var(--suave); font-size: .8rem; }
 .conq-quando { font-style: italic; }
 .conq-olho { margin-left: auto; flex: none; font-size: .78rem; align-self: center; }

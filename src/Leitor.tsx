@@ -95,7 +95,7 @@ export function BlocoLeitura() {
   if (!conta || (!painel && !erro)) return null
   return (
     <div className="bloco bloco-leitura">
-      <h3>Leitura <span className="contador-especiais">{num(painel?.pontos ?? 0)} PenScore de leitura</span></h3>
+      <h2>Leitura <span className="contador-especiais">{num(painel?.pontos ?? 0)} PenScore de leitura</span></h2>
       <p className="dica">Ler, avaliar e resenhar no catálogo literário somam ao mesmo PenScore da escrita: {PONTOS.lido} pontos por livro lido, {PONTOS.resenha} por resenha e {PONTOS.nota} por avaliação. Cada livro paga uma vez só. As penas continuam sendo da escrita validada pela Strella.</p>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       {painel && <>

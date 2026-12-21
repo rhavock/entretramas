@@ -224,7 +224,7 @@ function Retomar({ livro, continuar }: { livro: Livro; continuar(): void }) {
     <section className="retomar">
       <button className="retomar-capa" onClick={continuar} aria-label={`Continuar escrevendo ${livro.titulo}`}><LivroTridimensional livro={livro} altura={112} /></button>
       <div className="retomar-dados">
-        <h4>Continuar escrevendo</h4>
+        <h2>Continuar escrevendo</h2>
         <strong className="retomar-tit">{livro.titulo}</strong>
         <p className="meta retomar-caps"><IconeLivroAberto /> {caps} {caps === 1 ? 'capítulo' : 'capítulos'}</p>
       </div>
@@ -238,7 +238,7 @@ function RetomarVazio({ criar }: { criar(): void }) {
   return (
     <section className="retomar retomar-vazio">
       <div className="retomar-dados">
-        <h4>Comece por aqui</h4>
+        <h2>Comece por aqui</h2>
         <strong className="retomar-tit">A sua primeira obra</strong>
         <p className="meta">Comece uma página em branco ou traga um manuscrito que já existe.</p>
       </div>

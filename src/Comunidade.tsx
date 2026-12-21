@@ -510,7 +510,7 @@ export default function Comunidade() {
 
   if (!ligado) return (
     <div className="comunidade">
-      <h2>Comunidade</h2>
+      <h1>Comunidade</h1>
       <p className="dica">Um espaço para escritores compartilharem ideias.</p>
       <p className="aviso">A Comunidade funciona com a sua conta do Entretramas. Entre na conta para ler e publicar.</p>
     </div>
@@ -544,7 +544,7 @@ export default function Comunidade() {
     <div className="comunidade" ref={topo}>
       <header className="com-topo">
         <div>
-          <h2>Comunidade</h2>
+          <h1>Comunidade</h1>
           <p className="dica">Um espaço para escritores compartilharem ideias.</p>
         </div>
         <div className="acoes">

@@ -15,14 +15,14 @@ export default function Conta({ ir }: { ir(t: Tela): void }) {
   const perfil = useMeuPerfil()
 
   return (
-    <section className="pagina">
+    <section className="pagina conta">
       <h1>Minha conta</h1>
       {/* o perfil de autor(a) deixou de morar aqui: ele é um só, e mora em Meu Perfil, junto dos trechos e dos selos */}
       {sub.conta && (
         <div className="bloco perfil-conta">
           <FotoDePerfil nome={perfil?.pseudonimo || sub.conta.nome} foto={perfil?.foto} />
           <div>
-            <h3>{perfil?.pseudonimo || 'Sem nome de autor(a)'}</h3>
+            <h2>{perfil?.pseudonimo || 'Sem nome de autor(a)'}</h2>
             <p className="dica">{perfil?.bio || 'Você ainda não escolheu um nome de autor(a).'} É assim que você aparece para as outras pessoas; para mudar, vá a <strong>Meu Perfil</strong>.</p>
           </div>
           <button onClick={() => ir({ nome: 'portal' })}>Abrir Meu Perfil</button>
@@ -30,12 +30,12 @@ export default function Conta({ ir }: { ir(t: Tela): void }) {
       )}
       <MinhaConta />
       <div className="bloco">
-        <h3>Strella · inteligência artificial</h3>
+        <h2>Strella · inteligência artificial</h2>
         <label className="check"><input type="checkbox" checked={!config.strellaDesligada} onChange={e => { setConfig({ strellaDesligada: !e.target.checked }); void gravarDesligada(!e.target.checked) }} /> <span>Strella ligada. Desligada, nada é enviado a serviços de IA: o universo é montado pela varredura que roda neste aparelho, a revisão com IA fica indisponível e as imagens saem em modo de demonstração.</span></label>
       </div>
 
       <div className="bloco">
-        <h3>Strella · geração de imagens</h3>
+        <h2>Strella · geração de imagens</h2>
         <label>Serviço
           <select value={config.provedor} onChange={e => setConfig({ provedor: e.target.value as 'demo' | 'externo' })}>
             <option value="demo">Strella (IA do Entretramas; sem ela, demonstração local)</option>

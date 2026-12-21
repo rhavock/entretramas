@@ -155,7 +155,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
       <div className="duas-colunas">
         <div className="bloco bloco-especiais">
           <div className="secao-topo">
-            <h3>Conquistas especiais <span className="contador-especiais">{feitas} de {ESPECIAIS.length}</span></h3>
+            <h2>Conquistas especiais <span className="contador-especiais">{feitas} de {ESPECIAIS.length}</span></h2>
             <div className="chips" role="group" aria-label="Filtrar conquistas especiais">{([['todas', 'Todas'], ['feita', 'Conquistadas'], ['rumo', 'Em progresso']] as const).map(([id, n]) => <button key={id} className={filtro === id ? 'ativo' : ''} aria-pressed={filtro === id} onClick={() => setFiltro(id)}>{n}</button>)}</div>
           </div>
           <p className="dica">As conquistas especiais marcam o que você realizou como escritor. Cada uma é desbloqueada uma vez só, fica para sempre e não soma PenScore.</p>
@@ -182,7 +182,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
         <div className="coluna-penas">
       <BlocoRanking nomeSugerido={conta.nome.split(' ')[0]} marca={estado?.palavras ?? 0} />
       <div className="bloco">
-        <h3>Validar páginas</h3>
+        <h2>Validar páginas</h2>
         <p className="dica">A validação confere se o texto é produção de verdade (sem repetições para fazer volume, sem enchimento, sem conteúdo já contado). Ela não avalia a qualidade: erros de ortografia, linguagem coloquial e texto sem revisão contam normalmente. Mudar fonte, margens ou espaçamento não altera a contagem.</p>
         {livros.length === 0 && <p>Você ainda não tem livros na estante.</p>}
         <ul className="lista-validar">
@@ -215,7 +215,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
       </div>
 
       {MOSTRAR_RECOMPENSAS && <div className="bloco recompensas">
-        <h3>Recompensas do pódio mensal</h3>
+        <h2>Recompensas do pódio mensal</h2>
         <ul className="tabela-podio">{RECOMPENSAS.map(x => <li key={x.lugar}><strong>{x.lugar}º lugar</strong><span>{x.creditos} créditos de imagem</span></li>)}</ul>
         <p className="dica">Vale para os três primeiros do ranking mensal, quando o mês fecha. Os créditos de imagem entram na hora do resgate, neste aparelho, e não vencem. Os valores podem ser ajustados.</p>
         {(estado?.recompensas ?? []).length === 0
@@ -231,7 +231,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
 
       {estado && estado.conquistas.length > 0 && (
         <div className="bloco">
-          <h3>Histórico</h3>
+          <h2>Histórico</h2>
           <ul className="historico-penas">{estado.conquistas.slice(0, 40).map(x => { const n = nomeConquista(x.id); return <li key={x.id}><span>{data(x.em)}</span><strong>{n.nome}</strong>{n.pontos > 0 ? <em>+{num(n.pontos)} PenScore</em> : <em>conquista especial</em>}</li> })}</ul>
           {estado.conquistas.length > 40 && <p className="dica">Aparecem as 40 mais recentes, de {num(estado.conquistas.length)}.</p>}
         </div>
@@ -269,7 +269,7 @@ function BlocoRanking({ nomeSugerido, marca }: { nomeSugerido: string; marca: nu
   const rotulo = PERIODOS.find(p => p[0] === periodo)![2]
   return (
     <div className="bloco ranking">
-      <h3>Ranking de escritores</h3>
+      <h2>Ranking de escritores</h2>
       <div className="abas-ranking" role="tablist">{PERIODOS.map(([id, n]) => <button key={id} role="tab" aria-selected={periodo === id} className={periodo === id ? 'ativo' : ''} onClick={() => setPeriodo(id)}>{n}</button>)}</div>
       {erro && <div className="aviso erro">{erro}</div>}
       {r && (r.lista.length === 0

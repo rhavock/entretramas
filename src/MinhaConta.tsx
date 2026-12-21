@@ -28,7 +28,7 @@ export function MinhaConta() {
 
   return (
     <div className="bloco">
-      <h3>Sua conta</h3>
+      <h2>Sua conta</h2>
       {sub.conta ? <>
         <p><strong>{sub.conta.nome}</strong> · {sub.conta.email}</p>
         {msg && <div className="aviso">{msg}</div>}

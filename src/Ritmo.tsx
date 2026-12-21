@@ -26,7 +26,7 @@ export function BlocoRitmo({ abrirLivro }: { abrirLivro(id: string): void }) {
   return (
     <div className="bloco ritmo">
       <div className="secao-topo">
-        <h3>Ritmo de escrita</h3>
+        <h2>Ritmo de escrita</h2>
         <label className="meta-dia">Meta do dia <input type="number" min={50} max={20000} step={50} value={r.meta} onChange={e => setConfig({ metaDia: Math.min(20000, Math.max(1, Math.round(+e.target.value || 0))) })} /> palavras</label>
       </div>
       <div className="ritmo-corpo">
