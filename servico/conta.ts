@@ -71,6 +71,7 @@ export const apagarConta = (db: Banco, conta: string, dono: string) => [
   db.prepare('DELETE FROM perfil_capas WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cen_proprios WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM cen_radio WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM prefs_conta WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM perfil_destaque WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM com_seguidores WHERE quem = ? OR segue = ?').bind(dono, dono),
   db.prepare('DELETE FROM com_bloqueios WHERE dono = ? OR bloqueado = ?').bind(dono, dono),

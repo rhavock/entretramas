@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS cen_proprios (dono TEXT NOT NULL, id TEXT NOT NULL, n
 -- para que a atmosfera de escrever seja a mesma em qualquer aparelho (RN04). Uma linha por pessoa, e só ela a lê.
 CREATE TABLE IF NOT EXISTS cen_radio (dono TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
 
+-- As preferências do escritor: a vista da biblioteca, a ordem das obras e a atmosfera da oficina. Moram na conta
+-- porque são dele e não do aparelho (RF04, RN02, CA02). Conteúdo nenhum passa por aqui.
+CREATE TABLE IF NOT EXISTS prefs_conta (dono TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+
 -- O que o perfil mostra de si (6.6 e 6.1): o dono escolhe quais conquistas ficam à vista, põe uma imagem de capa
 -- e elege uma obra para o alto da página. Guardar só o que ele escondeu deixa toda conquista nova já visível.
 CREATE TABLE IF NOT EXISTS perfil_ocultas (dono TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (dono, id));

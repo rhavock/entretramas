@@ -417,6 +417,8 @@ export interface Lingua {
 }
 
 export interface Livro {
+  /** onde a escrita parou: o capítulo e o ponto dentro dele, para a retomada voltar ao lugar e não ao começo (RF05, CA03) */
+  onde?: { cap: string; pos: number; em: number }
   id: string
   titulo: string
   autor: string

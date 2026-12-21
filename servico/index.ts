@@ -12,6 +12,7 @@ import { privacidade, verificarCertificado } from './privacidade'
 import { penas, marcarAnalise } from './penas'
 import { perfil } from './perfil'
 import { cenarios } from './cenarios'
+import { preferencias } from './preferencias'
 import { Falha } from './gemini'
 import { antesDaIA, fimDe, gastarImagem, uso } from './uso'
 
@@ -52,8 +53,9 @@ export default {
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const noPerfil = caminho.startsWith('/perfil/') // o perfil literário: leitura do que já é público nos outros módulos
     const nosCenarios = caminho.startsWith('/cenarios/') // a busca de cenários em bancos de imagens: fala com fora, mas não gasta IA
+    const nasPrefs = caminho.startsWith('/preferencias/') // a vista da biblioteca e a atmosfera da oficina: coisa de conta, não de aparelho
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !nosCenarios && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !nosCenarios && !nasPrefs && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -148,6 +150,14 @@ export default {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
         try { return json(200, await cenarios(env.PORTAL, caminho.slice(10), corpo, env.OPENVERSE, eu)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A busca de cenários não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
+      // as preferências são pequenas e sem conteúdo; se o serviço não responder, a cópia local continua valendo (RN09)
+      if (nasPrefs) {
+        if (!env.PORTAL) return json(503, { erro: 'As preferências ainda não foram ligadas neste serviço.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await preferencias(env.PORTAL, caminho.slice(14), corpo, eu)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'As preferências não responderam agora. Tente de novo em instantes.' })
         }
       }
       if (noPerfil) {

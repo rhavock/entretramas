@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { usePreferenciasDaConta } from './preferencias'
 import { useApp } from './store'
 import Admin from './Admin'
 import Biblioteca from './Biblioteca'
@@ -46,6 +47,8 @@ export default function App() {
     window.addEventListener('hashchange', mudou)
     return () => window.removeEventListener('hashchange', mudou)
   }, [])
+  // a vista da biblioteca e a atmosfera da oficina seguem a conta, não este navegador (RF04, RN02, CA02)
+  usePreferenciasDaConta()
   useEffect(() => { iniciar() }, [iniciar])
   useEffect(() => { if (pronto) void conferirSessao() }, [pronto])
   // a sincronização é da conta: retoma quando a estante aberta é a dela

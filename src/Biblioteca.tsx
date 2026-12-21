@@ -102,8 +102,16 @@ function ordenar(livros: Livro[], ordem: Ordem, invertida: boolean) {
   })
 }
 
-/** O capítulo mexido por último: é nele que o editor reabre quando o autor retoma a escrita (RF05/CA03). */
-const ultimoCapitulo = (livro: Livro) => [...livro.capitulos].sort((a, b) => (b.em ?? 0) - (a.em ?? 0))[0]?.id
+/**
+ * Onde o editor reabre quando o autor retoma a escrita (RF05/CA03): o ponto em que a escrita parou, se houver
+ * memória dele, e só na falta disso o capítulo mexido por último. O lugar exato dentro do capítulo quem devolve
+ * é o editor, que é quem sabe onde o cursor cabe.
+ */
+const ultimoCapitulo = (livro: Livro) => {
+  const onde = livro.onde
+  if (onde && livro.capitulos.some(c => c.id === onde.cap)) return onde.cap
+  return [...livro.capitulos].sort((a, b) => (b.em ?? 0) - (a.em ?? 0))[0]?.id
+}
 
 /**
  * Menu de ações secundárias (RF07): nada deixa de existir, só para de disputar espaço com Novo manuscrito e

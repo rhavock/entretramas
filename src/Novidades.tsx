@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'biblioteca-na-conta', em: '2026-12-21', titulo: 'A biblioteca é sua, não deste computador', alvo: '.vista-seletor',
+    texto: 'A vista escolhida — capas ou lombadas —, a ordem das obras e a atmosfera da oficina passam a morar na sua conta. Entre de outro computador e encontre a estante como a deixou: o mesmo ambiente, a mesma paleta, a mesma ordem. E “Continuar escrevendo” agora devolve você ao ponto em que parou, com o cursor no lugar, não no alto da primeira folha. As autorizações da Strella continuam sendo dadas em cada aparelho, de propósito — consentimento não viaja sozinho.' },
   { id: 'radio-ecos-fase4', em: '2026-12-21', titulo: 'Seis sons novos, e o rádio que pausa de verdade', alvo: '.amb-abas',
     texto: 'Chuva no telhado, trovoada distante, máquina de escrever, relógio de pêndulo, trem noturno e cigarras de verão entram no dial — dezesseis estações agora. O botão Pausar cala o som sem desmanchar a mistura: o telefone toca, você pausa, e ao voltar a mesma atmosfera está esperando. A tecla de mídia do teclado, o botão do fone e os controles da tela de bloqueio também mexem no rádio, sem abrir esta janela. E a mistura, o volume e as combinações com nome passam a morar na sua conta: a mesma atmosfera de escrever em qualquer aparelho.' },
   { id: 'radio-ecos-misturas', em: '2026-12-21', titulo: 'A mistura de hoje, guardada com nome', alvo: '.amb-abas',

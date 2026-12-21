@@ -82,8 +82,10 @@ async function imagemDoTexto(f: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, tituloSugerido }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido }: {
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
+  /** onde o cursor pousou neste capítulo, para a retomada saber o lugar (RF05) */
+  aoPousar?(pos: number): void
   aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void; aoCriar?(e: TEditor | null): void
   /** o cursor chegou à borda do capítulo e a seta pede para continuar: -1 para o anterior, 1 para o seguinte */
   aoSair?(d: 1 | -1): boolean
@@ -127,6 +129,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const [nota, setNota] = useState<{ pos?: number; texto: string } | null>(null)
   // entrada do índice remissivo em edição: `nova` quando o trecho selecionado ainda não está marcado
   const [indice, setIndice] = useState<{ termo: string; nova: boolean } | null>(null)
+  /** o relógio que espera o cursor descansar antes de anotar onde ele está */
+  const pousada = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (pousada.current) clearTimeout(pousada.current) }, [])
   const editor = useEditor({
     extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
@@ -159,7 +164,13 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
       if (pendente.current) clearTimeout(pendente.current.t)
       pendente.current = { html: editor.getHTML(), t: setTimeout(descarregar, 350) }
     },
-    onBlur: descarregar,
+    // o lugar do cursor só é anotado quando ele descansa: anotar a cada tecla encheria o livro de gravações
+    onSelectionUpdate({ editor }) {
+      if (pousada.current) clearTimeout(pousada.current)
+      const pos = editor.state.selection.head
+      pousada.current = setTimeout(() => aoPousar?.(pos), 700)
+    },
+    onBlur({ editor }) { descarregar(); aoPousar?.(editor.state.selection.head) },
   })
   useEffect(() => descarregar, [])
   useEffect(() => { aoCriar?.(editor); return () => aoCriar?.(null) }, [editor])
@@ -450,13 +461,15 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
   /** altura que a folha em branco deste capítulo ocupava: a folha a mantém enquanto as páginas são desenhadas, para o resto do livro não sair do lugar */
   reserva: number
   aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void; aoDividir(id: string, antes: string, depois: string, titulo: string): void
+  /** onde o cursor pousou, para a retomada voltar ao ponto (RF05) */
+  aoPousar(id: string, pos: number): void
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -526,6 +539,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         aoCriar={e => aoEditor(cap.id, e)}
         aoMudar={html => { if (!sumario) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
         aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)}
+        aoPousar={sumario ? undefined : pos => aoPousar(cap.id, pos)}
         aoDividir={sumario ? undefined : (a, d, t) => aoDividir(cap.id, a, d, t)} tituloSugerido={(livro.numeracaoCaps ?? 'auto') === 'auto' ? `Capítulo ${numeroCap(livro, cap.id) + 1}` : 'Novo capítulo'} />
     </div>
   )
@@ -680,6 +694,43 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const irDepois = (id: string) => { setCapId(id); setTimeout(() => ir(id), 30) }
   // chegou de outra aba apontando um capítulo (a evidência de um vínculo do Painel, por exemplo)
   useEffect(() => { if (capInicial && livro.capitulos.some(c => c.id === capInicial)) irDepois(capInicial) }, [capInicial])
+
+  /**
+   * Onde a escrita parou (RF05, CA03). Guardado no livro, e não no navegador, porque atravessa com ele: quem
+   * continua de outro computador volta ao mesmo ponto. Só anota quando o lugar muda de verdade, para não
+   * reescrever o livro a cada piscada do cursor.
+   */
+  function anotarOnde(cap: string, pos: number) {
+    if (!editavel) return
+    const atual = refs.current.livro.onde
+    if (atual && atual.cap === cap && atual.pos === pos) return
+    editarLivro(livro.id, l => { l.onde = { cap, pos, em: Date.now() } })
+  }
+
+  /**
+   * A retomada: o editor reabre no capítulo em que a escrita parou e põe o cursor no ponto, não no começo da
+   * folha. Vale uma vez, ao abrir o livro — depois quem manda é o autor. Se o texto encolheu desde então, o
+   * ponto é limitado ao que existe, e o pior caso é o fim do capítulo.
+   */
+  const voltou = useRef(false)
+  useEffect(() => {
+    if (voltou.current || !editavel) return
+    const onde = livro.onde
+    if (!onde || !livro.capitulos.some(c => c.id === onde.cap)) return
+    // quem chegou apontando outro capítulo mandou mais que a memória: a retomada não atropela um destino pedido
+    if (capInicial && capInicial !== onde.cap) return
+    const e = editores.current.get(onde.cap)
+    if (!e || e.isDestroyed) return
+    voltou.current = true
+    const pos = Math.min(Math.max(1, onde.pos), e.state.doc.content.size - 1)
+    setCapId(onde.cap)
+    // o editor precisa estar desenhado para o salto acertar a altura; por isso o respiro antes de rolar
+    setTimeout(() => {
+      if (e.isDestroyed) return
+      e.commands.focus(pos)
+      e.commands.scrollIntoView()
+    }, 120)
+  }, [nEd, livro.onde?.cap, editavel])
 
   const aoPaginar = (id: string) => {
     const f = bloco(id)?.querySelector<HTMLElement>('.folha.paginada')
@@ -1046,7 +1097,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
-                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} />
+                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
