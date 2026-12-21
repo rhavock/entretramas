@@ -119,7 +119,7 @@ const fichaDe = (l: Livro) => ({
 
 // ---------- Fontes externas (RF04): só os campos que os fornecedores permitem ----------
 // Documentação: openlibrary.org/dev/docs/api/search · openlibrary.org/dev/docs/api/covers · brasilapi.com.br/docs
-export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
+export interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o id da obra do catálogo, quando este achado já está lá: a lista mostra o caminho em vez do convite para importar */ jaNoCatalogo?: string }
 
 const buscarJson = async (url: string) => { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null }
 
@@ -242,23 +242,28 @@ async function meusFavoritos(db: Banco, eu: string) {
  * lado. Confere pelas três chaves que o próprio importar usa — ISBN, chave da fonte e chave da obra —, porque a
  * mesma obra chega com ISBN diferente a cada edição.
  */
-async function semOsQueJaTemos(db: Banco, achados: Externo[]) {
+async function marcarOsQueJaTemos(db: Banco, achados: Externo[]): Promise<Externo[]> {
   if (!achados.length) return achados
   const isbns = [...new Set(achados.map(e => soIsbn(e.isbn)).filter(Boolean))]
   const chaves = [...new Set(achados.map(e => e.chave).filter(Boolean))]
   const obras = [...new Set(achados.map(e => chaveObra(e.titulo, e.autores)).filter(Boolean))]
+  // só o que está publicado vira marca: um cadastro pendente ou recusado não é página que o leitor possa abrir
   const campos = [...isbns, ...chaves]
-  const temos = campos.length
-    ? await db.prepare(`SELECT isbn, externo FROM cat_livros WHERE isbn IN (${isbns.map(() => '?').join(',') || "''"}) OR externo IN (${chaves.map(() => '?').join(',') || "''"})`)
-        .bind(...campos).all<{ isbn: string; externo: string }>()
-    : { results: [] as { isbn: string; externo: string }[] }
-  const vistos = new Set([...temos.results.map(x => x.isbn), ...temos.results.map(x => x.externo)].filter(Boolean))
-  const nossas = obras.length
-    ? await db.prepare(`SELECT o.chave FROM cat_obras o WHERE o.chave IN (${obras.map(() => '?').join(',')}) AND EXISTS (SELECT 1 FROM cat_livros l WHERE l.obra = o.id)`)
-        .bind(...obras).all<{ chave: string }>()
-    : { results: [] as { chave: string }[] }
-  const jaSao = new Set(nossas.results.map(x => x.chave))
-  return achados.filter(e => !vistos.has(soIsbn(e.isbn)) && !vistos.has(e.chave) && !jaSao.has(chaveObra(e.titulo, e.autores)))
+  const porCampo = campos.length
+    ? (await db.prepare(`SELECT id, isbn, externo FROM cat_livros WHERE estado = 'publicado' AND (isbn IN (${isbns.map(() => '?').join(',') || "''"}) OR externo IN (${chaves.map(() => '?').join(',') || "''"}))`)
+        .bind(...campos).all<{ id: string; isbn: string; externo: string }>()).results
+    : []
+  const porObra = obras.length
+    ? (await db.prepare(`SELECT o.chave, (SELECT l.id FROM cat_livros l WHERE l.obra = o.id AND l.estado = 'publicado' LIMIT 1) AS id FROM cat_obras o WHERE o.chave IN (${obras.map(() => '?').join(',')})`)
+        .bind(...obras).all<{ chave: string; id: string | null }>()).results
+    : []
+  const porIsbn = new Map(porCampo.filter(x => x.isbn).map(x => [x.isbn, x.id]))
+  const porChave = new Map(porCampo.filter(x => x.externo).map(x => [x.externo, x.id]))
+  const porTitulo = new Map(porObra.filter(x => x.id).map(x => [x.chave, x.id as string]))
+  return achados.map(e => {
+    const ja = porIsbn.get(soIsbn(e.isbn)) ?? porChave.get(e.chave) ?? porTitulo.get(chaveObra(e.titulo, e.autores))
+    return ja ? { ...e, jaNoCatalogo: ja } : e
+  })
 }
 
 /** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
@@ -329,7 +334,8 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   }
   // as bases externas respondem a toda busca, e não só quando o catálogo falha (RF04): o catálogo nasce pequeno,
   // e quem procura "guerra" quer ver também o que ainda não foi importado — não só a única obra que já entrou.
-  if (termo && pagina === 1) achados = await semOsQueJaTemos(db, await externas(cortar(corpo.busca, 120)))
+  // O que já está no catálogo não some da lista: aparece marcado, porque sumir sem explicação confunde mais.
+  if (termo && pagina === 1) achados = await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120)))
   if (termo && pagina === 1) await db.prepare('INSERT INTO cat_buscas (dia, achou, n) VALUES (?, ?, 1) ON CONFLICT(dia, achou) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), total ? 1 : 0).run().catch(() => {})
 
   return {
@@ -491,6 +497,17 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   const autorDaObra = async (obra: string) => !!(await db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros v ON v.id = a.livro WHERE a.dono = ? AND v.obra = ? AND a.estado = 'aceita'").bind(eu, obra).first())
 
   if (rota === 'explorar') return explorar(db, eu, corpo)
+  // a Open Library que o navegador consulta por conta própria não passa pelo serviço: ele pergunta aqui quais
+  // daqueles achados o catálogo já tem, porque só o serviço enxerga o catálogo inteiro, e não só a busca da tela
+  if (rota === 'conhecidos') {
+    const lista = Array.isArray(corpo.achados) ? corpo.achados.slice(0, 40) as Record<string, unknown>[] : []
+    const achados = lista.map(e => ({
+      fonte: '', subtitulo: '', editora: '', idioma: '', paginas: 0, ano: 0, capa: '', sinopse: '', colecao: '',
+      chave: cortar(e.chave, 80), titulo: cortar(e.titulo, 220), autores: cortar(e.autores, 300), isbn: soIsbn(e.isbn),
+    })).filter(e => e.titulo)
+    const marcados = await marcarOsQueJaTemos(db, achados)
+    return { conhecidos: Object.fromEntries(marcados.filter(e => e.jaNoCatalogo).map(e => [e.chave, e.jaNoCatalogo])) }
+  }
   if (rota === 'obra') return obra(db, eu, adm, cortar(corpo.id, 60))
   if (rota === 'estante') return estante(db, eu)
 

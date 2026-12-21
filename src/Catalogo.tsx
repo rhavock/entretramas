@@ -23,7 +23,7 @@ interface Historia { acao: string; de: string; para: string; motivo: string; cam
 const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
 const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
 interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
-interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string }
+interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
 /**
  * A Open Library é consultada pelo navegador, e não pelo serviço: de dentro da rede da Cloudflare o
  * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
@@ -544,22 +544,22 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
     const corta = new AbortController()
     setBuscandoFora(true)
     openLibrary(busca, corta.signal)
+      .then(async itens => {
+        // o serviço enxerga o catálogo inteiro; esta tela só enxerga a busca — por isso a pergunta vai até lá
+        const marcas = await pedir<{ conhecidos: Record<string, string> }>('conhecidos', { achados: itens.map(e => ({ chave: e.chave, titulo: e.titulo, autores: e.autores, isbn: e.isbn })) })
+          .then(v => v.conhecidos).catch(() => ({} as Record<string, string>))
+        return itens.map(e => (marcas[e.chave] ? { ...e, jaNoCatalogo: marcas[e.chave] } : e))
+      })
       .then(itens => { setDaOl({ chave: busca, itens, falhou: false }); setBuscandoFora(false) })
       .catch(e => { if ((e as Error).name !== 'AbortError') { setDaOl({ chave: busca, itens: [], falhou: true }); setBuscandoFora(false) } })
     return () => corta.abort()
   }, [busca, r, pagina])
 
-  // as duas bases juntas, sem repetir a mesma obra — e sem oferecer para importar o que já está na tela. O
-  // serviço filtra os achados dele contra o catálogo inteiro; os que o navegador trouxe passam por esta peneira,
-  // que confere pelo ISBN e pelo par título + primeiro autor, como faz a chave de obra lá no serviço.
+  // as duas bases juntas, sem repetir a mesma obra. Nada é escondido: o que o catálogo já tem vem marcado, de
+  // um lado e do outro, porque um resultado que some sem dizer por quê confunde mais do que ajuda.
   const externos = (() => {
     const doServico = r?.externos ?? [], vistos = new Set(doServico.map(e => e.chave))
-    const achatar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
-    const daObra = (titulo: string, autores: string) => achatar(`${titulo} ${autores.split(/[,;]/)[0] ?? ''}`)
-    const naTela = new Set((r?.livros ?? []).flatMap(l => [l.isbn, daObra(l.titulo, l.autores)].filter(Boolean)))
-    const meus = daOl.chave === busca
-      ? daOl.itens.filter(e => !vistos.has(e.chave) && !naTela.has(e.isbn) && !naTela.has(daObra(e.titulo, e.autores)))
-      : []
+    const meus = daOl.chave === busca ? daOl.itens.filter(e => !vistos.has(e.chave)) : []
     return [...doServico, ...meus]
   })()
 
@@ -634,16 +634,18 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       {!!externos.length && (
         <div className="bloco cat-externos">
           <h3>Encontradas em bases bibliográficas</h3>
-          <p className="dica">Estas obras ainda não estão no Entretramas. Importar traz os dados permitidos pela fonte e cria a página da obra, com as avaliações e resenhas daqui.</p>
+          <p className="dica">Importar traz os dados permitidos pela fonte e cria a página da obra, com as avaliações e resenhas daqui. As que já estão no Entretramas vêm marcadas, com o caminho para a página delas.</p>
           <ul>{externos.map(e => (
             <li key={e.chave}>
               <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={96} />
               <div>
                 <strong>{e.titulo}</strong>
                 <small>{[e.autores, e.editora, e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null].filter(Boolean).join(' · ')}</small>
-                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : 'Open Library'}</small>
+                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">já está no catálogo</em>}</small>
               </div>
-              <button className="primario" disabled={!!importando} onClick={() => importar(e)}>{importando === e.chave ? 'Importando…' : 'Importar'}</button>
+              {e.jaNoCatalogo
+                ? <button onClick={() => abrir(e.jaNoCatalogo!)}>Ver no catálogo</button>
+                : <button className="primario" disabled={!!importando} onClick={() => importar(e)}>{importando === e.chave ? 'Importando…' : 'Importar'}</button>}
             </li>))}</ul>
         </div>
       )}
