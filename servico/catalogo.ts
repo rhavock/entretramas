@@ -181,15 +181,17 @@ async function porGoogle(termo: string, isbn: string, chave: string): Promise<Ex
  * reserva voltar a funcionar: sem ela o ruído da Open Library entraria por aqui. A regra e o porquê de cada
  * trava estão explicados lá, junto com as buscas em que foi medida.
  */
+const PAREM = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
+const picar = (t: string) => sem(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+const significativas = (termo: string) => picar(termo).filter(p => p.length > 2 && !PAREM.has(p))
+
 function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
-  const parem = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
-  const picar = (t: string) => sem(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
-  const chaves = picar(termo).filter(p => p.length > 2 && !parem.has(p))
+  const chaves = significativas(termo)
   if (chaves.length < 2) return achados
   const forte = (e: Externo) => { const p = new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`)); return chaves.every(c => p.has(c)) }
-  const autores = new Set(achados.filter(forte).flatMap(e => e.autores.split(/\s*,\s*/)).filter(Boolean))
-  const fica = achados.filter(e => forte(e) || e.autores.split(/\s*,\s*/).some(a => a && autores.has(a)))
-  return fica.length ? fica : achados
+  const comoAutor = (e: Externo) => e.autores.split(/\s*,\s*/).map(a => picar(a).join(' ')).filter(Boolean)
+  const autores = new Set(achados.filter(forte).flatMap(comoAutor))
+  return achados.filter(e => forte(e) || comoAutor(e).some(a => autores.has(a)))
 }
 
 /**
@@ -199,7 +201,8 @@ function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
  */
 async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
-  const consulta = isbn.length >= 10 ? `isbn=${isbn}` : `q=${encodeURIComponent(termo)}`
+  const perguntar = async (busca: string) => {
+  const consulta = isbn.length >= 10 ? `isbn=${isbn}` : `q=${encodeURIComponent(busca)}`
   const j = (await buscarJson(`https://openlibrary.org/search.json?${consulta}&limit=10&fields=${campos}`)) as { docs?: Record<string, unknown>[] } | null
   const achados = (j?.docs ?? []).map(d => {
     const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
@@ -211,7 +214,16 @@ async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
       capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '', // a série vem das edições, que o navegador consulta ao importar
     }
   }).filter(e => !!e.titulo)
-  return isbn ? achados : semOsSemNada(termo, achados)
+    return achados
+  }
+
+  if (isbn) return perguntar(termo)
+  // a mesma segunda pergunta do navegador, com a busca sem artigos nem preposições (ver `openLibrary` no Catálogo)
+  const primeira = semOsSemNada(termo, await perguntar(termo))
+  if (primeira.length) return primeira
+  const enxuto = significativas(termo).join(' ')
+  if (!enxuto || enxuto === sem(termo).trim()) return []
+  return semOsSemNada(termo, await perguntar(enxuto))
 }
 
 /** A sinopse de uma obra da Open Library, buscada só na hora de importar. */

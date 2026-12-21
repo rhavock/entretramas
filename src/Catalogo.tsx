@@ -36,16 +36,32 @@ interface Externo { fonte: string; chave: string; titulo: string; subtitulo: str
  * anéis" continua trazendo "The Lord of the Rings", de Tolkien. Se a peneira zerar a lista, ela não se aplica:
  * uma busca que só casa por outra língua é melhor respondida com os resultados de lá do que com o silêncio.
  */
+const PAREM = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
+const picar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
+/** As palavras que carregam o sentido da busca: sem artigos, sem preposições e sem as curtas demais para distinguir. */
+const significativas = (termo: string) => picar(termo).filter(p => p.length > 2 && !PAREM.has(p))
+
+/**
+ * A Open Library casa por campos que não aparecem na tela, e devolve junto livros sem nenhuma palavra do que
+ * foi pedido. Fica quem traz todas as palavras significativas no título, subtítulo ou autoria — e também quem
+ * é do mesmo autor de alguém que as traz, que é o que mantém as edições em outras línguas na lista.
+ *
+ * De uma palavra só, a peneira não se aplica: exigir a palavra derrubava a tradução ("guerra" não casa com
+ * "war") e a busca caía de dez resultados para dois.
+ *
+ * Se nada passa, a lista volta vazia de propósito. Antes ela voltava inteira, e era pior do que não achar
+ * nada: "a tormenta das espadas" devolvia sete devocionais de um autor independente. Quem cuida desse caso
+ * agora é a segunda pergunta em `openLibrary`, com a busca reescrita.
+ */
 function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
-  const parem = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
-  const picar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
-  const chaves = picar(termo).filter(p => p.length > 2 && !parem.has(p))
+  const chaves = significativas(termo)
   if (chaves.length < 2) return achados
   const palavrasDe = (e: Externo) => new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`))
   const forte = (e: Externo) => { const p = palavrasDe(e); return chaves.every(c => p.has(c)) }
-  const autores = new Set(achados.filter(forte).flatMap(e => e.autores.split(/\s*,\s*/)).filter(Boolean))
-  const fica = achados.filter(e => forte(e) || e.autores.split(/\s*,\s*/).some(a => a && autores.has(a)))
-  return fica.length ? fica : achados
+  // a autoria é comparada normalizada: a mesma pessoa vem escrita de jeitos diferentes em registros diferentes
+  const comoAutor = (e: Externo) => e.autores.split(/\s*,\s*/).map(a => picar(a).join(' ')).filter(Boolean)
+  const autores = new Set(achados.filter(forte).flatMap(comoAutor))
+  return achados.filter(e => forte(e) || comoAutor(e).some(a => autores.has(a)))
 }
 
 /**
@@ -60,12 +76,13 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
   // Pedir esta mesma busca recortada em português (`&language=por`) foi medido e não muda nada: em quase toda
   // busca a lista volta idêntica, porque o que falta à Open Library é acervo brasileiro, e não ordenação.
   // Quem preenche essa falta é o Google Books, no serviço.
-  const url = `https://openlibrary.org/search.json?${isbn ? 'isbn=' + isbn : 'q=' + encodeURIComponent(termo)}&limit=10&fields=${campos}`
+  const txt = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+  const num = (v: unknown, teto: number) => { const i = Math.floor(Number(v)); return Number.isFinite(i) && i > 0 && i <= teto ? i : 0 }
+  const perguntar = async (busca: string) => {
+  const url = `https://openlibrary.org/search.json?${isbn ? 'isbn=' + isbn : 'q=' + encodeURIComponent(busca)}&limit=10&fields=${campos}`
   const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: sinal })
   if (!r.ok) throw new Error('A Open Library não respondeu agora.')
   const j = await r.json() as { docs?: Record<string, unknown>[] }
-  const txt = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
-  const num = (v: unknown, teto: number) => { const i = Math.floor(Number(v)); return Number.isFinite(i) && i > 0 && i <= teto ? i : 0 }
   const achados = (j.docs ?? []).map(d => {
     const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
     const todosIsbn = lista('isbn').map(x => txt(x, 20).replace(/[^0-9Xx]/g, ''))
@@ -77,8 +94,24 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
       capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '',
     }
   }).filter(e => !!e.titulo)
+    return achados
+  }
+
   // o ISBN é pedido exato: ali não há ruído a tirar, e a peneira de palavras não faria sentido
-  return isbn ? achados : semOsSemNada(termo, achados)
+  if (isbn) return perguntar(termo)
+
+  const primeira = semOsSemNada(termo, await perguntar(termo))
+  if (primeira.length) return primeira
+
+  // Nada sobreviveu à peneira: a lista inteira era ruído. Antes de desistir, vale perguntar outra vez sem os
+  // artigos e preposições, porque a Open Library trata a frase inteira e as palavras vazias chegam a afundar
+  // o livro certo. Medido: "a tormenta das espadas" devolve sete devocionais de um autor independente, e
+  // "tormenta espadas" devolve as edições de George R. R. Martin. Nas outras buscas medidas a reescrita não
+  // chega a acontecer, porque a primeira pergunta já trouxe algo que passa — é por isso que ela vem primeiro,
+  // e não como a única: reescrever sempre piorava a ordenação de "o pequeno principe".
+  const enxuto = significativas(termo).join(' ')
+  if (!enxuto || enxuto === termo.trim().toLowerCase()) return []
+  return semOsSemNada(termo, await perguntar(enxuto))
 }
 
 /** O nome da coleção sem o número do volume: é por ele que os livros de uma mesma série se reconhecem. */
