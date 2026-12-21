@@ -57,9 +57,9 @@ const EVENTOS: Record<string, { rotulo: string; sinal: string }> = {
 }
 
 /** Cartão recolhível da Central: o título, a linha de resumo e o conteúdo quando aberto. */
-function Cartao({ titulo, resumo, selo, aberto, abrir, children }: { titulo: string; resumo: string; selo?: string; aberto: boolean; abrir(): void; children: ReactNode }) {
+function Cartao({ titulo, resumo, selo, chave, aberto, abrir, children }: { titulo: string; resumo: string; selo?: string; chave?: string; aberto: boolean; abrir(): void; children: ReactNode }) {
   return (
-    <div className={'priv-cartao' + (aberto ? ' aberto' : '')}>
+    <div className={'priv-cartao' + (aberto ? ' aberto' : '')} data-secao={chave}>
       <button className="priv-cabeca" aria-expanded={aberto} onClick={abrir}>
         <span><strong>{titulo}</strong><small>{resumo}</small></span>
         {selo && <em className="priv-selo">{selo}</em>}
@@ -194,17 +194,32 @@ export function PainelDaObra({ livro, onClose }: { livro: Livro; onClose(): void
 }
 
 /** A Central inteira, mostrada dentro de Minha conta. */
+/**
+ * A seção que a Central deve abrir ao chegar: quem vem de fora — a faixa do pé da biblioteca, por exemplo —
+ * pede por aqui (US03 RF08). Pedido só abre um cartão que já existe; não altera nada na conta.
+ */
+let pedida = ''
+export function pedirSecaoCentral(secao: string) { pedida = secao }
+const tomarPedida = () => { const p = pedida; pedida = ''; return p }
+
 export default function CentralPrivacidade() {
   const livros = useApp(s => s.livros)
   const conta = useApp(s => s.sub.conta)
   const estado = useCentral(s => s.estado)
-  const [aberto, setAberto] = useState('obras')
+  const [aberto, setAberto] = useState(() => tomarPedida() || 'obras')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState('')
   const [historico, setHistorico] = useState<Historico | null>(null)
   const [obraAberta, setObraAberta] = useState('')
   const [codigo, setCodigo] = useState('')
   const carregou = useRef(false)
+
+  // chegou pedindo uma seção: a Central abre nela e rola até lá, para o escritor ver onde caiu (RF09)
+  useEffect(() => {
+    if (!aberto) return
+    const alvo = document.querySelector<HTMLElement>(`.priv-cartao[data-secao="${aberto}"]`)
+    if (alvo) setTimeout(() => alvo.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
+  }, [])
 
   useEffect(() => {
     if (carregou.current || !centralLigada()) return
@@ -252,7 +267,7 @@ export default function CentralPrivacidade() {
       {!!pendentes.length && <div className="aviso atencao" role="alert">{pendentes.length === 1 ? 'Há um pedido de acesso técnico esperando a sua resposta.' : `Há ${pendentes.length} pedidos de acesso técnico esperando a sua resposta.`} <button className="link" onClick={() => setAberto('admin')}>Ver o pedido</button></div>}
       {exclusao && <div className="aviso atencao" role="alert">Você pediu a exclusão definitiva da conta em {dia(exclusao.pedidoEm)}. Ela passa a valer em {dia(exclusao.efetivaEm)}. <button className="link" onClick={() => void tentar('cancelar', () => cancelarExclusao())}>Cancelar o pedido</button></div>}
 
-      <Cartao titulo="Privacidade dos manuscritos" resumo="Controle de visibilidade e compartilhamento" selo={livros.length ? `${livros.length} ${livros.length === 1 ? 'obra privada' : 'obras privadas'}` : 'nenhuma obra'} aberto={aberto === 'obras'} abrir={() => setAberto(aberto === 'obras' ? '' : 'obras')}>
+      <Cartao titulo="Privacidade dos manuscritos" resumo="Controle de visibilidade e compartilhamento" selo={livros.length ? `${livros.length} ${livros.length === 1 ? 'obra privada' : 'obras privadas'}` : 'nenhuma obra'} chave="obras" aberto={aberto === 'obras'} abrir={() => setAberto(aberto === 'obras' ? '' : 'obras')}>
         <Garantia titulo="Privado por padrão" texto="Todo manuscrito nasce privado, criado ou importado. Não existe no Entretramas link público de manuscrito, nem página indexável, nem leitura por outra conta." estado="ativa" />
         <Garantia titulo="Compartilhamento só por decisão sua" texto="O que as outras pessoas veem é apenas o que você publica: um trecho no Portal do Escritor, uma publicação na Comunidade, uma obra já lançada no catálogo. Cada um desses é retirável a qualquer momento, e nenhum leva o manuscrito inteiro." estado="ativa" />
         <Garantia titulo="Cadastro no catálogo não muda a privacidade" texto="O catálogo literário é de obras já publicadas e guarda só os dados bibliográficos: título, autoria, editora, ISBN, sinopse e capa. O manuscrito da oficina continua privado, sem ligação com o registro público." estado="ativa" />
@@ -385,7 +400,7 @@ export default function CentralPrivacidade() {
         ) : <p className="dica">Nunca houve pedido de acesso técnico a nenhuma obra desta conta.</p>}
       </Cartao>
 
-      <Cartao titulo="Meus dados" resumo="Exportação e exclusão de informações" selo={exclusao ? 'exclusão pedida' : 'em dia'} aberto={aberto === 'dados'} abrir={() => setAberto(aberto === 'dados' ? '' : 'dados')}>
+      <Cartao titulo="Meus dados" resumo="Exportação e exclusão de informações" selo={exclusao ? 'exclusão pedida' : 'em dia'} chave="dados" aberto={aberto === 'dados'} abrir={() => setAberto(aberto === 'dados' ? '' : 'dados')}>
         <h4>Levar os seus dados</h4>
         <p>As obras saem inteiras pelo backup da estante, um ZIP com todos os livros, fichas, enredo, mapas, capas e imagens — e, livro a livro, pelas exportações em DOCX, PDF e EPUB, na aba Exportar de cada obra. Aqui você baixa a outra metade: tudo o que o <strong>serviço</strong> guarda sobre a sua conta.</p>
         <div className="acoes">
@@ -413,7 +428,7 @@ export default function CentralPrivacidade() {
         </ul>
       </Cartao>
 
-      <Cartao titulo="Compromisso com o autor" resumo="Termos e políticas de privacidade" selo="sua história pertence a você" aberto={aberto === 'compromisso'} abrir={() => setAberto(aberto === 'compromisso' ? '' : 'compromisso')}>
+      <Cartao titulo="Compromisso com o autor" resumo="Termos e políticas de privacidade" selo="sua história pertence a você" chave="compromisso" aberto={aberto === 'compromisso'} abrir={() => setAberto(aberto === 'compromisso' ? '' : 'compromisso')}>
         <blockquote className="priv-lema"><strong>Sua história pertence a você.</strong><span>Nosso papel é ajudar a escrevê-la, não tomar posse dela.</span></blockquote>
         <Garantia titulo="Direitos autorais" texto="Permanecem com os seus titulares. Tudo o que você escreve, importa ou cria continua seu; o Entretramas não se torna dono nem coautor de nada. Está nos Termos, seção 3." estado="ativa" />
         <Garantia titulo="Manuscritos privados por padrão" texto="Nenhuma publicação sem a sua autorização. Não existe no app caminho que torne um manuscrito público — nem por link, nem por engano, nem pelo fim de um plano." estado="ativa" />

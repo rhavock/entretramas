@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'faixa-privacidade', em: '2026-12-21', titulo: 'Onde ficam as respostas sobre as suas obras', alvo: '.faixa-priv',
+    texto: 'No pé da estante há agora uma faixa discreta que diz onde encontrar como os seus manuscritos e os seus dados são tratados. Três caminhos: a privacidade dos manuscritos, os direitos autorais e o controle dos seus dados — cada um abre a Central de Privacidade já na parte certa, sem procurar. Abaixo, a Central inteira e a Política de Privacidade. A faixa não promete nada e não exibe selo nenhum: quem mostra o estado de cada proteção, como ela está hoje, continua sendo a Central.' },
   { id: 'biblioteca-na-conta', em: '2026-12-21', titulo: 'A biblioteca é sua, não deste computador', alvo: '.vista-seletor',
     texto: 'A vista escolhida — capas ou lombadas —, a ordem das obras e a atmosfera da oficina passam a morar na sua conta. Entre de outro computador e encontre a estante como a deixou: o mesmo ambiente, a mesma paleta, a mesma ordem. E “Continuar escrevendo” agora devolve você ao ponto em que parou, com o cursor no lugar, não no alto da primeira folha. As autorizações da Strella continuam sendo dadas em cada aparelho, de propósito — consentimento não viaja sozinho.' },
   { id: 'radio-ecos-fase4', em: '2026-12-21', titulo: 'Seis sons novos, e o rádio que pausa de verdade', alvo: '.amb-abas',

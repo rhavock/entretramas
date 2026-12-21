@@ -15,6 +15,7 @@ import type { Tela } from './App'
 import { ResumoPenas } from './Conquistas'
 import { RitmoCurto } from './Ritmo'
 import { publicarNoCatalogo } from './Catalogo'
+import { FaixaPrivacidade } from './FaixaPrivacidade'
 
 /* Os ícones do painel superior (RF02/RF04): traço fino, sem preenchimento, herdando a cor de quem os abriga. */
 const traco = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -505,6 +506,9 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
           <button className="primario" disabled={!insp.texto.trim()}>Guardar</button>
         </form>
       </details>
+
+      {/* a faixa institucional vem depois das Inspirações, no fluxo da página, nas duas vistas e com ou sem obras (US03 RF01) */}
+      <FaixaPrivacidade ir={ir} />
 
       {novo && (
         <Modal titulo="Novo manuscrito" onClose={() => setNovo(false)}>
