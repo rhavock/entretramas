@@ -363,7 +363,7 @@ export function EditarPerfil({ inicial, onClose, aoSalvar }: { inicial?: MeuPerf
   }
   return (
     <Modal titulo="Editar perfil" onClose={onClose}>
-      <p className="dica">É como você aparece no Portal do Escritor e na Comunidade. O seu e-mail nunca aparece para as outras pessoas.</p>
+      <p className="dica">É como você aparece em Meu Perfil e na Comunidade. O seu e-mail nunca aparece para as outras pessoas.</p>
       {erro && <p className="aviso erro" role="alert">{erro}</p>}
       {!perfil ? (!erro && <p className="dica">Carregando…</p>) : (
         <>

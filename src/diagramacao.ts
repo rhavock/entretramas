@@ -114,7 +114,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     if (!c.avulsa && !c.titulo.trim()) erro(`O ${i + 1}º item da lista de capítulos está sem título: ele aparece vazio no sumário.`)
     if (!c.avulsa && !docs[i].body.textContent?.trim() && !docs[i].querySelector('img')) aviso(`O capítulo ${nome(i)} está vazio.`)
   })
-  if (!livro.autor.trim()) aviso('O livro está sem nome de autor (ele vai na folha de rosto, no cabeçalho e nos dados do e-book). Preencha na Biblioteca, em Editar.')
+  if (!livro.autor.trim()) aviso('O livro está sem nome de autor (ele vai na folha de rosto, no cabeçalho e nos dados do e-book). Preencha em Minhas Obras, em Editar.')
   // links
   docs.forEach((d, i) => {
     for (const l of d.querySelectorAll('a')) {

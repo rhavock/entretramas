@@ -38,11 +38,11 @@ export function LinkTermos({ children }: { children: ReactNode }) {
 
           <h4>3. Os seus textos são seus</h4>
           <p>Tudo o que você escreve, importa ou cria no Entretramas continua sendo seu: manuscritos, fichas, enredo, mapas, capas e imagens. O Entretramas não se torna dono nem coautor de nada.</p>
-          <p>Para o serviço funcionar, você autoriza o Entretramas a guardar esse material, copiá-lo entre os seus aparelhos e mostrar às outras pessoas com conta aquilo que você mesmo decidir publicar no Portal do Escritor e na Comunidade. Essa autorização serve só para operar o serviço e termina quando você apaga o material ou exclui a conta.</p>
+          <p>Para o serviço funcionar, você autoriza o Entretramas a guardar esse material, copiá-lo entre os seus aparelhos e mostrar às outras pessoas com conta aquilo que você mesmo decidir publicar em Meu Perfil e na Comunidade. Essa autorização serve só para operar o serviço e termina quando você apaga o material ou exclui a conta.</p>
           <p>O Entretramas não vende os seus textos, não os publica por conta própria e não os usa para treinar modelos de inteligência artificial.</p>
           <p>Você garante que tem o direito de usar o que traz para o Entretramas, incluindo textos, imagens e arquivos importados.</p>
 
-          <h4>4. Portal do Escritor e Comunidade</h4>
+          <h4>4. Meu Perfil e Comunidade</h4>
           <p>No Portal, os trechos, comentários e brilhos que você publica ficam visíveis para as outras pessoas com conta. Na Comunidade, o mesmo vale para as publicações (texto e imagem), os comentários, as respostas, as curtidas e o seu perfil: o nome de autor(a), a apresentação e a foto, se você escolher uma. O seu e-mail não aparece. Ao participar, você concorda em:</p>
           <ul>
             <li>publicar só o que é seu ou o que você tem permissão para publicar, sem plágio;</li>

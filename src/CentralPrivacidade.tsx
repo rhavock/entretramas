@@ -269,7 +269,7 @@ export default function CentralPrivacidade() {
 
       <Cartao titulo="Privacidade dos manuscritos" resumo="Controle de visibilidade e compartilhamento" selo={livros.length ? `${livros.length} ${livros.length === 1 ? 'obra privada' : 'obras privadas'}` : 'nenhuma obra'} chave="obras" aberto={aberto === 'obras'} abrir={() => setAberto(aberto === 'obras' ? '' : 'obras')}>
         <Garantia titulo="Privado por padrão" texto="Todo manuscrito nasce privado, criado ou importado. Não existe no Entretramas link público de manuscrito, nem página indexável, nem leitura por outra conta." estado="ativa" />
-        <Garantia titulo="Compartilhamento só por decisão sua" texto="O que as outras pessoas veem é apenas o que você publica: um trecho no Portal do Escritor, uma publicação na Comunidade, uma obra já lançada no catálogo. Cada um desses é retirável a qualquer momento, e nenhum leva o manuscrito inteiro." estado="ativa" />
+        <Garantia titulo="Compartilhamento só por decisão sua" texto="O que as outras pessoas veem é apenas o que você publica: um trecho em Meu Perfil, uma publicação na Comunidade, uma obra já lançada no catálogo. Cada um desses é retirável a qualquer momento, e nenhum leva o manuscrito inteiro." estado="ativa" />
         <Garantia titulo="Cadastro no catálogo não muda a privacidade" texto="O catálogo literário é de obras já publicadas e guarda só os dados bibliográficos: título, autoria, editora, ISBN, sinopse e capa. O manuscrito da oficina continua privado, sem ligação com o registro público." estado="ativa" />
         <Garantia titulo="Isolamento entre contas" texto="Cada conta só alcança os próprios dados: o serviço filtra por dono em toda consulta, e o pedido pela obra de outra pessoa é recusado sem revelar se ela existe." estado="ativa" />
         <Garantia titulo="Criptografia ponta a ponta" texto="Os livros vão cifrados para a nuvem, mas a chave é guardada pelo serviço, para você entrar em outro aparelho só com a senha da conta. Quem administra tem meios técnicos de abrir o conteúdo, como em qualquer editor de texto on-line." estado="parcial" />
@@ -405,11 +405,11 @@ export default function CentralPrivacidade() {
         <p>As obras saem inteiras pelo backup da estante, um ZIP com todos os livros, fichas, enredo, mapas, capas e imagens — e, livro a livro, pelas exportações em DOCX, PDF e EPUB, na aba Exportar de cada obra. Aqui você baixa a outra metade: tudo o que o <strong>serviço</strong> guarda sobre a sua conta.</p>
         <div className="acoes">
           <button className="primario" disabled={!!ocupado} onClick={() => void baixarDados()}>{ocupado === 'dados' ? 'Reunindo…' : 'Baixar os meus dados do serviço (JSON)'}</button>
-          {sincDisponivel() && <span className="dica">O backup da estante fica na Biblioteca, em “Backup da estante”.</span>}
+          {sincDisponivel() && <span className="dica">O backup da estante fica em Minhas Obras, em “Backup da estante”.</span>}
         </div>
         <p className="dica">O arquivo traz o cadastro, o aceite dos termos, o perfil, o que você publicou no Portal e na Comunidade, a sua estante e avaliações do catálogo, as penas e conquistas, os certificados, as permissões da Strella, os aparelhos, os pedidos de acesso e o histórico de segurança. Não traz o texto das obras, que vai no backup da estante.</p>
         <h4>Excluir obras, uma a uma</h4>
-        <p className="dica">Na Biblioteca, cada livro tem “Excluir”: ele vai para a lixeira deste aparelho por 30 dias e sai da nuvem da conta na mesma hora. Esvaziar a lixeira apaga de vez o livro, as imagens, o arquivo original e o histórico de versões.</p>
+        <p className="dica">Em Minhas Obras, cada livro tem “Excluir”: ele vai para a lixeira deste aparelho por 30 dias e sai da nuvem da conta na mesma hora. Esvaziar a lixeira apaga de vez o livro, as imagens, o arquivo original e o histórico de versões.</p>
         <h4>Excluir a conta</h4>
         {exclusao ? <>
           <p className="aviso atencao">Pedido feito em {dia(exclusao.pedidoEm)}. A exclusão passa a valer em <strong>{dia(exclusao.efetivaEm)}</strong> e acontece no seu primeiro contato com o serviço a partir dessa data. Até lá nada foi apagado, e você pode desistir.</p>

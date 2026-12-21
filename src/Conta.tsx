@@ -1,32 +1,31 @@
-// Minha conta: os dados de quem entrou, o perfil de autor(a) e as preferências da Strella.
+// Minha conta: os dados de quem entrou, as preferências da Strella e a Central de Privacidade. O perfil
+// de autor(a) não mora aqui — ele é um só, e fica em Meu Perfil, junto dos trechos publicados e dos selos.
 import { gravarDesligada } from './extracao'
 import { useState } from 'react'
 import { useApp } from './store'
 import { gravarChave, lerChave } from './imagens'
 import { MinhaConta } from './MinhaConta'
-import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
-import { irParaPerfil } from './Perfil'
+import { FotoDePerfil, useMeuPerfil } from './Comunidade'
 import CentralPrivacidade from './CentralPrivacidade'
+import type { Tela } from './App'
 
-export default function Conta() {
+export default function Conta({ ir }: { ir(t: Tela): void }) {
   const { sub, config, setConfig } = useApp()
   const [chave, setChave] = useState(lerChave())
   const perfil = useMeuPerfil()
-  const [editando, setEditando] = useState(false)
 
   return (
     <section className="pagina">
       <h1>Minha conta</h1>
+      {/* o perfil de autor(a) deixou de morar aqui: ele é um só, e mora em Meu Perfil, junto dos trechos e dos selos */}
       {sub.conta && (
         <div className="bloco perfil-conta">
           <FotoDePerfil nome={perfil?.pseudonimo || sub.conta.nome} foto={perfil?.foto} />
           <div>
             <h3>{perfil?.pseudonimo || 'Sem nome de autor(a)'}</h3>
-            <p className="dica">{perfil?.bio || 'É assim que você aparece no Portal do Escritor e na Comunidade. Escolha um nome de autor(a), uma apresentação e uma foto.'}</p>
+            <p className="dica">{perfil?.bio || 'Você ainda não escolheu um nome de autor(a).'} É assim que você aparece para as outras pessoas; para mudar, vá a <strong>Meu Perfil</strong>.</p>
           </div>
-          <button onClick={() => setEditando(true)}>Editar perfil</button>
-          <button className="primario" onClick={() => irParaPerfil('')} title="A sua página literária, com o que você tornou público">Meu perfil literário</button>
-          {editando && <EditarPerfil onClose={() => setEditando(false)} />}
+          <button onClick={() => ir({ nome: 'portal' })}>Abrir Meu Perfil</button>
         </div>
       )}
       <MinhaConta />

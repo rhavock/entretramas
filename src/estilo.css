@@ -1242,6 +1242,11 @@ button.com-sino.novo { border-color: var(--com-realce); color: var(--com-realce)
 /* nome comprido no topo: cabe numa linha e termina em reticências, em vez de quebrar e vazar para fora da tela */
 .selo-nome { display: block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .topo .selo .com-avatar { width: 24px; height: 24px; font-size: 10px; margin: -2px 0 -2px -6px; }
 .perfil-conta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; } .perfil-conta > div { flex: 1 1 220px; min-width: 0; } .perfil-conta h3 { margin: 0 0 2px; } .perfil-conta .dica { margin: 0; } .perfil-conta .com-avatar { width: 64px; height: 64px; font-size: 22px; }
+/* o retrato dentro de Meu Perfil: foto à esquerda, as duas portas do perfil à direita, empilhando no estreito */
+.perfil-retrato { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.perfil-retrato .com-avatar { width: 64px; height: 64px; font-size: 22px; flex: none; }
+.perfil-retrato .perfil-acoes { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 560px) { .perfil-retrato .perfil-acoes { width: 100%; } }
 /* sininho de avisos no topo */
 .topo button.sino { position: relative; flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ouro) 45%, transparent); background: none; color: inherit; }
 .topo button.sino:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 16%, transparent); } .topo button.sino.novo { border-color: var(--ouro); color: var(--com-realce); }

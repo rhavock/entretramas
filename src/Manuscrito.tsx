@@ -415,7 +415,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           <span className="sep" />
           <button title="Tira negrito, itálico, sublinhado, fonte, tamanho e cor do trecho" onClick={() => editor.chain().focus().unsetAllMarks().run()}>Limpar</button>
           <span className="sep" />
-          <button title="Levar este trecho ao Portal do Escritor. Vai só o que está selecionado: o manuscrito continua privado" onClick={() => {
+          <button title="Publicar este trecho em Meu Perfil. Vai só o que está selecionado: o manuscrito continua privado" onClick={() => {
             // a terceira porta de publicação (US do perfil literário, 6.5): o recorte parte daqui já pronto para o formulário do Portal
             const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id))
             const sel = editor.state.doc.textBetween(from, to, '\n\n', ' ').replace(/\n{3,}/g, '\n\n').trim()

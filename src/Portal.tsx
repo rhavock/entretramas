@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
 import { Modal, avisar } from './ui'
-import { CartaoPessoa, NomeDePessoa, type Pessoa } from './Perfil'
+import { CartaoPessoa, NomeDePessoa, irParaPerfil, type Pessoa } from './Perfil'
+import { EditarPerfil, FotoDePerfil, useMeuPerfil } from './Comunidade'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 const MAX_PALAVRAS = 1500
@@ -63,8 +64,11 @@ function useServico(ligado: boolean) {
   return { visao, erro, ocupado, pedir }
 }
 
-// Portal do Escritor. No site publicado, quem entrou com convite usa o Portal de verdade (guardado no serviço e visto
-// pelos outros convidados). Sem serviço (no computador de desenvolvimento), vale a prévia local: nada sai do navegador.
+// Meu Perfil, que era o Portal do Escritor: o perfil de autor(a) e os trechos publicados, na mesma tela. O perfil veio
+// de Minha conta, onde vivia em duplicata — quem você é e o que você publicou são a mesma coisa vista de dois ângulos,
+// e separá-los obrigava a trocar de tela para arrumar a foto. A Minha conta ficaram os dados de acesso e as preferências.
+// No site publicado, quem entrou com convite usa o serviço de verdade (guardado no serviço e visto pelos outros
+// convidados). Sem serviço (no computador de desenvolvimento), vale a prévia local: nada sai do navegador.
 export default function Portal() {
   const { livros, portal, setPortal, sub } = useApp()
   const noAr = EXIGE_CONVITE && !!sub.conta
@@ -100,6 +104,8 @@ export default function Portal() {
   }
   const pedir = noAr ? servico.pedir : pedirLocal
   const meus = visao?.trechos.filter(t => t.meu) ?? []
+  const meuPerfil = useMeuPerfil()
+  const [editandoPerfil, setEditandoPerfil] = useState(false)
   const campo = perfil ?? { pseudonimo: visao?.pseudonimo ?? '', bio: visao?.bio ?? '' }
   const mudarPerfil = (m: Partial<typeof campo>) => { const p = { ...campo, ...m }; if (noAr) setPerfil(p); else void pedir('perfil', p) }
   const gravarPerfil = async () => { if (noAr && perfil && (perfil.pseudonimo !== visao?.pseudonimo || perfil.bio !== visao?.bio) && await pedir('perfil', perfil)) setPerfil(null) }
@@ -131,19 +137,28 @@ export default function Portal() {
     <section className="pagina portal">
       <div className="cabecalho">
         <div>
-          <h1>Portal do Escritor</h1>
-          <p className="sub">Compartilhe trechos do que está escrevendo, receba comentários e brilhos e colecione selos.</p>
+          <h1>Meu Perfil</h1>
+          <p className="sub">Quem você é como autor(a), os trechos que você publicou e o que a comunidade está escrevendo.</p>
         </div>
         <div className="acoes"><button className="primario" disabled={!livros.length || !visao} onClick={() => setNovo({})}>Publicar um trecho</button></div>
       </div>
       {noAr
-        ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para o Portal apenas o trecho que você escolher; o resto do manuscrito não é publicado.</p>
-        : <div className="aviso"><strong>Prévia local.</strong> Este endereço não está ligado ao serviço do Portal: o que você publica aqui fica guardado só neste navegador e ninguém mais vê. Use para experimentar como funciona.</div>}
+        ? <p className="dica">O que você publica aqui é visto por quem tem conta no Entretramas, e só por essas pessoas. Vai para a comunidade apenas o trecho que você escolher; o resto do manuscrito não é publicado.</p>
+        : <div className="aviso"><strong>Prévia local.</strong> Este endereço não está ligado ao serviço: o que você publica aqui fica guardado só neste navegador e ninguém mais vê. Use para experimentar como funciona.</div>}
       {noAr && servico.erro && <div className="aviso erro" role="alert">{servico.erro} <button className="link" onClick={() => void servico.pedir('ler')}>Tentar de novo</button></div>}
-      {!visao ? (!servico.erro && <p className="dica" role="status">Abrindo o Portal…</p>) : <>
+      {!visao ? (!servico.erro && <p className="dica" role="status">Abrindo o seu perfil…</p>) : <>
 
       <section className="bloco">
         <h3>Seu perfil</h3>
+        {/* a foto, o retrato e a porta da página pública vieram de Minha conta: perfil é um só, e mora aqui */}
+        <div className="perfil-retrato">
+          <FotoDePerfil nome={meuPerfil?.pseudonimo || campo.pseudonimo || sub.conta?.nome || 'Você'} foto={meuPerfil?.foto} />
+          <div className="perfil-acoes">
+            <button onClick={() => setEditandoPerfil(true)}>Editar foto e apresentação</button>
+            <button className="link" onClick={() => irParaPerfil('')} title="A sua página literária, do jeito que as outras pessoas a veem">Ver minha página pública</button>
+          </div>
+        </div>
+        {editandoPerfil && <EditarPerfil onClose={() => setEditandoPerfil(false)} />}
         <div className="perfil">
           <label>Nome de autor(a)<input value={campo.pseudonimo} maxLength={60} placeholder="Como você assina" onChange={e => mudarPerfil({ pseudonimo: e.target.value })} onBlur={gravarPerfil} /></label>
           <label>Sobre você<input value={campo.bio} maxLength={160} placeholder="Uma linha: o que você escreve" onChange={e => mudarPerfil({ bio: e.target.value })} onBlur={gravarPerfil} /></label>
@@ -154,7 +169,7 @@ export default function Portal() {
         <p className="dica">{SELOS.filter(s => s.tem(meus)).length} de {SELOS.length} selos conquistados.{noAr && ' Seu nome de autor(a) aparece nos seus trechos e comentários.'}</p>
       </section>
 
-      <section className="portal-descobrir" aria-label="Filtros do Portal">
+      <section className="portal-descobrir" aria-label="Filtros dos trechos">
         <div className="portal-filtros">
           {FILTROS.map(f => (
             <button key={f.id} className={'chip' + (filtro === f.id ? ' ativo' : '')} title={f.dica} onClick={() => setFiltro(f.id)}>

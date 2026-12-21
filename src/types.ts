@@ -489,7 +489,7 @@ export interface Assinatura {
   conta?: { sessao: string; email: string; nome: string; convidado: boolean; admin?: boolean; /** falso quando o serviço diz que a conta ainda não aceitou a versão em vigor dos Termos */ aceite?: boolean }
 }
 
-/** Portal do Escritor (prévia local): trechos publicados pelo autor, com comentários e brilhos. */
+/** Meu Perfil (prévia local): trechos publicados pelo autor, com comentários e brilhos. */
 export interface Trecho {
   id: string
   titulo: string

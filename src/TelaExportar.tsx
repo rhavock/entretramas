@@ -55,7 +55,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
       </section>
       <section className="bloco">
         <h3>Backup local</h3>
-        <p className="dica">Um único arquivo com capítulos, fichas, enredo e imagens. Restaure pela Biblioteca.</p>
+        <p className="dica">Um único arquivo com capítulos, fichas, enredo e imagens. Restaure por Minhas Obras.</p>
         <button onClick={() => rodar('Backup', async () => baixar(await gerarBackup(livro), `${nome}.autor.json`))}>Baixar backup</button>
       </section>
       {!editavel && <p className="dica">PDF e EPUB voltam a ficar disponíveis com um plano ativo.</p>}

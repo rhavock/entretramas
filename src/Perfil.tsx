@@ -534,7 +534,7 @@ function EditarProjeto({ p, aoFechar }: { p: Projeto | null; aoFechar(pronto: bo
   )
 }
 
-/** A aba dos trechos autorais (6.5): o mesmo registro do Portal do Escritor, com o fixado à frente. */
+/** A aba dos trechos autorais (6.5): o mesmo registro de Meu Perfil, com o fixado à frente. */
 function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
   const [trechos, setTrechos] = useState<TrechoCheio[] | null>(null)
   const [erro, setErro] = useState('')
@@ -552,7 +552,7 @@ function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): 
   if (!trechos.length) return (
     <p className="dica">
       {eu ? 'Você ainda não publicou trechos. ' : 'Esta pessoa ainda não publicou trechos.'}
-      {eu && <button className="link" onClick={() => ir({ nome: 'portal' })}>Publicar o primeiro no Portal do Escritor</button>}
+      {eu && <button className="link" onClick={() => ir({ nome: 'portal' })}>Publicar o primeiro em Meu Escritor</button>}
     </p>
   )
   return (
@@ -828,7 +828,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       {aba === 'geral' && vazio && (
         <p className="perfil-vazio">
           {v.eu
-            ? 'A sua página ainda está em branco. Avalie um livro no Catálogo, ponha um na estante ou publique um trecho no Portal do Escritor: o que você tornar público aparece aqui.'
+            ? 'A sua página ainda está em branco. Avalie um livro no Catálogo, ponha um na estante ou publique um trecho em Meu Perfil: o que você tornar público aparece aqui.'
             : 'Esta pessoa ainda não tornou nada público no Entretramas.'}
         </p>
       )}
@@ -873,7 +873,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
               <article key={t.id} className="perfil-trecho">
                 <header><strong>{t.titulo}</strong>{t.livro && <small>{t.livro}</small>}</header>
                 <p>{t.texto}</p>
-                <button className="link" onClick={() => ir({ nome: 'portal' })}>Ler no Portal do Escritor</button>
+                <button className="link" onClick={() => ir({ nome: 'portal' })}>Ler em Meu Perfil</button>
               </article>
             ))}
           </div>

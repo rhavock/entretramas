@@ -225,7 +225,7 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
             <dt>Termos atuais</dt><dd>{aberta.aceite ? `aceitos em ${dia(aberta.aceite)}` : 'ainda não aceitou (verá a tela de aceite ao entrar)'}</dd>
             <dt>Livros na nuvem</dt><dd>{aberta.livros}{aberta.nuvem ? ` · última gravação em ${dia(aberta.nuvem)}` : ''}</dd>
             <dt>Páginas validadas</dt><dd>{paginas(aberta)}</dd>
-            <dt>Portal do Escritor</dt><dd>{aberta.trechos} {aberta.trechos === 1 ? 'trecho publicado' : 'trechos publicados'}</dd>
+            <dt>Trechos publicados</dt><dd>{aberta.trechos} {aberta.trechos === 1 ? 'trecho publicado' : 'trechos publicados'}</dd>
             <dt>Comunidade</dt><dd>{aberta.publicacoes} {aberta.publicacoes === 1 ? 'publicação' : 'publicações'} · {aberta.comentarios} {aberta.comentarios === 1 ? 'comentário' : 'comentários'}</dd>
             <dt>Strella</dt><dd>{aberta.strellaDesligada ? 'desligada pela pessoa' : 'ligada'}</dd>
           </dl>
@@ -299,7 +299,7 @@ function ModeracaoSocial({ m, ocupado, fazer }: { m: Moderacao | undefined; ocup
   return (
     <div className="mod-social">
       <p className="dica">
-        A fila reúne o que foi denunciado no Portal do Escritor e nos perfis literários. As resenhas do Catálogo têm fila própria, na aba ao lado.
+        A fila reúne o que foi denunciado nos trechos publicados e nos perfis literários. As resenhas do Catálogo têm fila própria, na aba ao lado.
         Ocultar tira o conteúdo de todos os pontos de exibição sem apagá-lo: o texto e a autoria continuam no banco, e a medida pode ser desfeita.
         {m.decididas > 0 && ` Já decididos: ${m.decididas}.`}
       </p>

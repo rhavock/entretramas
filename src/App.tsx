@@ -68,14 +68,14 @@ export default function App() {
     <div className="app">
       <CenarioFundo livroId={tela.nome === 'livro' ? tela.id : undefined} />
       <header className="topo">
-        <button className="marca" title="Ir para a Biblioteca" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
+        <button className="marca" title="Ir para Minhas Obras" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
         <nav>
-          <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Biblioteca</button>
-          <button data-novo="catalogo" className={tela.nome === 'catalogo' ? 'ativo' : ''} aria-current={tela.nome === 'catalogo' ? 'page' : undefined} onClick={() => setTela({ nome: 'catalogo' })}>Catálogo</button>
-          <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Portal do Escritor</button>
+          <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Minhas Obras</button>
+          <button data-novo="catalogo" className={tela.nome === 'catalogo' ? 'ativo' : ''} aria-current={tela.nome === 'catalogo' ? 'page' : undefined} onClick={() => setTela({ nome: 'catalogo' })}>Explorar</button>
+          <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>
           <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
-          {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Admin</button>}
+          {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Administração</button>}
         </nav>
         <Ambiente livroId={tela.nome === 'livro' ? tela.id : undefined} />
         <BotaoConvites />
@@ -90,7 +90,7 @@ export default function App() {
         {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} ir={setTela} />}
         {tela.nome === 'catalogo' && <Catalogo />}
-        {tela.nome === 'conta' && <Conta />}
+        {tela.nome === 'conta' && <Conta ir={setTela} />}
         {tela.nome === 'portal' && <Portal />}
         {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}

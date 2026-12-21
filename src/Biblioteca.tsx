@@ -373,7 +373,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     <section className="pagina biblioteca">
       <div className="cabecalho">
         <div>
-          <h1 className="titulo-regua">Sua estante</h1>
+          <h1 className="titulo-regua">Minhas Obras</h1>
           <p className="sub">{livros.length ? `${livros.length} ${livros.length === 1 ? 'obra' : 'obras'} em seu universo literário` : 'Comece criando um livro ou importando um manuscrito do Word.'}</p>
         </div>
         <div className="acoes">
@@ -414,10 +414,10 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
         <>
           <div className="divisor-pena" aria-hidden="true">✦</div>
           <div className="secao-obras">
-            <h2 className="titulo-regua">Minhas obras</h2>
+            <h2 className="titulo-regua">Todas as obras</h2>
             <div className="secao-obras-ferramentas">
               {/* seletor permanente das duas visualizações (RF04): as mesmas obras, sem recarregar a página */}
-              <div className="vista-seletor" role="group" aria-label="Visualização da biblioteca">
+              <div className="vista-seletor" role="group" aria-label="Visualização das obras">
                 <button className={emPe ? '' : 'ativo'} aria-pressed={!emPe} title="Ver as capas lado a lado" onClick={() => setConfig({ vistaEstante: 'capas' })}><IconeCapas /> Capas</button>
                 <button className={emPe ? 'ativo' : ''} aria-pressed={emPe} title="Ver os livros em pé, como numa estante de verdade" onClick={() => setConfig({ vistaEstante: 'estante' })}><IconeLombadas /> Lombadas</button>
               </div>
