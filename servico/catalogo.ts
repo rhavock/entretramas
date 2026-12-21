@@ -237,6 +237,30 @@ async function meusFavoritos(db: Banco, eu: string) {
   return new Set(r.results.map(x => x.livro))
 }
 
+/**
+ * Tira dos achados de fora tudo o que o catálogo já tem, para ninguém ser convidado a importar o que está ali ao
+ * lado. Confere pelas três chaves que o próprio importar usa — ISBN, chave da fonte e chave da obra —, porque a
+ * mesma obra chega com ISBN diferente a cada edição.
+ */
+async function semOsQueJaTemos(db: Banco, achados: Externo[]) {
+  if (!achados.length) return achados
+  const isbns = [...new Set(achados.map(e => soIsbn(e.isbn)).filter(Boolean))]
+  const chaves = [...new Set(achados.map(e => e.chave).filter(Boolean))]
+  const obras = [...new Set(achados.map(e => chaveObra(e.titulo, e.autores)).filter(Boolean))]
+  const campos = [...isbns, ...chaves]
+  const temos = campos.length
+    ? await db.prepare(`SELECT isbn, externo FROM cat_livros WHERE isbn IN (${isbns.map(() => '?').join(',') || "''"}) OR externo IN (${chaves.map(() => '?').join(',') || "''"})`)
+        .bind(...campos).all<{ isbn: string; externo: string }>()
+    : { results: [] as { isbn: string; externo: string }[] }
+  const vistos = new Set([...temos.results.map(x => x.isbn), ...temos.results.map(x => x.externo)].filter(Boolean))
+  const nossas = obras.length
+    ? await db.prepare(`SELECT o.chave FROM cat_obras o WHERE o.chave IN (${obras.map(() => '?').join(',')}) AND EXISTS (SELECT 1 FROM cat_livros l WHERE l.obra = o.id)`)
+        .bind(...obras).all<{ chave: string }>()
+    : { results: [] as { chave: string }[] }
+  const jaSao = new Set(nossas.results.map(x => x.chave))
+  return achados.filter(e => !vistos.has(soIsbn(e.isbn)) && !vistos.has(e.chave) && !jaSao.has(chaveObra(e.titulo, e.autores)))
+}
+
 /** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
 async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   const termo = sem(cortar(corpo.busca, 120))
@@ -290,7 +314,7 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
   const resenhas = await resenhasDe(db, r.results.map(l => l.obra))
   const naEstante = await minhaEstante(db, eu)
 
-  // nada encontrado: sugere obras parecidas (CA02) e consulta as bases externas (RF04)
+  // nada encontrado: sugere obras parecidas (CA02)
   let sugestoes: ReturnType<typeof fichaDe>[] = [], achados: Externo[] = []
   if (termo && !total) {
     const candidatos = await db.prepare("SELECT id, titulo, autores, busca FROM cat_livros WHERE estado = 'publicado' ORDER BY criadoEm DESC LIMIT 400").all<{ id: string; titulo: string; autores: string; busca: string }>()
@@ -302,8 +326,10 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>) {
       const lista = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<Livro>()
       sugestoes = ids.map(i => lista.results.find(l => l.id === i)).filter((l): l is Livro => !!l).map(fichaDe)
     }
-    achados = await externas(cortar(corpo.busca, 120))
   }
+  // as bases externas respondem a toda busca, e não só quando o catálogo falha (RF04): o catálogo nasce pequeno,
+  // e quem procura "guerra" quer ver também o que ainda não foi importado — não só a única obra que já entrou.
+  if (termo && pagina === 1) achados = await semOsQueJaTemos(db, await externas(cortar(corpo.busca, 120)))
   if (termo && pagina === 1) await db.prepare('INSERT INTO cat_buscas (dia, achou, n) VALUES (?, ?, 1) ON CONFLICT(dia, achou) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), total ? 1 : 0).run().catch(() => {})
 
   return {

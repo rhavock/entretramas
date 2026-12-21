@@ -537,9 +537,10 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       .finally(() => { if (n === vez.current) setCarregando(false) })
   }, [chave]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // o catálogo não tem a obra: o navegador pergunta à Open Library, que o serviço não alcança
+  // o navegador pergunta à Open Library, que o serviço nem sempre alcança — a toda busca, e não só quando o
+  // catálogo falha: achar a obra que já está aqui não quer dizer que não haja outras lá fora
   useEffect(() => {
-    if (!busca || !r || r.total || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); setBuscandoFora(false); return }
+    if (!busca || !r || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); setBuscandoFora(false); return }
     const corta = new AbortController()
     setBuscandoFora(true)
     openLibrary(busca, corta.signal)
@@ -548,10 +549,17 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
     return () => corta.abort()
   }, [busca, r, pagina])
 
-  // as duas bases juntas, sem repetir a mesma obra
+  // as duas bases juntas, sem repetir a mesma obra — e sem oferecer para importar o que já está na tela. O
+  // serviço filtra os achados dele contra o catálogo inteiro; os que o navegador trouxe passam por esta peneira,
+  // que confere pelo ISBN e pelo par título + primeiro autor, como faz a chave de obra lá no serviço.
   const externos = (() => {
     const doServico = r?.externos ?? [], vistos = new Set(doServico.map(e => e.chave))
-    const meus = daOl.chave === busca ? daOl.itens.filter(e => !vistos.has(e.chave)) : []
+    const achatar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+    const daObra = (titulo: string, autores: string) => achatar(`${titulo} ${autores.split(/[,;]/)[0] ?? ''}`)
+    const naTela = new Set((r?.livros ?? []).flatMap(l => [l.isbn, daObra(l.titulo, l.autores)].filter(Boolean)))
+    const meus = daOl.chave === busca
+      ? daOl.itens.filter(e => !vistos.has(e.chave) && !naTela.has(e.isbn) && !naTela.has(daObra(e.titulo, e.autores)))
+      : []
     return [...doServico, ...meus]
   })()
 
@@ -617,11 +625,12 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
         </div>
       )}
 
-      {!!busca && !r?.total && !carregando && !externos.length && (buscandoFora
+      {!!busca && !carregando && !externos.length && !r?.total && (buscandoFora
         ? <p className="dica" role="status">Procurando em bases bibliográficas…</p>
         : daOl.falhou
           ? <p className="dica" role="status">A Open Library não respondeu agora. Tente de novo em alguns instantes, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>
           : daOl.chave === busca && <p className="dica" role="status">As bases bibliográficas também não têm nada com esse nome. Procure por outro termo, pelo ISBN, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>)}
+      {!!busca && !!r?.total && !externos.length && buscandoFora && <p className="dica" role="status">Procurando outras em bases bibliográficas…</p>}
       {!!externos.length && (
         <div className="bloco cat-externos">
           <h3>Encontradas em bases bibliográficas</h3>
