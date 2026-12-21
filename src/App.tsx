@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { usePreferenciasDaConta } from './preferencias'
 import { useApp } from './store'
 import Admin from './Admin'
@@ -54,6 +54,32 @@ export default function App() {
   const meuPerfil = useMeuPerfil()
   const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
+  const nav = useRef<HTMLElement | null>(null)
+  // O item aceso vai à vista vai à vista: em Conquistas, que nasce fora da faixa, o menu não diria onde a pessoa está.
+  // Mexe no scrollLeft do próprio menu, e não em scrollIntoView, que arrastaria a página junto. A conta é por
+  // retângulo porque o offsetLeft do botão é medido a partir do header, não do menu. E a rolagem é instantânea:
+  // isto é posicionar o menu antes de a pessoa olhar, não uma animação para ela ver.
+  useEffect(() => {
+    const el = nav.current, b = el?.querySelector<HTMLElement>('.ativo')
+    if (!el || !b) return
+    const faixa = el.getBoundingClientRect(), item = b.getBoundingClientRect()
+    el.scrollLeft += (item.left - faixa.left) - (faixa.width - item.width) / 2
+  }, [pronto, tela.nome])
+  // Depois de posicionado, o aviso de que há mais: o menu rola de lado quando não cabe, e a barra de rolagem é escondida de propósito logo acima: sem outro
+  // sinal, as áreas da direita não existem para quem olha. Num aparelho de 375px aparecem dois dos seis itens.
+  // A máscara apaga a ponta onde ainda há caminho — some sozinha quando se chega ao fim.
+  useEffect(() => {
+    const el = nav.current
+    if (!el) return
+    const ver = () => {
+      el.dataset.cortaInicio = el.scrollLeft > 4 ? 'sim' : ''
+      el.dataset.cortaFim = el.scrollLeft + el.clientWidth < el.scrollWidth - 4 ? 'sim' : ''
+    }
+    ver()
+    el.addEventListener('scroll', ver, { passive: true })
+    addEventListener('resize', ver)
+    return () => { el.removeEventListener('scroll', ver); removeEventListener('resize', ver) }
+  }, [pronto])
   if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
 
   // a verificação de certificado é para quem recebeu o documento: abre sem conta e sem convite
@@ -71,7 +97,7 @@ export default function App() {
       <CenarioFundo livroId={tela.nome === 'livro' ? tela.id : undefined} />
       <header className="topo">
         <button className="marca" title="Ir para Minhas Obras" onClick={() => setTela({ nome: 'biblioteca' })}><img src={logo} alt="Entretramas" /></button>
-        <nav>
+        <nav ref={nav}>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Minhas Obras</button>
           <button data-novo="catalogo" className={tela.nome === 'catalogo' ? 'ativo' : ''} aria-current={tela.nome === 'catalogo' ? 'page' : undefined} onClick={() => setTela({ nome: 'catalogo' })}>Explorar</button>
           <button className={naMinhaPagina ? 'ativo' : ''} aria-current={naMinhaPagina ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>

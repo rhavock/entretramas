@@ -57,6 +57,11 @@ label.check > input { margin-top: 3px; }
 .florao { color: var(--ouro-claro); font-size: 20px; margin-right: 4px; }
 .topo nav { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .topo nav::-webkit-scrollbar { display: none; }
+/* A barra de rolagem acima é escondida de propósito, e com ela sumia o único aviso de que o menu continua
+   para o lado. A máscara apaga a ponta onde ainda há caminho, nos dois sentidos, e some ao chegar ao fim. */
+.topo nav[data-corta-fim=sim] { mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }
+.topo nav[data-corta-inicio=sim] { mask-image: linear-gradient(to right, transparent, #000 26px); }
+.topo nav[data-corta-inicio=sim][data-corta-fim=sim] { mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
 /* o que está à direita do nav tem tamanho próprio e não é espremido pelo menu */
 .topo > :not(nav) { flex: none; }
 .topo nav button { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; padding: 6px 10px; border-bottom: 1px solid transparent; border-radius: 0; flex-shrink: 0; }
