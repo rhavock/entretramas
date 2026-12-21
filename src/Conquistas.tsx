@@ -126,7 +126,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
         <div><small>Páginas validadas</small><strong>{num(paginas)}</strong></div>
         <div title="Dias seguidos em que pelo menos uma página nova foi validada nas penas. A sequência de dias escrevendo, que conta qualquer palavra, aparece em Ritmo de escrita."><small>Dias seguidos com página validada</small><strong>{estado?.seguidos ?? 0}</strong></div>
         <div className="rumo">
-          <b>Próxima pena: <span style={{ color: prox.pena.cor }}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
+          <b>Próxima pena: <span className={`pena-nome pena-${prox.pena.tipo}`}>{prox.pena.nome.replace('Pena de ', '')}</span></b>
           <div className="rumo-linha"><div className="trilho" role="progressbar" aria-label={`Rumo à próxima ${prox.pena.nome}`} aria-valuemin={0} aria-valuemax={prox.pena.paginas} aria-valuenow={prox.feitas}><i style={{ width: `${(prox.feitas / prox.pena.paginas) * 100}%` }} /></div><em>{Math.floor((prox.feitas / prox.pena.paginas) * 100)}%</em></div>
           <small>{num(prox.feitas)} / {num(prox.pena.paginas)} páginas · {prox.faltam === 1 ? 'Falta 1' : `Faltam ${num(prox.faltam)}`} · uma página são {PALAVRAS_PAGINA} palavras validadas ({num(estado?.palavras ?? 0)} até agora)</small>
         </div>

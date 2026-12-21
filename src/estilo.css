@@ -1615,6 +1615,8 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .priv-cabeca:hover:not(:disabled) { background: rgba(42, 33, 28, .035); }
 .priv-cabeca > span { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .priv-cabeca strong { font: 600 17px/1.2 var(--titulo); color: var(--vinho); }
+/* --vinho é a cor de destaque do papel claro; sobre o escuro dava 2,56:1. Mesma troca já feita nas conquistas. */
+[data-tom=escuro] .priv-cabeca strong { color: var(--ouro); }
 .priv-cabeca small { color: var(--suave); font-size: 12.5px; }
 .priv-cabeca i { font-style: normal; color: var(--suave); }
 .priv-corpo { padding: 2px 16px 16px; border-top: 1px solid var(--borda); }
@@ -1627,8 +1629,13 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .priv-garantia strong { display: block; font: 600 14px/1.3 var(--ui); }
 .priv-garantia p { margin: 2px 0 0; color: var(--suave); font-size: 13px; }
 .priv-garantia em { font-style: normal; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; padding-top: 2px; }
+/* Estas duas cores eram fixas e serviam só ao papel claro: no tom escuro o verde dava 2,25:1 numa letra de
+   11px. O âmbar não servia a nenhum dos dois — 3,99 no claro, 3,36 no escuro. Os tons abaixo são os mesmos
+   matizes, escurecidos ou clareados só o necessário, medidos contra o fundo de cada tema. */
 .priv-garantia.ativa i, .priv-garantia.ativa em { color: #2f6b45; }
-.priv-garantia.parcial i, .priv-garantia.parcial em { color: #a5701c; }
+.priv-garantia.parcial i, .priv-garantia.parcial em { color: #966619; }
+[data-tom=escuro] .priv-garantia.ativa i, [data-tom=escuro] .priv-garantia.ativa em { color: #749c82; }
+[data-tom=escuro] .priv-garantia.parcial i, [data-tom=escuro] .priv-garantia.parcial em { color: #b68b47; }
 .priv-garantia.ausente i, .priv-garantia.ausente em { color: var(--suave); }
 
 .priv-lista { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -2016,7 +2023,9 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .perfil-obras { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; }
 .perfil-obra { display: grid; justify-items: center; gap: 6px; padding: 12px; border: 1px solid var(--borda); border-radius: 10px; background: color-mix(in srgb, var(--cartao) 70%, transparent); text-align: center; }
 .perfil-obra img, .perfil-capa-lisa { width: 100%; max-width: 116px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; box-shadow: 0 10px 20px -10px rgba(0,0,0,.5); }
-.perfil-capa-lisa { display: flex; align-items: center; justify-content: center; padding: 8px; background: var(--madeira, #44312a); color: #f7efdd; font: italic 12px/1.3 var(--titulo); }
+/* O título vai em creme sobre a madeira, e as madeiras claras deixavam 3,12:1. Escurecer a tábua em 21%
+   resolve sem mexer na letra nem na cor da estante. */
+.perfil-capa-lisa { display: flex; align-items: center; justify-content: center; padding: 8px; background: color-mix(in srgb, var(--madeira, #44312a) 79%, #000); color: #f7efdd; font: italic 12px/1.3 var(--titulo); }
 .perfil-obra strong { font: 600 14px/1.3 var(--titulo); color: var(--tinta); }
 .perfil-obra small { font-size: 11.5px; color: var(--suave); }
 .perfil-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
@@ -2028,6 +2037,10 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .perfil-trecho p { font-family: var(--titulo); font-size: 15px; font-style: italic; }
 .perfil-spoiler { color: var(--suave); font-style: italic; }
 .perfil-estrelas { color: var(--ouro); font-size: 15px; letter-spacing: 2px; }
+/* O contrário do caso acima: --ouro brilha no escuro e se apaga no claro, onde dava 2,87:1. Em vez de
+   trocar a cor (estrela é dourada, e isso é identidade), escurece-se o mesmo ouro o quanto basta — 26%
+   atende aos onze temas claros, do que precisava menos (âmbar, nada) ao que precisava mais (oceano). */
+:root:not([data-tom=escuro]) .perfil-estrelas { color: color-mix(in srgb, var(--ouro) 74%, #000); }
 .perfil-estrelas .apagadas { color: color-mix(in srgb, var(--texto) 22%, transparent); }
 .perfil-resenha .link, .perfil-trecho .link { align-self: flex-start; font-size: 13px; }
 .perfil-rodape { margin: 34px 0 0; max-width: 78ch; }
@@ -2232,6 +2245,12 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .pagina.conta .priv-corpo > h3 { margin-top: 18px; }
 .pagina.conquistas h2 { font-size: 22px; color: var(--vinho); }
 [data-tom=escuro] .pagina.conquistas h2 { color: var(--ouro-claro); }
+/* A cor de cada pena é a do metal, e como medalha ela fica. Como letra, sobre papel, não se lia: ouro dava
+   2,07:1, diamante 2,13, prata 2,32, bronze 3,49. Aqui vai o mesmo metal escurecido o necessário para o
+   claro; no escuro três deles já passavam e só o bronze precisou clarear. */
+.pena-bronze { color: #9c622b; } .pena-prata { color: #697079; } .pena-ouro { color: #8b6a14; } .pena-diamante { color: #3a768b; }
+[data-tom=escuro] .pena-bronze { color: #ba7739; } [data-tom=escuro] .pena-prata { color: #9aa4b2; }
+[data-tom=escuro] .pena-ouro { color: #d9a520; } [data-tom=escuro] .pena-diamante { color: #59b6d6; }
 .conq-texto small { color: var(--suave); font-size: .8rem; }
 .conq-quando { font-style: italic; }
 .conq-olho { margin-left: auto; flex: none; font-size: .78rem; align-self: center; }
