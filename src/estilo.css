@@ -2243,3 +2243,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .amb-mesa li > input { flex: 1 1 auto; min-width: 70px; }
 @media (max-width: 560px) { .amb-mesa li { flex-wrap: wrap; } .amb-mesa li > span { width: auto; flex: 1 0 100%; } }
 .amb-move { margin-left: 4px; color: var(--ouro); }
+
+/* ---------- Cenário próprio (RF04) ---------- */
+.cp-tela { width: 100%; max-width: 480px; aspect-ratio: 5 / 3; height: auto; display: block; margin: 0 auto 12px; border-radius: 10px; border: 1px solid var(--borda-forte); background: #000; cursor: grab; touch-action: none; }
+.cp-tela:active { cursor: grabbing; }

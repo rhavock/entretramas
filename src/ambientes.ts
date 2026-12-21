@@ -1,7 +1,7 @@
 // O catálogo dos ambientes de escrita: cada um é um cenário com nome, categoria e a paleta que combina com ele.
 // O cenário (o que se vê atrás) e a paleta (as cores da oficina) são coisas separadas: o ambiente só sugere a paleta.
 import type { Cena } from './Cenario'
-import type { Config, FotoCenario, Livro } from './types'
+import type { CenarioProprio, Config, FotoCenario, Livro } from './types'
 import { contagem, ESPECIAIS, PENAS, type TipoPena } from './penasRegras'
 
 export type Categoria = 'terror' | 'fantasia' | 'romance' | 'ficcao' | 'suspense' | 'relaxamento' | 'historico' | 'minimalista' | 'espacial'
@@ -37,6 +37,8 @@ export interface Ambiente {
   exigeConquista?: string
   /** quando o cenário é uma fotografia de banco de imagens, em vez de um desenho feito aqui */
   foto?: FotoCenario
+  /** quando o cenário é uma imagem que o próprio escritor enviou (RF04) */
+  proprio?: CenarioProprio
 }
 
 /** Uma fotografia guardada, vista como ambiente: o resto da oficina não precisa saber de onde o cenário veio. */
@@ -93,8 +95,18 @@ export function liberado(a: Ambiente, penas: { paginas: number; conquistas: { id
 }
 
 
-export const ambientePorId = (id?: string | null, fotos: FotoCenario[] = []): Ambiente | null =>
-  AMBIENTES.find(a => a.id === id) ?? (id?.startsWith('foto:') ? fotoComoAmbiente(fotos.find(f => 'foto:' + f.id === id)) : null)
+/** Um cenário enviado, visto como ambiente: o resto da oficina não precisa saber de onde o cenário veio. */
+export const proprioComoAmbiente = (c: CenarioProprio | undefined): Ambiente | null => c ? {
+  id: 'proprio:' + c.id, nome: c.nome, categoria: 'relaxamento', cena: '', paleta: 'cosmos', escura: true, proprio: c,
+} : null
+
+export const ambientePorId = (id?: string | null, fotos: FotoCenario[] = [], proprios: CenarioProprio[] = []): Ambiente | null => {
+  const pronto = AMBIENTES.find(a => a.id === id)
+  if (pronto) return pronto
+  if (id?.startsWith('foto:')) return fotoComoAmbiente(fotos.find(f => 'foto:' + f.id === id))
+  if (id?.startsWith('proprio:')) return proprioComoAmbiente(proprios.find(c => 'proprio:' + c.id === id))
+  return null
+}
 
 /** Sem acento e em minúsculas: a busca encontra "cafe" escrevendo "café" e ao contrário. */
 export const achatar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -118,6 +130,6 @@ const HERANCA: Record<string, string> = {
  */
 export function ambienteAtual(config: Config, livro?: Livro | null): Ambiente | null {
   const escolha = livro?.ambiente ?? config.ambiente ?? (config.cenario ? HERANCA[config.skin] : 'pagina-limpa')
-  const a = ambientePorId(escolha, config.fotos ?? [])
-  return a && (a.cena || a.foto) ? a : null
+  const a = ambientePorId(escolha, config.fotos ?? [], config.proprios ?? [])
+  return a && (a.cena || a.foto || a.proprio) ? a : null
 }

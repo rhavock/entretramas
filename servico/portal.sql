@@ -6,6 +6,10 @@ CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, tit
 -- então cada pergunta já feita fica guardada: a mesma palavra não gasta a cota duas vezes.
 CREATE TABLE IF NOT EXISTS cen_busca (chave TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
 
+-- Cenários que o próprio escritor enviou (RF04). São dele e de mais ninguém: nenhuma rota pública lê esta tabela,
+-- e a imagem não aparece no catálogo nem na comunidade (RN08). Mora aqui para atravessar aparelhos (RN04).
+CREATE TABLE IF NOT EXISTS cen_proprios (dono TEXT NOT NULL, id TEXT NOT NULL, nome TEXT NOT NULL, dados TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, id));
+
 -- O que o perfil mostra de si (6.6 e 6.1): o dono escolhe quais conquistas ficam à vista, põe uma imagem de capa
 -- e elege uma obra para o alto da página. Guardar só o que ele escondeu deixa toda conquista nova já visível.
 CREATE TABLE IF NOT EXISTS perfil_ocultas (dono TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (dono, id));

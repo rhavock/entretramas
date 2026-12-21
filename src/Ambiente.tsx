@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useApp } from './store'
 import { completo } from './planos'
 import { Cenario, PINTADAS, type Cena } from './Cenario'
-import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, fotoComoAmbiente, liberado, type Ambiente as Amb, type Categoria } from './ambientes'
+import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, fotoComoAmbiente, liberado, proprioComoAmbiente, type Ambiente as Amb, type Categoria } from './ambientes'
 import { ESTACOES, abrirMesa, type Estacao, type Mesa } from './radio'
-import { Modal, avisar } from './ui'
+import { Modal, avisar, confirmar } from './ui'
 import { carregarPenas, usePenas } from './penas'
 import { identidade, STRELLA } from './extracao'
-import type { FotoCenario } from './types'
+import { Enquadrar } from './CenarioProprio'
+import type { CenarioProprio, FotoCenario } from './types'
 import { contrasteDe, coresDaImagem, coresDoSvg, montarPaleta, vestir, type PaletaPropria } from './paletaAuto'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
@@ -52,6 +53,13 @@ export function animar(escolha: 'auto' | 'sim' | 'nao' | undefined): boolean {
 interface Achado { id: string; fornecedor: string; titulo: string; autor: string; autorUrl: string; licenca: string; licencaUrl: string; origem: string; url: string; miniatura: string; largura: number; altura: number; atribuicao: string }
 
 /** A busca mora no serviço: a credencial do acervo fica lá, e o cache de lá é que segura a cota (RF02). */
+async function pedirCenarios(rota: string, corpo: Record<string, unknown> = {}) {
+  const r = await fetch(`${STRELLA}/cenarios/${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
+  const j = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(j?.erro || 'A busca de cenários não respondeu agora. Tente de novo em instantes.')
+  return j
+}
+
 async function buscarFora(corpo: Record<string, unknown>) {
   const r = await fetch(`${STRELLA}/cenarios/buscar`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) })
   const j = await r.json().catch(() => null)
@@ -76,13 +84,13 @@ export function CenarioFundo({ livroId }: { livroId?: string }) {
   const config = useApp(s => s.config)
   const livro = useApp(s => s.livros.find(l => l.id === livroId))
   const previa = usarPrevia()
-  const amb = previa ? ambientePorId(previa, config.fotos ?? []) : ambienteAtual(config, livro)
-  if (!amb || (!amb.cena && !amb.foto)) return null
+  const amb = previa ? ambientePorId(previa, config.fotos ?? [], config.proprios ?? []) : ambienteAtual(config, livro)
+  if (!amb || (!amb.cena && !amb.foto && !amb.proprio)) return null
   const luz = Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO)), escuro = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
   const cores = SKINS.find(s => s.id === amb.paleta)?.cores ?? SKINS[0].cores
   return (
-    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.escura ? ' escura' : '') + (amb.foto || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
-      {amb.foto ? <img className="cenario-foto" src={amb.foto.url} alt="" /> : <Cenario cena={amb.cena as Cena} cores={cores} />}
+    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.escura ? ' escura' : '') + (amb.foto || amb.proprio || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
+      {amb.foto || amb.proprio ? <img className="cenario-foto" src={amb.foto?.url ?? amb.proprio!.dados} alt="" /> : <Cenario cena={amb.cena as Cena} cores={cores} />}
     </div>
   )
 }
@@ -90,7 +98,7 @@ export function CenarioFundo({ livroId }: { livroId?: string }) {
 /** Uma miniatura do ambiente, do tamanho que o lugar pedir. */
 function Miniatura({ amb }: { amb: Amb }) {
   const cores = SKINS.find(s => s.id === amb.paleta)?.cores ?? SKINS[0].cores
-  if (amb.foto) return <img className="amb-foto" src={amb.foto.miniatura} alt="" loading="lazy" />
+  if (amb.foto || amb.proprio) return <img className="amb-foto" src={amb.foto?.miniatura ?? amb.proprio!.dados} alt="" loading="lazy" />
   if (!amb.cena) return <span className="amb-lisa" aria-hidden="true"><i /></span>
   return <Cenario cena={amb.cena as Cena} cores={cores} />
 }
@@ -108,6 +116,10 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const [buscando, setBuscando] = useState(false)
   const [falha, setFalha] = useState('')
   const [soPaisagem, setSoPaisagem] = useState(true)
+  const [enquadrando, setEnquadrando] = useState<File | null>(null)
+  /** quando o envio vai por cima de um cenário que já existe, em vez de criar outro (RF04) */
+  const [trocando, setTrocando] = useState<string | null>(null)
+  const escolher = useRef<HTMLInputElement | null>(null)
   const [termo, setTermo] = useState('')
   const [categoria, setCategoria] = useState<Categoria | ''>('')
   const [previa, setPrevia] = useState<Amb | null>(null)
@@ -207,7 +219,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
 
   const skinEscura = !!SKINS.find(s => s.id === skin)?.escura
   /** Cenário escuro com paleta clara (ou o contrário) deixa o texto ilegível: aí a paleta vai junto, sem escolha. */
-  const paletaObrigatoria = !!previa?.cena && !previa.foto && !!previa.escura !== skinEscura
+  const paletaObrigatoria = !!previa?.cena && !previa.foto && !previa.proprio && !!previa.escura !== skinEscura
 
   /** Aplicar guarda na hora (RN03). `onde` diz se o cenário vale só para este manuscrito ou para a oficina toda. */
   function aplicar(onde: 'livro' | 'geral') {
@@ -217,7 +229,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     if (!liberado(amb, penas)) { void avisar(`${amb.nome} ainda está fechado. Ele abre com a ${exigenciaDe(amb)}.`); return }
     if (onde === 'livro' && livro) editarLivro(livro.id, l => { l.ambiente = amb.id })
     else setConfig({ ambiente: amb.id, cenario: !!amb.cena })
-    if (!amb.foto && (comPaleta || paletaObrigatoria) && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
+    if (!amb.foto && !amb.proprio && (comPaleta || paletaObrigatoria) && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
     setPrevia(null)
     void avisar(onde === 'livro' ? `${amb.nome} agora é o ambiente de “${livro?.titulo}”.` : `${amb.nome} agora é o seu ambiente de escrita.`)
   }
@@ -227,10 +239,11 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
    * dá para olhar qualquer ambiente da galeria, não só o que está vestido. A proposta não é aplicada sozinha.
    */
   async function tirarPaleta(amb: Amb) {
-    if (!amb.cena && !amb.foto) { void avisar('A página limpa não tem cenário de onde tirar cores.'); return }
+    if (!amb.cena && !amb.foto && !amb.proprio) { void avisar('A página limpa não tem cenário de onde tirar cores.'); return }
     setTirando(true)
     try {
-      if (amb.foto) { setProposta(montarPaleta(await coresDaImagem(amb.foto.miniatura), amb.id, amb.nome)); return }
+      const imagem = amb.foto?.miniatura ?? amb.proprio?.dados
+      if (imagem) { setProposta(montarPaleta(await coresDaImagem(imagem), amb.id, amb.nome)); return }
       const svg = forno.current?.querySelector('svg')
       if (!svg) throw new Error('O cenário ainda não está pronto. Tente de novo em um instante.')
       setProposta(montarPaleta(await coresDoSvg(svg as SVGSVGElement), amb.id, amb.nome))
@@ -239,6 +252,34 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   }
 
   const fotos = config.fotos ?? []
+  // ---- Cenários enviados pelo escritor (RF04) ----
+  // Moram na conta, para atravessar aparelhos (RN04); a cópia daqui é só para pintar sem esperar o serviço.
+  const proprios = config.proprios ?? []
+  const guardarProprios = (lista: CenarioProprio[]) => setConfig({ proprios: lista.length ? lista : undefined })
+  useEffect(() => {
+    if (!aberto) return
+    void pedirCenarios('meus').then(r => guardarProprios(r.proprios ?? [])).catch(() => { /* sem rede, vale a cópia local (RN09) */ })
+  }, [aberto])
+
+  async function enviarProprio(nome: string, dados: string) {
+    try {
+      const r = await pedirCenarios('guardar', { nome, dados, ...(trocando ? { id: trocando } : {}) })
+      guardarProprios(r.proprios ?? [])
+      setEnquadrando(null); setTrocando(null)
+      const novo = (r.proprios ?? []).find((c: CenarioProprio) => c.id === r.id)
+      if (novo) { setPrevia(proprioComoAmbiente(novo)); setAba('ambientes') }
+    } catch (e) { void avisar((e as Error).message) }
+  }
+  async function esquecerProprio(c: CenarioProprio) {
+    if (!(await confirmar(`Esquecer “${c.nome}”? A imagem sai da sua conta e não há como trazê-la de volta.`))) return
+    try {
+      const r = await pedirCenarios('esquecer', { id: c.id })
+      guardarProprios(r.proprios ?? [])
+      if (config.ambiente === 'proprio:' + c.id) setConfig({ ambiente: 'pagina-limpa', cenario: false })
+      if (previa?.id === 'proprio:' + c.id) setPrevia(null)
+    } catch (e) { void avisar((e as Error).message) }
+  }
+
   async function procurarFora(termo = fora) {
     const t = termo.trim()
     if (t.length < 2) { setFalha('Escreva ao menos duas letras.'); return }
@@ -264,7 +305,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   // de que cenário as cores saem: o que está em prévia, senão o que vale agora
   const alvoPaleta = previa ?? valendo
   const lista = buscarAmbientes(termo, categoria)
-  const daColecao = [...AMBIENTES, ...fotos.map(f => fotoComoAmbiente(f)!)].filter(a => favoritos.includes(a.id))
+  const daColecao = [...AMBIENTES, ...fotos.map(f => fotoComoAmbiente(f)!), ...proprios.map(c => proprioComoAmbiente(c)!)].filter(a => favoritos.includes(a.id))
   const porManuscrito = useApp(s => s.livros).filter(l => l.ambiente)
 
   const cartao = (amb: Amb) => {
@@ -356,7 +397,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
                 ? <p className="dica">A oficina está vestindo as cores de <strong>{propria.nome}</strong>. As paletas prontas acima continuam ali: escolher uma delas desfaz esta.</p>
                 : <p className="dica">Dá para tirar as cores da própria imagem do cenário e vestir a oficina com elas. O contraste do texto é conferido antes: se uma cor esconder a leitura, ela é clareada ou escurecida até parar de esconder.</p>}
               <p className="amb-botoes">
-                <button disabled={tirando || !(alvoPaleta?.cena || alvoPaleta?.foto)} onClick={() => alvoPaleta && void tirarPaleta(alvoPaleta)}>
+                <button disabled={tirando || !(alvoPaleta?.cena || alvoPaleta?.foto || alvoPaleta?.proprio)} onClick={() => alvoPaleta && void tirarPaleta(alvoPaleta)}>
                   {tirando ? 'Olhando o cenário…' : `Tirar as cores de ${alvoPaleta?.nome ?? 'um cenário'}`}
                 </button>
                 {propria && <button className="link" onClick={() => { setConfig({ paletaPropria: undefined }); setProposta(null) }}>Voltar às paletas prontas</button>}
@@ -428,6 +469,25 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             {daColecao.length === 0
               ? <p className="dica">Sua coleção está vazia. Na galeria, a estrela de cada cenário o guarda aqui.</p>
               : <div className="amb-grade">{daColecao.map(cartao)}</div>}
+            <h4>Cenários seus</h4>
+            <input ref={escolher} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setEnquadrando(f) }} />
+            <p><button className="primario" onClick={() => { setTrocando(null); escolher.current?.click() }}>Enviar uma imagem minha</button></p>
+            {proprios.length === 0
+              ? <p className="dica">Nenhuma ainda. Traga uma fotografia sua, uma ilustração que você encomendou, o mapa do seu mundo — JPG, PNG ou WebP. Você escolhe o enquadramento, e ela vira cenário.</p>
+              : <ul className="amb-fotos">{proprios.map(c => (
+                <li key={c.id}>
+                  <button className="amb-foto-ver" onClick={() => { setPrevia(proprioComoAmbiente(c)); setAba('ambientes') }} title={`Ver ${c.nome} atrás da oficina`}>
+                    <img src={c.dados} alt="" loading="lazy" />
+                  </button>
+                  <div>
+                    <strong>{c.nome}</strong>
+                    <small>enviada por você{c.em ? ` em ${new Date(c.em).toLocaleDateString('pt-BR')}` : ''}</small>
+                  </div>
+                  <button className="link" onClick={() => { setTrocando(c.id); escolher.current?.click() }}>trocar a imagem</button>
+                  <button className="link perigo" onClick={() => void esquecerProprio(c)}>Esquecer</button>
+                </li>))}</ul>}
+            <p className="dica">Cabem oito. Elas ficam na sua conta e voltam em qualquer aparelho onde você entrar (RN04) — e em lugar nenhum além disso: não entram no catálogo nem na comunidade, e ninguém mais as vê (RN08).</p>
+
             <h4>Cenários de fotografia</h4>
             {fotos.length === 0
               ? <p className="dica">Nenhum ainda. Na aba Explorar, ver uma fotografia atrás da oficina já a guarda aqui.</p>
@@ -474,8 +534,8 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             <div className="amb-aplicar">
               <p><strong>{previa.nome}</strong> está só de prévia atrás da janela. Onde quer deixá-lo?</p>
               {previa.foto && <p className="amb-credito">{previa.foto.atribuicao || [previa.foto.autor && `de ${previa.foto.autor}`, previa.foto.licenca].filter(Boolean).join(', ')}{previa.foto.origem && <> · <a href={previa.foto.origem} target="_blank" rel="noreferrer noopener">página de origem</a></>}</p>}
-              {previa.foto
-                ? <p className="dica">Uma fotografia não traz paleta pronta: em <strong>Aparência</strong>, “Tirar as cores de {previa.nome}” monta uma a partir dela, já com o contraste conferido.</p>
+              {previa.foto || previa.proprio
+                ? <p className="dica">Uma imagem não traz paleta pronta: em <strong>Aparência</strong>, “Tirar as cores de {previa.nome}” monta uma a partir dela, já com o contraste conferido.</p>
                 : <label className="amb-paleta-junto"><input type="checkbox" checked={comPaleta || paletaObrigatoria} disabled={paletaObrigatoria} onChange={e => setComPaleta(e.target.checked)} /> usar também a paleta {SKINS.find(s => s.id === previa.paleta)?.nome}{paletaObrigatoria && <em> — a paleta de agora é {skinEscura ? 'escura' : 'clara'} demais para este cenário e deixaria o texto ilegível</em>}</label>}
               <div className="amb-botoes">
                 {livro && <button className="primario" onClick={() => aplicar('livro')}>Só neste manuscrito</button>}
@@ -487,6 +547,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
           )}
         </Modal>
       )}
+      {enquadrando && <Enquadrar arq={enquadrando} aoGuardar={enviarProprio} aoSair={() => { setEnquadrando(null); setTrocando(null) }} />}
     </div>
   )
 }

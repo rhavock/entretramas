@@ -518,6 +518,9 @@ export interface FotoCenario {
   em: number
 }
 
+/** Um cenário que o próprio escritor enviou. Guardado na conta dele e em mais lugar nenhum (RF04, RN08). */
+export interface CenarioProprio { id: string; nome: string; dados: string; em: number }
+
 export interface Config {
   /** como a estante mostra os livros: as capas lado a lado ou os livros em pé, como numa estante de verdade */
   vistaEstante?: 'capas' | 'estante'
@@ -563,6 +566,8 @@ export interface Config {
   animacao?: 'auto' | 'sim' | 'nao'
   /** cenários de fotografia guardados da busca (RF02): só a referência e o crédito, nunca a imagem copiada */
   fotos?: FotoCenario[]
+  /** cópia local dos cenários que o escritor enviou (RF04); o original mora na conta, isto é só para pintar na hora */
+  proprios?: CenarioProprio[]
   /** a paleta tirada das cores de um cenário (RF06); vestida por cima da skin enquanto estiver aqui */
   paletaPropria?: { de: string; nome: string; escura: boolean; vars: Record<string, string>; achadas: string[] }
   /** desfoque do vidro dos painéis e do cenário atrás deles */

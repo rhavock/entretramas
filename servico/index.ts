@@ -146,7 +146,7 @@ export default {
       if (nosCenarios) {
         if (!env.PORTAL) return json(503, { erro: 'A busca de cenários ainda não foi ligada neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await cenarios(env.PORTAL, caminho.slice(10), corpo, env.OPENVERSE)) } catch (e) {
+        try { return json(200, await cenarios(env.PORTAL, caminho.slice(10), corpo, env.OPENVERSE, eu)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A busca de cenários não respondeu agora. Tente de novo em instantes.' })
         }
       }

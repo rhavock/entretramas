@@ -47,7 +47,43 @@ function traduzir(r: Record<string, unknown>): Achado | null {
   }
 }
 
-export async function cenarios(db: Banco, rota: string, corpo: Record<string, unknown>, chave: string | undefined) {
+/** Quantos cenários próprios cabem por conta, e o tamanho de cada um. Generoso para escrever, apertado o bastante
+    para o banco não virar depósito de fotos. */
+const QUANTOS = 8
+const TAMANHO = 600_000
+
+export interface CenarioProprio { id: string; nome: string; dados: string; em: number }
+
+/** Os cenários que o escritor enviou (RF04). Só o dono lê os seus: não há rota que mostre os de outra pessoa. */
+async function proprios(db: Banco, dono: string) {
+  const r = await db.prepare('SELECT id, nome, dados, em FROM cen_proprios WHERE dono = ? ORDER BY em DESC').bind(dono).all<CenarioProprio>()
+  return r.results ?? []
+}
+
+export async function cenarios(db: Banco, rota: string, corpo: Record<string, unknown>, chave: string | undefined, eu: string) {
+  if (rota === 'meus') return { proprios: await proprios(db, eu) }
+
+  if (rota === 'guardar') {
+    const dados = String(corpo.dados ?? '')
+    // o tipo é conferido pelo que a imagem é, e não pelo nome do arquivo: o navegador já reduziu tudo a JPEG aqui
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(dados)) throw new Recusa(400, 'Isto não é uma imagem que saibamos guardar.')
+    if (dados.length > TAMANHO) throw new Recusa(400, 'Esta imagem é grande demais. Tente uma menor.')
+    const nome = texto(corpo.nome, 60) || 'Cenário meu'
+    const id = texto(corpo.id, 40) || crypto.randomUUID()
+    const tem = await proprios(db, eu)
+    if (tem.length >= QUANTOS && !tem.some(c => c.id === id)) throw new Recusa(400, `Cabem ${QUANTOS} cenários seus. Esqueça um antes de enviar outro.`)
+    await db.prepare('INSERT INTO cen_proprios (dono, id, nome, dados, em) VALUES (?, ?, ?, ?, ?) ON CONFLICT(dono, id) DO UPDATE SET nome = excluded.nome, dados = excluded.dados, em = excluded.em')
+      .bind(eu, id, nome, dados, Date.now()).run()
+    return { id, proprios: await proprios(db, eu) }
+  }
+
+  if (rota === 'esquecer') {
+    const id = texto(corpo.id, 40)
+    if (!id) throw new Recusa(400, 'Qual cenário?')
+    await db.prepare('DELETE FROM cen_proprios WHERE dono = ? AND id = ?').bind(eu, id).run()
+    return { proprios: await proprios(db, eu) }
+  }
+
   if (rota !== 'buscar') throw new Recusa(404, 'Não conhecemos este pedido.')
   const termo = texto(corpo.termo, 80)
   if (termo.length < 2) throw new Recusa(400, 'Escreva ao menos duas letras para buscar.')
