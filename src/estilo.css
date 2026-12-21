@@ -2133,3 +2133,26 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .perfil-obra-cheia { flex-direction: column; gap: 12px; }
   .perfil-obra-cheia > .perfil-livro-capa { width: 84px; }
 }
+
+/* ---------- Seguidores, busca e filtros sociais (entrega 6) ---------- */
+.perfil-laco { display: flex; align-items: baseline; gap: 8px; margin: 8px 0 0; font-size: 13.5px; color: var(--suave); }
+.perfil-laco .link { font: inherit; color: var(--tinta); padding: 0; text-decoration: none; border-bottom: 1px solid transparent; }
+.perfil-laco .link:hover:not(:disabled) { border-bottom-color: var(--ouro); background: none; }
+.pessoa-lista { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
+.pessoa-linha { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid var(--borda); }
+.pessoa-linha:last-child { border-bottom: 0; }
+.pessoa-quem { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; padding: 4px 6px; border-radius: 10px; background: none; border: 0; }
+.pessoa-quem:hover:not(:disabled) { background: color-mix(in srgb, var(--ouro) 10%, transparent); }
+.pessoa-quem > span { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pessoa-quem strong { font: 600 15px var(--ui); color: var(--tinta); }
+.pessoa-quem small { font-size: 12px; color: var(--suave); }
+.pessoa-quem em { font: italic 13px/1.4 var(--ui); color: var(--texto); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pessoa-linha > button:not(.pessoa-quem) { flex: none; }
+.portal-descobrir { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 16px; }
+.portal-filtros { display: flex; flex-wrap: wrap; gap: 6px; }
+.portal-busca { display: flex; gap: 8px; align-items: center; }
+.portal-busca input { min-width: 190px; }
+@media (max-width: 620px) {
+  .portal-descobrir { flex-direction: column; align-items: stretch; }
+  .portal-busca input { flex: 1; min-width: 0; }
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { uid, useApp } from './store'
 import { textoDe } from './analise'
 import { Modal, avisar } from './ui'
-import { NomeDePessoa } from './Perfil'
+import { CartaoPessoa, NomeDePessoa, type Pessoa } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 const MAX_PALAVRAS = 1500
@@ -13,7 +13,9 @@ const quando = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-
 interface Comentario { id: string; autor: string; pid?: string; texto: string; criadoEm: number; meu: boolean }
 interface Publicado { id: string; titulo: string; texto: string; livro: string; capitulo: string; autor: string; pid?: string; sobre?: string; criadoEm: number; meu: boolean; brilhos: number; brilhei: boolean; comentarios: Comentario[]
   /** As escolhas do autor sobre a publicação (US do perfil literário, 6.5). Trechos antigos não as têm: valem os padrões. */
-  imagem?: string; visibilidade?: string; comentar?: boolean; spoiler?: boolean; fixado?: boolean; palavras?: number; editadoEm?: number; guardei?: boolean }
+  imagem?: string; visibilidade?: string; comentar?: boolean; spoiler?: boolean; fixado?: boolean; palavras?: number; editadoEm?: number; guardei?: boolean
+  /** Sigo quem publicou? E de que gênero é a obra? São os dois filtros de descoberta do Portal (RF05). */
+  sigo?: boolean; genero?: string }
 
 /** Um trecho recortado no editor de manuscritos, à espera de virar publicação (a terceira porta de publicação, 6.5). */
 let doEditor: { titulo: string; texto: string; livro: string; capitulo: string } | null = null
@@ -70,6 +72,9 @@ export default function Portal() {
   const [novo, setNovo] = useState<null | { editando?: Publicado; partida?: { titulo: string; texto: string; livro: string; capitulo: string } }>(doEditor ? { partida: doEditor } : null)
   useEffect(() => { doEditor = null }, [])
   const [aberto, setAberto] = useState<string | null>(null)
+  const [filtro, setFiltro] = useState('explorar')
+  const [busca, setBusca] = useState('')
+  const [procurando, setProcurando] = useState(false)
   const [fala, setFala] = useState<Record<string, string>>({})
   const [excluir, setExcluir] = useState<string | null>(null)
   const [denuncia, setDenuncia] = useState<{ tipo: 'trecho' | 'comentario'; alvo: string; o_que: string } | null>(null)
@@ -100,6 +105,28 @@ export default function Portal() {
   const gravarPerfil = async () => { if (noAr && perfil && (perfil.pseudonimo !== visao?.pseudonimo || perfil.bio !== visao?.bio) && await pedir('perfil', perfil)) setPerfil(null) }
   const alvo = visao?.trechos.find(t => t.id === excluir)
 
+  // Os filtros de descoberta (RF05): o Portal deixa de ser só um mural de publicação e vira um jeito de achar gente.
+  const todos = visao?.trechos ?? []
+  const generos = [...new Set(todos.map(t => t.genero).filter(Boolean))].sort((a, b) => a!.localeCompare(b!, 'pt'))
+  const porFiltro = (() => {
+    if (filtro === 'seguindo') return todos.filter(t => t.sigo && !t.meu)
+    if (filtro === 'meus') return meus
+    if (filtro === 'salvos') return todos.filter(t => t.guardei)
+    if (filtro === 'recentes') return [...todos].sort((a, b) => b.criadoEm - a.criadoEm)
+    if (filtro.startsWith('genero:')) return todos.filter(t => t.genero === filtro.slice(7))
+    return todos
+  })()
+  const lista = busca.trim()
+    ? porFiltro.filter(t => (t.titulo + ' ' + t.texto + ' ' + t.autor + ' ' + (t.livro ?? '')).toLowerCase().includes(busca.trim().toLowerCase()))
+    : porFiltro
+  const FILTROS: { id: string; nome: string; dica: string }[] = [
+    { id: 'explorar', nome: 'Explorar', dica: 'Tudo o que foi aberto à comunidade' },
+    { id: 'seguindo', nome: 'Seguindo', dica: 'Só de quem você acompanha' },
+    { id: 'meus', nome: 'Meus trechos', dica: 'O que você publicou' },
+    { id: 'salvos', nome: 'Salvos', dica: 'O que você guardou para depois' },
+    { id: 'recentes', nome: 'Recentes', dica: 'Do mais novo ao mais antigo, sem os fixados na frente' },
+  ]
+
   return (
     <section className="pagina portal">
       <div className="cabecalho">
@@ -127,8 +154,35 @@ export default function Portal() {
         <p className="dica">{SELOS.filter(s => s.tem(meus)).length} de {SELOS.length} selos conquistados.{noAr && ' Seu nome de autor(a) aparece nos seus trechos e comentários.'}</p>
       </section>
 
+      <section className="portal-descobrir" aria-label="Filtros do Portal">
+        <div className="portal-filtros">
+          {FILTROS.map(f => (
+            <button key={f.id} className={'chip' + (filtro === f.id ? ' ativo' : '')} title={f.dica} onClick={() => setFiltro(f.id)}>
+              {f.nome}{f.id === 'seguindo' && ` (${todos.filter(t => t.sigo && !t.meu).length})`}{f.id === 'salvos' && ` (${todos.filter(t => t.guardei).length})`}
+            </button>
+          ))}
+          {generos.map(g => (
+            <button key={g} className={'chip' + (filtro === 'genero:' + g ? ' ativo' : '')} title={`Trechos de ${g}`} onClick={() => setFiltro('genero:' + g)}>{g}</button>
+          ))}
+        </div>
+        <div className="portal-busca">
+          <input value={busca} placeholder="Buscar nos trechos" aria-label="Buscar nos trechos" onChange={e => setBusca(e.target.value)} />
+          <button onClick={() => setProcurando(true)}>Procurar pessoas</button>
+        </div>
+      </section>
+
+      {!!visao.trechos.length && !lista.length && (
+        <p className="dica">
+          {filtro === 'seguindo' ? 'Você ainda não acompanha ninguém que tenha publicado. Procure pessoas e comece a seguir quem escreve o que você gosta de ler.'
+            : filtro === 'salvos' ? 'Nada guardado ainda. O botão Guardar, no pé de cada trecho, deixa um de lado para você voltar depois.'
+            : filtro === 'meus' ? 'Você ainda não publicou nenhum trecho.'
+            : 'Nenhum trecho aqui com esse filtro.'}
+        </p>
+      )}
+
       {!visao.trechos.length && <blockquote className="epigrafe">“Um trecho de cada vez.”<cite>{livros.length ? 'Escolha uma cena de que você gosta e publique o primeiro trecho.' : 'Crie ou importe um livro na Biblioteca para ter de onde tirar o primeiro trecho.'}</cite></blockquote>}
-      {visao.trechos.map(t => {
+      {procurando && <ProcurarPessoas onClose={() => setProcurando(false)} />}
+      {lista.map(t => {
         const inteiro = aberto === t.id
         return (
           <article key={t.id} className={'trecho-pub' + (t.fixado ? ' fixado' : '')}>
@@ -185,6 +239,51 @@ export default function Portal() {
 }
 
 /** Denunciar uma publicação ou um comentário (tabela da seção 9 da US do perfil). Quem decide é a moderação. */
+/** Procurar escritores e leitores (RF06): nome, pseudônimo, @usuario e quem assina obra no Catálogo, com ou sem acento. */
+function ProcurarPessoas({ onClose }: { onClose(): void }) {
+  const [termo, setTermo] = useState('')
+  const [gente, setGente] = useState<Pessoa[] | null>(null)
+  const [indo, setIndo] = useState(false)
+  const [erro, setErro] = useState('')
+  // a busca anda sozinha enquanto se digita, com uma pausa para não perguntar a cada tecla
+  useEffect(() => {
+    const t = termo.trim()
+    if (t.length < 2) { setGente(null); return }
+    const tempo = setTimeout(() => {
+      setIndo(true); setErro('')
+      fetch(`${STRELLA}/perfil/buscar`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify({ termo: t }) })
+        .then(r => r.json())
+        .then((r: { gente?: Pessoa[]; erro?: string }) => { if (r.erro) setErro(r.erro); else setGente(r.gente ?? []) })
+        .catch(() => setErro('Não foi possível buscar agora.'))
+        .finally(() => setIndo(false))
+    }, 350)
+    return () => clearTimeout(tempo)
+  }, [termo])
+  const seguir = async (p: Pessoa, ligar: boolean) => {
+    await fetch(`${STRELLA}/perfil/seguir`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify({ quem: p.usuario || p.pid, seguir: ligar }) })
+      .then(r => r.json()).then((r: { erro?: string }) => { if (r.erro) void avisar(r.erro) })
+    setGente(g => g?.map(x => x.pid === p.pid ? { ...x, sigo: ligar } : x) ?? null)
+  }
+  return (
+    <Modal titulo="Procurar pessoas" onClose={onClose}>
+      <label>Quem você procura<input autoFocus value={termo} maxLength={60} placeholder="Um nome, um @usuario ou quem assina um livro" onChange={e => setTermo(e.target.value)} /></label>
+      <p className="dica">Vale o nome, o pseudônimo, o @usuario e o nome de quem assina uma obra no Catálogo. Parte do nome basta, e acento não faz diferença.</p>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      {indo && <p className="dica">Procurando…</p>}
+      {gente && !gente.length && !indo && <p className="dica">Ninguém com esse nome por aqui.</p>}
+      {!!gente?.length && (
+        <ul className="pessoa-lista">
+          {gente.map(p => (
+            <CartaoPessoa key={p.pid} p={p}
+              aoIr={() => { onClose(); location.hash = '#/perfil/' + (p.usuario || p.pid) }}
+              aoSeguir={ligar => void seguir(p, ligar)} />
+          ))}
+        </ul>
+      )}
+    </Modal>
+  )
+}
+
 export function Denunciar({ o_que, enviar, onClose }: { o_que: string; enviar(motivo: string): Promise<boolean>; onClose(): void }) {
   const [motivo, setMotivo] = useState('')
   const [indo, setIndo] = useState(false)

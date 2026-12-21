@@ -304,14 +304,15 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'avisos') {
     const perfis = await nomes(db)
     const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, m.texto AS textoComentario
-      FROM com_avisos a JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu)
+      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND (a.post = '' OR p.id IS NOT NULL) ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu)
       .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null }>()
     const { fotos, fotoDe } = await fotosDe(db, r.results.map(a => a.de))
     await db.batch([
       ...(corpo.lidos === true ? [db.prepare('UPDATE com_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0').bind(agora, eu)] : []),
       db.prepare('DELETE FROM com_avisos WHERE dono = ? AND criadoEm < ?').bind(eu, agora - 90 * 86_400_000), // avisos antigos saem sozinhos
     ])
-    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: perfis.get(a.de)?.pseudonimo || SEM_NOME, foto: fotoDe(a.de), post: a.post, comentario: a.comentario, trecho: ((a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) || '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
+    const pids = new Map((await db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>()).results.map(x => [x.dono, x.pid]))
+    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: perfis.get(a.de)?.pseudonimo || SEM_NOME, foto: fotoDe(a.de), pid: pids.get(a.de) ?? '', post: a.post, comentario: a.comentario, trecho: ((a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) || '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
   }
 
   // ----- moderação: só para quem administra o serviço -----

@@ -10,6 +10,14 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
   {
+    id: 'seguidores-e-busca',
+    em: '2026-12-21',
+    titulo: 'Dá para acompanhar quem escreve',
+    texto: 'Todo perfil agora tem um botão de Seguir, e o laço é de mão única: você acompanha alguém sem que essa pessoa precise acompanhar você de volta. No cabeçalho aparecem quantas pessoas seguem aquele perfil e quantas ele segue, e cada número abre a lista, de onde se chega ao perfil de qualquer uma delas. Quando alguém passa a seguir você, um aviso avisa. No Portal do Escritor há agora filtros para achar o que ler: Explorar, Seguindo, Meus trechos, Salvos, Recentes e um por gênero, montado a partir das obras em desenvolvimento que as pessoas divulgaram. Ao lado deles, uma busca dentro dos trechos e o botão Procurar pessoas, que acha por nome, pseudônimo, @usuario ou pelo nome de quem assina um livro no Catálogo — com parte do nome e sem precisar de acento. Com isso, o trecho publicado só para seguidores finalmente tem seguidores de verdade: ele aparece para quem acompanha o autor e para mais ninguém. E existe bloquear: o muro vale dos dois lados, desfaz os laços que havia e some com um perfil para o outro, sem apagar nada.',
+    alvo: '.perfil-laco',
+  },
+
+  {
     id: 'obras-autorais',
     em: '2026-12-21',
     titulo: 'As obras do escritor ganharam lugar próprio',

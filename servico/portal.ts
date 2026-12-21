@@ -3,6 +3,7 @@
 // cada pessoa é identificada pelo rótulo do convite (ex.: "Acesso 1"), e os outros veem apenas o nome de autor.
 import { registrar } from './privacidade'
 import { denunciar, estaOculto, estaSuspenso, ocultos, suspensos } from './moderacao'
+import { muros, queSigo } from './social'
 
 interface Linha { [k: string]: unknown }
 interface Consulta { bind(...v: unknown[]): Consulta; all<T = Linha>(): Promise<{ results: T[] }>; first<T = Linha>(): Promise<T | null>; run(): Promise<unknown> }
@@ -36,15 +37,18 @@ const opcoesDe = (c: Record<string, unknown>) => ({
 interface LinhaTrecho { id: string; dono: string; titulo: string; texto: string; livro: string; capitulo: string; criadoEm: number; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; editadoEm: number }
 
 async function ler(db: Banco, eu: string) {
-  const [perfis, trechos, comentarios, brilhos, pessoas, salvos, trechosOcultos, falasOcultas, calados] = await Promise.all([
+  const [perfis, trechos, comentarios, brilhos, pessoas, salvos, trechosOcultos, falasOcultas, calados, sigo, muro, projetos] = await Promise.all([
     db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>(),
     db.prepare('SELECT id, dono, titulo, texto, livro, capitulo, criadoEm, imagem, visibilidade, comentar, spoiler, fixado, palavras, editadoEm FROM trechos ORDER BY fixado DESC, criadoEm DESC LIMIT 200').all<LinhaTrecho>(),
     db.prepare('SELECT id, trecho, dono, texto, criadoEm FROM comentarios ORDER BY criadoEm').all<{ id: string; trecho: string; dono: string; texto: string; criadoEm: number }>(),
     db.prepare('SELECT trecho, dono FROM brilhos').all<{ trecho: string; dono: string }>(),
     db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>(),
     db.prepare('SELECT trecho FROM trechos_salvos WHERE dono = ?').bind(eu).all<{ trecho: string }>(),
-    ocultos(db, 'trecho'), ocultos(db, 'comentario'), suspensos(db),
+    ocultos(db, 'trecho'), ocultos(db, 'comentario'), suspensos(db), queSigo(db, eu), muros(db, eu),
+    // o gênero do trecho vem da obra em desenvolvimento de mesmo nome, que é o único lugar onde o autor o escreveu
+    db.prepare("SELECT dono, titulo, genero FROM perfil_projetos WHERE genero != ''").all<{ dono: string; titulo: string; genero: string }>(),
   ])
+  const generos = new Map(projetos.results.map(x => [x.dono + '\u0000' + x.titulo, x.genero]))
   // o código público de quem publicou: é por ele que o nome no Portal leva ao perfil literário (RN04)
   const pids = new Map(pessoas.results.map(p => [p.dono, p.pid]))
   const pid = (dono: string) => pids.get(dono) ?? ''
@@ -55,15 +59,16 @@ async function ler(db: Banco, eu: string) {
     bio: perfil.get(eu)?.bio ?? '',
     // o que a moderação ocultou e o que é de perfil suspenso não aparece para ninguém, nem para quem publicou:
     // a medida só vale se ela vale em todos os pontos de exibição (8.2)
-    trechos: trechos.results.filter(t => !trechosOcultos.has(t.id) && !calados.has(t.dono) && (t.dono === eu || t.visibilidade === 'todos')).map(t => {
+    trechos: trechos.results.filter(t => !trechosOcultos.has(t.id) && !calados.has(t.dono) && !muro.has(t.dono) && (t.dono === eu || t.visibilidade === 'todos' || (t.visibilidade === 'seguidores' && sigo.has(t.dono)))).map(t => {
       const b = brilhos.results.filter(x => x.trecho === t.id)
       return {
         id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, criadoEm: t.criadoEm,
         imagem: t.imagem, visibilidade: t.visibilidade, comentar: !!t.comentar, spoiler: !!t.spoiler, fixado: !!t.fixado,
         palavras: t.palavras || contarPalavras(t.texto), editadoEm: t.editadoEm, guardei: salvos.results.some(x => x.trecho === t.id),
         autor: nome(t.dono), pid: pid(t.dono), sobre: perfil.get(t.dono)?.bio ?? '', meu: t.dono === eu,
+        sigo: sigo.has(t.dono), genero: generos.get(t.dono + '\u0000' + t.livro) ?? '',
         brilhos: b.length, brilhei: b.some(x => x.dono === eu),
-        comentarios: comentarios.results.filter(c => c.trecho === t.id && !falasOcultas.has(c.id) && !calados.has(c.dono)).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
+        comentarios: comentarios.results.filter(c => c.trecho === t.id && !falasOcultas.has(c.id) && !calados.has(c.dono) && !muro.has(c.dono)).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
       }
     }),
   }

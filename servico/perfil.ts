@@ -3,7 +3,11 @@
 // Conquistas. Nada aqui lê manuscrito, capítulo, ficha, mapa ou rascunho: a biblioteca privada não passa por esta
 // porta (RN12, item 8.2 da US). O que o visitante recebe é só o que já está à vista nos próprios módulos.
 import { Recusa, type Banco } from './portal'
-import { denunciar, estaSuspenso, ocultos } from './moderacao'
+import { denunciar, estaSuspenso, ocultos, suspensos } from './moderacao'
+import { haMuro, muros, queSigo } from './social'
+
+/** Eu sigo esta pessoa? */
+const sigo = async (db: Banco, eu: string, alvo: string) => !!(await db.prepare('SELECT 1 AS x FROM com_seguidores WHERE quem = ? AND segue = ?').bind(eu, alvo).first())
 
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
@@ -55,13 +59,25 @@ async function nomeDe(db: Banco, dono: string) {
   return { nome: (c?.nome ?? '').trim() || 'Pessoa do Entretramas', bio: p?.bio ?? '' }
 }
 
+/** A linha de uma pessoa nas listas e na busca: só o que já é público no perfil dela, nunca e-mail nem cadastro (8.2). */
+async function cartaoDe(db: Banco, dono: string) {
+  const [{ nome, bio }, usuario, pid, foto, dados] = await Promise.all([
+    nomeDe(db, dono),
+    db.prepare('SELECT usuario FROM perfil_nomes WHERE dono = ? AND atual = 1').bind(dono).first<{ usuario: string }>(),
+    pidDe(db, dono),
+    db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(dono).first<{ dados: string }>(),
+    db.prepare('SELECT tipo FROM perfil_dados WHERE dono = ?').bind(dono).first<{ tipo: string }>(),
+  ])
+  return { pid, usuario: usuario?.usuario ?? '', nome, bio: cortar(bio, 120), foto: foto?.dados ?? '', papel: dados?.tipo ?? 'ambos' }
+}
+
 /** Os números do perfil, todos vindos do que já é público nos outros módulos (RN09, RN10: um registro só, nunca uma cópia). */
-async function numerosDe(db: Banco, dono: string, meu: boolean) {
+async function numerosDe(db: Banco, dono: string, meu: boolean, leitor = false) {
   const [estante, favoritos, resenhas, trechos, obras, penas, posts] = await Promise.all([
     db.prepare('SELECT estado, COUNT(*) AS n FROM cat_estante WHERE dono = ? GROUP BY estado').bind(dono).all<{ estado: string; n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_favoritos WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')`).bind(dono).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : leitor ? " AND visibilidade IN ('todos', 'seguidores')" : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')`).bind(dono).first<{ n: number }>(),
     db.prepare(`SELECT (SELECT COUNT(*) FROM cat_autorias WHERE dono = ? AND estado = 'aceita') + (SELECT COUNT(*) FROM perfil_projetos WHERE dono = ?${meu ? '' : ' AND visivel = 1'}) AS n`).bind(dono, dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
@@ -71,13 +87,13 @@ async function numerosDe(db: Banco, dono: string, meu: boolean) {
 }
 
 /** O resumo da visão geral: as últimas resenhas, os últimos trechos e as obras com autoria já validada (RN06, RN07). */
-async function resumoDe(db: Banco, dono: string, meu: boolean) {
+async function resumoDe(db: Banco, dono: string, meu: boolean, leitor = false) {
   const [resenhas, trechos, obras] = await Promise.all([
     db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, o.titulo AS titulo, o.autores AS autores,
         (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro
       FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 3`)
       .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; titulo: string; autores: string; livro: string | null }>(),
-    db.prepare(`SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho') ORDER BY fixado DESC, criadoEm DESC LIMIT 3`).bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
+    db.prepare(`SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ?${meu ? '' : leitor ? " AND visibilidade IN ('todos', 'seguidores')" : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho') ORDER BY fixado DESC, criadoEm DESC LIMIT 3`).bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
     db.prepare("SELECT l.id AS id, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.obra AS obra, l.ano AS ano FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo LIMIT 6")
       .bind(dono).all<{ id: string; titulo: string; genero: string; capa: string; obra: string; ano: number }>(),
   ])
@@ -102,25 +118,41 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'ver') {
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    // seguidor desta pessoa? é o que decide se os trechos "só para seguidores" entram nos números e no resumo
+    const euLeitor = dono !== eu && await sigo(db, eu, dono)
     const [{ nome, bio }, usuario, pid, numeros, resumo, dados, foto] = await Promise.all([
       nomeDe(db, dono),
       usuarioDe(db, dono),
       pidDe(db, dono),
-      numerosDe(db, dono, dono === eu),
-      resumoDe(db, dono, dono === eu),
+      numerosDe(db, dono, dono === eu, euLeitor),
+      resumoDe(db, dono, dono === eu, euLeitor),
       db.prepare('SELECT tipo, leio, escrevo, links FROM perfil_dados WHERE dono = ?').bind(dono).first<{ tipo: string; leio: string; escrevo: string; links: string }>(),
       db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(dono).first<{ dados: string }>(),
     ])
     const desde = await db.prepare('SELECT criadoEm FROM contas WHERE dono = ?').bind(dono).first<{ criadoEm: number }>()
+    // o laço social: quantos acompanham, quantos ela acompanha, e de que lado do muro estamos
+    const [laco, euSigo, bloqueei, bloqueou] = await Promise.all([
+      db.prepare('SELECT (SELECT COUNT(*) FROM com_seguidores WHERE segue = ?) AS seguidores, (SELECT COUNT(*) FROM com_seguidores WHERE quem = ?) AS seguindo').bind(dono, dono).first<{ seguidores: number; seguindo: number }>(),
+      dono === eu ? Promise.resolve(false) : db.prepare('SELECT 1 AS x FROM com_seguidores WHERE quem = ? AND segue = ?').bind(eu, dono).first().then(r => !!r),
+      dono === eu ? Promise.resolve(false) : db.prepare('SELECT 1 AS x FROM com_bloqueios WHERE dono = ? AND bloqueado = ?').bind(eu, dono).first().then(r => !!r),
+      dono === eu ? Promise.resolve(false) : db.prepare('SELECT 1 AS x FROM com_bloqueios WHERE dono = ? AND bloqueado = ?').bind(dono, eu).first().then(r => !!r),
+    ])
+    const social = { seguidores: laco?.seguidores ?? 0, seguindo: laco?.seguindo ?? 0, sigo: euSigo, bloqueei, bloqueou }
+    // do outro lado de um muro a página fecha, sem dizer de que lado ele foi levantado
+    if ((bloqueei || bloqueou) && dono !== eu) return {
+      pid, usuario, nome, bio: '', foto: '', eu: false, desde: 0, tipo: 'ambos', leio: '', escrevo: '', links: '',
+      murado: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
+      resenhas: [], trechos: [], obras: [],
+    }
     // suspenso: a área social fecha para os visitantes, mas o dono continua vendo a própria página e a sua biblioteca
     const suspenso = await db.prepare('SELECT motivo, em FROM mod_suspensos WHERE dono = ?').bind(dono).first<{ motivo: string; em: number }>()
     if (suspenso && dono !== eu) return {
       pid, usuario, nome, bio: '', foto: '', eu: false, desde: 0, tipo: 'ambos', leio: '', escrevo: '', links: '',
-      suspenso: true, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
+      suspenso: true, ...social, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
       resenhas: [], trechos: [], obras: [],
     }
     return {
-      suspenso: !!suspenso, suspensoMotivo: suspenso?.motivo ?? '',
+      suspenso: !!suspenso, suspensoMotivo: suspenso?.motivo ?? '', ...social,
       pid, usuario, nome, bio, foto: foto?.dados ?? '', eu: dono === eu, desde: desde?.criadoEm ?? 0,
       tipo: dados?.tipo ?? 'ambos', leio: dados?.leio ?? '', escrevo: dados?.escrevo ?? '', links: dados?.links ?? '',
       numeros, ...resumo,
@@ -132,7 +164,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'estante') {
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
-    if (dono !== eu && await estaSuspenso(db, dono)) return { livros: [], eu: false, suspenso: true }
+    if (dono !== eu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { livros: [], eu: false, suspenso: true }
     const [naEstante, favoritos, notas] = await Promise.all([
       db.prepare(`SELECT e.estado AS prateleira, e.em AS em, (SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro) AS lidoEm,
           l.id AS id, l.obra AS obra, l.titulo AS titulo, l.autores AS autores, l.capa AS capa, l.genero AS genero, l.ano AS ano
@@ -159,7 +191,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'resenhas') {
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
-    if (dono !== eu && await estaSuspenso(db, dono)) return { eu: false, resenhas: [], avaliacoes: [], suspenso: true }
+    if (dono !== eu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { eu: false, resenhas: [], avaliacoes: [], suspenso: true }
     const r = await db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, r.editadoEm AS editadoEm,
         o.titulo AS titulo, o.autores AS autores,
         (SELECT n.nota FROM cat_notas n WHERE n.obra = r.obra AND n.dono = r.dono) AS nota,
@@ -193,7 +225,8 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
     const meu = dono === eu
-    if (!meu && await estaSuspenso(db, dono)) return { eu: false, trechos: [], suspenso: true }
+    const leitor = !meu && await sigo(db, eu, dono)
+    if (!meu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { eu: false, trechos: [], suspenso: true }
     const escondidos = await ocultos(db, 'trecho')
     const r = await db.prepare(`SELECT t.id AS id, t.titulo AS titulo, t.texto AS texto, t.livro AS livro, t.capitulo AS capitulo, t.imagem AS imagem,
         t.visibilidade AS visibilidade, t.comentar AS comentar, t.spoiler AS spoiler, t.fixado AS fixado, t.palavras AS palavras,
@@ -202,7 +235,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
         (SELECT COUNT(*) FROM comentarios c WHERE c.trecho = t.id) AS comentarios,
         (SELECT COUNT(*) FROM brilhos b WHERE b.trecho = t.id AND b.dono = ?) AS brilhei,
         (SELECT COUNT(*) FROM trechos_salvos g WHERE g.trecho = t.id AND g.dono = ?) AS guardei
-      FROM trechos t WHERE t.dono = ?${meu ? '' : " AND t.visibilidade = 'todos'"} ORDER BY t.fixado DESC, t.criadoEm DESC LIMIT 200`)
+      FROM trechos t WHERE t.dono = ?${meu ? '' : leitor ? " AND t.visibilidade IN ('todos', 'seguidores')" : " AND t.visibilidade = 'todos'"} ORDER BY t.fixado DESC, t.criadoEm DESC LIMIT 200`)
       .bind(eu, eu, dono).all<{ id: string; titulo: string; texto: string; livro: string; capitulo: string; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; criadoEm: number; editadoEm: number; brilhos: number; comentarios: number; brilhei: number; guardei: number }>()
     return {
       eu: meu,
@@ -216,6 +249,90 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     }
   }
 
+  // Seguir e deixar de seguir. O laço é de mão única (RF04) e não abre nada da biblioteca privada (RN12): o que ele
+  // muda é só o que um trecho "só para seguidores" mostra, e a chegada do perfil ao filtro Seguindo do Portal.
+  if (rota === 'seguir') {
+    const alvo = await donoDe(db, cortar(corpo.quem, 60))
+    if (!alvo) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    if (alvo === eu) throw new Recusa(400, 'Você já se acompanha de perto.')
+    if (await haMuro(db, eu, alvo)) throw new Recusa(403, 'Não é possível seguir este perfil.')
+    const seguir = corpo.seguir !== false
+    if (seguir) {
+      if (await estaSuspenso(db, alvo)) throw new Recusa(403, 'Este perfil está suspenso da área social.')
+      await db.prepare('INSERT INTO com_seguidores (quem, segue, em) VALUES (?, ?, ?) ON CONFLICT(quem, segue) DO NOTHING').bind(eu, alvo, agora).run()
+      // o aviso de um seguidor novo: um por pessoa, que é o que a chave de com_avisos já garante
+      await db.prepare("INSERT INTO com_avisos (id, dono, tipo, de, post, criadoEm) VALUES (?, ?, 'seguidor', ?, '', ?) ON CONFLICT DO NOTHING").bind(id(), alvo, eu, agora).run()
+    } else {
+      await db.prepare('DELETE FROM com_seguidores WHERE quem = ? AND segue = ?').bind(eu, alvo).run()
+    }
+    return { ok: true, sigo: seguir }
+  }
+
+  // Bloquear: o muro vale dos dois lados, e desfaz os laços que existiam (RN14, CA13).
+  if (rota === 'bloquear') {
+    const alvo = await donoDe(db, cortar(corpo.quem, 60))
+    if (!alvo) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    if (alvo === eu) throw new Recusa(400, 'Não dá para se bloquear.')
+    if (corpo.bloquear !== false) {
+      await db.batch([
+        db.prepare('INSERT INTO com_bloqueios (dono, bloqueado, em) VALUES (?, ?, ?) ON CONFLICT(dono, bloqueado) DO NOTHING').bind(eu, alvo, agora),
+        db.prepare('DELETE FROM com_seguidores WHERE (quem = ? AND segue = ?) OR (quem = ? AND segue = ?)').bind(eu, alvo, alvo, eu),
+      ])
+      return { ok: true, bloqueei: true }
+    }
+    await db.prepare('DELETE FROM com_bloqueios WHERE dono = ? AND bloqueado = ?').bind(eu, alvo).run()
+    return { ok: true, bloqueei: false }
+  }
+
+  // As duas listas do perfil: quem segue esta pessoa e quem ela segue. Cada linha leva ao perfil de lá (RF02).
+  if (rota === 'seguidores') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    if (dono !== eu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { gente: [] }
+    const deQuem = corpo.qual === 'seguindo'
+    const linhas = await db.prepare(deQuem
+      ? 'SELECT segue AS lado, em FROM com_seguidores WHERE quem = ? ORDER BY em DESC LIMIT 300'
+      : 'SELECT quem AS lado, em FROM com_seguidores WHERE segue = ? ORDER BY em DESC LIMIT 300')
+      .bind(dono).all<{ lado: string; em: number }>()
+    const calados = await suspensos(db)
+    const meus = await muros(db, eu)
+    const comigo = await queSigo(db, eu)
+    const gente = []
+    for (const l of linhas.results) {
+      if (calados.has(l.lado) || meus.has(l.lado)) continue
+      gente.push({ ...(await cartaoDe(db, l.lado)), em: l.em, sigo: comigo.has(l.lado), eu: l.lado === eu })
+    }
+    return { gente }
+  }
+
+  // Busca de pessoas (RF06): nome, pseudônimo, @usuario e quem assina obra no Catálogo, com ou sem acento.
+  if (rota === 'buscar') {
+    const termo = sem(cortar(corpo.termo, 60))
+    if (termo.length < 2) return { gente: [] }
+    const como = '%' + termo + '%'
+    const achados = await db.prepare(`SELECT dono FROM perfil_nomes WHERE usuario LIKE ?
+      UNION SELECT dono FROM perfis WHERE pseudonimo != '' AND lower(pseudonimo) LIKE ?
+      UNION SELECT dono FROM contas WHERE nome != '' AND lower(nome) LIKE ?
+      UNION SELECT a.dono FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.estado = 'aceita' AND lower(l.autores) LIKE ?
+      LIMIT 60`).bind(como, como, como, como).all<{ dono: string }>()
+    const calados = await suspensos(db)
+    const meus = await muros(db, eu)
+    const comigo = await queSigo(db, eu)
+    const gente = []
+    for (const a of achados.results) {
+      if (calados.has(a.dono) || meus.has(a.dono)) continue
+      const c = await cartaoDe(db, a.dono)
+      // o acento pode estar só no nome guardado: a comparação final é feita sem ele, como a US pede
+      if (!sem(c.nome + ' ' + c.usuario + ' ' + c.papel).includes(termo) && !c.usuario.includes(termo)) {
+        const autoria = await db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND lower(l.autores) LIKE ?").bind(a.dono, como).first()
+        if (!autoria) continue
+      }
+      gente.push({ ...c, sigo: comigo.has(a.dono), eu: a.dono === eu })
+      if (gente.length >= 24) break
+    }
+    return { gente }
+  }
+
   // A aba das obras autorais (6.3), em dois grupos. As publicadas vêm do Catálogo e só aparecem com a autoria já
   // validada: cadastrar um livro lá não torna ninguém autor dele (RN07). As em desenvolvimento são divulgação
   // voluntária — o autor escreve o que quer mostrar, e nada vem do manuscrito.
@@ -223,7 +340,8 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
     const meu = dono === eu
-    if (!meu && await estaSuspenso(db, dono)) return { eu: false, publicadas: [], projetos: [], pedidos: [], suspenso: true }
+    const leitor = !meu && await sigo(db, eu, dono)
+    if (!meu && (await haMuro(db, eu, dono) || await estaSuspenso(db, dono))) return { eu: false, publicadas: [], projetos: [], pedidos: [], suspenso: true }
     const [publicadas, projetos, pedidos] = await Promise.all([
       db.prepare(`SELECT l.id AS id, l.obra AS obra, l.titulo AS titulo, l.subtitulo AS subtitulo, l.sinopse AS sinopse, l.genero AS genero,
           l.capa AS capa, l.ano AS ano, l.editora AS editora, l.compra AS compra, l.criadoEm AS criadoEm,
@@ -234,7 +352,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
         WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo`)
         .bind(dono).all<{ id: string; obra: string; titulo: string; subtitulo: string; sinopse: string; genero: string; capa: string; ano: number; editora: string; compra: string; criadoEm: number; media: number | null; avaliacoes: number; resenhas: number }>(),
       db.prepare(`SELECT id, titulo, provisorio, capa, sinopse, genero, situacao, visivel, criadoEm, editadoEm,
-          (SELECT COUNT(*) FROM trechos t WHERE t.dono = ? AND t.livro = perfil_projetos.titulo AND t.id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')${meu ? '' : " AND t.visibilidade = 'todos'"}) AS trechos
+          (SELECT COUNT(*) FROM trechos t WHERE t.dono = ? AND t.livro = perfil_projetos.titulo AND t.id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')${meu ? '' : leitor ? " AND t.visibilidade IN ('todos', 'seguidores')" : " AND t.visibilidade = 'todos'"}) AS trechos
         FROM perfil_projetos WHERE dono = ?${meu ? '' : ' AND visivel = 1'} ORDER BY criadoEm DESC`)
         .bind(dono, dono).all<{ id: string; titulo: string; provisorio: number; capa: string; sinopse: string; genero: string; situacao: string; visivel: number; criadoEm: number; editadoEm: number; trechos: number }>(),
       // só o dono vê os próprios pedidos de autoria esperando a moderação: é informação da conta, não do perfil

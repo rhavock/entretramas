@@ -41,6 +41,8 @@ export interface Visao {
   pid: string; usuario: string; nome: string; bio: string; foto: string; eu: boolean; desde: number
   /** Medida da moderação: a área social fecha, a biblioteca privada da pessoa continua inteira e só dela. */
   suspenso?: boolean; suspensoMotivo?: string
+  /** O laço social: quantos acompanham esta pessoa, quantos ela acompanha, e de que lado do muro estamos (RF04). */
+  seguidores: number; seguindo: number; sigo: boolean; bloqueei: boolean; bloqueou: boolean; murado?: boolean
   tipo: string; leio: string; escrevo: string; links: string
   numeros: Numeros; resenhas: Resenha[]; trechos: Trecho[]; obras: Obra[]
 }
@@ -205,6 +207,49 @@ function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
         </>
       )}
     </>
+  )
+}
+
+export interface Pessoa { pid: string; usuario: string; nome: string; bio: string; foto: string; papel: string; sigo?: boolean; eu?: boolean; em?: number }
+
+/** A linha de uma pessoa: foto, nome, @usuario e o papel, com atalho para o perfil dela (RF06). */
+export function CartaoPessoa({ p, aoIr, aoSeguir }: { p: Pessoa; aoIr(): void; aoSeguir?(ligar: boolean): void }) {
+  return (
+    <li className="pessoa-linha">
+      <button className="pessoa-quem" onClick={aoIr} title={`Ver o perfil de ${p.nome}`}>
+        <FotoDePerfil nome={p.nome} foto={p.foto} />
+        <span>
+          <strong>{p.nome}</strong>
+          <small>{p.usuario ? '@' + p.usuario : 'sem @usuario'} · {TIPOS[p.papel] ?? TIPOS.ambos}</small>
+          {p.bio && <em>{p.bio}</em>}
+        </span>
+      </button>
+      {aoSeguir && !p.eu && <button className={p.sigo ? '' : 'primario'} onClick={() => aoSeguir(!p.sigo)}>{p.sigo ? 'Seguindo' : 'Seguir'}</button>}
+    </li>
+  )
+}
+
+/** Quem acompanha esta pessoa, ou quem ela acompanha. Cada linha leva ao perfil de lá (RF02). */
+function ListaDeGente({ quem, qual, nome, aoFechar, ir }: { quem: string; qual: 'seguidores' | 'seguindo'; nome: string; aoFechar(): void; ir(t: Tela): void }) {
+  const [gente, setGente] = useState<Pessoa[] | null>(null)
+  const [erro, setErro] = useState('')
+  const carregar = () => pedir<{ gente: Pessoa[] }>('seguidores', { quem, qual }).then(r => setGente(r.gente)).catch(e => setErro((e as Error).message))
+  useEffect(() => { void carregar() }, [quem, qual])
+  return (
+    <Modal titulo={qual === 'seguidores' ? `Quem acompanha ${nome}` : `Quem ${nome} acompanha`} onClose={aoFechar}>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      {!gente && !erro && <p className="dica">Abrindo…</p>}
+      {gente && !gente.length && <p className="dica">{qual === 'seguidores' ? 'Ninguém por aqui ainda. Os seguidores chegam com o que se publica.' : 'Esta pessoa ainda não acompanha ninguém.'}</p>}
+      {!!gente?.length && (
+        <ul className="pessoa-lista">
+          {gente.map(p => (
+            <CartaoPessoa key={p.pid} p={p}
+              aoIr={() => { aoFechar(); ir({ nome: 'perfil', quem: p.usuario || p.pid }) }}
+              aoSeguir={async ligar => { await pedir('seguir', { quem: p.usuario || p.pid, seguir: ligar }).catch(e => void avisar((e as Error).message)); void carregar() }} />
+          ))}
+        </ul>
+      )}
+    </Modal>
   )
 }
 
@@ -457,12 +502,27 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [editando, setEditando] = useState(false)
   const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'resenhas' | 'trechos'>('geral')
   const [denunciando, setDenunciando] = useState(false)
+  const [lista, setLista] = useState<null | 'seguidores' | 'seguindo'>(null)
+  const [indo, setIndo] = useState(false)
   useEffect(() => {
     let vivo = true
-    setV(null); setErro('')
+    setV(null); setErro(''); setLista(null)
     pedir<Visao>('ver', { quem }).then(r => { if (vivo) setV(r) }).catch(e => { if (vivo) setErro((e as Error).message) })
     return () => { vivo = false }
   }, [quem])
+
+  /** Seguir e bloquear mexem no laço e nos números: o jeito honesto de mostrar o resultado é reler a página. */
+  const refazer = async (acao: Promise<unknown>) => {
+    setIndo(true)
+    try { await acao; setV(await pedir<Visao>('ver', { quem })) }
+    catch (e) { void avisar((e as Error).message) }
+    finally { setIndo(false) }
+  }
+  const seguir = (ligar: boolean) => refazer(pedir('seguir', { quem, seguir: ligar }))
+  const bloquear = async (ligar: boolean) => {
+    if (ligar && !await confirmar('Bloquear esta pessoa? Ela deixa de seguir você, você deixa de segui-la, e os dois perfis somem um para o outro. Dá para desfazer depois.')) return
+    await refazer(pedir('bloquear', { quem, bloquear: ligar }))
+  }
 
   const copiar = async () => {
     if (!v) return
@@ -480,6 +540,24 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
 
   const n = v.numeros
   const vazio = !n.li && !n.lendo && !n.quero && !n.resenhas && !n.trechos && !n.obras
+
+  // bloqueio: a página fecha dos dois lados, e não diz quem levantou o muro — só o próprio bloqueio é dito a quem o fez
+  if (v.murado) return (
+    <div className="pagina-largura perfil">
+      <header className="perfil-capa">
+        <div className="perfil-id">
+          <span className="perfil-foto"><FotoDePerfil nome={v.nome} foto="" /></span>
+          <div className="perfil-quem">
+            <h1>{v.nome}</h1>
+            {v.usuario && <p className="perfil-arroba"><span className="perfil-usuario">@{v.usuario}</span></p>}
+            <p className="perfil-desde">{v.bloqueei ? 'Você bloqueou esta pessoa.' : 'Este perfil não está disponível para você.'}</p>
+          </div>
+          {v.bloqueei && <div className="perfil-acoes"><button disabled={indo} onClick={() => void bloquear(false)}>Desfazer o bloqueio</button></div>}
+        </div>
+      </header>
+      <p className="perfil-vazio">Enquanto o bloqueio durar, cada perfil some para o outro e nenhum dos dois segue ou interage com o que o outro publica. Nada foi apagado: é só uma distância.</p>
+    </div>
+  )
 
   // perfil suspenso pela moderação: a área social fecha para quem visita, e a página diz por quê em vez de sumir
   if (v.suspenso && !v.eu) return (
@@ -516,11 +594,25 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
               {v.leio && <> · lê {v.leio}</>}
             </p>
             {v.links && <p className="perfil-links">{v.links}</p>}
+            <p className="perfil-laco">
+              <button className="link" onClick={() => setLista('seguidores')}>{num(v.seguidores)} {v.seguidores === 1 ? 'seguidor' : 'seguidores'}</button>
+              <span aria-hidden="true">·</span>
+              <button className="link" onClick={() => setLista('seguindo')}>{num(v.seguindo)} seguindo</button>
+            </p>
           </div>
           <div className="perfil-acoes">
             {v.eu && <button className="primario" onClick={() => setEditando(true)}>Editar perfil</button>}
+            {!v.eu && !v.bloqueou && !v.bloqueei && (
+              <button className={v.sigo ? '' : 'primario'} disabled={indo} onClick={() => void seguir(!v.sigo)}
+                title={v.sigo ? 'Deixar de acompanhar as publicações desta pessoa' : 'Acompanhar as publicações desta pessoa'}>
+                {indo ? '…' : v.sigo ? 'Seguindo' : 'Seguir'}
+              </button>
+            )}
             <button onClick={copiar} title="Copiar o endereço desta página">Copiar o link</button>
             {!v.eu && <button className="link" onClick={() => setDenunciando(true)}>Denunciar este perfil</button>}
+            {!v.eu && (v.bloqueei
+              ? <button className="link" disabled={indo} onClick={() => void bloquear(false)}>Desfazer o bloqueio</button>
+              : <button className="link perigo" disabled={indo} onClick={() => void bloquear(true)}>Bloquear</button>)}
           </div>
         </div>
       </header>
@@ -609,6 +701,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       </p>
 
       {editando && v && <Editar v={v} onClose={() => setEditando(false)} aoSalvar={setV} />}
+      {lista && <ListaDeGente quem={quem} qual={lista} nome={v.nome} aoFechar={() => setLista(null)} ir={ir} />}
       {denunciando && <Denunciar o_que={`o perfil de ${v.nome}`} enviar={m => pedir('denunciar', { alvo: v.pid, motivo: m }).then(() => true).catch(() => false)} onClose={() => setDenunciando(false)} />}
     </div>
   )

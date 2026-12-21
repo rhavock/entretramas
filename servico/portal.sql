@@ -2,6 +2,13 @@
 --   npx wrangler d1 execute entretramas-portal --remote --file servico/portal.sql --config servico/wrangler.toml
 CREATE TABLE IF NOT EXISTS perfis (dono TEXT PRIMARY KEY, pseudonimo TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, imagem TEXT NOT NULL DEFAULT '', visibilidade TEXT NOT NULL DEFAULT 'todos', comentar INTEGER NOT NULL DEFAULT 1, spoiler INTEGER NOT NULL DEFAULT 0, fixado INTEGER NOT NULL DEFAULT 0, palavras INTEGER NOT NULL DEFAULT 0, editadoEm INTEGER NOT NULL DEFAULT 0);
+-- Seguir é de mão única: um leitor acompanha um escritor sem que ele precise seguir de volta (RF04).
+CREATE TABLE IF NOT EXISTS com_seguidores (quem TEXT NOT NULL, segue TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (quem, segue));
+CREATE INDEX IF NOT EXISTS com_seguidores_segue ON com_seguidores (segue, em DESC);
+-- Bloqueio: quem foi bloqueado não segue nem interage com quem o bloqueou (RN14). Também é de mão única.
+CREATE TABLE IF NOT EXISTS com_bloqueios (dono TEXT NOT NULL, bloqueado TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, bloqueado));
+CREATE INDEX IF NOT EXISTS com_bloqueios_alvo ON com_bloqueios (bloqueado);
+
 -- Obras em desenvolvimento do escritor (US do perfil literário, 6.3). Divulgação voluntária: nada aqui vem do
 -- manuscrito nem aparece sozinho — é o autor que escreve o que quer mostrar e escolhe se mostra.
 CREATE TABLE IF NOT EXISTS perfil_projetos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, provisorio INTEGER NOT NULL DEFAULT 0,
