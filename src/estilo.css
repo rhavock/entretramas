@@ -468,6 +468,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   label.check > input, label.caixa > input, .escolhas .caixa input, label.som-conquista > input { width: 20px; height: 20px; margin-top: 0; }
   /* links que ocupam uma linha própria; os que vivem dentro de uma frase ficam de fora logo abaixo */
   .perfil-laco .link, .versao .link { min-height: 44px; display: inline-flex; align-items: center; }
+  /* O cabeçalho da estante e o menu dela pedem 40px mais abaixo no arquivo, e por serem mais específicos
+     ganhavam do 44 de cima. Um .app a mais na conta devolve a decisão ao dedo, sem mexer no desktop:
+     estas linhas só existem dentro deste @media. */
+  .app .biblioteca .cabecalho .acoes > button,
+  .app .biblioteca .cabecalho .acoes .menu-acoes > button { min-height: 44px; }
+  .app .estante .menu-acoes .menu-abre { min-width: 44px; min-height: 44px; }
   /* O abre-fecha chega a 35px, e não a 44: dar-lhe display:flex centraria o texto mas apagaria o marcador
      nativo (o ▸), que é como estes aqui se mostram abertos ou fechados. 35px passa o piso de 24px da norma
      e o marcador continua dizendo o que o controle faz. */
