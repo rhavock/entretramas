@@ -2102,3 +2102,21 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .perfil-trecho-texto { margin: 0 0 12px; font: 15px/1.75 var(--leitura, var(--ui)); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; }
 .perfil-trecho-cheio .trecho-imagem { max-height: 220px; }
 .perfil-resenha-pe .link.ativo { color: var(--ouro); font-weight: 600; }
+
+/* ---------- Permissões e moderação da área social (entrega 4) ---------- */
+.priv-rolagem { margin: 4px 0 14px; overflow-x: auto; }
+.priv-permissoes { width: 100%; min-width: 430px; margin: 0; border-collapse: collapse; font-size: 13.5px; }
+.priv-permissoes th, .priv-permissoes td { padding: 8px 10px; border-bottom: 1px solid var(--borda); text-align: left; vertical-align: top; }
+.priv-permissoes thead th { font: 600 12px var(--ui); color: var(--suave); text-transform: uppercase; letter-spacing: .05em; }
+.priv-permissoes tbody th { font-weight: 500; color: var(--tinta); }
+.priv-permissoes td { color: var(--suave); }
+.mod-social { display: block; }
+.mod-caso { margin: 0 0 16px; padding: 18px 20px; border: 1px solid var(--borda); border-radius: 12px; background: color-mix(in srgb, var(--cartao) 70%, transparent); }
+.mod-caso header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.mod-caso header strong { font: 600 15px var(--titulo); color: var(--tinta); }
+.mod-caso header small { font-size: 12px; color: var(--suave); }
+.mod-motivo { margin: 0 0 10px; font-size: 14.5px; font-style: italic; color: var(--texto); }
+.mod-conteudo { margin: 0 0 12px; padding: 12px 14px; border-left: 2px solid var(--borda-forte); background: color-mix(in srgb, var(--vidro) 60%, transparent); }
+.mod-conteudo strong { display: block; margin-bottom: 4px; font: 600 14px var(--titulo); color: var(--tinta); }
+.mod-conteudo p { margin: 0; font: 13.5px/1.6 var(--ui); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+.mod-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

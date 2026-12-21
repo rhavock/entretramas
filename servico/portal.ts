@@ -2,6 +2,7 @@
 // (trechos, comentários, brilhos e o nome de autor) num banco D1 da Cloudflare. O código de convite nunca sai daqui:
 // cada pessoa é identificada pelo rótulo do convite (ex.: "Acesso 1"), e os outros veem apenas o nome de autor.
 import { registrar } from './privacidade'
+import { denunciar, estaOculto, estaSuspenso, ocultos, suspensos } from './moderacao'
 
 interface Linha { [k: string]: unknown }
 interface Consulta { bind(...v: unknown[]): Consulta; all<T = Linha>(): Promise<{ results: T[] }>; first<T = Linha>(): Promise<T | null>; run(): Promise<unknown> }
@@ -35,13 +36,14 @@ const opcoesDe = (c: Record<string, unknown>) => ({
 interface LinhaTrecho { id: string; dono: string; titulo: string; texto: string; livro: string; capitulo: string; criadoEm: number; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; editadoEm: number }
 
 async function ler(db: Banco, eu: string) {
-  const [perfis, trechos, comentarios, brilhos, pessoas, salvos] = await Promise.all([
+  const [perfis, trechos, comentarios, brilhos, pessoas, salvos, trechosOcultos, falasOcultas, calados] = await Promise.all([
     db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>(),
     db.prepare('SELECT id, dono, titulo, texto, livro, capitulo, criadoEm, imagem, visibilidade, comentar, spoiler, fixado, palavras, editadoEm FROM trechos ORDER BY fixado DESC, criadoEm DESC LIMIT 200').all<LinhaTrecho>(),
     db.prepare('SELECT id, trecho, dono, texto, criadoEm FROM comentarios ORDER BY criadoEm').all<{ id: string; trecho: string; dono: string; texto: string; criadoEm: number }>(),
     db.prepare('SELECT trecho, dono FROM brilhos').all<{ trecho: string; dono: string }>(),
     db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>(),
     db.prepare('SELECT trecho FROM trechos_salvos WHERE dono = ?').bind(eu).all<{ trecho: string }>(),
+    ocultos(db, 'trecho'), ocultos(db, 'comentario'), suspensos(db),
   ])
   // o código público de quem publicou: é por ele que o nome no Portal leva ao perfil literário (RN04)
   const pids = new Map(pessoas.results.map(p => [p.dono, p.pid]))
@@ -51,7 +53,9 @@ async function ler(db: Banco, eu: string) {
   return {
     pseudonimo: perfil.get(eu)?.pseudonimo ?? '',
     bio: perfil.get(eu)?.bio ?? '',
-    trechos: trechos.results.filter(t => t.dono === eu || t.visibilidade === 'todos').map(t => {
+    // o que a moderação ocultou e o que é de perfil suspenso não aparece para ninguém, nem para quem publicou:
+    // a medida só vale se ela vale em todos os pontos de exibição (8.2)
+    trechos: trechos.results.filter(t => !trechosOcultos.has(t.id) && !calados.has(t.dono) && (t.dono === eu || t.visibilidade === 'todos')).map(t => {
       const b = brilhos.results.filter(x => x.trecho === t.id)
       return {
         id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, criadoEm: t.criadoEm,
@@ -59,7 +63,7 @@ async function ler(db: Banco, eu: string) {
         palavras: t.palavras || contarPalavras(t.texto), editadoEm: t.editadoEm, guardei: salvos.results.some(x => x.trecho === t.id),
         autor: nome(t.dono), pid: pid(t.dono), sobre: perfil.get(t.dono)?.bio ?? '', meu: t.dono === eu,
         brilhos: b.length, brilhei: b.some(x => x.dono === eu),
-        comentarios: comentarios.results.filter(c => c.trecho === t.id).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
+        comentarios: comentarios.results.filter(c => c.trecho === t.id && !falasOcultas.has(c.id) && !calados.has(c.dono)).map(c => ({ id: c.id, autor: nome(c.dono), pid: pid(c.dono), texto: c.texto, criadoEm: c.criadoEm, meu: c.dono === eu })),
       }
     }),
   }
@@ -70,7 +74,10 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
   const agora = Date.now()
   if (rota === 'perfil') {
     await db.prepare('INSERT INTO perfis (dono, pseudonimo, bio) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET pseudonimo = excluded.pseudonimo, bio = excluded.bio').bind(eu, cortar(corpo.pseudonimo, 60), cortar(corpo.bio, 160)).run()
+  } else if (rota === 'denunciar') {
+    return { ...(await denunciar(db, eu, corpo)), ...(await ler(db, eu)) }
   } else if (rota === 'publicar') {
+    if (await estaSuspenso(db, eu)) throw new Recusa(403, 'Seu perfil está suspenso da área social. Sua biblioteca continua inteira e só sua.')
     const texto = cortar(corpo.texto, 20_000)
     if (!texto) throw new Recusa(400, 'O trecho está vazio.')
     if (texto.split(/\s+/).filter(Boolean).length > MAX_PALAVRAS) throw new Recusa(413, `O trecho passa de ${MAX_PALAVRAS} palavras.`)
@@ -122,8 +129,10 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
   } else if (rota === 'comentar') {
     const texto = cortar(corpo.texto, 600), alvo = cortar(corpo.trecho, 60)
     if (!texto) throw new Recusa(400, 'O comentário está vazio.')
+    if (await estaSuspenso(db, eu)) throw new Recusa(403, 'Seu perfil está suspenso da área social.')
     const dele = await db.prepare('SELECT dono, comentar, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; comentar: number; visibilidade: string }>()
     if (!dele) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
+    if (await estaOculto(db, 'trecho', alvo)) throw new Recusa(403, 'Este trecho está fora de exibição por decisão da moderação.')
     if (dele.dono !== eu && dele.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
     if (!dele.comentar) throw new Recusa(403, 'Quem publicou este trecho preferiu não receber comentários.')
     const n = await db.prepare('SELECT COUNT(*) AS n FROM comentarios WHERE trecho = ?').bind(alvo).first<{ n: number }>()
@@ -137,6 +146,7 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
     if (t.dono === eu) throw new Recusa(400, 'O brilho é dos leitores: não dá para brilhar o próprio trecho.')
     if (t.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
+    if (await estaOculto(db, 'trecho', alvo)) throw new Recusa(403, 'Este trecho está fora de exibição por decisão da moderação.')
     const ja = await db.prepare('SELECT 1 AS x FROM brilhos WHERE trecho = ? AND dono = ?').bind(alvo, eu).first()
     await db.prepare(ja ? 'DELETE FROM brilhos WHERE trecho = ? AND dono = ?' : 'INSERT INTO brilhos (trecho, dono) VALUES (?, ?)').bind(alvo, eu).run()
   } else if (rota !== 'ler') throw new Recusa(404, 'Pedido desconhecido.')

@@ -9,7 +9,10 @@ import { ModeracaoCatalogo } from './Catalogo'
 interface Convite { codigo: string; rotulo: string; nota: string; criadoPor: string; criadoEm: number; revogadoEm: number; usadoEm: number; nome: string | null; email: string | null }
 interface Antigo { rotulo: string; nome: string | null; email: string | null; usadoEm: number }
 interface ContaAdm { autor: string | null; publicacoes: number; comentarios: number; trechos: number; aceite: number | null; strellaDesligada: number | null; voce?: boolean; nome: string; email: string; dono: string; origem: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }
-interface Dados { convites: Convite[]; antigos: Antigo[]; contas: ContaAdm[] }
+interface Dados { convites: Convite[]; antigos: Antigo[]; contas: ContaAdm[]; moderacao?: Moderacao }
+/** Fila da moderação social (US do perfil literário, seção 9): trechos, comentários do Portal e perfis denunciados. */
+interface Denuncia { id: string; tipo: string; alvo: string; motivo: string; criadoEm: number; quantas: number; oculto: boolean; titulo: string; texto: string; usuario: string; dono: string }
+interface Moderacao { denuncias: Denuncia[]; decididas: number; ocultos: { tipo: string; alvo: string; motivo: string; em: number }[]; suspensos: { dono: string; motivo: string; em: number; nome: string | null; pid: string | null }[] }
 /** RF06: pedido de acesso técnico a uma obra, que só o dono dela autoriza, com justificativa e prazo. */
 interface PedidoAcesso { id: string; titulo: string; admin: string; justificativa: string; horas: number; estado: string; criadoEm: number; decididoEm: number; expiraEm: number; revogadoEm: number; email: string | null; nome: string | null }
 
@@ -46,7 +49,7 @@ export default function Admin() {
   const [filtro, setFiltro] = useState<'todos' | 'pendente' | 'usado' | 'cancelado'>('todos')
   const [ocupado, setOcupado] = useState(false)
   const [copiado, setCopiado] = useState('')
-  const [aba, setAba] = useState<'usuarios' | 'convites' | 'catalogo'>('usuarios')
+  const [aba, setAba] = useState<'usuarios' | 'convites' | 'catalogo' | 'moderacao'>('usuarios')
 
   const fazer = async (rota: string, corpo: Record<string, unknown> = {}) => { setOcupado(true); setErro(''); try { setDados(await pedir(rota, corpo)); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) } }
   useEffect(() => { if (admin) void fazer('ver') }, [admin])
@@ -76,6 +79,7 @@ export default function Admin() {
         <button role="tab" aria-selected={aba === 'usuarios'} className={aba === 'usuarios' ? 'ativo' : ''} onClick={() => setAba('usuarios')}>Usuários</button>
         <button role="tab" aria-selected={aba === 'convites'} className={aba === 'convites' ? 'ativo' : ''} onClick={() => setAba('convites')}>Convites</button>
         <button role="tab" aria-selected={aba === 'catalogo'} className={aba === 'catalogo' ? 'ativo' : ''} onClick={() => setAba('catalogo')}>Catálogo</button>
+        <button role="tab" aria-selected={aba === 'moderacao'} className={aba === 'moderacao' ? 'ativo' : ''} onClick={() => setAba('moderacao')}>Moderação{dados?.moderacao?.denuncias.length ? ` (${dados.moderacao.denuncias.length})` : ''}</button>
       </div>
 
       {aba === 'convites' && <>
@@ -126,6 +130,8 @@ export default function Admin() {
       </>}
 
       {aba === 'catalogo' && <ModeracaoCatalogo />}
+
+      {aba === 'moderacao' && <ModeracaoSocial m={dados?.moderacao} ocupado={ocupado} fazer={fazer} />}
 
       {aba === 'usuarios' && <Usuarios dados={dados} ocupado={ocupado} atualizar={() => fazer('ver')} />}
     </section>
@@ -278,5 +284,71 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
         </Modal>
       )}
     </>
+  )
+}
+
+const TIPO_ROTULO: Record<string, string> = { trecho: 'Trecho do Portal', comentario: 'Comentário do Portal', perfil: 'Perfil literário' }
+
+/** Moderação da área social: ocultar uma publicação, suspender um perfil ou arquivar o relato sem medida.
+    Nenhuma destas ações muda o texto ou a autoria do que foi publicado, e nenhuma abre a biblioteca privada de
+    ninguém: a tabela de permissões da estória é explícita nos dois pontos (notas 1 e 3 da seção 9). */
+function ModeracaoSocial({ m, ocupado, fazer }: { m: Moderacao | undefined; ocupado: boolean; fazer(rota: string, corpo?: Record<string, unknown>): Promise<boolean> }) {
+  const [motivo, setMotivo] = useState<Record<string, string>>({})
+  if (!m) return <p className="dica">Abrindo a fila…</p>
+  const porQue = (d: Denuncia) => (motivo[d.id] ?? '').trim()
+  return (
+    <div className="mod-social">
+      <p className="dica">
+        A fila reúne o que foi denunciado no Portal do Escritor e nos perfis literários. As resenhas do Catálogo têm fila própria, na aba ao lado.
+        Ocultar tira o conteúdo de todos os pontos de exibição sem apagá-lo: o texto e a autoria continuam no banco, e a medida pode ser desfeita.
+        {m.decididas > 0 && ` Já decididos: ${m.decididas}.`}
+      </p>
+      {!m.denuncias.length && <p className="dica">Nenhuma denúncia esperando resposta.</p>}
+      {m.denuncias.map(d => (
+        <article key={d.id} className="mod-caso">
+          <header>
+            <strong>{TIPO_ROTULO[d.tipo] ?? d.tipo}</strong>
+            <small>{dia(d.criadoEm)}{d.quantas > 1 && ` · ${d.quantas} denúncias sobre o mesmo alvo`}{d.oculto && ' · já oculto'}{d.usuario && ` · @${d.usuario}`}</small>
+          </header>
+          <p className="mod-motivo">“{d.motivo}”</p>
+          {d.tipo !== 'perfil' && <div className="mod-conteudo">{d.titulo && <strong>{d.titulo}</strong>}<p>{d.texto.slice(0, 1200) || '(conteúdo já retirado por quem publicou)'}</p></div>}
+          <label>Motivo da medida, para o registro<input value={motivo[d.id] ?? ''} maxLength={600} placeholder="Fica no histórico de quem publicou" onChange={e => setMotivo({ ...motivo, [d.id]: e.target.value })} /></label>
+          <div className="mod-acoes">
+            {d.tipo !== 'perfil' && !d.oculto && <button disabled={ocupado} onClick={async () => { if (await confirmar(`Ocultar este ${d.tipo}? Ele some de todos os lugares em que aparecia; o texto e a autoria não mudam.`)) void fazer('ocultar', { tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Ocultar</button>}
+            {d.tipo !== 'perfil' && d.oculto && <button disabled={ocupado} onClick={() => void fazer('mostrar', { tipo: d.tipo, alvo: d.alvo })}>Devolver à vista</button>}
+            <button className="perigo" disabled={ocupado || !d.dono} onClick={async () => { if (await confirmar('Suspender este perfil da área social? A biblioteca privada da pessoa continua inteira e intocada.')) void fazer('suspender', { dono: d.dono, tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Suspender o perfil</button>
+            <button disabled={ocupado} onClick={() => void fazer('arquivar', { tipo: d.tipo, alvo: d.alvo })}>Arquivar sem medida</button>
+          </div>
+        </article>
+      ))}
+
+      {!!m.suspensos.length && (
+        <section className="bloco">
+          <h3>Perfis suspensos</h3>
+          <ul className="priv-lista">
+            {m.suspensos.map(x => (
+              <li key={x.dono}>
+                <div><strong>{x.nome || x.dono}</strong><small>{dia(x.em)}{x.motivo && ` · ${x.motivo}`}</small></div>
+                <div className="acoes"><button disabled={ocupado} onClick={() => void fazer('liberar', { dono: x.dono })}>Retirar a suspensão</button></div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {!!m.ocultos.length && (
+        <section className="bloco">
+          <h3>Conteúdo fora de exibição</h3>
+          <ul className="priv-lista">
+            {m.ocultos.map(x => (
+              <li key={x.tipo + x.alvo}>
+                <div><strong>{TIPO_ROTULO[x.tipo] ?? x.tipo}</strong><small>{dia(x.em)}{x.motivo && ` · ${x.motivo}`}</small></div>
+                <div className="acoes"><button disabled={ocupado} onClick={() => void fazer('mostrar', { tipo: x.tipo, alvo: x.alvo })}>Devolver à vista</button></div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   )
 }

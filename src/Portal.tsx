@@ -72,6 +72,7 @@ export default function Portal() {
   const [aberto, setAberto] = useState<string | null>(null)
   const [fala, setFala] = useState<Record<string, string>>({})
   const [excluir, setExcluir] = useState<string | null>(null)
+  const [denuncia, setDenuncia] = useState<{ tipo: 'trecho' | 'comentario'; alvo: string; o_que: string } | null>(null)
   const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string } | null>(null) // rascunho do perfil enquanto digita (no ar, grava ao sair do campo)
 
   const local: Visao = { pseudonimo: portal.pseudonimo, bio: portal.bio, trechos: [...portal.trechos].sort((a, b) => Number(!!b.fixado) - Number(!!a.fixado)).map(t => ({ ...t, meu: true, brilhos: t.brilho ? 1 : 0, brilhei: t.brilho, comentarios: t.comentarios.map(c => ({ ...c, meu: true })) })) }
@@ -150,11 +151,12 @@ export default function Portal() {
                 : <button className={'brilho' + (t.brilhei ? ' ativo' : '')} aria-pressed={t.brilhei} disabled={servico.ocupado} onClick={() => void pedir('brilho', { trecho: t.id })}>✦ {t.brilhei ? 'Brilhou' : 'Dar brilho'} · {t.brilhos}</button>}
               <span className="dica">{t.comentarios.length} {t.comentarios.length === 1 ? 'comentário' : 'comentários'}</span>
               {!t.meu && noAr && <button className={'link' + (t.guardei ? ' ativo' : '')} disabled={servico.ocupado} onClick={() => void pedir('guardar', { id: t.id })}>{t.guardei ? 'Guardado' : 'Guardar'}</button>}
+              {!t.meu && noAr && <button className="link" onClick={() => setDenuncia({ tipo: 'trecho', alvo: t.id, o_que: t.titulo })}>Denunciar</button>}
               {t.meu && <button className="link" style={{ marginLeft: 'auto' }} onClick={() => setNovo({ editando: t })}>Editar</button>}
               {t.meu && <button className="link" title="Um trecho de cada vez fica no topo do seu perfil" disabled={servico.ocupado} onClick={() => void pedir('fixar', { id: t.id })}>{t.fixado ? 'Soltar do topo' : 'Fixar no topo'}</button>}
               {t.meu && <button className="link perigo" onClick={() => setExcluir(t.id)}>Retirar do Portal</button>}
             </div>
-            {t.comentarios.map(c => <div key={c.id} className="comentario"><NomeDePessoa nome={c.autor} pid={c.pid} /><small>{quando(c.criadoEm)}</small>{c.meu && <button className="link" style={{ marginLeft: 8 }} disabled={servico.ocupado} onClick={() => void pedir('descomentar', { id: c.id })}>Apagar</button>}<div>{c.texto}</div></div>)}
+            {t.comentarios.map(c => <div key={c.id} className="comentario"><NomeDePessoa nome={c.autor} pid={c.pid} /><small>{quando(c.criadoEm)}</small>{c.meu && <button className="link" style={{ marginLeft: 8 }} disabled={servico.ocupado} onClick={() => void pedir('descomentar', { id: c.id })}>Apagar</button>}{!c.meu && noAr && <button className="link" style={{ marginLeft: 8 }} onClick={() => setDenuncia({ tipo: 'comentario', alvo: c.id, o_que: 'o comentário de ' + c.autor })}>Denunciar</button>}<div>{c.texto}</div></div>)}
             {t.comentar === false
               ? <p className="dica">Quem publicou este trecho preferiu não receber comentários.</p>
               : (
@@ -169,14 +171,42 @@ export default function Portal() {
 
       </>}
 
+      {denuncia && <Denunciar o_que={denuncia.o_que} enviar={m => pedir('denunciar', { tipo: denuncia.tipo, alvo: denuncia.alvo, motivo: m })} onClose={() => setDenuncia(null)} />}
       {novo && <Publicar noAr={noAr} pedir={pedir} editando={novo.editando} partida={novo.partida} onClose={() => setNovo(null)} />}
       {alvo && (
         <Modal titulo="Retirar do Portal" onClose={() => setExcluir(null)}>
-          <p>Retirar <strong>{alvo.titulo}</strong> do Portal, com os comentários dele? O texto continua intacto no seu manuscrito.</p>
+          <p>Retirar <strong>{alvo.titulo}</strong> do Portal, com os comentários dele? O texto continua intacto no seu manuscrito, e a publicação sai de todos os lugares em que aparecia — Portal e perfil.</p>
+          <p className="dica">O que já foi lido não volta atrás: quem teve acesso ao trecho enquanto ele esteve no ar pode ter copiado ou guardado uma captura, e disso a plataforma não tem como retirar.</p>
           <div className="rodape"><button onClick={() => setExcluir(null)}>Cancelar</button><button className="perigo" onClick={() => { void pedir('retirar', { id: alvo.id }); setExcluir(null) }}>Retirar</button></div>
         </Modal>
       )}
     </section>
+  )
+}
+
+/** Denunciar uma publicação ou um comentário (tabela da seção 9 da US do perfil). Quem decide é a moderação. */
+export function Denunciar({ o_que, enviar, onClose }: { o_que: string; enviar(motivo: string): Promise<boolean>; onClose(): void }) {
+  const [motivo, setMotivo] = useState('')
+  const [indo, setIndo] = useState(false)
+  const [erro, setErro] = useState('')
+  return (
+    <Modal titulo="Denunciar à moderação" onClose={onClose}>
+      <form onSubmit={async e => {
+        e.preventDefault()
+        if (!motivo.trim() || indo) return
+        setIndo(true); setErro('')
+        const ok = await enviar(motivo.trim())
+        setIndo(false)
+        if (ok) { await avisar('Denúncia recebida. A moderação olha os relatos em ordem de chegada.'); onClose() }
+        else setErro('Não foi possível enviar a denúncia agora. Tente de novo em instantes.')
+      }}>
+        <p>Você está denunciando <strong>{o_que}</strong>.</p>
+        <label>O que há de errado?<textarea rows={4} autoFocus maxLength={600} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Em uma ou duas linhas: é o que a moderação lê primeiro." /></label>
+        <p className="dica">A moderação pode ocultar o conteúdo ou suspender o perfil, sem mudar o texto nem a autoria do que foi publicado. Você não recebe aviso do desfecho: é o que preserva quem foi denunciado de saber quem o denunciou.</p>
+        {erro && <div className="aviso erro" role="alert">{erro}</div>}
+        <div className="rodape"><button type="button" onClick={onClose}>Cancelar</button><button className="primario" disabled={!motivo.trim() || indo}>{indo ? 'Enviando…' : 'Enviar a denúncia'}</button></div>
+      </form>
+    </Modal>
   )
 }
 

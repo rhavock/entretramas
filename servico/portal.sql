@@ -2,6 +2,14 @@
 --   npx wrangler d1 execute entretramas-portal --remote --file servico/portal.sql --config servico/wrangler.toml
 CREATE TABLE IF NOT EXISTS perfis (dono TEXT PRIMARY KEY, pseudonimo TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, imagem TEXT NOT NULL DEFAULT '', visibilidade TEXT NOT NULL DEFAULT 'todos', comentar INTEGER NOT NULL DEFAULT 1, spoiler INTEGER NOT NULL DEFAULT 0, fixado INTEGER NOT NULL DEFAULT 0, palavras INTEGER NOT NULL DEFAULT 0, editadoEm INTEGER NOT NULL DEFAULT 0);
+-- Denúncia e moderação da área social fora do Catálogo (US do perfil literário, seções 8.2 e 9).
+-- Ocultar não apaga nem reescreve: o texto e a autoria ficam intactos, o conteúdo só deixa de ser exibido.
+CREATE TABLE IF NOT EXISTS mod_denuncias (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, alvo TEXT NOT NULL, dono TEXT NOT NULL, motivo TEXT NOT NULL, criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0, decisao TEXT NOT NULL DEFAULT '', porQuem TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS mod_denuncias_fila ON mod_denuncias (decididoEm, criadoEm);
+CREATE TABLE IF NOT EXISTS mod_ocultos (tipo TEXT NOT NULL, alvo TEXT NOT NULL, motivo TEXT NOT NULL, porQuem TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (tipo, alvo));
+-- Perfil suspenso: a área social fecha, a biblioteca privada continua inteira e só da pessoa (nota 3 da seção 9)
+CREATE TABLE IF NOT EXISTS mod_suspensos (dono TEXT PRIMARY KEY, motivo TEXT NOT NULL, porQuem TEXT NOT NULL, em INTEGER NOT NULL);
+
 -- Guardar o trecho de outra pessoa é só um marcador: o trecho continua sendo um registro só (US do perfil, 6.5)
 CREATE TABLE IF NOT EXISTS trechos_salvos (dono TEXT NOT NULL, trecho TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, trecho));
 CREATE INDEX IF NOT EXISTS trechos_salvos_dono ON trechos_salvos (dono, em DESC);

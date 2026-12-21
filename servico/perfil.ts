@@ -3,6 +3,7 @@
 // Conquistas. Nada aqui lê manuscrito, capítulo, ficha, mapa ou rascunho: a biblioteca privada não passa por esta
 // porta (RN12, item 8.2 da US). O que o visitante recebe é só o que já está à vista nos próprios módulos.
 import { Recusa, type Banco } from './portal'
+import { denunciar, estaSuspenso, ocultos } from './moderacao'
 
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
@@ -60,7 +61,7 @@ async function numerosDe(db: Banco, dono: string, meu: boolean) {
     db.prepare('SELECT estado, COUNT(*) AS n FROM cat_estante WHERE dono = ? GROUP BY estado').bind(dono).all<{ estado: string; n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_favoritos WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
-    db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"}`).bind(dono).first<{ n: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')`).bind(dono).first<{ n: number }>(),
     db.prepare("SELECT COUNT(*) AS n FROM cat_autorias WHERE dono = ? AND estado = 'aceita'").bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
@@ -76,7 +77,7 @@ async function resumoDe(db: Banco, dono: string, meu: boolean) {
         (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro
       FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 3`)
       .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; titulo: string; autores: string; livro: string | null }>(),
-    db.prepare(`SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} ORDER BY fixado DESC, criadoEm DESC LIMIT 3`).bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
+    db.prepare(`SELECT id, titulo, texto, livro, criadoEm FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho') ORDER BY fixado DESC, criadoEm DESC LIMIT 3`).bind(dono).all<{ id: string; titulo: string; texto: string; livro: string; criadoEm: number }>(),
     db.prepare("SELECT l.id AS id, l.titulo AS titulo, l.genero AS genero, l.capa AS capa, l.obra AS obra, l.ano AS ano FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo LIMIT 6")
       .bind(dono).all<{ id: string; titulo: string; genero: string; capa: string; obra: string; ano: number }>(),
   ])
@@ -111,7 +112,15 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
       db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(dono).first<{ dados: string }>(),
     ])
     const desde = await db.prepare('SELECT criadoEm FROM contas WHERE dono = ?').bind(dono).first<{ criadoEm: number }>()
+    // suspenso: a área social fecha para os visitantes, mas o dono continua vendo a própria página e a sua biblioteca
+    const suspenso = await db.prepare('SELECT motivo, em FROM mod_suspensos WHERE dono = ?').bind(dono).first<{ motivo: string; em: number }>()
+    if (suspenso && dono !== eu) return {
+      pid, usuario, nome, bio: '', foto: '', eu: false, desde: 0, tipo: 'ambos', leio: '', escrevo: '', links: '',
+      suspenso: true, numeros: { li: 0, lendo: 0, quero: 0, favoritos: 0, resenhas: 0, trechos: 0, obras: 0, conquistas: 0, publicacoes: 0 },
+      resenhas: [], trechos: [], obras: [],
+    }
     return {
+      suspenso: !!suspenso, suspensoMotivo: suspenso?.motivo ?? '',
       pid, usuario, nome, bio, foto: foto?.dados ?? '', eu: dono === eu, desde: desde?.criadoEm ?? 0,
       tipo: dados?.tipo ?? 'ambos', leio: dados?.leio ?? '', escrevo: dados?.escrevo ?? '', links: dados?.links ?? '',
       numeros, ...resumo,
@@ -123,6 +132,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'estante') {
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    if (dono !== eu && await estaSuspenso(db, dono)) return { livros: [], eu: false, suspenso: true }
     const [naEstante, favoritos, notas] = await Promise.all([
       db.prepare(`SELECT e.estado AS prateleira, e.em AS em, (SELECT d.em FROM cat_lidos d WHERE d.dono = e.dono AND d.livro = e.livro) AS lidoEm,
           l.id AS id, l.obra AS obra, l.titulo AS titulo, l.autores AS autores, l.capa AS capa, l.genero AS genero, l.ano AS ano
@@ -149,6 +159,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'resenhas') {
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    if (dono !== eu && await estaSuspenso(db, dono)) return { eu: false, resenhas: [], avaliacoes: [], suspenso: true }
     const r = await db.prepare(`SELECT r.id AS id, r.obra AS obra, r.texto AS texto, r.spoiler AS spoiler, r.criadoEm AS criadoEm, r.editadoEm AS editadoEm,
         o.titulo AS titulo, o.autores AS autores,
         (SELECT n.nota FROM cat_notas n WHERE n.obra = r.obra AND n.dono = r.dono) AS nota,
@@ -182,6 +193,8 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
     if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
     const meu = dono === eu
+    if (!meu && await estaSuspenso(db, dono)) return { eu: false, trechos: [], suspenso: true }
+    const escondidos = await ocultos(db, 'trecho')
     const r = await db.prepare(`SELECT t.id AS id, t.titulo AS titulo, t.texto AS texto, t.livro AS livro, t.capitulo AS capitulo, t.imagem AS imagem,
         t.visibilidade AS visibilidade, t.comentar AS comentar, t.spoiler AS spoiler, t.fixado AS fixado, t.palavras AS palavras,
         t.criadoEm AS criadoEm, t.editadoEm AS editadoEm,
@@ -193,7 +206,7 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
       .bind(eu, eu, dono).all<{ id: string; titulo: string; texto: string; livro: string; capitulo: string; imagem: string; visibilidade: string; comentar: number; spoiler: number; fixado: number; palavras: number; criadoEm: number; editadoEm: number; brilhos: number; comentarios: number; brilhei: number; guardei: number }>()
     return {
       eu: meu,
-      trechos: r.results.map(t => ({
+      trechos: r.results.filter(t => !escondidos.has(t.id)).map(t => ({
         id: t.id, titulo: t.titulo, texto: t.texto, livro: t.livro, capitulo: t.capitulo, imagem: t.imagem,
         visibilidade: t.visibilidade, comentar: !!t.comentar, spoiler: !!t.spoiler, fixado: !!t.fixado,
         palavras: t.palavras || t.texto.split(/\s+/).filter(Boolean).length,
@@ -203,8 +216,12 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     }
   }
 
+  // Denunciar um perfil: qualquer pessoa com conta pode (tabela da seção 9); quem decide é a moderação, no painel.
+  if (rota === 'denunciar') return denunciar(db, eu, { ...corpo, tipo: 'perfil' })
+
   if (rota === 'salvar') {
     // só o dono muda o próprio perfil (CA12): a conta de quem pede é a única que o serviço aceita como dona
+    if (await estaSuspenso(db, eu)) throw new Recusa(403, 'Seu perfil está suspenso da área social. Sua biblioteca continua inteira e só sua.')
     const usuario = limparUsuario(corpo.usuario)
     const tipo = ['leitor', 'escritor', 'ambos'].includes(String(corpo.tipo)) ? String(corpo.tipo) : 'ambos'
     const atual = await usuarioDe(db, eu)

@@ -23,7 +23,7 @@ export type Evento =
   | 'manuscrito-novo' | 'manuscrito-atualizado' | 'manuscrito-apagado' | 'exportacao'
   | 'analise' | 'permissao' | 'derivados-apagados' | 'certificado'
   | 'publicacao' | 'catalogo' | 'acesso-admin' | 'dados-exportados'
-  | 'exclusao-pedida' | 'exclusao-cancelada'
+  | 'exclusao-pedida' | 'exclusao-cancelada' | 'moderacao'
 
 /**
  * Põe um registro no histórico de segurança da conta. O selo de cada registro entra no cálculo do seguinte: trocar ou

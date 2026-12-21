@@ -19,8 +19,23 @@ const dia = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-dig
 const diaHora = (t: number) => `${dia(t)}, ${new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
 
 /** Como cada tipo de registro do histórico aparece para o autor. */
+/** A tabela de permissões da estória do perfil literário (seção 9), dita na língua de quem a lê. */
+const PERMISSOES: [string, string, string, string][] = [
+  ['Editar o perfil', 'Sim', 'Não', 'Não'],
+  ['Ver o conteúdo autorizado', 'Sim', 'Sim', 'Sim'],
+  ['Mexer na estante', 'Sim', 'Não', 'Não'],
+  ['Publicar trechos autorais', 'Sim', 'Não', 'Não'],
+  ['Editar os seus trechos', 'Sim', 'Não', 'Não'],
+  ['Retirar os seus trechos', 'Sim', 'Não', 'Não'],
+  ['Comentar e dar brilhos', 'Sim, conforme a publicação', 'Sim, conforme a publicação', 'Sim, conforme a publicação'],
+  ['Denunciar conteúdo', 'Sim', 'Sim', 'Sim'],
+  ['Moderar o que foi denunciado', 'Não', 'Não', 'Sim'],
+  ['Abrir manuscritos privados', 'Sim', 'Não', 'Não'],
+]
+
 const EVENTOS: Record<string, { rotulo: string; sinal: string }> = {
   'conta-criada': { rotulo: 'Conta criada', sinal: '✶' },
+  moderacao: { rotulo: 'Medida da moderação', sinal: '!' },
   acesso: { rotulo: 'Acesso autorizado', sinal: '✓' },
   'acesso-negado': { rotulo: 'Tentativa de acesso recusada', sinal: '!' },
   'senha-trocada': { rotulo: 'Senha trocada', sinal: '✓' },
@@ -258,6 +273,22 @@ export default function CentralPrivacidade() {
             })}
           </ul>
         ) : <p className="dica">Você ainda não tem obras nesta estante.</p>}
+      </Cartao>
+
+      <Cartao titulo="Perfil literário e área social" resumo="O que o seu perfil mostra, e quem pode o quê" selo="você decide" aberto={aberto === 'social'} abrir={() => setAberto(aberto === 'social' ? '' : 'social')}>
+        <Garantia titulo="A biblioteca privada não passa por esta porta" texto="O perfil literário reúne só o que você já tornou público nos outros ambientes: estante e resenhas do Catálogo, trechos do Portal, publicações da Comunidade, conquistas. Manuscritos, capítulos, fichas, mapas e rascunhos não aparecem ali — nem para quem acompanha, nem para a administração." estado="ativa" />
+        <Garantia titulo="Nenhuma publicação acontece sozinha" texto="Nada vai do manuscrito para a área social sem você mandar, trecho a trecho. Antes de enviar, a pré-visualização mostra exatamente o que será compartilhado, e o trecho publicado é uma cópia parada no tempo: mudar o manuscrito depois não altera o que está no ar." estado="ativa" />
+        <Garantia titulo="Retirar vale em todos os lugares" texto="Ao retirar uma publicação, ela sai do Portal, do perfil e de onde mais aparecia, com os comentários dela. O que a plataforma não alcança são as cópias: quem leu enquanto estava no ar pode ter guardado o texto ou uma captura, e isso não volta atrás." estado="parcial" />
+        <Garantia titulo="As permissões são conferidas no serviço" texto="Quem pode o quê não é decidido pela tela: o serviço confere a cada pedido, inclusive quando alguém digita o endereço direto de um conteúdo restrito. Um trecho só de seguidores, um perfil suspenso ou uma publicação oculta são recusados pelo serviço, não escondidos pela página." estado="ativa" />
+        <Garantia titulo="Seus dados cadastrais não aparecem" texto="E-mail, senha e dados de cadastro não são exibidos no perfil nem em nenhum ambiente social. O que identifica você por lá é o nome, o @usuario e o que você escreveu na sua biografia." estado="ativa" />
+        <h4>Quem pode o quê</h4>
+        <div className="priv-rolagem"><table className="priv-permissoes">
+          <thead><tr><th>Ação</th><th>Você</th><th>Outras pessoas</th><th>Administração</th></tr></thead>
+          <tbody>
+            {PERMISSOES.map(([acao, dono, outros, adm]) => <tr key={acao}><th scope="row">{acao}</th><td>{dono}</td><td>{outros}</td><td>{adm}</td></tr>)}
+          </tbody>
+        </table></div>
+        <p className="dica">A moderação pode ocultar um conteúdo denunciado ou suspender um perfil da área social, sem mudar o texto nem a autoria do que foi publicado — e sem que isso lhe dê acesso a manuscrito nenhum. Toda medida dessas aparece no seu histórico de atividades, logo abaixo.</p>
       </Cartao>
 
       <Cartao titulo="Inteligência artificial · Strella" resumo="Gerenciamento de permissões de análise" selo={bloqueados ? `${bloqueados} ${bloqueados === 1 ? 'obra fora' : 'obras fora'}` : 'por manuscrito'} aberto={aberto === 'ia'} abrir={() => setAberto(aberto === 'ia' ? '' : 'ia')}>

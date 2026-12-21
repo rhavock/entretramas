@@ -4,6 +4,7 @@
 import { Recusa, type Banco } from './portal'
 import { senhaProvisoria, trocarSenha } from './conta'
 import { registrar } from './privacidade'
+import { fila, moderar } from './moderacao'
 
 const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' // sem 0/O, 1/I/L: códigos fáceis de ditar
 export const sortear = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => LETRAS[b % LETRAS.length]).join('')
@@ -47,7 +48,14 @@ export async function admin(db: Banco, rota: string, eu: string, corpo: Record<s
     }
   }
 
-  if (rota === 'ver') return ver()
+  if (rota === 'ver') return { ...(await ver()), moderacao: await fila(db) }
+
+  // Moderação da área social. O administrador oculta conteúdo e suspende perfis; o texto e a autoria não mudam, e
+  // nada aqui alcança manuscrito, capítulo, ficha, mapa ou rascunho de ninguém (notas 1 e 3 da seção 9 da US).
+  if (['ocultar', 'mostrar', 'suspender', 'liberar', 'arquivar'].includes(rota)) {
+    await moderar(db, rota, eu, corpo)
+    return { ...(await ver()), moderacao: await fila(db) }
+  }
 
   if (rota === 'criar') {
     const nota = String(corpo.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)

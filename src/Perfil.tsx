@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Modal, avisar } from './ui'
 import { identidade, STRELLA } from './extracao'
 import { FotoDePerfil } from './Comunidade'
+import { Denunciar } from './Portal'
 import type { Tela } from './App'
 
 /* O perfil literário: a página individual de cada pessoa (US Perfil Literário, entrega 1). Junta num lugar só o que
@@ -25,6 +26,8 @@ interface Trecho { id: string; titulo: string; livro: string; texto: string; em:
 interface Obra { id: string; obra: string; titulo: string; genero: string; capa: string; ano: number }
 export interface Visao {
   pid: string; usuario: string; nome: string; bio: string; foto: string; eu: boolean; desde: number
+  /** Medida da moderação: a área social fecha, a biblioteca privada da pessoa continua inteira e só dela. */
+  suspenso?: boolean; suspensoMotivo?: string
   tipo: string; leio: string; escrevo: string; links: string
   numeros: Numeros; resenhas: Resenha[]; trechos: Trecho[]; obras: Obra[]
 }
@@ -292,6 +295,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
   const [aba, setAba] = useState<'geral' | 'estante' | 'resenhas' | 'trechos'>('geral')
+  const [denunciando, setDenunciando] = useState(false)
   useEffect(() => {
     let vivo = true
     setV(null); setErro('')
@@ -316,6 +320,23 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const n = v.numeros
   const vazio = !n.li && !n.lendo && !n.quero && !n.resenhas && !n.trechos && !n.obras
 
+  // perfil suspenso pela moderação: a área social fecha para quem visita, e a página diz por quê em vez de sumir
+  if (v.suspenso && !v.eu) return (
+    <div className="pagina-largura perfil">
+      <header className="perfil-capa">
+        <div className="perfil-id">
+          <span className="perfil-foto"><FotoDePerfil nome={v.nome} foto="" /></span>
+          <div className="perfil-quem">
+            <h1>{v.nome}</h1>
+            {v.usuario && <p className="perfil-arroba"><span className="perfil-usuario">@{v.usuario}</span></p>}
+            <p className="perfil-desde">Este perfil está suspenso da área social por decisão da moderação.</p>
+          </div>
+        </div>
+      </header>
+      <p className="perfil-vazio">A estante, as resenhas e os trechos desta pessoa não estão em exibição enquanto a medida durar. Os textos e a autoria continuam intactos: suspender não apaga nem reescreve nada.</p>
+    </div>
+  )
+
   return (
     <div className="pagina-largura perfil">
       <header className="perfil-capa">
@@ -338,6 +359,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
           <div className="perfil-acoes">
             {v.eu && <button className="primario" onClick={() => setEditando(true)}>Editar perfil</button>}
             <button onClick={copiar} title="Copiar o endereço desta página">Copiar o link</button>
+            {!v.eu && <button className="link" onClick={() => setDenunciando(true)}>Denunciar este perfil</button>}
           </div>
         </div>
       </header>
@@ -361,6 +383,8 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       {aba === 'estante' && <AbaEstante quem={quem} eu={v.eu} />}
       {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
       {aba === 'trechos' && <AbaTrechos quem={quem} eu={v.eu} ir={ir} />}
+
+      {v.suspenso && v.eu && <div className="aviso atencao" role="alert"><strong>Seu perfil está suspenso da área social.</strong> Enquanto a medida durar, a sua estante, as suas resenhas e os seus trechos não aparecem para outras pessoas, e você não publica nem comenta. {v.suspensoMotivo && <>Motivo registrado: {v.suspensoMotivo}. </>}Sua biblioteca continua inteira, privada e só sua — manuscritos, capítulos, fichas, mapas e rascunhos não foram tocados.</div>}
 
       {aba === 'geral' && vazio && (
         <p className="perfil-vazio">
@@ -422,6 +446,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       </p>
 
       {editando && v && <Editar v={v} onClose={() => setEditando(false)} aoSalvar={setV} />}
+      {denunciando && <Denunciar o_que={`o perfil de ${v.nome}`} enviar={m => pedir('denunciar', { alvo: v.pid, motivo: m }).then(() => true).catch(() => false)} onClose={() => setDenunciando(false)} />}
     </div>
   )
 }
