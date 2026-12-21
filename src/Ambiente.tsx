@@ -89,6 +89,14 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
   useEffect(() => () => som.current?.parar(), [])
+  // quem aplicou um cenário quando os pares ainda estavam errados abriu a oficina com paleta clara sobre o breu: endireita ao entrar
+  const conferido = useRef(false)
+  useEffect(() => {
+    if (conferido.current || !valendo?.cena) return
+    conferido.current = true
+    if (!!valendo.escura !== !SKINS.find(s => s.id === skin)?.escura) return
+    if (tudo || SKINS.find(s => s.id === valendo.paleta)?.basica) setConfig({ skin: valendo.paleta })
+  }, [valendo])
   // a prévia vive enquanto a janela está aberta; fechar por qualquer caminho devolve o ambiente salvo (CA16)
   useEffect(() => { verPrevia(previa?.id ?? null) }, [previa])
   useEffect(() => () => verPrevia(null), [])
@@ -160,9 +168,9 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
           </>}
 
           {aba === 'aparencia' && <>
-            <h4>Paleta de cores <button className="sortear" title="Trocar para uma paleta sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica)); setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
-            <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica; return (
-              <button key={s.id} disabled={fechada} title={fechada ? 'Disponível no Premium' : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}>
+            <h4>Paleta de cores <button className="sortear" title="Trocar para uma paleta sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica) && !(valendo?.cena && !!valendo.escura === !s.escura)); if (outras.length) setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
+            <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica, briga = !!valendo?.cena && !!valendo.escura === !s.escura; return (
+              <button key={s.id} disabled={fechada || briga} title={fechada ? 'Disponível no Premium' : briga ? `${s.escura ? 'Escura' : 'Clara'} demais para o cenário ${valendo!.nome}: o texto ficaria ilegível. Troque de ambiente para usá-la.` : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}>
                 <span className="miniatura"><Cenario cena={s.cena} cores={s.cores} /></span>
                 <span className="nome">{s.nome}</span>
               </button>) })}</div>
