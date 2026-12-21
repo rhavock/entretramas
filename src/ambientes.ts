@@ -1,7 +1,7 @@
 // O catálogo dos ambientes de escrita: cada um é um cenário com nome, categoria e a paleta que combina com ele.
 // O cenário (o que se vê atrás) e a paleta (as cores da oficina) são coisas separadas: o ambiente só sugere a paleta.
 import type { Cena } from './Cenario'
-import type { Config, Livro } from './types'
+import type { Config, FotoCenario, Livro } from './types'
 import { contagem, ESPECIAIS, PENAS, type TipoPena } from './penasRegras'
 
 export type Categoria = 'terror' | 'fantasia' | 'romance' | 'ficcao' | 'suspense' | 'relaxamento' | 'historico' | 'minimalista' | 'espacial'
@@ -35,7 +35,16 @@ export interface Ambiente {
   exigePena?: TipoPena
   /** ou depois de uma conquista especial, pelo identificador que a gamificação já usa */
   exigeConquista?: string
+  /** quando o cenário é uma fotografia de banco de imagens, em vez de um desenho feito aqui */
+  foto?: FotoCenario
 }
+
+/** Uma fotografia guardada, vista como ambiente: o resto da oficina não precisa saber de onde o cenário veio. */
+export const fotoComoAmbiente = (f: FotoCenario | undefined): Ambiente | null => f ? {
+  // os acervos às vezes usam a legenda inteira como título; aqui ele é o nome de um cenário, e nome é curto
+  id: 'foto:' + f.id, nome: f.titulo.length > 36 ? f.titulo.slice(0, 34).trimEnd().replace(/[,;:.]$/, '') + '…' : f.titulo,
+  categoria: 'relaxamento', cena: '', paleta: 'cosmos', escura: true, foto: f,
+} : null
 
 /** O catálogo. A ordem é a que a galeria mostra quando nenhuma categoria está escolhida. */
 export const AMBIENTES: Ambiente[] = [
@@ -84,7 +93,8 @@ export function liberado(a: Ambiente, penas: { paginas: number; conquistas: { id
 }
 
 
-export const ambientePorId = (id?: string | null) => AMBIENTES.find(a => a.id === id) ?? null
+export const ambientePorId = (id?: string | null, fotos: FotoCenario[] = []): Ambiente | null =>
+  AMBIENTES.find(a => a.id === id) ?? (id?.startsWith('foto:') ? fotoComoAmbiente(fotos.find(f => 'foto:' + f.id === id)) : null)
 
 /** Sem acento e em minúsculas: a busca encontra "cafe" escrevendo "café" e ao contrário. */
 export const achatar = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
@@ -108,6 +118,6 @@ const HERANCA: Record<string, string> = {
  */
 export function ambienteAtual(config: Config, livro?: Livro | null): Ambiente | null {
   const escolha = livro?.ambiente ?? config.ambiente ?? (config.cenario ? HERANCA[config.skin] : 'pagina-limpa')
-  const a = ambientePorId(escolha)
-  return a && a.cena ? a : null
+  const a = ambientePorId(escolha, config.fotos ?? [])
+  return a && (a.cena || a.foto) ? a : null
 }

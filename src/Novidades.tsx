@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'cenarios-de-fotografia', em: '2026-12-21', titulo: 'Cenários de fotografia, do mundo inteiro', alvo: '.amb-abas',
+    texto: 'A aba Explorar procura fotografias de licença aberta em acervos do mundo todo e põe a que você escolher atrás da oficina. O crédito de quem fez vem junto e fica à vista — guardamos só o endereço e a autoria, nunca uma cópia da imagem. E a paleta automática também lê as cores de uma fotografia: a oficina se veste do lugar que você escolheu.' },
   {
     id: 'ambientes-conquistaveis',
     em: '2026-12-21',

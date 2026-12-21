@@ -9,3 +9,4 @@ dist
 
 # códigos de convite do teste fechado: nunca vão para o Git
 convites.txt
+tsconfig.tsbuildinfo

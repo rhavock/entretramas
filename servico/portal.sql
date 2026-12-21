@@ -2,6 +2,10 @@
 --   npx wrangler d1 execute entretramas-portal --remote --file servico/portal.sql --config servico/wrangler.toml
 CREATE TABLE IF NOT EXISTS perfis (dono TEXT PRIMARY KEY, pseudonimo TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, imagem TEXT NOT NULL DEFAULT '', visibilidade TEXT NOT NULL DEFAULT 'todos', comentar INTEGER NOT NULL DEFAULT 1, spoiler INTEGER NOT NULL DEFAULT 0, fixado INTEGER NOT NULL DEFAULT 0, palavras INTEGER NOT NULL DEFAULT 0, editadoEm INTEGER NOT NULL DEFAULT 0);
+-- Cache das buscas em bancos de imagens. O Openverse deixa poucas buscas por dia para quem chega sem credencial,
+-- então cada pergunta já feita fica guardada: a mesma palavra não gasta a cota duas vezes.
+CREATE TABLE IF NOT EXISTS cen_busca (chave TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+
 -- O que o perfil mostra de si (6.6 e 6.1): o dono escolhe quais conquistas ficam à vista, põe uma imagem de capa
 -- e elege uma obra para o alto da página. Guardar só o que ele escondeu deixa toda conquista nova já visível.
 CREATE TABLE IF NOT EXISTS perfil_ocultas (dono TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (dono, id));

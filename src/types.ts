@@ -508,6 +508,14 @@ export interface Trecho {
 export interface Inspiracao { id: string; texto: string; fonte: string }
 export interface Portal { pseudonimo: string; bio: string; trechos: Trecho[] }
 
+/** Uma fotografia de banco de imagens guardada como cenário. Guarda o crédito inteiro: a licença exige (RN07). */
+export interface FotoCenario {
+  id: string; fornecedor: string; titulo: string; autor: string; autorUrl: string
+  licenca: string; licencaUrl: string; origem: string; url: string; miniatura: string; atribuicao: string
+  /** quando entrou na coleção, para a lista ter ordem */
+  em: number
+}
+
 export interface Config {
   /** como a estante mostra os livros: as capas lado a lado ou os livros em pé, como numa estante de verdade */
   vistaEstante?: 'capas' | 'estante'
@@ -545,6 +553,8 @@ export interface Config {
   luzCenario?: number
   /** ambientes que o autor guardou na coleção */
   favoritos?: string[]
+  /** cenários de fotografia guardados da busca (RF02): só a referência e o crédito, nunca a imagem copiada */
+  fotos?: FotoCenario[]
   /** a paleta tirada das cores de um cenário (RF06); vestida por cima da skin enquanto estiver aqui */
   paletaPropria?: { de: string; nome: string; escura: boolean; vars: Record<string, string>; achadas: string[] }
   /** desfoque do vidro dos painéis e do cenário atrás deles */

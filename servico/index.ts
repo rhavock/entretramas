@@ -11,6 +11,7 @@ import { sinc } from './sinc'
 import { privacidade, verificarCertificado } from './privacidade'
 import { penas, marcarAnalise } from './penas'
 import { perfil } from './perfil'
+import { cenarios } from './cenarios'
 import { Falha } from './gemini'
 import { antesDaIA, fimDe, gastarImagem, uso } from './uso'
 
@@ -22,6 +23,9 @@ interface Env {
   CONVITES?: string
   /** E-mails das contas que abrem o painel de administração, separados por vírgula. Segredo do Worker. */
   ADMINS?: string
+  /** Credencial do Openverse para a busca de cenários. Segredo do Worker; sem ela a busca funciona, mas com a cota
+      minguada de quem chega sem se identificar — o cache do serviço é o que faz ela render. Nunca vai ao navegador. */
+  OPENVERSE?: string
   /** Banco do Portal do Escritor (D1). */
   PORTAL?: Banco
   LIMITE?: { limit(o: { key: string }): Promise<{ success: boolean }> }
@@ -47,8 +51,9 @@ export default {
     const naPrivacidade = caminho.startsWith('/privacidade/') // a Central de Privacidade: leitura e ajustes da própria conta
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const noPerfil = caminho.startsWith('/perfil/') // o perfil literário: leitura do que já é público nos outros módulos
+    const nosCenarios = caminho.startsWith('/cenarios/') // a busca de cenários em bancos de imagens: fala com fora, mas não gasta IA
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !nosCenarios && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -134,6 +139,15 @@ export default {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
         try { return json(200, await catalogo(env.PORTAL, caminho.slice(10), eu, ehAdmin(env.ADMINS, sessao.email), corpo)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O catálogo não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
+      // os cenários conversam com um acervo de fora; a cota de lá é pequena, então o cache do próprio serviço é quem
+      // segura o tranco, e a falha do acervo nunca derruba o editor (CA11, RN09)
+      if (nosCenarios) {
+        if (!env.PORTAL) return json(503, { erro: 'A busca de cenários ainda não foi ligada neste serviço.' })
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await cenarios(env.PORTAL, caminho.slice(10), corpo, env.OPENVERSE)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A busca de cenários não respondeu agora. Tente de novo em instantes.' })
         }
       }
       if (noPerfil) {

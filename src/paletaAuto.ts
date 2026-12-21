@@ -101,6 +101,25 @@ export async function coresDoSvg(svg: SVGSVGElement): Promise<string[]> {
 }
 
 /**
+ * O mesmo para uma fotografia de banco de imagens. Lê a miniatura, que é pequena e vem do próprio acervo com
+ * permissão de leitura entre sites — a imagem grande nem sempre deixa, e para tirar uma média a miniatura basta.
+ */
+export async function coresDaImagem(url: string): Promise<string[]> {
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  await new Promise<void>((ok, falha) => {
+    img.onload = () => ok()
+    img.onerror = () => falha(new Error('Esta imagem não deixou ler as cores dela. Tente outra fotografia.'))
+    img.src = url
+  })
+  const cv = document.createElement('canvas'); cv.width = 80; cv.height = 48
+  const g = cv.getContext('2d', { willReadFrequently: true })!
+  g.drawImage(img, 0, 0, 80, 48)
+  try { return dominantes(g.getImageData(0, 0, 80, 48).data) }
+  catch { throw new Error('Esta imagem não deixou ler as cores dela. Tente outra fotografia.') }
+}
+
+/**
  * Monta o tema a partir das cores achadas. O fundo é a cor que mais ocupa a imagem; a cor forte e o detalhe são as
  * mais vivas que sobraram, cada uma empurrada até contrastar com o fundo. Se o cenário for todo de um tom só, o
  * detalhe nasce do próprio fundo, girado no círculo das cores, para a oficina nunca ficar sem um ponto de luz.
@@ -136,13 +155,15 @@ export function montarPaleta(achadas: string[], de: string, nome: string): Palet
   const texto = ateContrastar(escura ? [240, 236, 226] : [34, 28, 24], fundo, 7, 0.97, 0.03)
   const ouroClaro = escura ? misturar(ouro, [255, 255, 255], 0.45) : misturar(ouro, [255, 255, 255], 0.6)
   const suave = ateContrastar(misturar(texto, fundo, 0.42), fundo, 4.5)
+  // o vermelho do perigo não sai do cenário: ele precisa gritar sempre, e um cenário verde não tem vermelho nenhum
+  const perigo = ateContrastar(escura ? [255, 155, 143] : [156, 47, 42], fundo, 4.5)
 
   const vars: Record<string, string> = escura ? {
     '--vinho': hex(forte), '--vinho-escuro': hex(misturar(forte, fundo, 0.35)),
     '--ouro': hex(ouro), '--ouro-claro': hex(ouroClaro),
     '--fundo': hex(fundo), '--mesa': hex(misturar(fundo, [255, 255, 255], 0.05)),
     '--papel': hex(misturar(fundo, [255, 255, 255], 0.07)), '--cartao': hex(misturar(fundo, [255, 255, 255], 0.09)),
-    '--tinta': hex(ouroClaro), '--texto': hex(texto), '--suave': hex(suave),
+    '--tinta': hex(ouroClaro), '--texto': hex(texto), '--suave': hex(suave), '--perigo': hex(perigo),
     '--vidro-base': misturar(fundo, [255, 255, 255], 0.07).map(v => String(limitar(v))).join(', '),
   } : {
     '--vinho': hex(forte), '--vinho-escuro': hex(misturar(forte, [0, 0, 0], 0.22)),
@@ -150,7 +171,7 @@ export function montarPaleta(achadas: string[], de: string, nome: string): Palet
     '--fundo': hex(fundo), '--mesa': hex(misturar(fundo, [0, 0, 0], 0.05)),
     '--papel': hex(misturar(fundo, [255, 255, 255], 0.55)), '--cartao': hex(misturar(fundo, [255, 255, 255], 0.4)),
     '--borda': hex(misturar(fundo, [0, 0, 0], 0.1)), '--borda-forte': hex(misturar(fundo, [0, 0, 0], 0.2)),
-    '--tinta': hex(ateContrastar(forte, fundo, 7)), '--texto': hex(texto), '--suave': hex(suave),
+    '--tinta': hex(ateContrastar(forte, fundo, 7)), '--texto': hex(texto), '--suave': hex(suave), '--perigo': hex(perigo),
   }
   return { de, nome, escura, vars, achadas }
 }
@@ -163,7 +184,7 @@ export function vestir(p: PaletaPropria | null) {
   r.dataset.paleta = 'propria'
   for (const [k, v] of Object.entries(p.vars)) r.style.setProperty(k, v)
 }
-const VARIAVEIS = ['--vinho', '--vinho-escuro', '--ouro', '--ouro-claro', '--fundo', '--mesa', '--papel', '--cartao', '--borda', '--borda-forte', '--tinta', '--texto', '--suave', '--vidro-base']
+const VARIAVEIS = ['--perigo', '--vinho', '--vinho-escuro', '--ouro', '--ouro-claro', '--fundo', '--mesa', '--papel', '--cartao', '--borda', '--borda-forte', '--tinta', '--texto', '--suave', '--vidro-base']
 
 /** O contraste que a paleta entrega, para a tela poder dizer em números que o texto continua legível. */
 export const contrasteDe = (p: PaletaPropria) => Math.round(contraste(deHex(p.vars['--texto']), deHex(p.vars['--fundo'])) * 10) / 10
