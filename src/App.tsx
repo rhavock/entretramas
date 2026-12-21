@@ -61,7 +61,10 @@ export default function App() {
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
   if (sub.conta?.aceite === false) return <PedirAceite />
 
-  const fora = tela.nome === 'conta' || tela.nome === 'catalogo' || tela.nome === 'portal' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
+  const fora = tela.nome === 'conta' || tela.nome === 'catalogo' || tela.nome === 'portal' || tela.nome === 'perfil' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
+  // Meu Perfil e a página pública são a mesma tela por dois endereços: #/portal, do menu, e #/perfil/, de
+  // quem chega por um link. Sem esta segunda metade, o segundo acendia Minhas Obras — que nem é onde se está.
+  const naMinhaPagina = tela.nome === 'portal' || (tela.nome === 'perfil' && !tela.quem)
 
   return (
     <div className="app">
@@ -71,7 +74,7 @@ export default function App() {
         <nav>
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Minhas Obras</button>
           <button data-novo="catalogo" className={tela.nome === 'catalogo' ? 'ativo' : ''} aria-current={tela.nome === 'catalogo' ? 'page' : undefined} onClick={() => setTela({ nome: 'catalogo' })}>Explorar</button>
-          <button className={tela.nome === 'portal' ? 'ativo' : ''} aria-current={tela.nome === 'portal' ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>
+          <button className={naMinhaPagina ? 'ativo' : ''} aria-current={naMinhaPagina ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>
           <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Administração</button>}
