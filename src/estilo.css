@@ -42,7 +42,10 @@ label.check > input { margin-top: 3px; }
 .aviso { background: #fbf1d8; border: 1px solid #e6d2a0; border-left: 3px solid var(--ouro); padding: 9px 14px; border-radius: 2px; margin: 8px 16px; }
 .pagina .aviso, .conteudo .aviso, .modal .aviso { margin: 10px 0; }
 .aviso.erro { background: #f9e7e3; border-color: #e2bdb5; border-left-color: var(--perigo); color: #6e211d; }
-.etiqueta { display: inline-block; font: 600 10px/1.6 var(--ui); font-style: normal; letter-spacing: .06em; text-transform: uppercase; padding: 1px 8px; border-radius: 2px; background: #ece3d1; color: var(--suave); margin-left: 6px; white-space: nowrap; vertical-align: middle; }
+/* O fundo aqui é fixo (#ece3d1, creme) e a cor era var(--suave), que muda com o tema: no escuro a letra
+   clareava, o fundo não, e sobrava 1,79:1 numa letra de 10px. Agora fixa também, como as variantes da
+   linha de baixo sempre fizeram — 6,64:1, dentro da família delas (5,42 a 7,77). */
+.etiqueta { display: inline-block; font: 600 10px/1.6 var(--ui); font-style: normal; letter-spacing: .06em; text-transform: uppercase; padding: 1px 8px; border-radius: 2px; background: #ece3d1; color: #5c4a33; margin-left: 6px; white-space: nowrap; vertical-align: middle; }
 .etiqueta.manuscrito { background: #e0ead9; color: #3d5a31; } .etiqueta.autor { background: #e3e3ee; color: #3d3f6b; } .etiqueta.criativa { background: #f0e0e6; color: #7a2f52; } .etiqueta.ausente { background: #f6e3cc; color: #8a4b14; }
 
 /* estrutura */
@@ -1442,6 +1445,10 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .leitor-conquistas strong { font-family: var(--serifa); font-size: 15.5px; }
 .leitor-conquistas small { color: var(--tinta-fraca); font-size: 12.5px; line-height: 1.45; }
 .leitor-conquistas em { font-style: normal; font-size: 12px; color: var(--vinho); }
+/* No tom escuro --vinho é um azul médio sobre quase-preto: medido em todos os cinco temas escuros, dava
+   de 2,59 a 3,40, abaixo dos 4,5 que uma letra de 12px pede. --ouro passa nos cinco (6,44 a 10,1) e é mais
+   discreto que --ouro-claro, que levaria estas linhas de apoio a 13:1, brilho de título. */
+[data-tom=escuro] .leitor-conquistas em { color: var(--ouro); }
 .leitor-conquistas .trilho { margin: 2px 0; }
 .ranking-livros { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; counter-reset: nenhum; }
 .ranking-livros li { display: grid; grid-template-columns: auto 46px 1fr; align-items: center; gap: 12px; padding: 8px 10px; border-bottom: 1px solid var(--linha); }
