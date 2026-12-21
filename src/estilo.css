@@ -2255,3 +2255,5 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .amb-mistura-ver small { color: var(--suave); font-size: .78rem; }
 .amb-batismo { display: flex; gap: 7px; align-items: center; margin: 0 0 12px; flex-wrap: wrap; }
 .amb-batismo input { flex: 1 1 12rem; min-width: 0; }
+.amb-parar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.amb-parar .dica { margin: 0; }

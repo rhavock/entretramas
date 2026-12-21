@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'radio-ecos-fase4', em: '2026-12-21', titulo: 'Seis sons novos, e o rádio que pausa de verdade', alvo: '.amb-abas',
+    texto: 'Chuva no telhado, trovoada distante, máquina de escrever, relógio de pêndulo, trem noturno e cigarras de verão entram no dial — dezesseis estações agora. O botão Pausar cala o som sem desmanchar a mistura: o telefone toca, você pausa, e ao voltar a mesma atmosfera está esperando. A tecla de mídia do teclado, o botão do fone e os controles da tela de bloqueio também mexem no rádio, sem abrir esta janela. E a mistura, o volume e as combinações com nome passam a morar na sua conta: a mesma atmosfera de escrever em qualquer aparelho.' },
   { id: 'radio-ecos-misturas', em: '2026-12-21', titulo: 'A mistura de hoje, guardada com nome', alvo: '.amb-abas',
     texto: 'Monte a combinação que você gosta e dê um nome a ela — “Noite de tempestade”, “Cabana no inverno” — e ela volta inteira num clique, em qualquer dia. O som também pode desligar sozinho em 30, 45 ou 60 minutos, descendo devagar nos últimos dois para o silêncio não chegar de repente. E alguns cenários agora oferecem o som que é deles: a Noite chuvosa oferece a chuva, o Café em Paris oferece o burburinho — oferecem, e só. Trocar de ambiente, de paleta ou de tela não corta mais o áudio em momento nenhum.' },
   { id: 'cenario-proprio', em: '2026-12-21', titulo: 'Traga o seu próprio cenário', alvo: '.amb-abas',

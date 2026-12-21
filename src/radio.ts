@@ -13,6 +13,12 @@ export const ESTACOES = [
   { id: 'grilos', nome: 'Noite de grilos' },
   { id: 'cafe', nome: 'Café' },
   { id: 'biblioteca', nome: 'Biblioteca silenciosa' },
+  { id: 'telhado', nome: 'Chuva no telhado' },
+  { id: 'trovoada', nome: 'Trovoada distante' },
+  { id: 'maquina', nome: 'Máquina de escrever' },
+  { id: 'pendulo', nome: 'Relógio de pêndulo' },
+  { id: 'trem', nome: 'Trem noturno' },
+  { id: 'cigarras', nome: 'Cigarras de verão' },
   { id: 'lofi', nome: 'Lo-fi' },
 ] as const
 export type Estacao = (typeof ESTACOES)[number]['id']
@@ -21,6 +27,7 @@ export type Estacao = (typeof ESTACOES)[number]['id']
 const NIVEL: Record<Estacao, number> = {
   chuva: 0.62, tempestade: 0.5, lareira: 1, mar: 1.5, vento: 1.15,
   floresta: 2.1, grilos: 3, cafe: 2.1, biblioteca: 2.6, lofi: 0.45,
+  telhado: 1.15, trovoada: 0.7, maquina: 3.6, pendulo: 3.2, trem: 1.35, cigarras: 4.2,
 }
 
 type Tipo = 'branco' | 'rosa' | 'marrom'
@@ -347,6 +354,218 @@ function montar(estacao: Estacao, ctx: AudioContext, saida: AudioNode): Peca {
     daqui(sorte(12000, 30000), madeira)
   }
 
+  else if (estacao === 'telhado') {
+    // ---- Chuva no telhado: a mesma água da chuva, mas batendo em chapa. O que muda é a ressonância do metal
+    // e as gotas soltas que caem da beirada, mais graves e mais espaçadas ----
+    const agua = ganho(0.4)
+    ruido('rosa').connect(filtro('bandpass', 1700, 0.5)).connect(agua).connect(saida)
+    relogios.push(deriva(agua.gain, 0.3, 0.52, 5))
+    // a chapa ressoa numa nota só, que o toque da água faz vibrar
+    const chapa = filtro('bandpass', 420, 7)
+    const corpo = ganho(0.3)
+    ruido('marrom').connect(chapa).connect(corpo).connect(saida)
+    balanco(corpo.gain, 0.09, 0.09)
+    const pingo = ruido('branco')
+    // as gotas da beirada: cada uma um toque curto e afinado, caindo sem compasso
+    cada(170, () => {
+      if (Math.random() > 0.5) return
+      const t = ctx.currentTime + Math.random() * 0.12
+      const g = ganho(0), f = filtro('bandpass', sorte(900, 2600), 5)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(sorte(0.08, 0.3), t + 0.002)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + sorte(0.03, 0.1))
+      pingo.connect(f).connect(g).connect(lado(sorte(-0.8, 0.8))).connect(saida)
+      daqui(500, () => { try { pingo.disconnect(f); g.disconnect() } catch { /* já saiu */ } })
+    })
+  }
+
+  else if (estacao === 'trovoada') {
+    // ---- Trovoada distante: a tempestade que não chegou aqui. Chuva fininha ao longe e, de tempos em tempos,
+    // um ronco grave que rola pelo céu e demora a acabar ----
+    const longe = ganho(0.2)
+    ruido('rosa').connect(filtro('lowpass', 1100)).connect(longe).connect(saida)
+    relogios.push(deriva(longe.gain, 0.14, 0.26, 6))
+    const trovao = () => {
+      const t = ctx.currentTime
+      const dur = sorte(2.4, 5.5)
+      const g = ganho(0), f = filtro('lowpass', sorte(110, 260), 0.9)
+      // o ronco é ruído grave que cresce devagar e escorre: trovão de perto estala, o de longe rola
+      const n = ruido('marrom')
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(sorte(0.5, 1.1), t + sorte(0.5, 1.4))
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      f.frequency.linearRampToValueAtTime(sorte(60, 110), t + dur)
+      n.connect(f).connect(g).connect(lado(sorte(-0.5, 0.5))).connect(saida)
+      daqui((dur + 0.5) * 1000, () => { try { n.stop() } catch { /* já parou */ } g.disconnect() })
+      daqui(sorte(11000, 34000), trovao)
+    }
+    daqui(sorte(2500, 9000), trovao)
+  }
+
+  else if (estacao === 'maquina') {
+    // ---- Máquina de escrever: alguém escrevendo na sala ao lado. Rajadas de teclas com pausas de quem pensa,
+    // o retorno do carro ao fim da linha e o sino que o anuncia ----
+    const sala = ganho(0.05)
+    ruido('marrom').connect(filtro('lowpass', 240)).connect(sala).connect(saida)
+
+    const tecla = (t: number, forte: boolean) => {
+      const n = ruido('branco'), g = ganho(0), f = filtro('bandpass', sorte(1800, 4200), 2.2)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(forte ? sorte(0.22, 0.4) : sorte(0.1, 0.24), t + 0.002)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + sorte(0.02, 0.05))
+      n.connect(f).connect(g).connect(lado(sorte(-0.3, 0.3))).connect(saida)
+      // o martelo batendo no rolo: um toque grave junto do estalo agudo
+      const o = ctx.createOscillator(), go = ganho(0)
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(sorte(160, 260), t)
+      go.gain.setValueAtTime(0, t)
+      go.gain.linearRampToValueAtTime(0.06, t + 0.002)
+      go.gain.exponentialRampToValueAtTime(0.0001, t + 0.05)
+      o.connect(go).connect(saida)
+      o.start(t); o.stop(t + 0.08)
+      daqui(400, () => { try { n.stop() } catch { /* já parou */ } g.disconnect(); go.disconnect() })
+    }
+    const sino = (t: number) => {
+      const o = ctx.createOscillator(), g = ganho(0)
+      o.type = 'sine'
+      o.frequency.value = sorte(1750, 1900)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(0.09, t + 0.004)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9)
+      o.connect(g).connect(saida)
+      o.start(t); o.stop(t + 1)
+      daqui(1400, () => g.disconnect())
+    }
+    const carro = (t: number) => {
+      const n = ruido('branco'), g = ganho(0), f = filtro('bandpass', 1400, 1.1)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(0.16, t + 0.03)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3)
+      n.connect(f).connect(g).connect(lado(-0.4)).connect(saida)
+      daqui(700, () => { try { n.stop() } catch { /* já parou */ } g.disconnect() })
+    }
+    // uma rajada é uma frase sendo escrita; depois dela, a pausa de quem procura a palavra seguinte
+    const rajada = () => {
+      const quantas = Math.round(sorte(4, 22))
+      let t = ctx.currentTime
+      for (let i = 0; i < quantas; i++) { tecla(t, Math.random() > 0.84); t += sorte(0.085, 0.19) }
+      if (Math.random() > 0.45) { sino(t + 0.1); carro(t + 0.35) }
+      daqui((t - ctx.currentTime) * 1000 + sorte(900, 5200), rajada)
+    }
+    daqui(sorte(700, 2500), rajada)
+  }
+
+  else if (estacao === 'pendulo') {
+    // ---- Relógio de pêndulo: o tique e o taque não são iguais, e é essa diferença que faz o passo soar vivo.
+    // De hora em hora, a badalada ----
+    const sala = ganho(0.04)
+    ruido('marrom').connect(filtro('lowpass', 200)).connect(sala).connect(saida)
+    const toque = (t: number, agudo: boolean) => {
+      const n = ruido('branco'), g = ganho(0), f = filtro('bandpass', agudo ? 2600 : 1700, 4)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(agudo ? 0.22 : 0.17, t + 0.001)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035)
+      n.connect(f).connect(g).connect(lado(agudo ? -0.18 : 0.18)).connect(saida)
+      // a madeira da caixa responde a cada toque, surda
+      const o = ctx.createOscillator(), go = ganho(0)
+      o.type = 'sine'
+      o.frequency.value = agudo ? 330 : 280
+      go.gain.setValueAtTime(0, t)
+      go.gain.linearRampToValueAtTime(0.035, t + 0.002)
+      go.gain.exponentialRampToValueAtTime(0.0001, t + 0.12)
+      o.connect(go).connect(saida)
+      o.start(t); o.stop(t + 0.15)
+      daqui(400, () => { try { n.stop() } catch { /* já parou */ } g.disconnect(); go.disconnect() })
+    }
+    let par = true
+    cada(1000, () => { toque(ctx.currentTime + 0.02, par); par = !par })
+    // a badalada: notas graves que demoram a morrer, de longe em longe
+    const badalar = () => {
+      const quantas = Math.round(sorte(1, 4))
+      for (let i = 0; i < quantas; i++) {
+        const t = ctx.currentTime + i * 1.9
+        const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ganho(0)
+        o.type = 'sine'; o2.type = 'sine'
+        o.frequency.value = 196; o2.frequency.value = 294
+        g.gain.setValueAtTime(0, t)
+        g.gain.linearRampToValueAtTime(0.1, t + 0.01)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6)
+        o.connect(g); o2.connect(ganho(0.4)).connect(g)
+        g.connect(saida)
+        o.start(t); o.stop(t + 2.8); o2.start(t); o2.stop(t + 2.8)
+        daqui((i * 1900) + 3200, () => g.disconnect())
+      }
+      daqui(sorte(100000, 240000), badalar)
+    }
+    daqui(sorte(20000, 70000), badalar)
+  }
+
+  else if (estacao === 'trem') {
+    // ---- Trem noturno: o vagão balançando sobre os trilhos. O compasso das junções, o rolar contínuo das rodas,
+    // e o apito ao longe quando se aproxima de alguma coisa ----
+    const rolar = ganho(0.3)
+    ruido('marrom').connect(filtro('lowpass', 320)).connect(rolar).connect(saida)
+    balanco(rolar.gain, 0.8, 0.06)
+    const ar = ganho(0.08)
+    ruido('rosa').connect(filtro('bandpass', 1400, 0.6)).connect(ar).connect(saida)
+
+    const junta = (t: number, lad: number) => {
+      const n = ruido('branco'), g = ganho(0), f = filtro('bandpass', sorte(220, 480), 2.4)
+      g.gain.setValueAtTime(0, t)
+      g.gain.linearRampToValueAtTime(sorte(0.14, 0.26), t + 0.004)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + sorte(0.06, 0.13))
+      n.connect(f).connect(g).connect(lado(lad)).connect(saida)
+      daqui(500, () => { try { n.stop() } catch { /* já parou */ } g.disconnect() })
+    }
+    // taca-TAC ... taca-TAC: os dois truques do vagão passando pela mesma junção
+    let passo = 0
+    cada(640, () => {
+      const t = ctx.currentTime + 0.02
+      junta(t, -0.35); junta(t + 0.085, -0.35)
+      junta(t + 0.3, 0.35); junta(t + 0.385, 0.35)
+      if (++passo % 7 === 0) rolar.gain.linearRampToValueAtTime(sorte(0.24, 0.36), ctx.currentTime + 2)
+    })
+    const apito = () => {
+      const t = ctx.currentTime, dur = sorte(1.2, 2.4)
+      const g = ganho(0)
+      // um apito é um acorde desafinado de tubos; são as batidas entre eles que dão o lamento
+      for (const hz of [262, 311, 392, 466]) {
+        const o = ctx.createOscillator(), go = ganho(0.25)
+        o.type = 'sawtooth'
+        o.frequency.value = hz * sorte(0.995, 1.005)
+        o.connect(filtro('lowpass', 1200)).connect(go).connect(g)
+        o.start(t); o.stop(t + dur + 0.2)
+      }
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(sorte(0.06, 0.13), t + 0.35)
+      g.gain.setValueAtTime(g.gain.value, t + dur * 0.6)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+      g.connect(lado(sorte(-0.3, 0.3))).connect(saida)
+      daqui((dur + 0.5) * 1000, () => g.disconnect())
+      daqui(sorte(26000, 75000), apito)
+    }
+    daqui(sorte(8000, 25000), apito)
+  }
+
+  else if (estacao === 'cigarras') {
+    // ---- Cigarras de verão: o coro que sobe e desce junto, sem ninguém reger. Cada cigarra é um ruído agudo
+    // batido depressa; muitas delas, ligeiramente fora de passo, viram aquela parede de som do meio da tarde ----
+    const calor = ganho(0.05)
+    ruido('rosa').connect(filtro('highpass', 2000)).connect(calor).connect(saida)
+    const coro = ganho(0.5)
+    coro.connect(saida)
+    relogios.push(deriva(coro.gain, 0.3, 0.72, 5.5))
+    for (let i = 0; i < 5; i++) {
+      const voz = ganho(0.2)
+      const f = filtro('bandpass', sorte(3800, 6400), 9)
+      ruido('branco').connect(f).connect(voz).connect(lado(sorte(-0.85, 0.85))).connect(coro)
+      // o tremor rápido é o que faz soar cigarra e não chiado; cada uma no seu ritmo
+      balanco(voz.gain, sorte(42, 62), 0.19)
+      relogios.push(deriva(voz.gain, 0.06, 0.26, sorte(3, 8)))
+      relogios.push(deriva(f.frequency, 3600, 6600, sorte(5, 11)))
+    }
+  }
+
   else {
     // ---- Lo-fi: acordes macios, uma melodia esparsa, bateria arrastada e o chiado do vinil ----
     const bpm = 72, colcheia = 60 / bpm / 2
@@ -545,11 +764,44 @@ export function abrirMesa(geral: number) {
 export type Mesa = ReturnType<typeof abrirMesa>
 
 /**
+ * Os controles de mídia do sistema (RF09): a tecla do teclado, o botão do fone, a tela de bloqueio do celular.
+ * Para o sistema reconhecer o Entretramas como algo que toca, é preciso haver um elemento de áudio de verdade
+ * tocando — então mantemos um silêncio em laço, que não se ouve e só serve de âncora para esses controles.
+ */
+export function ancorar(titulo: string, tocar: () => void, parar: () => void) {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return null
+  const el = document.createElement('audio')
+  el.loop = true
+  // um segundo de silêncio em WAV, pequeno o bastante para caber aqui dentro
+  el.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAAAA'
+  el.volume = 0.0001
+  void el.play().catch(() => { /* sem gesto ainda; os controles aparecem na próxima vez */ })
+  const ms = navigator.mediaSession
+  ms.metadata = new MediaMetadata({ title: titulo, artist: 'Rádio Ecos', album: 'Entretramas' })
+  ms.playbackState = 'playing'
+  ms.setActionHandler('play', () => { tocar(); ms.playbackState = 'playing'; void el.play().catch(() => {}) })
+  ms.setActionHandler('pause', () => { parar(); ms.playbackState = 'paused' })
+  ms.setActionHandler('stop', () => { parar(); ms.playbackState = 'paused' })
+  return {
+    nome: (t: string) => { ms.metadata = new MediaMetadata({ title: t, artist: 'Rádio Ecos', album: 'Entretramas' }) },
+    estado: (tocandoAgora: boolean) => { ms.playbackState = tocandoAgora ? 'playing' : 'paused'; if (tocandoAgora) void el.play().catch(() => {}) },
+    soltar: () => {
+      el.pause(); el.src = ''
+      ms.playbackState = 'none'
+      ms.metadata = null
+      for (const a of ['play', 'pause', 'stop'] as const) { try { ms.setActionHandler(a, null) } catch { /* o navegador não conhece esta ação */ } }
+    },
+  }
+}
+export type Ancora = ReturnType<typeof ancorar>
+
+/**
  * O que cada cenário pede de som, quando pede (RF09). É um convite e nunca uma imposição: som e cenário seguem
  * independentes, e quem escolhe a Noite chuvosa em silêncio continua em silêncio se quiser (RN06).
  */
 export const SOM_DO_CENARIO: Record<string, Estacao> = {
-  chuva: 'chuva', mansao: 'tempestade', refugio: 'lareira', mar: 'mar',
+  chuva: 'telhado', mansao: 'trovoada', refugio: 'lareira', mar: 'mar',
   aurora: 'vento', floresta: 'floresta', florestalunar: 'floresta', noite: 'grilos',
-  cafe: 'cafe', biblioteca: 'biblioteca', mestres: 'biblioteca',
+  cafe: 'cafe', biblioteca: 'biblioteca', mestres: 'pendulo',
+  colinas: 'cigarras', vila: 'pendulo', cidade: 'trem', santuario: 'vento',
 }

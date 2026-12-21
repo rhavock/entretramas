@@ -10,6 +10,10 @@ CREATE TABLE IF NOT EXISTS cen_busca (chave TEXT PRIMARY KEY, dados TEXT NOT NUL
 -- e a imagem não aparece no catálogo nem na comunidade (RN08). Mora aqui para atravessar aparelhos (RN04).
 CREATE TABLE IF NOT EXISTS cen_proprios (dono TEXT NOT NULL, id TEXT NOT NULL, nome TEXT NOT NULL, dados TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (dono, id));
 
+-- As preferências do Rádio Ecos: a mistura em cartaz, o volume e as combinações guardadas com nome. Ficam na conta
+-- para que a atmosfera de escrever seja a mesma em qualquer aparelho (RN04). Uma linha por pessoa, e só ela a lê.
+CREATE TABLE IF NOT EXISTS cen_radio (dono TEXT PRIMARY KEY, dados TEXT NOT NULL, em INTEGER NOT NULL);
+
 -- O que o perfil mostra de si (6.6 e 6.1): o dono escolhe quais conquistas ficam à vista, põe uma imagem de capa
 -- e elege uma obra para o alto da página. Guardar só o que ele escondeu deixa toda conquista nova já visível.
 CREATE TABLE IF NOT EXISTS perfil_ocultas (dono TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (dono, id));

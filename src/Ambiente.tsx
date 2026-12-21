@@ -3,12 +3,15 @@ import { useApp } from './store'
 import { completo } from './planos'
 import { Cenario, PINTADAS, type Cena } from './Cenario'
 import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, fotoComoAmbiente, liberado, proprioComoAmbiente, type Ambiente as Amb, type Categoria } from './ambientes'
-import { ESTACOES, SOM_DO_CENARIO, abrirMesa, type Estacao, type Mesa } from './radio'
+import { ESTACOES, SOM_DO_CENARIO, abrirMesa, ancorar, type Ancora, type Estacao, type Mesa } from './radio'
 import { Modal, avisar, confirmar } from './ui'
 import { carregarPenas, usePenas } from './penas'
 import { identidade, STRELLA } from './extracao'
 import { Enquadrar } from './CenarioProprio'
 import type { CenarioProprio, FotoCenario, MisturaSalva } from './types'
+
+/** O que a conta guarda do rádio: a mistura em cartaz, o volume e as combinações com nome. */
+interface RadioGuardado { sons?: Record<string, number>; volumeSom?: number; misturas?: MisturaSalva[] }
 import { contrasteDe, coresDaImagem, coresDoSvg, montarPaleta, vestir, type PaletaPropria } from './paletaAuto'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
@@ -133,6 +136,10 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   /** o temporizador: quantos minutos foram pedidos e a que horas o som se cala. Não sobrevive ao recarregamento, de propósito */
   const [adormecer, setAdormecer] = useState<{ min: number; quando: number } | null>(null)
   const [faltam, setFaltam] = useState(0)
+  /** pausado: a mistura continua montada e guardada, mas nada sai pelos alto-falantes */
+  const [pausado, setPausado] = useState(false)
+  /** a âncora dos controles de mídia do sistema; nasce com a mesa e morre com ela */
+  const ancora = useRef<Ancora>(null)
 
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
   const escurecer = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
@@ -145,7 +152,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
-  useEffect(() => () => { mesa.current?.fechar(); mesa.current = null }, [])
+  useEffect(() => () => { mesa.current?.fechar(); mesa.current = null; ancora.current?.soltar(); ancora.current = null }, [])
   // a galeria precisa saber o que a Estrela já validou para dizer o que está aberto e o que ainda tem cadeado (CA09)
   useEffect(() => { if (aberto && !penas) void carregarPenas() }, [aberto])
   // a paleta própria é vestida enquanto estiver guardada, e some inteira quando o escritor volta a uma skin (RN05)
@@ -171,9 +178,20 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
 
   /** Põe a mesa de pé na primeira vez que alguém liga um som — e nunca antes disso. */
   function pegarMesa() {
-    if (!mesa.current) mesa.current = abrirMesa(volumeSom)
+    if (!mesa.current) {
+      mesa.current = abrirMesa(volumeSom)
+      // a tecla de mídia, o botão do fone e a tela de bloqueio passam a mexer no rádio, sem abrir esta janela
+      ancora.current = ancorar(nomeDaMistura(mistura), () => pausar(false), () => pausar(true))
+    }
     mesa.current.acordar()
     return mesa.current
+  }
+  /** O que o sistema mostra como “faixa”: o nome da mistura guardada, se for uma delas, ou as estações em cartaz. */
+  function nomeDaMistura(m: Record<string, number>) {
+    const chaves = Object.keys(m)
+    if (!chaves.length) return 'Silêncio'
+    const igual = (config.misturas ?? []).find(x => Object.keys(x.sons).length === chaves.length && chaves.every(c => c in x.sons))
+    return igual?.nome ?? ESTACOES.filter(e => e.id in m).map(e => e.nome).join(' · ')
   }
   /**
    * Guarda a mistura onde ela vale: no manuscrito se ele já tem a sua, senão na oficina toda (RN03).
@@ -235,6 +253,9 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     tocando.forEach(e => mesa.current?.desligar(e as Estacao))
     mesa.current?.fechar()
     mesa.current = null
+    ancora.current?.soltar()
+    ancora.current = null
+    setPausado(false)
     guardarMistura({})
   }
   /** A mistura deste manuscrito começa como cópia da geral, e daí segue a vida dela (RN02). */
@@ -242,8 +263,16 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     if (!livro) return
     editarLivro(livro.id, x => { x.sons = propria ? { ...(config.sons ?? {}) } : undefined })
   }
-  // o navegador não deixa o som começar sem um gesto; abrir a janela é o gesto que traz de volta o que estava guardado
-  useEffect(() => { if (aberto && tocando.length) pegarMesa() }, [aberto])
+  /** Põe a mesa no estado que a mistura pede, acendendo o que falta, apagando o que sobra e ajustando o resto. */
+  function acertarMesa(m: Mesa) {
+    const tocam = new Set<string>(m.quaisTocam())
+    for (const [e, v] of Object.entries(mistura)) { if (tocam.has(e)) m.volumeDe(e as Estacao, v); else m.ligar(e as Estacao, v) }
+    for (const e of tocam) if (!(e in mistura)) m.desligar(e as Estacao)
+  }
+
+  // o navegador não deixa o som começar sem um gesto; abrir a janela é o gesto que traz de volta o que estava
+  // guardado — e trazer de volta é voltar a tocar, não só mostrar as estações acesas
+  useEffect(() => { if (aberto && tocando.length && !pausado) acertarMesa(pegarMesa()) }, [aberto])
 
   /**
    * A mesa segue a mistura que vale agora, e aplica só a diferença entre uma e outra. É por isto que trocar de
@@ -253,11 +282,25 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const assinatura = JSON.stringify(mistura)
   useEffect(() => {
     const m = mesa.current
+    if (!m || pausado) return
+    acertarMesa(m)
+  }, [assinatura, pausado])
+  // o sistema precisa saber o que está no ar e se está tocando, para mostrar certo onde quer que mostre
+  useEffect(() => { ancora.current?.nome(nomeDaMistura(mistura)) }, [assinatura, config.misturas])
+  useEffect(() => { ancora.current?.estado(!!tocando.length && !pausado) }, [pausado, tocando.length])
+
+  /**
+   * Pausar não é calar: a mistura continua montada e guardada, e o que para é só o som. É para o telefone que
+   * toca no meio de uma frase — ao voltar, a mesma atmosfera está esperando, sem ter de remontá-la.
+   */
+  function pausar(sim: boolean) {
+    const m = sim ? mesa.current : pegarMesa()
+    setPausado(sim)
     if (!m) return
-    const tocam = new Set<string>(m.quaisTocam())
-    for (const [e, v] of Object.entries(mistura)) { if (tocam.has(e)) m.volumeDe(e as Estacao, v); else m.ligar(e as Estacao, v) }
-    for (const e of tocam) if (!(e in mistura)) m.desligar(e as Estacao)
-  }, [assinatura])
+    if (sim) m.quaisTocam().forEach(e => m.desligar(e))
+    else acertarMesa(m)
+  }
+  useEffect(() => { if (!tocando.length) setPausado(false) }, [tocando.length])
   useEffect(() => { mesa.current?.volumeGeral(volumeSom) }, [volumeSom])
 
   const animando = animar(config.animacao)
@@ -311,13 +354,38 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   }
 
   const fotos = config.fotos ?? []
+  // ---- As preferências do rádio moram na conta (RN04) ----
+  // A atmosfera de escrever é a mesma em qualquer aparelho: a mistura em cartaz, o volume e as combinações com
+  // nome vêm da conta ao abrir a janela e voltam para lá a cada mudança. Som nenhum começa por causa disto: o que
+  // chega é preferência guardada, e continua precisando do gesto de sempre para virar som.
+  const sincronizado = useRef<string | null>(null)
+  function receberRadio(r: RadioGuardado | null) {
+    if (!r) { sincronizado.current = sincronizado.current ?? '' ; return }
+    sincronizado.current = JSON.stringify(r)
+    setConfig({
+      sons: r.sons && Object.keys(r.sons).length ? r.sons : undefined,
+      volumeSom: r.volumeSom ?? config.volumeSom,
+      misturas: r.misturas?.length ? r.misturas : undefined,
+    })
+  }
+  const paraGuardar = JSON.stringify({ sons: config.sons ?? {}, volumeSom, misturas: config.misturas ?? [] })
+  useEffect(() => {
+    // antes da primeira resposta do serviço não há o que comparar, e escrever ali apagaria o que está guardado
+    if (sincronizado.current === null || sincronizado.current === paraGuardar) return
+    sincronizado.current = paraGuardar
+    void pedirCenarios('radio', { radio: JSON.parse(paraGuardar) }).catch(() => { /* sem rede; a cópia local continua valendo */ })
+  }, [paraGuardar])
+
   // ---- Cenários enviados pelo escritor (RF04) ----
   // Moram na conta, para atravessar aparelhos (RN04); a cópia daqui é só para pintar sem esperar o serviço.
   const proprios = config.proprios ?? []
   const guardarProprios = (lista: CenarioProprio[]) => setConfig({ proprios: lista.length ? lista : undefined })
   useEffect(() => {
     if (!aberto) return
-    void pedirCenarios('meus').then(r => guardarProprios(r.proprios ?? [])).catch(() => { /* sem rede, vale a cópia local (RN09) */ })
+    void pedirCenarios('meus').then(r => {
+      guardarProprios(r.proprios ?? [])
+      receberRadio(r.radio as RadioGuardado | null)
+    }).catch(() => { /* sem rede, vale a cópia local (RN09) */ })
   }, [aberto])
 
   async function enviarProprio(nome: string, dados: string) {
@@ -388,7 +456,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
 
   return (
     <div className="ambiente">
-      <button onClick={() => setAberto(true)} aria-expanded={aberto} title="Ambientes de escrita, aparência da oficina e rádio Ecos">{tocando.length ? '♪ ' : ''}Ambiente</button>
+      <button onClick={() => setAberto(true)} aria-expanded={aberto} title="Ambientes de escrita, aparência da oficina e rádio Ecos">{tocando.length ? (pausado ? '❙❙ ' : '♪ ') : ''}Ambiente</button>
       {aberto && (
         <Modal titulo="Ambientes de escrita" largo onClose={() => { setPrevia(null); setAberto(false) }}>
           <div className="amb-abas" role="tablist" aria-label="Seções do ambiente">
@@ -543,7 +611,11 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
                 : `Faltam ${Math.ceil(faltam / 60_000)} min. O volume desce sozinho nos últimos dois, para o silêncio não chegar de repente.`)
               : 'Para quem escreve até dormir, ou trabalha em blocos de tempo. O som some devagar no fim, nunca de uma vez.'}</p>
 
-            {tocando.length > 0 && <p><button onClick={calarTudo}>Silêncio total</button></p>}
+            {tocando.length > 0 && <p className="amb-parar">
+              <button className="primario" onClick={() => pausar(!pausado)}>{pausado ? 'Voltar ao som' : 'Pausar'}</button>
+              <button onClick={calarTudo}>Silêncio total</button>
+              {pausado && <small className="dica">Pausado. A mistura continua montada, esperando.</small>}
+            </p>}
 
             {livro && <label className="amb-opcao">
               <input type="checkbox" checked={!!livro.sons} onChange={e => misturaPropria(e.target.checked)} />

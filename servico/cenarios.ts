@@ -60,8 +60,25 @@ async function proprios(db: Banco, dono: string) {
   return r.results ?? []
 }
 
+/** O tamanho que as preferências do rádio podem ter. Sobra para doze misturas com nome e nada mais. */
+const RADIO = 8_000
+
 export async function cenarios(db: Banco, rota: string, corpo: Record<string, unknown>, chave: string | undefined, eu: string) {
-  if (rota === 'meus') return { proprios: await proprios(db, eu) }
+  if (rota === 'meus') {
+    const r = await db.prepare('SELECT dados FROM cen_radio WHERE dono = ?').bind(eu).first<{ dados: string }>()
+    let radio: unknown = null
+    try { radio = r ? JSON.parse(r.dados) : null } catch { radio = null }
+    return { proprios: await proprios(db, eu), radio }
+  }
+
+  // o rádio chega inteiro e sai inteiro: é preferência, não acervo, e não vale a pena remendar campo a campo
+  if (rota === 'radio') {
+    const dados = JSON.stringify(corpo.radio ?? {})
+    if (dados.length > RADIO) throw new Recusa(400, 'São misturas demais para guardar. Esqueça alguma antes.')
+    await db.prepare('INSERT INTO cen_radio (dono, dados, em) VALUES (?, ?, ?) ON CONFLICT(dono) DO UPDATE SET dados = excluded.dados, em = excluded.em')
+      .bind(eu, dados, Date.now()).run()
+    return { guardado: true }
+  }
 
   if (rota === 'guardar') {
     const dados = String(corpo.dados ?? '')
