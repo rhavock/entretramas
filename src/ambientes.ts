@@ -2,6 +2,7 @@
 // O cenário (o que se vê atrás) e a paleta (as cores da oficina) são coisas separadas: o ambiente só sugere a paleta.
 import type { Cena } from './Cenario'
 import type { Config, Livro } from './types'
+import { contagem, ESPECIAIS, PENAS, type TipoPena } from './penasRegras'
 
 export type Categoria = 'terror' | 'fantasia' | 'romance' | 'ficcao' | 'suspense' | 'relaxamento' | 'historico' | 'minimalista' | 'espacial'
 
@@ -30,6 +31,10 @@ export interface Ambiente {
   escura?: boolean
   /** palavras que a busca encontra além do nome e da categoria */
   busca?: string
+  /** ambiente de recompensa (RF10): só se aplica depois de a pena deste tipo ser alcançada */
+  exigePena?: TipoPena
+  /** ou depois de uma conquista especial, pelo identificador que a gamificação já usa */
+  exigeConquista?: string
 }
 
 /** O catálogo. A ordem é a que a galeria mostra quando nenhuma categoria está escolhida. */
@@ -51,7 +56,33 @@ export const AMBIENTES: Ambiente[] = [
   { id: 'mar-aberto', nome: 'Mar aberto', categoria: 'relaxamento', cena: 'mar', paleta: 'oceano', busca: 'praia oceano barco horizonte' },
   { id: 'noite-serena', nome: 'Noite serena', categoria: 'suspense', cena: 'noite', paleta: 'cosmos', escura: true, busca: 'lua montanha silencio escuro' },
   { id: 'pagina-limpa', nome: 'Página limpa', categoria: 'minimalista', cena: '', paleta: 'pergaminho', busca: 'sem cenario nada vazio branco liso' },
+  // Os quatro degraus da recompensa (RF10). A pena é recorrente, mas o ambiente é um só: a segunda pena de bronze
+  // não abre um segundo refúgio. Quem passa de um degrau fica com ele para sempre, porque páginas não voltam atrás.
+  { id: 'refugio-do-escritor', nome: 'Refúgio do Escritor', categoria: 'relaxamento', cena: 'refugio', paleta: 'deserto', escura: true, exigePena: 'bronze', busca: 'escrivaninha janela luminaria canto quarto noite recompensa' },
+  { id: 'floresta-lunar', nome: 'Floresta Lunar', categoria: 'fantasia', cena: 'florestalunar', paleta: 'aurora', escura: true, exigePena: 'prata', busca: 'mata lua prata neblina vagalumes recompensa' },
+  { id: 'biblioteca-dos-mestres', nome: 'Biblioteca dos Mestres', categoria: 'historico', cena: 'mestres', paleta: 'esmeralda', escura: true, exigePena: 'ouro', busca: 'salao livros ouro domo estantes recompensa' },
+  { id: 'santuario-dos-imortais', nome: 'Santuário dos Imortais', categoria: 'espacial', cena: 'santuario', paleta: 'cosmos', escura: true, exigePena: 'diamante', busca: 'templo cristal colunas luz eternidade recompensa' },
 ]
+
+/** O que um ambiente pede para ser aplicado, em palavras: vazio quer dizer que não pede nada. */
+export function exigenciaDe(a: Ambiente): string {
+  if (a.exigePena) { const p = PENAS.find(x => x.tipo === a.exigePena)!; return `${p.nome}, às ${p.paginas.toLocaleString('pt-BR')} páginas validadas` }
+  if (a.exigeConquista) return ESPECIAIS.find(e => e.id === a.exigeConquista)?.nome ?? a.exigeConquista
+  return ''
+}
+
+/**
+ * Se a conta já conquistou este ambiente. O que vale é o que a Estrela validou: as páginas que ela aprovou e as
+ * conquistas que ela gravou. Sem notícia da gamificação ainda, o que é de recompensa fica fechado — e fechado só
+ * impede aplicar, nunca espiar (RN11, CA08).
+ */
+export function liberado(a: Ambiente, penas: { paginas: number; conquistas: { id: string }[] } | null): boolean {
+  if (!a.exigePena && !a.exigeConquista) return true
+  if (!penas) return false
+  if (a.exigePena) return contagem(penas.paginas)[a.exigePena] >= 1
+  return penas.conquistas.some(c => c.id === a.exigeConquista)
+}
+
 
 export const ambientePorId = (id?: string | null) => AMBIENTES.find(a => a.id === id) ?? null
 

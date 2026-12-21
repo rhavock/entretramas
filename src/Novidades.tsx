@@ -10,6 +10,14 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
   {
+    id: 'ambientes-conquistaveis',
+    em: '2026-12-21',
+    titulo: 'Quatro cenários que se conquistam, e a paleta que sai do cenário',
+    texto: 'A galeria de ambientes ganhou quatro cenários que não se escolhem: se alcançam. O Refúgio do Escritor abre com a Pena de Bronze, a Floresta Lunar com a de Prata, a Biblioteca dos Mestres com a de Ouro e o Santuário dos Imortais com a de Diamante. Enquanto não chegam, ficam com cadeado — mas espiar é livre: clique e o cenário aparece atrás da oficina, inteiro, do mesmo jeito que apareceria se fosse seu. Quem já tem a pena vê o cenário marcado como conquistado, e ele fica para sempre, sem gastar pena nenhuma e sem a segunda pena do mesmo tipo abrir um cenário repetido. Na aba de Aparência há agora a paleta do cenário: o Entretramas olha a imagem, separa as cores que mais aparecem nela e monta com elas as cores da oficina inteira — fundo, botões, títulos e bordas. Antes de propor, confere o contraste do texto e clareia ou escurece o que estiver escondendo a leitura; a prova de leitura mostra o número. Nada é aplicado sem você mandar, e um clique em qualquer paleta pronta desfaz tudo.',
+    alvo: '.amb-abas',
+  },
+
+  {
     id: 'vitrine-do-perfil',
     em: '2026-12-21',
     titulo: 'O perfil ganha vitrine, capa e obra em destaque',

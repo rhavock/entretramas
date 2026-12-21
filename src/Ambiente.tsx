@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useApp } from './store'
 import { completo } from './planos'
 import { Cenario, PINTADAS, type Cena } from './Cenario'
-import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, type Ambiente as Amb, type Categoria } from './ambientes'
+import { AMBIENTES, CATEGORIAS, ambienteAtual, ambientePorId, buscarAmbientes, exigenciaDe, liberado, type Ambiente as Amb, type Categoria } from './ambientes'
 import { ESTACOES, tocar, type Estacao } from './radio'
 import { Modal, avisar } from './ui'
+import { carregarPenas, usePenas } from './penas'
+import { contrasteDe, coresDoSvg, montarPaleta, vestir, type PaletaPropria } from './paletaAuto'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
   { id: 'pergaminho', nome: 'Pena e ouro', basica: true, cores: ['#f6f1e6', '#1d4a35', '#a8873f'], cena: 'colinas' },
@@ -74,6 +76,10 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const [previa, setPrevia] = useState<Amb | null>(null)
   const [comPaleta, setComPaleta] = useState(true)
   const [estacao, setEstacao] = useState<Estacao | null>(null)
+  const [tirando, setTirando] = useState(false)
+  const [proposta, setProposta] = useState<PaletaPropria | null>(null)
+  const penas = usePenas(s => s.estado)
+  const forno = useRef<HTMLDivElement | null>(null)
   const [volume, setVolume] = useState(0.5)
   const som = useRef<ReturnType<typeof tocar> | null>(null)
 
@@ -89,6 +95,11 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
   useEffect(() => () => som.current?.parar(), [])
+  // a galeria precisa saber o que a Estrela já validou para dizer o que está aberto e o que ainda tem cadeado (CA09)
+  useEffect(() => { if (aberto && !penas) void carregarPenas() }, [aberto])
+  // a paleta própria é vestida enquanto estiver guardada, e some inteira quando o escritor volta a uma skin (RN05)
+  const propria = config.paletaPropria ?? null
+  useEffect(() => { vestir(propria) }, [propria])
   // quem aplicou um cenário quando os pares ainda estavam errados abriu a oficina com paleta clara sobre o breu: endireita ao entrar
   const conferido = useRef(false)
   useEffect(() => {
@@ -115,6 +126,8 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   function aplicar(onde: 'livro' | 'geral') {
     const amb = previa
     if (!amb) return
+    // espiar é livre; vestir não, enquanto a conquista não chegar (RN11, CA08)
+    if (!liberado(amb, penas)) { void avisar(`${amb.nome} ainda está fechado. Ele abre com a ${exigenciaDe(amb)}.`); return }
     if (onde === 'livro' && livro) editarLivro(livro.id, l => { l.ambiente = amb.id })
     else setConfig({ ambiente: amb.id, cenario: !!amb.cena })
     if ((comPaleta || paletaObrigatoria) && amb.paleta && (tudo || SKINS.find(s => s.id === amb.paleta)?.basica)) setConfig({ skin: amb.paleta })
@@ -122,19 +135,39 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     void avisar(onde === 'livro' ? `${amb.nome} agora é o ambiente de “${livro?.titulo}”.` : `${amb.nome} agora é o seu ambiente de escrita.`)
   }
 
+  /**
+   * Tira a paleta de um cenário (RF06). O cenário é desenhado fora da tela, num canto escondido, e lido dali: assim
+   * dá para olhar qualquer ambiente da galeria, não só o que está vestido. A proposta não é aplicada sozinha.
+   */
+  async function tirarPaleta(amb: Amb) {
+    if (!amb.cena) { void avisar('A página limpa não tem cenário de onde tirar cores.'); return }
+    setTirando(true)
+    try {
+      const svg = forno.current?.querySelector('svg')
+      if (!svg) throw new Error('O cenário ainda não está pronto. Tente de novo em um instante.')
+      setProposta(montarPaleta(await coresDoSvg(svg as SVGSVGElement), amb.id, amb.nome))
+    } catch (e) { void avisar((e as Error).message) }
+    finally { setTirando(false) }
+  }
+
   const guardar = (amb: Amb) => setConfig({ favoritos: favoritos.includes(amb.id) ? favoritos.filter(f => f !== amb.id) : [...favoritos, amb.id] })
+  // de que cenário as cores saem: o que está em prévia, senão o que vale agora
+  const alvoPaleta = previa ?? valendo
   const lista = buscarAmbientes(termo, categoria)
   const daColecao = AMBIENTES.filter(a => favoritos.includes(a.id))
   const porManuscrito = useApp(s => s.livros).filter(l => l.ambiente)
 
   const cartao = (amb: Amb) => {
     const escolhido = (previa ?? valendo ?? { id: 'pagina-limpa' }).id === amb.id
+    const aberto = liberado(amb, penas)
+    const exige = exigenciaDe(amb)
     return (
-      <div key={amb.id} className={'amb-card' + (escolhido ? ' ativo' : '')}>
-        <button className="amb-ver" aria-pressed={escolhido} title={`Ver ${amb.nome} atrás da oficina`} onClick={() => setPrevia(previa?.id === amb.id ? null : amb)}>
-          <span className="amb-mini"><Miniatura amb={amb} /></span>
+      <div key={amb.id} className={'amb-card' + (escolhido ? ' ativo' : '') + (exige && !aberto ? ' fechado' : '') + (exige && aberto ? ' conquistado' : '')}>
+        <button className="amb-ver" aria-pressed={escolhido} title={aberto ? `Ver ${amb.nome} atrás da oficina` : `Espiar ${amb.nome} — abre com a ${exige}`} onClick={() => setPrevia(previa?.id === amb.id ? null : amb)}>
+          <span className="amb-mini"><Miniatura amb={amb} />{exige && !aberto && (
+            <span className="amb-cadeado" aria-hidden="true"><svg viewBox="0 0 20 20" width="15" height="15"><path d="M6 9V6.5a4 4 0 018 0V9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><rect x="3.6" y="9" width="12.8" height="8.4" rx="2" fill="currentColor" /></svg></span>)}</span>
           <span className="amb-nome">{amb.nome}</span>
-          <span className="amb-cat">{CATEGORIAS.find(c => c.id === amb.categoria)?.nome}</span>
+          <span className="amb-cat">{exige ? (aberto ? `Conquistado · ${exige}` : `Fechado · abre com a ${exige}`) : CATEGORIAS.find(c => c.id === amb.categoria)?.nome}</span>
         </button>
         <button className={'amb-guardar' + (favoritos.includes(amb.id) ? ' marcado' : '')} title={favoritos.includes(amb.id) ? 'Tirar da minha coleção' : 'Guardar na minha coleção'} aria-pressed={favoritos.includes(amb.id)} onClick={() => guardar(amb)}>
           <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M10 15.6l-4.6 2.6 1-5.2L2.6 9.2l5.3-.7L10 3.6l2.1 4.9 5.3.7-3.8 3.8 1 5.2z" fill={favoritos.includes(amb.id) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" /></svg>
@@ -164,16 +197,44 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             {lista.length === 0
               ? <p className="dica">Nenhum ambiente com esse nome. Tente outra palavra ou veja todas as categorias.</p>
               : <div className="amb-grade">{lista.map(cartao)}</div>}
-            <p className="dica">A galeria é desenhada aqui dentro, cenário por cenário — nada vem de fora e nada é baixado. As fotografias dos bancos de imagens, o envio de cenários seus e os cenários conquistados chegam nas próximas etapas.</p>
+            <p className="dica">A galeria é desenhada aqui dentro, cenário por cenário — nada vem de fora e nada é baixado. Os quatro cenários de recompensa abrem sozinhos quando a pena correspondente chega, e ficam seus para sempre. As fotografias dos bancos de imagens e o envio de cenários seus chegam na próxima etapa.</p>
           </>}
 
           {aba === 'aparencia' && <>
             <h4>Paleta de cores <button className="sortear" title="Trocar para uma paleta sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica) && !(valendo?.cena && !!valendo.escura === !s.escura)); if (outras.length) setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
             <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica, briga = !!valendo?.cena && !!valendo.escura === !s.escura; return (
-              <button key={s.id} disabled={fechada || briga} title={fechada ? 'Disponível no Premium' : briga ? `${s.escura ? 'Escura' : 'Clara'} demais para o cenário ${valendo!.nome}: o texto ficaria ilegível. Troque de ambiente para usá-la.` : undefined} className={skin === s.id ? 'ativo' : ''} aria-pressed={skin === s.id} onClick={() => setConfig({ skin: s.id })}>
+              <button key={s.id} disabled={fechada || briga} title={fechada ? 'Disponível no Premium' : briga ? `${s.escura ? 'Escura' : 'Clara'} demais para o cenário ${valendo!.nome}: o texto ficaria ilegível. Troque de ambiente para usá-la.` : undefined} className={skin === s.id && !propria ? 'ativo' : ''} aria-pressed={skin === s.id && !propria} onClick={() => setConfig({ skin: s.id, paletaPropria: undefined })}>
                 <span className="miniatura"><Cenario cena={s.cena} cores={s.cores} /></span>
                 <span className="nome">{s.nome}</span>
               </button>) })}</div>
+            <div className="amb-paleta-auto">
+              <h4>Paleta do cenário</h4>
+              {propria
+                ? <p className="dica">A oficina está vestindo as cores de <strong>{propria.nome}</strong>. As paletas prontas acima continuam ali: escolher uma delas desfaz esta.</p>
+                : <p className="dica">Dá para tirar as cores da própria imagem do cenário e vestir a oficina com elas. O contraste do texto é conferido antes: se uma cor esconder a leitura, ela é clareada ou escurecida até parar de esconder.</p>}
+              <p className="amb-botoes">
+                <button disabled={tirando || !alvoPaleta?.cena} onClick={() => alvoPaleta && void tirarPaleta(alvoPaleta)}>
+                  {tirando ? 'Olhando o cenário…' : `Tirar as cores de ${alvoPaleta?.nome ?? 'um cenário'}`}
+                </button>
+                {propria && <button className="link" onClick={() => { setConfig({ paletaPropria: undefined }); setProposta(null) }}>Voltar às paletas prontas</button>}
+              </p>
+              {proposta && (
+                <div className="amb-proposta">
+                  <p className="amb-achadas" aria-label="Cores encontradas no cenário">
+                    {proposta.achadas.map((c, i) => <span key={i} style={{ background: c }} title={c} />)}
+                  </p>
+                  <p className="amb-prova" style={{ background: proposta.vars['--fundo'], color: proposta.vars['--texto'] }}>
+                    <strong style={{ color: proposta.vars['--tinta'] }}>Assim ficaria a leitura</strong>
+                    <span>Texto corrido, com o contraste de {contrasteDe(proposta)}:1 — a norma pede 4,5:1.</span>
+                    <span className="amb-prova-cores"><i style={{ background: proposta.vars['--vinho'] }} /><i style={{ background: proposta.vars['--ouro'] }} /><i style={{ background: proposta.vars['--cartao'] }} /></span>
+                  </p>
+                  <p className="amb-botoes">
+                    <button className="primario" onClick={() => { setConfig({ paletaPropria: proposta }); setProposta(null); void avisar(`A oficina está com as cores de ${proposta.nome}.`) }}>Usar esta paleta</button>
+                    <button onClick={() => setProposta(null)}>Descartar</button>
+                  </p>
+                </div>
+              )}
+            </div>
             <div className="ajuste"><div><strong>Blur do painel</strong><small>O vidro dos painéis: mais desfocado ou mais limpo.</small></div><div className="segmentos" role="group" aria-label="Blur do painel">{NIVEIS.map(([id, n]) => <button key={id} className={blurPainel === id ? 'ativo' : ''} aria-pressed={blurPainel === id} onClick={() => setConfig({ blurPainel: id })}>{n}</button>)}</div></div>
             <div className="ajuste"><div><strong>Blur do cenário</strong><small>O cenário atrás: nítido ou desfocado.</small></div><div className="segmentos" role="group" aria-label="Blur do cenário">{NIVEIS.map(([id, n]) => <button key={id} disabled={!valendo} className={blurCenario === id ? 'ativo' : ''} aria-pressed={blurCenario === id} onClick={() => setConfig({ blurCenario: id })}>{n}</button>)}</div></div>
             <label>Transparência dos painéis<input type="range" min={0} max={90} step={2} value={transp} aria-valuetext={transp + '%'} onChange={e => setConfig({ transparencia: +e.target.value })} /></label>
@@ -205,7 +266,20 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             <p className="dica">O ambiente geral agora é <strong>{geral?.nome ?? valendo?.nome ?? 'Página limpa'}</strong>. Um manuscrito com ambiente próprio manda nele enquanto está aberto.</p>
           </>}
 
-          {previa && (
+          {/* o cenário a ser lido pela paleta, desenhado fora da vista: é dele que as cores saem */}
+          <div className="amb-forno" ref={forno} aria-hidden="true">{alvoPaleta?.cena && <Cenario cena={alvoPaleta.cena} cores={SKINS.find(x => x.id === alvoPaleta.paleta)?.cores ?? SKINS[0].cores} />}</div>
+
+          {previa && !liberado(previa, penas) && (
+            <div className="amb-aplicar fechado">
+              <p><strong>{previa.nome}</strong> está só de prévia atrás da janela — e ainda fechado. Ele abre com a <strong>{exigenciaDe(previa)}</strong>, e aí fica seu para sempre, sem gastar pena nenhuma.</p>
+              <div className="amb-botoes">
+                <button onClick={() => { guardar(previa); setPrevia(null) }}>Guardar na coleção</button>
+                <button onClick={() => setPrevia(null)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+
+          {previa && liberado(previa, penas) && (
             <div className="amb-aplicar">
               <p><strong>{previa.nome}</strong> está só de prévia atrás da janela. Onde quer deixá-lo?</p>
               <label className="amb-paleta-junto"><input type="checkbox" checked={comPaleta || paletaObrigatoria} disabled={paletaObrigatoria} onChange={e => setComPaleta(e.target.checked)} /> usar também a paleta {SKINS.find(s => s.id === previa.paleta)?.nome}{paletaObrigatoria && <em> — a paleta de agora é {skinEscura ? 'escura' : 'clara'} demais para este cenário e deixaria o texto ilegível</em>}</label>

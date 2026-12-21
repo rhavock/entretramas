@@ -545,6 +545,8 @@ export interface Config {
   luzCenario?: number
   /** ambientes que o autor guardou na coleção */
   favoritos?: string[]
+  /** a paleta tirada das cores de um cenário (RF06); vestida por cima da skin enquanto estiver aqui */
+  paletaPropria?: { de: string; nome: string; escura: boolean; vars: Record<string, string>; achadas: string[] }
   /** desfoque do vidro dos painéis e do cenário atrás deles */
   blurPainel?: 'sem' | 'leve' | 'forte'
   blurCenario?: 'sem' | 'leve' | 'forte'

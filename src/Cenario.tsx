@@ -1,9 +1,9 @@
 // Cenários ilustrados das skins: desenhos vetoriais feitos no próprio site, tingidos com as cores de cada paleta.
 import type React from 'react'
 
-export type Cena = 'colinas' | 'mar' | 'noite' | 'vila' | 'biblioteca' | 'aurora' | 'deserto' | 'cosmos' | 'cidade' | 'alvorada' | 'chuva' | 'floresta' | 'reino' | 'cafe' | 'oriente' | 'mansao'
+export type Cena = 'colinas' | 'mar' | 'noite' | 'vila' | 'biblioteca' | 'aurora' | 'deserto' | 'cosmos' | 'cidade' | 'alvorada' | 'chuva' | 'floresta' | 'reino' | 'cafe' | 'oriente' | 'mansao' | 'refugio' | 'florestalunar' | 'mestres' | 'santuario'
 /** cenários pintados: têm cores próprias (degradês e camadas), em vez de serem tingidos pela paleta */
-export const PINTADAS = new Set<Cena>(['aurora', 'deserto', 'cosmos', 'cidade', 'alvorada', 'chuva', 'floresta', 'reino', 'cafe', 'oriente', 'mansao'])
+export const PINTADAS = new Set<Cena>(['aurora', 'deserto', 'cosmos', 'cidade', 'alvorada', 'chuva', 'floresta', 'reino', 'cafe', 'oriente', 'mansao', 'refugio', 'florestalunar', 'mestres', 'santuario'])
 /** pontos espalhados sempre do mesmo jeito (estrelas, janelas), sem sorteio a cada desenho */
 const pontos = (n: number, semente: number, w = 400, h = 240) => Array.from({ length: n }, (_, i) => { const a = Math.sin((i + 1) * 12.9898 * semente) * 43758.5453, b = Math.sin((i + 1) * 78.233 * semente) * 12543.123; return [(a - Math.floor(a)) * w, (b - Math.floor(b)) * h, i] as const })
 
@@ -283,6 +283,110 @@ export function Cenario({ cena, cores, className }: { cena: Cena; cores: string[
         <ellipse cx="200" cy="202" rx="240" ry="20" fill="#9aa6b0" opacity=".3" filter="url(#ma-nevoa)" />
         <ellipse cx="110" cy="222" rx="190" ry="14" fill="#9aa6b0" opacity=".22" filter="url(#ma-nevoa)" />
         {[120,140,300,322].map((x,i) => <path key={i} d={`M${x} 208l-5 0 5-${12+(i%3)*4} 5 ${12+(i%3)*4}z`} fill="#0a0c14" />)}
+      </>}
+
+      {/* Os quatro cenários de recompensa (RF10). Cada um é um degrau: o canto de quem começa, a mata de quem persiste,
+          a biblioteca de quem domina e o santuário de quem fez carreira. Todos pintados, com cores próprias. */}
+      {cena === 'refugio' && <>
+        <defs>
+          <linearGradient id="rf-par" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2a1c12" /><stop offset="1" stopColor="#190f09" /></linearGradient>
+          <radialGradient id="rf-luz" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffd9a0" stopOpacity=".85" /><stop offset=".45" stopColor="#e8a95c" stopOpacity=".3" /><stop offset="1" stopColor="#c07c38" stopOpacity="0" /></radialGradient>
+          <linearGradient id="rf-noite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#101a2e" /><stop offset="1" stopColor="#24324a" /></linearGradient>
+        </defs>
+        <rect width="400" height="240" fill="url(#rf-par)" />
+        <rect x="232" y="34" width="132" height="116" rx="5" fill="url(#rf-noite)" />
+        {pontos(18, 4.1, 120, 100).map(([x,y,i]) => <circle key={i} cx={240 + x} cy={40 + y} r={i%4 ? .9 : 1.5} fill="#e8eeff" opacity={.3+(i%3)*.25} />)}
+        <circle cx="330" cy="68" r="13" fill="#f2eede" opacity=".75" />
+        <g stroke="#4a3620" strokeWidth="5" fill="none"><rect x="232" y="34" width="132" height="116" rx="5" /><path d="M298 34v116M232 92h132" /></g>
+        <ellipse cx="150" cy="104" rx="118" ry="96" fill="url(#rf-luz)" />
+        <path d="M0 150h400v90H0z" fill="#20150d" />
+        <rect x="42" y="142" width="196" height="12" rx="3" fill="#6b4a28" />
+        <rect x="56" y="154" width="12" height="60" fill="#4a3219" /><rect x="212" y="154" width="12" height="60" fill="#4a3219" />
+        <g fill="#f3e4c6"><rect x="96" y="120" width="70" height="22" rx="2" transform="rotate(-4 131 131)" /><rect x="104" y="112" width="58" height="16" rx="2" transform="rotate(3 133 120)" opacity=".8" /></g>
+        <path d="M150 112l3-26" stroke="#8a6a3c" strokeWidth="2.6" strokeLinecap="round" />
+        <g fill="#c58a3c"><rect x="60" y="104" width="10" height="38" rx="3" /><ellipse cx="65" cy="100" rx="17" ry="11" /></g>
+        <circle cx="65" cy="100" r="7" fill="#ffe2a8" opacity=".9" />
+        <g fill="#7a5530">{[[182,112],[194,108],[205,114]].map(([x,h],i) => <rect key={i} x={x} y={142-h+28} width="9" height={h-86} rx="1.5" />)}</g>
+      </>}
+
+      {cena === 'florestalunar' && <>
+        <defs>
+          <linearGradient id="fu-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#060e1c" /><stop offset=".55" stopColor="#102236" /><stop offset="1" stopColor="#1b3344" /></linearGradient>
+          <radialGradient id="fu-lua" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#ffffff" stopOpacity=".95" /><stop offset=".22" stopColor="#d6e8f6" stopOpacity=".5" /><stop offset="1" stopColor="#8fb6d4" stopOpacity="0" /></radialGradient>
+          <filter id="fu-nev" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="10" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#fu-ceu)" />
+        {pontos(42, 5.3, 400, 140).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r={i%5 ? .9 : 1.6} fill="#eaf4ff" opacity={.25+(i%4)*.2} />)}
+        <circle cx="200" cy="74" r="86" fill="url(#fu-lua)" />
+        <circle cx="200" cy="74" r="25" fill="#f4fbff" opacity=".92" />
+        <circle cx="208" cy="68" r="5" fill="#d8e8f4" opacity=".5" /><circle cx="192" cy="82" r="3.4" fill="#d8e8f4" opacity=".45" />
+        <path d="M0 196c70-10 140-12 200-6 64 6 130 4 200-6v56H0z" fill="#0a1824" />
+        {[[18,11],[52,8],[88,14],[128,9],[160,7],[244,8],[276,13],[314,9],[352,12],[386,8]].map(([x,w],i) => (
+          <g key={i} opacity={.6+(i%3)*.15}>
+            <path d={`M${x} 214V${56+(i%4)*26}`} stroke="#061018" strokeWidth={w as number} strokeLinecap="round" />
+            <path d={`M${x} ${100+(i%3)*20}l${(i%2?-1:1)*24} -20M${x} ${142+(i%3)*16}l${(i%2?1:-1)*19} -16`} stroke="#061018" strokeWidth={Math.max(2,(w as number)/3)} strokeLinecap="round" />
+            <path d={`M${x} ${100+(i%3)*20}l${(i%2?-1:1)*24} -20`} stroke="#9fd0e8" strokeWidth="1" opacity=".5" />
+          </g>
+        ))}
+        <ellipse cx="200" cy="190" rx="250" ry="24" fill="#bcd9ea" opacity=".2" filter="url(#fu-nev)" />
+        <ellipse cx="140" cy="216" rx="200" ry="18" fill="#d6ecf6" opacity=".14" filter="url(#fu-nev)" />
+        {pontos(14, 9.1, 360, 90).map(([x,y,i]) => <circle key={i} cx={20+x} cy={120+y} r={i%3 ? 1.2 : 2} fill="#cfeaff" opacity={.35+(i%3)*.2} />)}
+      </>}
+
+      {cena === 'mestres' && <>
+        <defs>
+          <linearGradient id="me-ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1c1206" /><stop offset=".6" stopColor="#2b1d0c" /><stop offset="1" stopColor="#140d05" /></linearGradient>
+          <radialGradient id="me-domo" cx=".5" cy="0" r="1"><stop offset="0" stopColor="#ffdf9e" stopOpacity=".55" /><stop offset=".5" stopColor="#c99a44" stopOpacity=".16" /><stop offset="1" stopColor="#8a6a28" stopOpacity="0" /></radialGradient>
+          <linearGradient id="me-chao" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4a3317" /><stop offset="1" stopColor="#1d1308" /></linearGradient>
+        </defs>
+        <rect width="400" height="240" fill="url(#me-ar)" />
+        <path d="M60 240V86a140 140 0 01280 0v154z" fill="url(#me-domo)" />
+        <path d="M118 240V92a82 82 0 01164 0v148z" fill="#0f0a04" opacity=".55" />
+        <g fill="#2a1c0a">
+          <rect x="4" y="44" width="92" height="178" rx="3" /><rect x="304" y="44" width="92" height="178" rx="3" />
+          <rect x="106" y="70" width="52" height="152" rx="3" /><rect x="242" y="70" width="52" height="152" rx="3" />
+        </g>
+        {[[10,52],[10,92],[10,132],[10,172],[310,52],[310,92],[310,132],[310,172],[112,80],[112,124],[112,168],[248,80],[248,124],[248,168]].map(([x,y],i) => (
+          <g key={i}>
+            <rect x={x} y={y} width={x===10||x===310 ? 80 : 40} height="32" fill="#120c04" />
+            {Array.from({ length: x===10||x===310 ? 11 : 5 }, (_, k) => <rect key={k} x={x + 3 + k * 7} y={y + 6 + (k % 3)} width="5" height={26 - (k % 3)} rx="1" fill={['#b8863c','#8a5e2a','#c9a24a','#6f4a22','#d8b05e'][(i + k) % 5]} opacity=".95" />)}
+            <rect x={x} y={y + 32} width={x===10||x===310 ? 80 : 40} height="4" fill="#4a3317" />
+          </g>
+        ))}
+        <path d="M172 240V150h56v90z" fill="#120c04" />
+        <path d="M172 150a28 28 0 0156 0z" fill="#e8c57a" opacity=".3" />
+        <path d="M0 222h400v18H0z" fill="url(#me-chao)" />
+        <ellipse cx="200" cy="232" rx="120" ry="12" fill="#f0cf8a" opacity=".16" />
+        <g fill="#f2d99a" opacity=".85"><circle cx="200" cy="54" r="7" /><path d="M200 61v16" stroke="#8a6a28" strokeWidth="2" /></g>
+      </>}
+
+      {cena === 'santuario' && <>
+        <defs>
+          <linearGradient id="sa-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#060818" /><stop offset=".5" stopColor="#101c3a" /><stop offset="1" stopColor="#1d3350" /></linearGradient>
+          <radialGradient id="sa-halo" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#dff4ff" stopOpacity=".9" /><stop offset=".35" stopColor="#8fd4f0" stopOpacity=".3" /><stop offset="1" stopColor="#5aa8d0" stopOpacity="0" /></radialGradient>
+          <linearGradient id="sa-col" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#cfe6f4" /><stop offset=".5" stopColor="#8fb8d4" /><stop offset="1" stopColor="#5d87a8" /></linearGradient>
+          <filter id="sa-bri" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" /></filter>
+        </defs>
+        <rect width="400" height="240" fill="url(#sa-ceu)" />
+        {pontos(56, 3.3, 400, 180).map(([x,y,i]) => <circle key={i} cx={x} cy={y} r={i%6 ? .9 : 1.8} fill="#eaf6ff" opacity={.2+(i%4)*.2} />)}
+        <circle cx="200" cy="96" r="78" fill="url(#sa-halo)" />
+        <g opacity=".9">
+          <path d="M200 48l22 44-22 44-22-44z" fill="#e6f6ff" opacity=".55" />
+          <path d="M200 48l22 44-22 44-22-44z" fill="none" stroke="#dff4ff" strokeWidth="1.4" />
+          <path d="M178 92h44" stroke="#bfe6f8" strokeWidth="1" opacity=".7" />
+        </g>
+        <ellipse cx="200" cy="92" rx="46" ry="46" fill="#9fe0f8" opacity=".18" filter="url(#sa-bri)" />
+        {[36,84,316,364].map((x,i) => (
+          <g key={i}>
+            <rect x={x-11} y={64+(i%2)*10} width="22" height={150-(i%2)*10} fill="url(#sa-col)" opacity=".9" />
+            <rect x={x-15} y={58+(i%2)*10} width="30" height="8" rx="2" fill="#dff0fa" />
+            <rect x={x-15} y="212" width="30" height="8" rx="2" fill="#b9d6e8" />
+          </g>
+        ))}
+        <path d="M0 212h400v28H0z" fill="#0c1628" />
+        <path d="M110 240l90-44 90 44z" fill="#16304a" opacity=".8" />
+        <ellipse cx="200" cy="214" rx="150" ry="14" fill="#9fe0f8" opacity=".16" filter="url(#sa-bri)" />
+        {pontos(12, 6.6, 300, 60).map(([x,y,i]) => <circle key={i} cx={50+x} cy={140+y} r={i%3 ? 1 : 1.8} fill="#dff4ff" opacity={.4+(i%3)*.2} />)}
       </>}
     </svg>
   )

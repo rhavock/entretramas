@@ -2184,3 +2184,23 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .perfil-faixa { height: 120px; }
   .conq-lista { grid-template-columns: 1fr; }
 }
+
+/* ---------- Ambientes conquistáveis e paleta do cenário (ambientes, fase 2) ---------- */
+/* O cadeado não esconde o cenário: espiar é livre, e é a prévia que faz querer alcançá-lo. */
+.amb-card.fechado .amb-mini { filter: saturate(.55) brightness(.8); }
+.amb-card.fechado .amb-cat { color: var(--suave); font-style: italic; }
+.amb-card.conquistado .amb-cat { color: var(--ouro); }
+.amb-card.conquistado { border-color: color-mix(in srgb, var(--ouro) 55%, transparent); }
+.amb-mini { position: relative; }
+.amb-cadeado { position: absolute; right: 5px; bottom: 5px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: rgba(0,0,0,.55); color: #f0e2bc; }
+.amb-aplicar.fechado { border-color: color-mix(in srgb, var(--ouro) 45%, transparent); }
+
+/* o cenário lido pela paleta vive fora da vista, mas precisa existir de verdade para poder ser pintado num canvas */
+.amb-forno { position: absolute; left: -9999px; top: 0; width: 400px; height: 240px; pointer-events: none; }
+.amb-paleta-auto { margin: 14px 0 4px; }
+.amb-achadas { display: flex; gap: 0; margin: 0 0 10px; border-radius: 8px; overflow: hidden; border: 1px solid var(--borda); }
+.amb-achadas span { flex: 1 1 0; height: 30px; }
+.amb-prova { display: flex; flex-direction: column; gap: 3px; margin: 0 0 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--borda); }
+.amb-prova strong { font-family: var(--titulo); font-size: 1.15rem; }
+.amb-prova-cores { display: flex; gap: 6px; margin-top: 6px; }
+.amb-prova-cores i { width: 26px; height: 14px; border-radius: 4px; }
