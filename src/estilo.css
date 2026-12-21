@@ -641,6 +641,13 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .topo { position: relative; z-index: 30; margin: 12px 16px 0; padding: 8px 20px; gap: 22px; border-radius: 18px; color: var(--texto);
   background: var(--vidro-forte); backdrop-filter: var(--desfoque); border: 1px solid var(--vidro-borda); border-bottom: 1px solid var(--vidro-borda); box-shadow: var(--vidro-sombra); }
 .topo button { color: color-mix(in srgb, var(--texto) 72%, transparent); }
+/* O bloco de celular lá em cima já pedia gap: 6px 12px e padding menor, mas a regra de vidro acima vem depois
+   no arquivo e repunha 22px nos dois sentidos — os 22px no celular eram acidente, não escolha. Num aparelho de
+   375px o topo são três fileiras, e dois vãos de 22px custavam 32 pixels de tela. Aqui a intenção original
+   volta a valer, depois do redesenho. */
+@media (max-width: 720px) {
+  .topo { gap: 6px 12px; padding: 8px 14px; margin: 8px 10px 0; }
+}
 .topo button:hover:not(:disabled) { color: var(--vinho); background: none; }
 .topo .marca { display: flex; align-items: center; padding: 0; } .topo .marca img { height: 40px; width: auto; display: block; }
 .topo nav { gap: 4px; }
