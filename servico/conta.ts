@@ -66,6 +66,7 @@ export const apagarConta = (db: Banco, conta: string, dono: string) => [
   db.prepare('DELETE FROM trechos_salvos WHERE trecho IN (SELECT id FROM trechos WHERE dono = ?)').bind(dono),
   db.prepare('DELETE FROM trechos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM trechos_salvos WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM perfil_projetos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM comentarios WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM brilhos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM perfis WHERE dono = ?').bind(dono),

@@ -2,6 +2,13 @@
 --   npx wrangler d1 execute entretramas-portal --remote --file servico/portal.sql --config servico/wrangler.toml
 CREATE TABLE IF NOT EXISTS perfis (dono TEXT PRIMARY KEY, pseudonimo TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS trechos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, texto TEXT NOT NULL, livro TEXT NOT NULL DEFAULT '', capitulo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, imagem TEXT NOT NULL DEFAULT '', visibilidade TEXT NOT NULL DEFAULT 'todos', comentar INTEGER NOT NULL DEFAULT 1, spoiler INTEGER NOT NULL DEFAULT 0, fixado INTEGER NOT NULL DEFAULT 0, palavras INTEGER NOT NULL DEFAULT 0, editadoEm INTEGER NOT NULL DEFAULT 0);
+-- Obras em desenvolvimento do escritor (US do perfil literário, 6.3). Divulgação voluntária: nada aqui vem do
+-- manuscrito nem aparece sozinho — é o autor que escreve o que quer mostrar e escolhe se mostra.
+CREATE TABLE IF NOT EXISTS perfil_projetos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, titulo TEXT NOT NULL, provisorio INTEGER NOT NULL DEFAULT 0,
+  capa TEXT NOT NULL DEFAULT '', sinopse TEXT NOT NULL DEFAULT '', genero TEXT NOT NULL DEFAULT '', situacao TEXT NOT NULL DEFAULT 'desenvolvimento',
+  visivel INTEGER NOT NULL DEFAULT 1, criadoEm INTEGER NOT NULL, editadoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS perfil_projetos_dono ON perfil_projetos (dono, criadoEm DESC);
+
 -- Denúncia e moderação da área social fora do Catálogo (US do perfil literário, seções 8.2 e 9).
 -- Ocultar não apaga nem reescreve: o texto e a autoria ficam intactos, o conteúdo só deixa de ser exibido.
 CREATE TABLE IF NOT EXISTS mod_denuncias (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, alvo TEXT NOT NULL, dono TEXT NOT NULL, motivo TEXT NOT NULL, criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0, decisao TEXT NOT NULL DEFAULT '', porQuem TEXT NOT NULL DEFAULT '');

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal, avisar } from './ui'
+import { Modal, avisar, confirmar } from './ui'
 import { identidade, STRELLA } from './extracao'
 import { FotoDePerfil } from './Comunidade'
 import { Denunciar } from './Portal'
@@ -14,6 +14,19 @@ interface Resenha { id: string; obra: string; livro: string; titulo: string; aut
 interface NaEstante { id: string; obra: string; titulo: string; autores: string; capa: string; genero: string; ano: number; prateleira: string; em: number; lidoEm: number; nota: number; favorito: boolean }
 interface ResenhaCheia { id: string; obra: string; livro: string; capa: string; titulo: string; autores: string; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number }
 interface Avaliacao { obra: string; livro: string; capa: string; titulo: string; autores: string; nota: number; em: number }
+interface Publicada { id: string; obra: string; titulo: string; subtitulo: string; sinopse: string; genero: string; capa: string; ano: number; editora: string; em: number; compra: string[]; media: number; avaliacoes: number; resenhas: number }
+interface Projeto { id: string; titulo: string; provisorio: boolean; capa: string; sinopse: string; genero: string; situacao: string; visivel: boolean; criadoEm: number; editadoEm: number; trechos: number }
+interface PedidoAutoria { estado: string; criadoEm: number; titulo: string; livro: string }
+
+/** As situações de uma obra em desenvolvimento, nas palavras da estória (6.3). */
+const SITUACOES: { id: string; nome: string }[] = [
+  { id: 'desenvolvimento', nome: 'Em desenvolvimento' },
+  { id: 'preparacao', nome: 'Em preparação para publicação' },
+  { id: 'pausada', nome: 'Em pausa' },
+  { id: 'concluida', nome: 'Concluída, ainda não publicada' },
+]
+const NOME_SITUACAO: Record<string, string> = Object.fromEntries(SITUACOES.map(x => [x.id, x.nome]))
+
 interface TrechoCheio { id: string; titulo: string; texto: string; livro: string; capitulo: string; imagem: string; visibilidade: string; comentar: boolean; spoiler: boolean; fixado: boolean; palavras: number; criadoEm: number; editadoEm: number; brilhos: number; comentarios: number; brilhei: boolean; guardei: boolean }
 
 /** O brilho e o guardar são do Portal: o trecho é um registro só, e daqui mexemos nele pelas mesmas rotas (6.5). */
@@ -195,6 +208,154 @@ function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
   )
 }
 
+/** A aba das obras autorais (6.3): as publicadas, que vêm do Catálogo com a autoria já validada, e as em
+    desenvolvimento, que o autor escreve e mostra se quiser. */
+function AbaObras({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
+  const [d, setD] = useState<{ publicadas: Publicada[]; projetos: Projeto[]; pedidos: PedidoAutoria[] } | null>(null)
+  const [erro, setErro] = useState('')
+  const [editando, setEditando] = useState<null | Projeto | 'nova'>(null)
+  const carregar = () => pedir<{ publicadas: Publicada[]; projetos: Projeto[]; pedidos: PedidoAutoria[] }>('obras', { quem }).then(setD).catch(e => setErro((e as Error).message))
+  useEffect(() => { void carregar() }, [quem])
+  if (erro) return <div className="aviso erro" role="alert">{erro}</div>
+  if (!d) return <p className="dica">Abrindo as obras…</p>
+  const nada = !d.publicadas.length && !d.projetos.length
+  return (
+    <>
+      {eu && (
+        <p className="perfil-filtros">
+          <button className="primario" onClick={() => setEditando('nova')}>Divulgar uma obra em desenvolvimento</button>
+          <button onClick={() => ir({ nome: 'catalogo' })}>Reivindicar a autoria de uma obra publicada</button>
+        </p>
+      )}
+      {nada && <p className="dica">{eu ? 'Nenhuma obra por aqui ainda. Uma obra publicada aparece quando a sua autoria for validada no Catálogo; uma em desenvolvimento aparece quando você escolher divulgá-la.' : 'Esta pessoa ainda não tem obras no perfil.'}</p>}
+
+      {!!d.publicadas.length && (
+        <section className="perfil-bloco">
+          <h3 className="perfil-sub">Obras publicadas</h3>
+          {d.publicadas.map(o => (
+            <article key={o.id} className="perfil-obra-cheia">
+              <button className="perfil-livro-capa" onClick={() => irParaLivro(o.id)} title={`Ver ${o.titulo} no Catálogo`}><CapaLivro capa={o.capa} titulo={o.titulo} /></button>
+              <div>
+                <header>
+                  <strong>{o.titulo}{o.subtitulo && <>: {o.subtitulo}</>}</strong>
+                  <small>{[o.genero, o.editora, o.ano || ''].filter(Boolean).join(' · ')}</small>
+                </header>
+                {o.sinopse && <p className="perfil-sinopse">{o.sinopse}</p>}
+                <p className="perfil-resenha-pe">
+                  {o.media > 0
+                    ? <span><Estrelas nota={Math.round(o.media)} /> {String(o.media).replace('.', ',')} de 5 · {num(o.avaliacoes)} {o.avaliacoes === 1 ? 'avaliação' : 'avaliações'}</span>
+                    : <span>ainda sem avaliações</span>}
+                  <span>{num(o.resenhas)} {o.resenhas === 1 ? 'resenha' : 'resenhas'}</span>
+                  <button className="link" onClick={() => irParaLivro(o.id)}>Ver no Catálogo</button>
+                </p>
+                {!!o.compra.length && (
+                  <p className="perfil-compra">Onde comprar: {o.compra.map((u, i) => <a key={i} href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').split('/')[0]}</a>)}</p>
+                )}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {!!d.projetos.length && (
+        <section className="perfil-bloco">
+          <h3 className="perfil-sub">Obras em desenvolvimento</h3>
+          {d.projetos.map(p => (
+            <article key={p.id} className={'perfil-obra-cheia' + (p.visivel ? '' : ' guardada')}>
+              <span className="perfil-livro-capa estatica"><CapaLivro capa={p.capa} titulo={p.titulo} /></span>
+              <div>
+                <header>
+                  <strong>{p.titulo}{p.provisorio && <em className="perfil-provisorio"> (título provisório)</em>}</strong>
+                  <small>{[p.genero, NOME_SITUACAO[p.situacao] ?? p.situacao].filter(Boolean).join(' · ')}{!p.visivel && ' · só você vê'}</small>
+                </header>
+                {p.sinopse && <p className="perfil-sinopse">{p.sinopse}</p>}
+                <p className="perfil-resenha-pe">
+                  <span>{p.trechos ? `${num(p.trechos)} ${p.trechos === 1 ? 'trecho publicado' : 'trechos publicados'}` : 'sem trechos publicados ainda'}</span>
+                  {eu && <button className="link" onClick={() => setEditando(p)}>Editar</button>}
+                </p>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {eu && !!d.pedidos.length && (
+        <section className="perfil-bloco">
+          <h3 className="perfil-sub">Autorias em análise</h3>
+          <ul className="priv-lista">
+            {d.pedidos.map(x => (
+              <li key={x.livro}>
+                <div><strong>{x.titulo}</strong><small>{x.estado === 'pendente' ? `Pedido feito em ${dia(x.criadoEm)}, esperando a moderação` : 'Pedido recusado pela moderação'}</small></div>
+                <div className="acoes"><button onClick={() => irParaLivro(x.livro)}>Ver no Catálogo</button></div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <p className="perfil-rodape dica">
+        Cadastrar um livro no Catálogo não torna ninguém autor dele: o vínculo é conferido pela moderação, com uma
+        prova de autoria, antes de a obra aparecer aqui. É o que impede alguém de reivindicar o livro de outra pessoa.
+      </p>
+
+      {editando && <EditarProjeto p={editando === 'nova' ? null : editando} aoFechar={pronto => { setEditando(null); if (pronto) void carregar() }} />}
+    </>
+  )
+}
+
+/** A ficha de uma obra em desenvolvimento, escrita pelo autor. Nada aqui é lido do manuscrito. */
+function EditarProjeto({ p, aoFechar }: { p: Projeto | null; aoFechar(pronto: boolean): void }) {
+  const [titulo, setTitulo] = useState(p?.titulo ?? '')
+  const [provisorio, setProvisorio] = useState(p?.provisorio ?? false)
+  const [genero, setGenero] = useState(p?.genero ?? '')
+  const [situacao, setSituacao] = useState(p?.situacao ?? 'desenvolvimento')
+  const [sinopse, setSinopse] = useState(p?.sinopse ?? '')
+  const [capa, setCapa] = useState(p?.capa ?? '')
+  const [visivel, setVisivel] = useState(p?.visivel ?? true)
+  const [indo, setIndo] = useState(false)
+  const [erro, setErro] = useState('')
+  async function pegarCapa(f: File | undefined) {
+    if (!f) return
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { void avisar('A capa precisa ser PNG, JPEG ou WebP.'); return }
+    if (f.size > 500_000) { void avisar('A capa passa de 500 KB. Escolha uma menor.'); return }
+    setCapa(await new Promise<string>((ok, nao) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => nao(l.error); l.readAsDataURL(f) }).catch(() => ''))
+  }
+  return (
+    <Modal titulo={p ? 'Obra em desenvolvimento' : 'Divulgar uma obra em desenvolvimento'} onClose={() => aoFechar(false)} largo>
+      <form onSubmit={async e => {
+        e.preventDefault()
+        if (!titulo.trim() || indo) return
+        setIndo(true); setErro('')
+        try { await pedir('projeto', { id: p?.id, titulo: titulo.trim(), provisorio, capa, sinopse: sinopse.trim(), genero: genero.trim(), situacao, visivel }); aoFechar(true) }
+        catch (x) { setErro((x as Error).message) } finally { setIndo(false) }
+      }}>
+        <label>Título<input autoFocus value={titulo} maxLength={160} onChange={e => setTitulo(e.target.value)} placeholder="Como a obra se chama, por enquanto" /></label>
+        <label className="caixa"><input type="checkbox" checked={provisorio} onChange={e => setProvisorio(e.target.checked)} /> O título ainda é provisório</label>
+        <div className="duas">
+          <label>Gênero<input value={genero} maxLength={60} onChange={e => setGenero(e.target.value)} placeholder="Ex.: Terror sobrenatural" /></label>
+          <label>Em que pé está<select value={situacao} onChange={e => setSituacao(e.target.value)}>{SITUACOES.map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}</select></label>
+        </div>
+        <label>Apresentação<textarea rows={5} value={sinopse} maxLength={1200} onChange={e => setSinopse(e.target.value)} placeholder="O que você quer contar sobre esta obra a quem chega ao seu perfil." /></label>
+        <label>Capa, se você já tiver uma
+          <span className="trecho-imagem-campo">
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => { void pegarCapa(e.target.files?.[0]); e.target.value = '' }} />
+            {capa && <button type="button" className="link" onClick={() => setCapa('')}>Tirar a capa</button>}
+          </span>
+        </label>
+        {capa && <img className="trecho-imagem" src={capa} alt="Capa escolhida" />}
+        <label className="caixa"><input type="checkbox" checked={visivel} onChange={e => setVisivel(e.target.checked)} /> Mostrar esta obra no meu perfil</label>
+        <div className="aviso">Divulgar é escolha sua, e só vai daqui o que você escrever nesta ficha: o manuscrito continua privado, e nada dele entra aqui sozinho. Os trechos que você publicar com este mesmo nome de obra aparecem contados ao lado dela.</div>
+        {erro && <div className="aviso erro" role="alert">{erro}</div>}
+        <div className="rodape">
+          {p && <button type="button" className="link perigo" onClick={async () => { if (await confirmar(`Retirar “${p.titulo}” do seu perfil? Os trechos que você publicou continuam no ar.`)) { await pedir('projeto-retirar', { id: p.id }).catch(() => null); aoFechar(true) } }}>Retirar do perfil</button>}
+          <button type="button" onClick={() => aoFechar(false)}>Cancelar</button>
+          <button className="primario" disabled={!titulo.trim() || indo}>{indo ? 'Guardando…' : 'Guardar'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 /** A aba dos trechos autorais (6.5): o mesmo registro do Portal do Escritor, com o fixado à frente. */
 function AbaTrechos({ quem, eu, ir }: { quem: string; eu: boolean; ir(t: Tela): void }) {
   const [trechos, setTrechos] = useState<TrechoCheio[] | null>(null)
@@ -294,7 +455,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
   const [v, setV] = useState<Visao | null>(null)
   const [erro, setErro] = useState('')
   const [editando, setEditando] = useState(false)
-  const [aba, setAba] = useState<'geral' | 'estante' | 'resenhas' | 'trechos'>('geral')
+  const [aba, setAba] = useState<'geral' | 'estante' | 'obras' | 'resenhas' | 'trechos'>('geral')
   const [denunciando, setDenunciando] = useState(false)
   useEffect(() => {
     let vivo = true
@@ -376,12 +537,13 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
       </section>
 
       <div className="perfil-abas" role="tablist" aria-label="Seções do perfil">
-        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['resenhas', 'Resenhas'], ['trechos', 'Trechos']] as const).map(([id, nome]) =>
+        {([['geral', 'Visão geral'], ['estante', 'Estante'], ['obras', 'Obras'], ['resenhas', 'Resenhas'], ['trechos', 'Trechos']] as const).map(([id, nome]) =>
           <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)}>{nome}</button>)}
       </div>
 
       {aba === 'estante' && <AbaEstante quem={quem} eu={v.eu} />}
       {aba === 'resenhas' && <AbaResenhas quem={quem} eu={v.eu} />}
+      {aba === 'obras' && <AbaObras quem={quem} eu={v.eu} ir={ir} />}
       {aba === 'trechos' && <AbaTrechos quem={quem} eu={v.eu} ir={ir} />}
 
       {v.suspenso && v.eu && <div className="aviso atencao" role="alert"><strong>Seu perfil está suspenso da área social.</strong> Enquanto a medida durar, a sua estante, as suas resenhas e os seus trechos não aparecem para outras pessoas, e você não publica nem comenta. {v.suspensoMotivo && <>Motivo registrado: {v.suspensoMotivo}. </>}Sua biblioteca continua inteira, privada e só sua — manuscritos, capítulos, fichas, mapas e rascunhos não foram tocados.</div>}
@@ -406,6 +568,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
               </button>
             ))}
           </div>
+          <p><button className="link" onClick={() => setAba('obras')}>Ver todas as obras, com sinopse e avaliações</button></p>
         </section>
       )}
 

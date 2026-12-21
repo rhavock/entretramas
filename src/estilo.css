@@ -2110,3 +2110,23 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .mod-conteudo strong { display: block; margin-bottom: 4px; font: 600 14px var(--titulo); color: var(--tinta); }
 .mod-conteudo p { margin: 0; font: 13.5px/1.6 var(--ui); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 .mod-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* ---------- Obras autorais no perfil (entrega 5) ---------- */
+.perfil-obra-cheia { display: flex; gap: 20px; margin: 0 0 18px; padding: 20px 22px; border: 1px solid var(--borda); border-radius: 12px; background: color-mix(in srgb, var(--cartao) 70%, transparent); }
+.perfil-obra-cheia.guardada { border-style: dashed; opacity: .82; }
+.perfil-obra-cheia > .perfil-livro-capa { flex: none; width: 104px; }
+.perfil-obra-cheia > .perfil-livro-capa.estatica { display: block; }
+.perfil-obra-cheia > .perfil-livro-capa.estatica img, .perfil-obra-cheia > .perfil-livro-capa.estatica .perfil-capa-lisa { transform: none; }
+.perfil-obra-cheia > div { flex: 1; min-width: 0; }
+.perfil-obra-cheia header { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.perfil-obra-cheia header strong { font: 600 18px/1.3 var(--titulo); color: var(--tinta); }
+.perfil-obra-cheia header small { font-size: 12.5px; color: var(--suave); }
+.perfil-provisorio { font: italic 400 13px var(--ui); color: var(--suave); }
+.perfil-sinopse { margin: 0 0 10px; font: 14.5px/1.65 var(--ui); color: var(--texto); white-space: pre-wrap; overflow-wrap: anywhere; }
+.perfil-compra { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin: 8px 0 0; font-size: 12.5px; color: var(--suave); }
+.perfil-compra a { color: var(--tinta); }
+.perfil-filtros .primario { flex: none; }
+@media (max-width: 560px) {
+  .perfil-obra-cheia { flex-direction: column; gap: 12px; }
+  .perfil-obra-cheia > .perfil-livro-capa { width: 84px; }
+}

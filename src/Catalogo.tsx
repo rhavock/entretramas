@@ -333,7 +333,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
             {!!l.compra.length && <details className="cat-comprar"><summary>Onde comprar</summary><ul>{l.compra.map((u, i) => <li key={i}><a href={u} target="_blank" rel="noreferrer noopener">{u.replace(/^https?:\/\//, '').slice(0, 60)}</a></li>)}</ul></details>}
             {!o.souAutor && l.estado === 'publicado' && (o.pedidoAutoria === 'pendente'
               ? <span className="etiqueta">Vinculação de autoria em análise</span>
-              : <button onClick={() => setVincular(true)}>Esta obra é minha</button>)}
+              : <button onClick={() => setVincular(true)} title={o.pedidoAutoria === 'recusada' ? 'O pedido anterior não foi aceito; envie uma prova de autoria mais clara' : 'Pedir a validação da autoria desta obra'}>{o.pedidoAutoria === 'recusada' ? 'Pedir a validação de novo' : 'Esta obra é minha'}</button>)}
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
             {o.podeEditar && <button className="primario" onClick={() => setCorrigindo(true)}>Corrigir cadastro</button>}
             {!!o.historico.length && <button onClick={() => setHistorico(true)}>Histórico do cadastro</button>}
@@ -496,6 +496,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
       {vincular && (
         <Modal titulo="Vincular ao meu perfil" onClose={() => setVincular(false)}>
           <p>Você assina <strong>{l.titulo}</strong>? Informe um link oficial que comprove a autoria — a página da obra na Amazon, no site da editora ou em outra plataforma. A moderação confere antes de vincular.</p>
+          <p className="dica">O pedido é conferido por gente, e não aceito sozinho: é o que impede alguém de reivindicar o livro de outra pessoa. Enquanto espera, nada muda no catálogo; validado, o livro passa a aparecer entre as obras do seu perfil literário.</p>
           <label>Evidência de autoria / link oficial<input autoFocus value={evidencia} maxLength={400} placeholder="https://" onChange={e => setEvidencia(e.target.value)} /></label>
           <p className="dica">Depois de validada, a obra aparece no seu perfil e você pode pedir correções bibliográficas e atualizar os links de venda. As avaliações e resenhas dos leitores continuam como estão: ninguém retira crítica legítima sobre a própria obra.</p>
           <div className="rodape"><button onClick={() => setVincular(false)}>Cancelar</button><button className="primario" disabled={ocupado || !evidencia.trim()} onClick={() => void agir('vincular', { evidencia: evidencia.trim() }).then(() => { setVincular(false); setEvidencia('') })}>Enviar para validação</button></div>
@@ -914,6 +915,7 @@ function Cadastrar({ abrir, inicial }: { abrir(id: string): void; inicial?: { ti
     <div className="bloco cat-cadastro">
       <h3>Cadastrar minha obra</h3>
       <p className="dica">O catálogo é exclusivo para livros <strong>já publicados</strong>. Manuscritos, rascunhos e obras em desenvolvimento continuam no editor do Entretramas e não entram aqui. Obras independentes podem ser cadastradas sem ISBN, desde que a publicação seja comprovada. Todo cadastro manual passa por validação antes de aparecer no catálogo.</p>
+      <p className="dica">Cadastrar um livro aqui não faz de você o autor dele: se a obra é sua, o vínculo de autoria é conferido à parte, com uma prova de publicação, e é isso que impede alguém de reivindicar o livro de outra pessoa. Obras suas que ainda não foram publicadas podem ser divulgadas no seu perfil literário, em Obras em desenvolvimento.</p>
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       {repetida && (() => {
         const { livro: j, meu, podeVer } = repetida

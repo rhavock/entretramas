@@ -62,7 +62,7 @@ async function numerosDe(db: Banco, dono: string, meu: boolean) {
     db.prepare('SELECT COUNT(*) AS n FROM cat_favoritos WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM cat_resenhas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare(`SELECT COUNT(*) AS n FROM trechos WHERE dono = ?${meu ? '' : " AND visibilidade = 'todos'"} AND id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')`).bind(dono).first<{ n: number }>(),
-    db.prepare("SELECT COUNT(*) AS n FROM cat_autorias WHERE dono = ? AND estado = 'aceita'").bind(dono).first<{ n: number }>(),
+    db.prepare(`SELECT (SELECT COUNT(*) FROM cat_autorias WHERE dono = ? AND estado = 'aceita') + (SELECT COUNT(*) FROM perfil_projetos WHERE dono = ?${meu ? '' : ' AND visivel = 1'}) AS n`).bind(dono, dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM penas_conquistas WHERE dono = ?').bind(dono).first<{ n: number }>(),
     db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ?').bind(dono).first<{ n: number }>(),
   ])
@@ -214,6 +214,76 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
         brilhei: !!t.brilhei, guardei: !!t.guardei,
       })),
     }
+  }
+
+  // A aba das obras autorais (6.3), em dois grupos. As publicadas vêm do Catálogo e só aparecem com a autoria já
+  // validada: cadastrar um livro lá não torna ninguém autor dele (RN07). As em desenvolvimento são divulgação
+  // voluntária — o autor escreve o que quer mostrar, e nada vem do manuscrito.
+  if (rota === 'obras') {
+    const dono = await donoDe(db, cortar(corpo.quem, 60)) || (corpo.quem ? '' : eu)
+    if (!dono) throw new Recusa(404, 'Não encontramos este perfil. O endereço pode ter mudado.')
+    const meu = dono === eu
+    if (!meu && await estaSuspenso(db, dono)) return { eu: false, publicadas: [], projetos: [], pedidos: [], suspenso: true }
+    const [publicadas, projetos, pedidos] = await Promise.all([
+      db.prepare(`SELECT l.id AS id, l.obra AS obra, l.titulo AS titulo, l.subtitulo AS subtitulo, l.sinopse AS sinopse, l.genero AS genero,
+          l.capa AS capa, l.ano AS ano, l.editora AS editora, l.compra AS compra, l.criadoEm AS criadoEm,
+          (SELECT ROUND(AVG(n.nota), 1) FROM cat_notas n WHERE n.obra = l.obra) AS media,
+          (SELECT COUNT(*) FROM cat_notas n WHERE n.obra = l.obra) AS avaliacoes,
+          (SELECT COUNT(*) FROM cat_resenhas r WHERE r.obra = l.obra) AS resenhas
+        FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro
+        WHERE a.dono = ? AND a.estado = 'aceita' AND l.estado = 'publicado' ORDER BY l.ano DESC, l.titulo`)
+        .bind(dono).all<{ id: string; obra: string; titulo: string; subtitulo: string; sinopse: string; genero: string; capa: string; ano: number; editora: string; compra: string; criadoEm: number; media: number | null; avaliacoes: number; resenhas: number }>(),
+      db.prepare(`SELECT id, titulo, provisorio, capa, sinopse, genero, situacao, visivel, criadoEm, editadoEm,
+          (SELECT COUNT(*) FROM trechos t WHERE t.dono = ? AND t.livro = perfil_projetos.titulo AND t.id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'trecho')${meu ? '' : " AND t.visibilidade = 'todos'"}) AS trechos
+        FROM perfil_projetos WHERE dono = ?${meu ? '' : ' AND visivel = 1'} ORDER BY criadoEm DESC`)
+        .bind(dono, dono).all<{ id: string; titulo: string; provisorio: number; capa: string; sinopse: string; genero: string; situacao: string; visivel: number; criadoEm: number; editadoEm: number; trechos: number }>(),
+      // só o dono vê os próprios pedidos de autoria esperando a moderação: é informação da conta, não do perfil
+      meu ? db.prepare(`SELECT a.estado AS estado, a.criadoEm AS criadoEm, l.titulo AS titulo, l.id AS livro FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro
+        WHERE a.dono = ? AND a.estado != 'aceita' ORDER BY a.criadoEm DESC`).bind(dono).all<{ estado: string; criadoEm: number; titulo: string; livro: string }>()
+        : Promise.resolve({ results: [] as { estado: string; criadoEm: number; titulo: string; livro: string }[] }),
+    ])
+    return {
+      eu: meu,
+      publicadas: publicadas.results.map(l => ({
+        id: l.id, obra: l.obra, titulo: l.titulo, subtitulo: l.subtitulo, sinopse: l.sinopse, genero: l.genero,
+        capa: l.capa, ano: l.ano, editora: l.editora, em: l.criadoEm,
+        compra: l.compra ? l.compra.split('\n').map(x => x.trim()).filter(Boolean) : [],
+        media: l.media ?? 0, avaliacoes: l.avaliacoes, resenhas: l.resenhas,
+      })),
+      projetos: projetos.results.map(p => ({ ...p, provisorio: !!p.provisorio, visivel: !!p.visivel })),
+      pedidos: pedidos.results,
+    }
+  }
+
+  // Uma obra em desenvolvimento, criada ou corrigida pelo próprio autor. Nada disso toca no Catálogo nem no
+  // manuscrito: é uma apresentação escrita à mão, que existe só enquanto o autor quiser mostrá-la.
+  if (rota === 'projeto') {
+    if (await estaSuspenso(db, eu)) throw new Recusa(403, 'Seu perfil está suspenso da área social. Sua biblioteca continua inteira e só sua.')
+    const titulo = cortar(corpo.titulo, 160)
+    if (!titulo) throw new Recusa(400, 'A obra precisa de um título, mesmo provisório.')
+    const capa = cortar(corpo.capa, 700_000)
+    if (capa && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(capa)) throw new Recusa(400, 'A capa precisa ser PNG, JPEG ou WebP.')
+    const situacao = ['desenvolvimento', 'preparacao', 'pausada', 'concluida'].includes(String(corpo.situacao)) ? String(corpo.situacao) : 'desenvolvimento'
+    const campos = [titulo, corpo.provisorio === true ? 1 : 0, capa, cortar(corpo.sinopse, 1200), cortar(corpo.genero, 60), situacao, corpo.visivel === false ? 0 : 1]
+    const alvo = cortar(corpo.id, 60)
+    if (alvo) {
+      const dele = await db.prepare('SELECT dono FROM perfil_projetos WHERE id = ?').bind(alvo).first<{ dono: string }>()
+      if (!dele) throw new Recusa(404, 'Esta obra não está mais no seu perfil.')
+      if (dele.dono !== eu) throw new Recusa(403, 'Só o autor muda as próprias obras.')
+      await db.prepare('UPDATE perfil_projetos SET titulo = ?, provisorio = ?, capa = ?, sinopse = ?, genero = ?, situacao = ?, visivel = ?, editadoEm = ? WHERE id = ? AND dono = ?')
+        .bind(...campos, agora, alvo, eu).run()
+    } else {
+      const quantas = await db.prepare('SELECT COUNT(*) AS n FROM perfil_projetos WHERE dono = ?').bind(eu).first<{ n: number }>()
+      if ((quantas?.n ?? 0) >= 30) throw new Recusa(409, 'São 30 obras em desenvolvimento no perfil, que já é bastante. Retire alguma para pôr outra.')
+      await db.prepare('INSERT INTO perfil_projetos (id, dono, titulo, provisorio, capa, sinopse, genero, situacao, visivel, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id(), eu, ...campos, agora).run()
+    }
+    return { ok: true }
+  }
+
+  if (rota === 'projeto-retirar') {
+    await db.prepare('DELETE FROM perfil_projetos WHERE id = ? AND dono = ?').bind(cortar(corpo.id, 60), eu).run()
+    return { ok: true }
   }
 
   // Denunciar um perfil: qualquer pessoa com conta pode (tabela da seção 9); quem decide é a moderação, no painel.
