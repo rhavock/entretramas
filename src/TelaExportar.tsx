@@ -51,7 +51,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
         <h3>Word (DOCX)</h3>
         <p className="dica">Sempre disponível, mesmo em modo leitura: o seu texto é seu.{livro.docx ? ` Este livro veio de “${livro.docx}”: sem edições, você recebe o arquivo original, idêntico; com edições, elas são aplicadas sobre ele e o restante fica como estava.` : ''}</p>
         {!livro.docx && <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Incluir a capa (folha de rosto)</label>}
-        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(rosto || livro.docx ? livro : await semCapa(livro), rosto); baixar(r.blob, `${nome}.docx`); return r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.' })}>Exportar DOCX</button>
+        <button className="primario" onClick={() => rodar('DOCX', async () => { const r = await gerarDocx(rosto || livro.docx ? livro : await semCapa(livro), rosto); baixar(r.blob, `${nome}.docx`); const base = r.intacto ? 'DOCX exportado: é o arquivo original, sem nenhuma alteração.' : livro.docx ? 'DOCX exportado com as suas edições sobre o arquivo original.' : 'DOCX gerado.'; return [base, ...r.avisos].join(' ') })}>Exportar DOCX</button>
       </section>
       <section className="bloco">
         <h3>Backup local</h3>

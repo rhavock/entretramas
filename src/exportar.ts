@@ -5,6 +5,7 @@ import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
 import { geoDe, nomeFonte, numeroCap, paginaDe } from './pagina'
 import { cortar } from './recorteImagem'
+import { CHAVE_LIVRO } from './coresPagina'
 import { docxSobreOriginal, emblemaDocx, tamanhosImg } from './docxSaida'
 import { MARCA_EMBLEMA } from './docx'
 import type { Original } from './docx'
@@ -62,9 +63,11 @@ function blocos(html: string): Bloco[] {
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 /** DOCX do livro. Livro importado: parte do arquivo original (idêntico se nada mudou). Livro escrito aqui: documento novo. */
-export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blob; intacto: boolean }> {
+export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blob; intacto: boolean; avisos: string[] }> {
   const sobre = await docxSobreOriginal(livro)
-  if (sobre) return sobre
+  // o livro veio de um DOCX e sai por cima do original: ali as cores das páginas não entram de jeito
+  // nenhum, porque o arquivo de origem é preservado como está
+  if (sobre) return { ...sobre, avisos: livro.cores && Object.keys(livro.cores).length ? ['Este manuscrito é exportado sobre o DOCX original, que é preservado como veio: as cores das páginas não entram neste arquivo. Elas saem no PDF.'] : [] }
   const pg = paginaDe(livro)
   const tw = (mm: number) => Math.round(mm / 25.4 * 1440)
   const util = tw(pg.largura - pg.esq - pg.dir)
@@ -167,18 +170,30 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
     properties: { titlePage: comNumero && pg.num.ocultas > 0, page: { ...pagina, pageNumbers: { start: Math.max(0, pg.num.inicio - (pg.num.contar ? 0 : pg.num.ocultas)), formatType: NumberFormat.DECIMAL } } },
     ...partes(numero()), children: filhos,
   }]
+  // As cores das páginas no Word, com honestidade sobre o que o formato aceita.
+  // O DOCX não tem página fixa: o Word repagina pelo que couber na tela e na impressora de quem abre,
+  // então "a página 11 é preta" não existe lá — não há onde prender essa cor. O que existe é um fundo
+  // de documento inteiro e a cor de cada palavra. Logo: a cor do livro inteiro viaja fiel; as de
+  // página e de capítulo não viajam, e o aviso diz isso em vez de entregar um arquivo torto.
+  const avisos: string[] = []
+  const corLivro = livro.cores?.[CHAVE_LIVRO]
+  const outras = Object.keys(livro.cores ?? {}).filter(k => k !== CHAVE_LIVRO).length
+  if (outras) avisos.push(`${outras} ${outras === 1 ? 'página ou capítulo tem cor própria, e ela não' : 'páginas ou capítulos têm cor própria, e elas não'} ${outras === 1 ? 'vai' : 'vão'} para o Word: o DOCX não tem página de tamanho fixo, e sem página não há onde prender uma cor de página. No PDF elas saem exatamente como estão na tela.`)
+  if (corLivro?.fundo) avisos.push('O fundo do documento vai no arquivo, mas o Word só o mostra na tela: para ele sair impresso, quem abrir precisa marcar “Imprimir cores e imagens de plano de fundo” nas opções de exibição do Word.')
+
   const documento = new Document({
     creator: livro.autor || 'Entretramas', title: livro.titulo,
+    ...(corLivro?.fundo ? { background: { color: corLivro.fundo.replace('#', '') } } : {}),
     footnotes: rodape,
     styles: { paragraphStyles: [
       // títulos sempre em preto (o padrão do Word é azul); fonte e tamanho do título do capítulo são os escolhidos na página
       { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round((pg.tituloTamanho ?? 16) * 2), bold: pg.tituloNegrito === false ? false : !!(fonteTitulo(pg) || pg.tituloTamanho) || undefined, color: '000000' } },
       { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(13, (pg.tituloTamanho ?? 13)) * 2), bold: true, color: '000000' } },
       { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: fonteTitulo(pg) || undefined, size: Math.round(Math.min(12, (pg.tituloTamanho ?? 12)) * 2), bold: true, italics: true, color: '000000' } },
-    ], default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
+    ], default: { document: { run: { font: pg.fonte, size: Math.round(pg.tamanho * 2), ...(corLivro?.texto ? { color: corLivro.texto.replace('#', '') } : {}) }, paragraph: { spacing: { line: Math.round(pg.entre / ENTRE_WORD * 240), lineRule: LineRuleType.AUTO, before: Math.round(pg.antes * 20), after: Math.round(pg.depois * 20) } } } } },
     sections: secoes,
   })
-  return { blob: new Blob([await Packer.toBlob(documento)], { type: TIPO_DOCX }), intacto: false }
+  return { blob: new Blob([await Packer.toBlob(documento)], { type: TIPO_DOCX }), intacto: false, avisos }
 }
 
 // ---------- EPUB ----------
@@ -221,7 +236,11 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
     zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
   }
-  zip.file('OEBPS/estilo.css', 'body{font-family:serif;line-height:1.5}h1{text-align:center;margin:3em 0 2em}h1.com-sub{margin-bottom:.4em}p.sub-cap{text-align:center;text-indent:0;font-style:italic;margin:0 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
+  // No EPUB também não há página: o texto escorre pelo aparelho de quem lê. A cor do livro inteiro é a
+  // única que faz sentido ali, e ainda assim como sugestão — muitos leitores têm tema próprio e passam
+  // por cima dela, que é o certo: quem lê no escuro escolheu ler no escuro.
+  const corEpub = livro.cores?.[CHAVE_LIVRO]
+  zip.file('OEBPS/estilo.css', `body{font-family:serif;line-height:1.5${corEpub?.fundo ? ';background:' + corEpub.fundo : ''}${corEpub?.texto ? ';color:' + corEpub.texto : ''}}` + 'h1{text-align:center;margin:3em 0 2em}h1.com-sub{margin-bottom:.4em}p.sub-cap{text-align:center;text-indent:0;font-style:italic;margin:0 0 2em}p.rotulo{text-align:center;text-indent:0;margin:3em 0 -2.4em;font-size:.8em;letter-spacing:.25em;text-transform:uppercase}h2,h3{text-align:center;margin:1.6em 0 .6em}p{margin:0;text-indent:1.5em;text-align:justify;white-space:pre-wrap}p.sum{text-indent:0;text-align:left;margin:.4em 0}p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}p:empty{height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}img{max-width:100%;height:auto;display:block;margin:1em auto}table{border-collapse:collapse;margin:1em auto}td{border:1px solid #888;padding:.2em .5em}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;margin:0}hr[data-quebra]:after{content:""}')
   zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${livro.capitulos.map((c, i) => (noSumario(c) || !livro.capitulos.some(noSumario) ? `<li><a href="cap${i + 1}.xhtml">${xml(tituloNoSumario(c))}</a></li>` : '')).join('')}</ol></nav>`))
   // sumário no formato antigo (NCX): leitores mais velhos ainda navegam por ele
   const noNcx = livro.capitulos.map((c, i) => ({ c, i })).filter(({ c }) => noSumario(c) || !livro.capitulos.some(noSumario))

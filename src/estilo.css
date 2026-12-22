@@ -2536,3 +2536,28 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .prop-lista img { width: 44px; height: 32px; object-fit: cover; border-radius: 4px; flex: none; }
 .prop-lista span { font-size: 12.5px; line-height: 1.3; }
 .prop-eixo { font-size: 14px; color: var(--suave); min-width: 14px; text-align: center; }
+
+/* ---- Cores próprias das páginas ---- */
+/* A camada fica atrás de tudo o que está na folha: o texto, o título do capítulo e o número da página
+   são conteúdo da página, e a cor é a página. Por isso os irmãos ganham z-index 1, e não a camada 0. */
+.pg-cores { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.pg-cor { position: absolute; left: 0; right: 0; }
+.folha > .pg-topo, .folha > .cabeca-cap { position: relative; z-index: 1; }
+/* O painel: a paleta é uma grade de botões-cor, e a cor escolhida se marca com um anel, não com uma
+   borda — borda muda o tamanho do botão e a grade inteira estremece a cada escolha. */
+.cor-paleta { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; margin: 0 0 .8em; }
+.cor-paleta button { height: 30px; padding: 0; border: 1px solid var(--borda); border-radius: 5px; box-shadow: none; }
+.cor-paleta button.ativa { outline: 2px solid var(--vinho); outline-offset: 2px; }
+.cor-paleta button.nenhuma { background: linear-gradient(135deg, transparent 46%, var(--suave) 46%, var(--suave) 54%, transparent 54%); }
+.cor-linha { display: flex; align-items: center; gap: 8px; margin: 0 0 .8em; }
+.cor-linha input[type=color] { width: 40px; height: 32px; padding: 2px; flex: none; }
+.cor-linha input[type=text] { flex: 1; min-width: 0; font: 13px/1 var(--mono, var(--ui)); text-transform: uppercase; }
+.cor-linha .rgb { display: flex; gap: 4px; }
+.cor-linha .rgb input { width: 52px; text-align: center; padding: 6px 4px; }
+.aviso-contraste { font-size: 12.5px; line-height: 1.45; margin: .4em 0 1em; padding: .6em .8em; border-radius: 8px; background: color-mix(in srgb, var(--ouro) 16%, transparent); border-left: 3px solid var(--ouro); }
+.cor-previa { border: 1px solid var(--borda); border-radius: 6px; padding: 18px 16px; text-align: center; margin: 0 0 1em; }
+.cor-previa .rotulo { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; opacity: .75; }
+.cor-previa .tit { font: 600 19px/1.25 var(--titulo, var(--ui)); margin: .5em 0 .6em; }
+.cor-previa .corpo { font-size: 12.5px; line-height: 1.5; opacity: .92; }
+.cor-intervalo { display: flex; align-items: center; gap: 6px; margin: .2em 0 .8em 24px; font-size: 13px; }
+.cor-intervalo input { width: 62px; text-align: center; padding: 5px 4px; }

@@ -4,6 +4,7 @@ import { fonteGuardada } from './fontesLocais'
 import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
+import { corDaPagina, lerCor } from './coresPagina'
 import { paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
@@ -132,7 +133,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   if (livro.autor) pdf.setAuthor(livro.autor)
   const preto: Color = grafica ? grayscale(0) : rgb(0, 0, 0)
   // só o que o autor coloriu leva cor; o resto (texto, títulos) sai preto puro, como sempre saiu
-  const corDe = (css: string): Color => { const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
+  const corDe = (css: string): Color => { const h = lerCor(css); const m = h ? ['', String(h[0]), String(h[1]), String(h[2])] : /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
 
   const local = async (fam: string, b: boolean, i: boolean): Promise<Uint8Array | null> => {
     // primeiro, o arquivo que o autor apontou e ficou guardado neste aparelho
@@ -192,7 +193,18 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   }
 
   const paginas: PDFPage[] = []
-  const pagina = (n: number) => { while (paginas.length <= n) paginas.push(pdf.addPage([W, H])); return paginas[n] }
+  // A cor da página é pintada no nascimento dela, antes de qualquer conteúdo: pintar depois cobriria
+  // o que já foi escrito. Quando um capítulo começa no meio da página de outro — o que só acontece
+  // sem "capítulo em página nova" —, a página já existe e guarda a cor de quem a abriu: uma página,
+  // uma cor.
+  const pagina = (n: number, fundo?: string) => {
+    while (paginas.length <= n) {
+      const nova = pdf.addPage([W, H])
+      paginas.push(nova)
+      if (fundo && paginas.length - 1 === n) nova.drawRectangle({ x: 0, y: 0, width: W, height: H, color: corDe(fundo) })
+    }
+    return paginas[n]
+  }
   const imagens = new Map<string, Promise<PDFImage | null>>()
   const imagem = (src: string) => {
     let p = imagens.get(src)
@@ -213,12 +225,16 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
       const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+      /** a cor própria da k-ésima página deste capítulo, quando o autor escolheu uma */
+      const corPg = (k: number) => corDaPagina(livro.cores, cap.id, k)
+      /** a tinta do texto nesta página: a escolhida pelo autor, ou o preto de sempre */
+      const tinta = (k: number) => { const t = corPg(k)?.texto; return t ? corDe(t) : preto }
       const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
       /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
       const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
       /** converte um ponto da medição para a página e as coordenadas do PDF */
-      const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k), x: off + desloc(med.pagina - 1 + k) + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
-      pagina(med.pagina - 1 + tops.length - 1)
+      const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k, corPg(k)?.fundo), x: off + desloc(med.pagina - 1 + k) + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
+      for (let k = 0; k < tops.length; k++) pagina(med.pagina - 1 + k, corPg(k)?.fundo)
 
       const estilos = new WeakMap<Element, Estilo>()
       const estiloDe = (el: Element): Estilo => {
@@ -267,9 +283,9 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const ajuste = larg > 0.1 && medida > 0.1 ? Math.min(2, Math.max(0.5, medida / larg)) : 1
         const encaixar = Math.abs(ajuste - 1) > 0.002
         if (encaixar) d.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(ajuste, 0, 0, 1, d.x * (1 - ajuste), 0))
-        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor })
+        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
         if (encaixar) d.p.pushOperators(popGraphicsState())
-        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor })
+        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
       }
 
       const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)
@@ -317,13 +333,13 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const e = estiloDe(el), { f } = await fonte(e.fam, e.b, e.i)
         const size = e.px * PT
         const d = ponto(el.getBoundingClientRect().right, ult.top + baseDe(e), qual((ult.top + ult.bottom) / 2 - cy))
-        d.p.drawText(num, { x: d.x - f.widthOfTextAtSize(num, size), y: d.y, size, font: f, color: preto })
+        d.p.drawText(num, { x: d.x - f.widthOfTextAtSize(num, size), y: d.y, size, font: f, color: tinta(qual((ult.top + ult.bottom) / 2 - cy)) })
       }
       // separadores de cena, imagens e bordas de tabela
       // ornamento da abertura: o mesmo desenho da tela, em vetor
       const ornamento = (id: string, r: { left: number; top: number; width: number }, yMeio: number) => {
         const d = ponto(r.left, r.top, qual(yMeio - cy))
-        d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: preto, borderWidth: 0 })
+        d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: tinta(qual(yMeio - cy)), borderWidth: 0 })
       }
       for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2) }
       for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
@@ -344,7 +360,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const { f } = await fonte(pg.fonte, false, false)
         const size = pg.tamanho, s = '* * *'
         const d = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, qual((r.top + r.bottom) / 2 - cy))
-        d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) / 2, y: d.y - size * 0.3, size, font: f, color: preto })
+        d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) / 2, y: d.y - size * 0.3, size, font: f, color: tinta(qual((r.top + r.bottom) / 2 - cy)) })
       }
       for (const im of raiz.querySelectorAll('img')) {
         const r = im.getBoundingClientRect()
@@ -384,18 +400,21 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   paginas.forEach((p, idx) => {
     const trecho = naPagina(medida, idx + 1).at(-1)
     const m = trecho ? margemDe(livro, pg, livro.capitulos[trecho.i], medida.caps[trecho.i].pagina, trecho.k) : null
+    // o número e o cabeçalho são da página: numa página de fundo escuro eles acompanham a tinta dela,
+    // senão sairiam pretos sobre preto e sumiriam
+    const tintaPg = (() => { const t = trecho ? corDaPagina(livro.cores, livro.capitulos[trecho.i].id, trecho.k)?.texto : null; return t ? corDe(t) : preto })()
     const mg = margensDe(idx + 1, pg)
     const x0 = off + mg.esq * MM, x1 = W - off - mg.dir * MM
     const alto = H - off - (g.sup * PT) / 2, baixo = off + (g.inf * PT) / 2
     if (m?.numero) {
       const size = pg.num.tamanho ?? NUM_PT, larg = fnum.widthOfTextAtSize(m.numero, size)
       const x = m.lado === 'esq' ? x0 : m.lado === 'dir' ? x1 - larg : (x0 + x1 - larg) / 2
-      p.drawText(m.numero, { x, y: (pg.num.onde === 'rodape' ? baixo : alto) - size * 0.35, size, font: fnum, color: preto })
+      p.drawText(m.numero, { x, y: (pg.num.onde === 'rodape' ? baixo : alto) - size * 0.35, size, font: fnum, color: tintaPg })
     }
     if (m?.cabeca) {
       const size = 8.5, tem = new Set(fcab.getCharacterSet())
       const t = [...m.cabeca].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : '?')).join('')
-      p.drawText(t, { x: (x0 + x1 - fcab.widthOfTextAtSize(t, size)) / 2, y: alto - size * 0.35, size, font: fcab, color: preto })
+      p.drawText(t, { x: (x0 + x1 - fcab.widthOfTextAtSize(t, size)) / 2, y: alto - size * 0.35, size, font: fcab, color: tintaPg })
     }
     if (sangria) {
       const c = 3.5 * MM

@@ -73,6 +73,8 @@ export interface VersaoDiagrama {
 }
 
 /** Página do livro e tipografia padrão do manuscrito. */
+import type { CorPagina } from './coresPagina'
+
 export interface Pagina {
   /** tamanho e margens, em milímetros */
   largura: number
@@ -436,6 +438,8 @@ export interface Livro {
   quadros?: Painel[]
   imagens: Imagem[]
   pagina?: Pagina
+  /** cores próprias das páginas, por chave de abrangência (ver coresPagina.ts); ausente nos livros que não usam o recurso */
+  cores?: Record<string, CorPagina>
   capa?: Capa
   /** marca-página do livro, desenhado com as cores, a fonte e a arte da capa */
   marcaPagina?: MarcaPagina

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
@@ -11,6 +11,11 @@ import { carregarImagem, palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
+import CorPaginaPainel from './CorPagina'
+import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, type CorPagina } from './coresPagina'
+
+/** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
+const VAZIO: Record<string, CorPagina> = {}
 import { estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { renumerar, tituloNovo, transicao, type Passo } from './capitulos'
@@ -496,7 +501,17 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem }: {
+/**
+ * Assinatura das cores que podem tocar um capítulo: as dele, as das suas páginas e a do livro.
+ * Serve para a folha só se repintar quando alguma delas muda, e não a cada cor de outro capítulo.
+ */
+function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
+  if (!c) return ''
+  const meus = Object.keys(c).filter(k => k === CHAVE_LIVRO || k === chaveDoCapitulo(capId) || k.startsWith(`p:${capId}:`)).sort()
+  return meus.map(k => `${k}=${c[k].fundo ?? ''}/${c[k].texto ?? ''}`).join('|')
+}
+
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -506,6 +521,8 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   /** onde o cursor pousou, para a retomada voltar ao ponto (RF05) */
   aoPousar(id: string, pos: number): void
   painelImg?: boolean; aoPainelImg?(): void; aoImagem?(e: TEditor | null): void
+  /** as cores que valem agora: as guardadas do livro ou, enquanto o painel está aberto, a pré-visualização */
+  cores: Record<string, CorPagina>
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -527,16 +544,47 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   ctx.current = {
     geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, capitular: cap.avulsa ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
+    cor: k => corDaPagina(cores, cap.id, k),
     aoPaginar: () => requestAnimationFrame(() => aoPaginar(cap.id)),
   }
-  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom].join('|')
+  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom, coresDoCap(cores, cap.id)].join('|')
+  // A folha é uma tira contínua: entre uma faixa de quebra e a seguinte não existe elemento algum que
+  // seja "a página", só os parágrafos correndo. Então a cor de cada página é pintada numa camada atrás
+  // do texto, medida a partir das faixas — que já sabem onde cada página termina. Nada entra no texto,
+  // nada muda de tamanho e nenhuma página nova nasce por causa de uma cor (RN03, RF04).
+  const folhaRef = useRef<HTMLDivElement | null>(null)
+  const coresCap = coresDoCap(cores, cap.id)
+  useLayoutEffect(() => {
+    const folha = folhaRef.current, camada = folha?.querySelector<HTMLElement>(':scope > .pg-cores')
+    if (!folha || !camada) return
+    camada.textContent = ''
+    if (!coresCap) return
+    const caixa = folha.getBoundingClientRect()
+    const escala = folha.offsetWidth ? caixa.width / folha.offsetWidth : 1
+    const faixas = [...folha.querySelectorAll<HTMLElement>('.pg-quebra')]
+    const emCss = (y: number) => (y - caixa.top) / escala
+    for (let k = 0; k < faixas.length; k++) {
+      const cor = corDaPagina(cores, cap.id, k)
+      const topo = k === 0 ? 0 : emCss(faixas[k - 1].getBoundingClientRect().bottom)
+      const base = emCss(faixas[k].getBoundingClientRect().top)
+      if (cor?.fundo && base > topo) {
+        const faixa = document.createElement('div')
+        faixa.className = 'pg-cor'
+        faixa.style.top = topo + 'px'
+        faixa.style.height = base - topo + 'px'
+        faixa.style.background = cor.fundo
+        camada.append(faixa)
+      }
+    }
+  }, [coresCap, cores, cap.id, rev, zoom, chaveCtx, med?.paginas])
   const m0 = margemDe(livro, pg, cap, primeira, 0)
   const numTopo = pg.num.onde === 'cabecalho' ? m0.numero : ''
   // o sumário é automático: o texto vem da medição do livro e não se edita à mão
   const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
-    <div className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
+    <div ref={folhaRef} className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
+      <div className="pg-cores" aria-hidden="true" />
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
         <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ height: cabecaDe(pg) + (comSub ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
@@ -604,7 +652,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     i.src = imgSrc
     return () => { vivo = false }
   }, [imgSrc])
-  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'imagem' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'imagem' | 'cor' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  // Enquanto o painel de cores está aberto, a folha desenha este mapa no lugar do guardado: é assim
+  // que a pré-visualização acontece no próprio livro, e não numa miniatura (RF08).
+  const [previaCores, setPreviaCores] = useState<Record<string, CorPagina> | null>(null)
+  const coresEmVigor = previaCores ?? livro.cores ?? VAZIO
+  // a página em que o cursor está, contada dentro do capítulo: é o que a cor de página usa como chave,
+  // e é medida contra as faixas de quebra, que são quem sabe onde cada página termina
+  const [paginaCursor, setPaginaCursor] = useState(0)
   const imagensDoCap = useMemo(() => {
     const fora: { pos: number; src: string; alt: string; camada: string | null }[] = []
     const d = imgEditor?.state.doc
@@ -799,6 +854,26 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     if (d && d.id === id && Date.now() <= d.ate) rolarPara(id, d.k)
     olhar()
   }
+  // Qual página do capítulo o cursor ocupa. A paginação é desenhada, não armazenada: a resposta está
+  // nas faixas de quebra, que são quem sabe onde cada página termina. Conta-se quantas ficaram acima
+  // do cursor. Só roda com o painel de cores aberto — fora dele ninguém precisa da resposta.
+  useEffect(() => {
+    if (painel !== 'cor' || !cap) return
+    const medir = () => {
+      const e = editores.current.get(cap.id)
+      if (!e || e.isDestroyed) return
+      let topo: number
+      try { topo = e.view.coordsAtPos(e.state.selection.from).top } catch { return }
+      const faixas = [...(e.view.dom.closest('.folha')?.querySelectorAll<HTMLElement>('.pg-quebra') ?? [])]
+      let k = 0
+      for (const f of faixas) { const r = f.getBoundingClientRect(); if (r.bottom <= topo + 1) k++; else break }
+      setPaginaCursor(k)
+    }
+    medir()
+    const t = setInterval(medir, 400)
+    return () => clearInterval(t)
+  }, [painel, cap?.id, rev])
+
   const aoEditor = (id: string, e: TEditor | null) => {
     if (e) editores.current.set(id, e); else editores.current.delete(id)
     redesenhar(n => n + 1)
@@ -1121,6 +1196,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               {/* O painel da imagem precisa de porta própria: a da barra contextual só existe com uma
                   imagem selecionada, e uma imagem posta atrás do texto não recebe mais clique. */}
               {!foco && <button className={painel === 'imagem' ? 'ativo' : ''} aria-pressed={painel === 'imagem'} onClick={() => setPainel(painel === 'imagem' ? null : 'imagem')} title="Propriedades da imagem: medidas em centímetros, recorte, rotação, camada e ancoragem">Imagem</button>}
+              {!foco && <button className={painel === 'cor' ? 'ativo' : ''} aria-pressed={painel === 'cor'} onClick={() => setPainel(painel === 'cor' ? null : 'cor')} title="Cor da página: o fundo e a cor do texto desta página, deste capítulo ou do livro">Cor da página</button>}
               <button className={busca ? 'ativo' : ''} aria-pressed={!!busca} onClick={() => (busca ? fecharBusca() : abrirBusca(false))} title="Localizar e substituir no livro inteiro (Ctrl+F · Ctrl+H)">Localizar</button>
               {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
               <button className={foco ? 'ativo' : ''} aria-pressed={foco} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
@@ -1161,7 +1237,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
-                  painelImg={painel === 'imagem'} aoPainelImg={() => setPainel(painel === 'imagem' ? null : 'imagem')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} />
+                  painelImg={painel === 'imagem'} aoPainelImg={() => setPainel(painel === 'imagem' ? null : 'imagem')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
@@ -1174,6 +1250,13 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <h2>Fichas para consulta</h2>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
           <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} abrirFicha={abrirFicha} />
+        </aside>
+      )}
+      {!foco && painel === 'cor' && (
+        <aside className="lateral direita">
+          <CorPaginaPainel livro={livro} cores={livro.cores ?? VAZIO} capId={cap?.id} pagina={paginaCursor} medida={medida ?? undefined}
+            aoPrevia={setPreviaCores}
+            aoAplicar={mapa => editarLivro(livro.id, l => { if (Object.keys(mapa).length) l.cores = mapa; else delete l.cores })} />
         </aside>
       )}
       {!foco && painel === 'imagem' && (

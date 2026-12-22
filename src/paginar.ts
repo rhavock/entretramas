@@ -4,6 +4,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { VAO, type Geo } from './pagina'
+import type { CorPagina } from './coresPagina'
 
 export interface Quebra {
   el: HTMLElement
@@ -110,6 +111,8 @@ export interface Contexto {
   capitular?: number
   /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */
   margem(k: number): Margem
+  /** a cor própria da k-ésima página deste capítulo, ou nulo quando ela segue o papel do tema */
+  cor?(k: number): CorPagina | null
   onde: 'cabecalho' | 'rodape'
   aoPaginar(paginas: number): void
 }
@@ -118,7 +121,9 @@ export interface Contexto {
 export interface Margem { numero: string; lado: 'esq' | 'centro' | 'dir'; cabeca: string }
 const SEM: Margem = { numero: '', lado: 'centro', cabeca: '' }
 
-interface Faixa { pos: number; linha: boolean; final: boolean; resto: number; esq: number; pe: Margem; topo: Margem }
+// A faixa desenha o pé de uma página, o vão entre as folhas e o alto da seguinte — por isso carrega
+// duas cores: a de quem termina, que pinta o resto e o pé, e a de quem começa, que pinta o alto.
+interface Faixa { pos: number; linha: boolean; final: boolean; resto: number; esq: number; pe: Margem; topo: Margem; corPe: CorPagina | null; corTopo: CorPagina | null }
 
 const chave = new PluginKey<DecorationSet>('paginacao')
 
@@ -129,21 +134,25 @@ function desenhar(f: Faixa, c: Contexto): HTMLElement {
   el.contentEditable = 'false'
   el.style.width = g.W + 'px'
   el.style.marginLeft = -f.esq + 'px'
-  const parte = (classe: string, altura: number, m: Margem = SEM, num = false, corrente = false) => {
+  const parte = (classe: string, altura: number, m: Margem = SEM, num = false, corrente = false, cor: CorPagina | null = null) => {
     const d = document.createElement('span')
     d.className = classe
     d.style.height = altura + 'px'
+    // o pé e o alto são parte da página, não do vão: quando ela tem cor própria, eles a acompanham,
+    // senão o número e o cabeçalho ficariam numa tira branca em cima de uma página preta
+    if (cor?.fundo) d.style.background = cor.fundo
+    if (cor?.texto) d.style.color = cor.texto
     const texto = (cls: string, t: string) => { const n = document.createElement('span'); n.className = cls; n.style.padding = `0 ${g.dir}px 0 ${g.esq}px`; n.textContent = t; d.append(n) }
     if (corrente && m.cabeca) texto('pg-num pg-corrente', m.cabeca)
     if (num && m.numero) texto('pg-num ' + m.lado, m.numero)
     el.append(d)
     return d
   }
-  parte('pg-resto', f.resto)
-  parte('pg-pe', g.inf, f.pe, c.onde === 'rodape')
+  parte('pg-resto', f.resto, SEM, false, false, f.corPe)
+  parte('pg-pe', g.inf, f.pe, c.onde === 'rodape', false, f.corPe)
   if (!f.final) {
     parte('pg-vao', VAO)
-    parte('pg-cabeca', g.sup, f.topo, c.onde === 'cabecalho', true)
+    parte('pg-cabeca', g.sup, f.topo, c.onde === 'cabecalho', true, f.corTopo)
   }
   return el
 }
@@ -173,9 +182,9 @@ function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: nu
       pos = a
       esq += (q.el.getBoundingClientRect().left - esqRaiz) / escala
     }
-    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.margem(i), topo: c.margem(i + 1) })
+    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.margem(i), topo: c.margem(i + 1), corPe: c.cor?.(i) ?? null, corTopo: c.cor?.(i + 1) ?? null })
   })
-  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.margem(res.paginas - 1), topo: SEM })
+  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.margem(res.paginas - 1), topo: SEM, corPe: c.cor?.(res.paginas - 1) ?? null, corTopo: null })
   return { faixas, paginas: res.paginas }
 }
 
@@ -196,7 +205,18 @@ export function Paginacao(ctx: { current: Contexto | null }) {
           if (nova === ultima) { voltas = 0; return }
           if (++voltas > 6) return // a medição não estabilizou; fica com o último desenho em vez de girar em falso
           ultima = nova
-          const decos = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.geo.W }))
+          const decos: Decoration[] = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.geo.W }))
+          // A cor do texto de uma página vai por decoração, e não por estilo escrito no DOM: o editor
+          // refaz o DOM a cada tecla, e um estilo posto à mão some na primeira letra que se digita.
+          // A decoração é dele, então ele a leva consigo. O trecho de cada página vai de uma faixa à
+          // seguinte, que são as mesmas posições por onde a página quebra — então texto e fundo nunca
+          // discordam sobre onde a página começa.
+          let de = 0
+          faixas.forEach((f, k) => {
+            const cor = c.cor?.(k)?.texto
+            if (cor && f.pos > de) decos.push(Decoration.inline(de, f.pos, { style: `color:${cor}` }))
+            de = f.pos
+          })
           view.dispatch(view.state.tr.setMeta(chave, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false))
         })
       }
