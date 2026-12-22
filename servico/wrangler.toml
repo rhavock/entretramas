@@ -2,6 +2,11 @@ name = "entretramas-strella"
 main = "index.ts"
 compatibility_date = "2026-11-01"
 
+# O serviço atende pelo nome da casa. O endereço workers.dev continua de pé enquanto o site não terminar a
+# mudança: enquanto um ainda aponta para o antigo, nenhum leitor fica sem resposta.
+workers_dev = true
+routes = [{ pattern = "api.entretramas.net.br", custom_domain = true }]
+
 [vars]
 # Sites autorizados a chamar o serviço. O endereço do GitHub Pages continua valendo enquanto o domínio próprio
 # não assume sozinho: durante a mudança os dois respondem, e nenhum pedido fica de fora.
