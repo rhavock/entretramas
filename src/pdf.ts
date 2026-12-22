@@ -288,11 +288,37 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
       }
 
+      /**
+       * Desenha a caixa e o traço de um elemento, quando ele tem. Só a caixa: o texto de dentro sai no
+       * percurso do texto, como todo o resto — é por isso que uma caixa de texto não precisou ensinar
+       * nada novo ao gerador de PDF.
+       */
+      const fundoDe = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect()
+        if (!r.width || !r.height) return
+        const cs = getComputedStyle(el)
+        const temFundo = !!el.getAttribute('data-fundo')
+        const temBorda = !!el.getAttribute('data-borda')
+        if (!temFundo && !temBorda) return
+        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
+        d.p.drawRectangle({
+          x: d.x, y: d.y, width: r.width * PT, height: r.height * PT,
+          ...(temFundo ? { color: corDe(cs.backgroundColor) } : {}),
+          ...(temBorda ? { borderColor: corDe(cs.borderTopColor), borderWidth: (parseFloat(cs.borderTopWidth) || 1) * PT } : {}),
+        })
+      }
+
+      /**
+       * O percurso do texto, com um filtro: a ordem das camadas (RF09) exige desenhar primeiro o que
+       * está atrás, depois o texto do fluxo e por último o que a pessoa pôs à frente dele. Num PDF não
+       * existe empilhamento — existe ordem de desenho, e o último a ser desenhado é o que se vê.
+       */
+      const percorrerTexto = async (aceitar: (pai: HTMLElement) => boolean) => {
       const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)
       for (let n: Node | null; (n = tw.nextNode());) {
         const pai = n.parentElement
         const txt = n.textContent ?? ''
-        if (!pai || !txt.trim() || pai.closest('[data-sem-pdf]')) continue
+        if (!pai || !txt.trim() || pai.closest('[data-sem-pdf]') || !aceitar(pai)) continue
         const e = estiloDe(pai)
         for (const m of txt.matchAll(/\S+/g)) {
           faixa.setStart(n, m.index)
@@ -322,6 +348,13 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
           }
         }
       }
+      }
+
+      const aFrente = (el: HTMLElement) => !!el.closest('[data-camada=frente]')
+      /** Atrás de tudo: as figuras que a pessoa mandou para o fundo e as caixas que não estão à frente. */
+      for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa]')) if (!aFrente(el)) fundoDe(el)
+      for (const im of raiz.querySelectorAll<HTMLElement>('img[data-camada=atras]')) await figura(im)
+      await percorrerTexto(el => !aFrente(el))
 
       // sumário: o número da página de cada entrada, à direita, na última linha dela
       for (const el of raiz.querySelectorAll<HTMLElement>('p[data-pag]')) {
@@ -362,20 +395,30 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const d = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, qual((r.top + r.bottom) / 2 - cy))
         d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) / 2, y: d.y - size * 0.3, size, font: f, color: tinta(qual((r.top + r.bottom) / 2 - cy)) })
       }
-      for (const im of raiz.querySelectorAll('img')) {
+      for (const im of raiz.querySelectorAll<HTMLElement>('img')) {
+        // as que vão atrás já saíram antes do texto; as que vão à frente saem depois dele, mais abaixo
+        if (im.getAttribute('data-camada')) continue
+        await figura(im)
+      }
+      // e, por último, o que a pessoa pôs à frente do texto: a caixa primeiro, o texto dela depois
+      for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa]')) if (aFrente(el)) fundoDe(el)
+      for (const im of raiz.querySelectorAll<HTMLElement>('img[data-camada=frente]')) await figura(im)
+      await percorrerTexto(aFrente)
+
+      async function figura(im: HTMLElement) {
         const r = im.getBoundingClientRect()
-        if (!r.width) continue
+        if (!r.width) return
         // O tamanho e a posição saem de graça, porque o que se desenha é o retângulo medido na tela.
         // Recorte e rotação não: o primeiro vira pixels cortados aqui, já que o pdf-lib não sabe
         // esconder parte de uma figura; a segunda vira um ângulo, com a origem corrigida à mão.
         const foco = focoDe(im)
         const fonteImg = im.getAttribute('src') ?? ''
         const img = await imagem(foco ? await cortar(fonteImg, foco.x, foco.y, r.width, r.height) : fonteImg)
-        if (!img) continue
+        if (!img) return
         const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
         const w = r.width * PT, h = r.height * PT
         const giro = rotacaoDe(im)
-        if (!giro) { d.p.drawImage(img, { x: d.x, y: d.y, width: w, height: h }); continue }
+        if (!giro) { d.p.drawImage(img, { x: d.x, y: d.y, width: w, height: h }); return }
         // O pdf-lib gira em torno do canto de baixo à esquerda e no sentido anti-horário; o CSS gira em
         // torno do centro e no horário. Então o ângulo troca de sinal e a origem anda até onde o canto
         // vai parar depois do giro — sem isso a figura sai girada e fora do lugar, que é pior que torta.

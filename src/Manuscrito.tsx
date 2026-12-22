@@ -4,7 +4,7 @@ import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
 import Historico from './TelaHistorico'
 import { Extension, getHTMLFromFragment } from '@tiptap/core'
-import { Plugin } from '@tiptap/pm/state'
+import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
 import { carregarImagem, palavras, palavrasLivro, uid, useApp } from './store'
@@ -23,6 +23,9 @@ import { publicarTrechoDoEditor } from './Portal'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import PropriedadesImagem from './PropriedadesImagem'
+import PropriedadesCaixa from './PropriedadesCaixa'
+import { descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
+import { MODELOS } from './modelosPagina'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
 import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
@@ -280,7 +283,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 
   // O painel lateral precisa saber qual editor tem uma imagem selecionada, e um manuscrito tem um editor
   // por capítulo. Quem avisa é o capítulo que recebe a barra — o ativo —, porque só nele a seleção conta.
-  const temImagem = !!editor?.isActive('image')
+  const temImagem = !!editor && (editor.isActive('image') || editor.isActive('caixaTexto'))
   useEffect(() => { if (barra) aoImagem?.(editor ?? null) }, [temImagem, editor, barra])
 
   // ----- barra de formatação -----
@@ -385,6 +388,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           </span>
         )}
         <button onClick={() => { const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id)); setGaleria((l?.imagens ?? []).map(i => ({ id: i.id, nome: [l!.fichas.find(f => f.id === i.fichaId)?.nome, i.fase].filter(Boolean).join(' · ') || 'Imagem' }))) }} title="Inserir no texto uma imagem da galeria do livro (retratos, lugares e objetos do Universo)">Da galeria</button>
+        <button onClick={() => editor.chain().focus().inserirCaixa({}, '').run()} title="Caixa de texto: um pedaço de texto que se move e se redimensiona à parte do resto. Em Elementos ficam as medidas, o fundo, a camada e os modelos de página ilustrada.">Caixa</button>
         <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
         <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>
         <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
@@ -511,7 +515,7 @@ function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   return meus.map(k => `${k}=${c[k].fundo ?? ''}/${c[k].texto ?? ''}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -523,6 +527,10 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   painelImg?: boolean; aoPainelImg?(): void; aoImagem?(e: TEditor | null): void
   /** as cores que valem agora: as guardadas do livro ou, enquanto o painel está aberto, a pré-visualização */
   cores: Record<string, CorPagina>
+  /** modo de diagramação livre: a coluna do texto fica à vista e o imã pode ser desligado (RN07) */
+  livre?: boolean; semIma?: boolean
+  /** o painel de elementos está aberto: só então a folha sinaliza grupos e sobreposições */
+  marcar?: boolean
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -577,13 +585,25 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
       }
     }
   }, [coresCap, cores, cap.id, rev, zoom, chaveCtx, med?.paginas])
+  // Dois elementos soltos que se atropelam é coisa que a RF08 manda avisar — e avisar é tudo o que se
+  // deve fazer: pode ser exatamente o que a pessoa quis. Só com o painel aberto, porque fora dele a
+  // folha tem de parecer o livro, e livro não tem contorno tracejado.
+  useLayoutEffect(() => {
+    const folha = folhaRef.current
+    if (!folha) return
+    for (const el of folha.querySelectorAll('.sobreposto')) el.classList.remove('sobreposto')
+    if (!marcar) return
+    const soltos = [...folha.querySelectorAll<HTMLElement>('[data-ancora=pagina]')]
+    for (const i of sobreposicoes(folha)) soltos[i]?.classList.add('sobreposto')
+  }, [marcar, rev, zoom, chaveCtx, med?.paginas, cap.html])
   const m0 = margemDe(livro, pg, cap, primeira, 0)
   const numTopo = pg.num.onde === 'cabecalho' ? m0.numero : ''
   // o sumário é automático: o texto vem da medição do livro e não se edita à mão
   const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
-    <div ref={folhaRef} className="folha paginada" style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
+    <div ref={folhaRef} className="folha paginada" data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
+      style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-cores" aria-hidden="true" />
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
@@ -652,7 +672,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     i.src = imgSrc
     return () => { vivo = false }
   }, [imgSrc])
-  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'imagem' | 'cor' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'elementos' | 'cor' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
   // Enquanto o painel de cores está aberto, a folha desenha este mapa no lugar do guardado: é assim
   // que a pré-visualização acontece no próprio livro, e não numa miniatura (RF08).
   const [previaCores, setPreviaCores] = useState<Record<string, CorPagina> | null>(null)
@@ -660,13 +680,84 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // a página em que o cursor está, contada dentro do capítulo: é o que a cor de página usa como chave,
   // e é medida contra as faixas de quebra, que são quem sabe onde cada página termina
   const [paginaCursor, setPaginaCursor] = useState(0)
-  const imagensDoCap = useMemo(() => {
-    const fora: { pos: number; src: string; alt: string; camada: string | null }[] = []
-    const d = imgEditor?.state.doc
-    if (!d || painel !== 'imagem') return fora
-    d.descendants((n, pos) => { if (n.type.name === 'image') fora.push({ pos, src: String(n.attrs.src ?? ''), alt: String(n.attrs.alt ?? ''), camada: n.attrs.camada ?? null }) })
-    return fora
-  }, [imgEditor, imgVez, painel])
+  // Todo elemento diagramável do capítulo, na ordem do documento. É a lista do painel — e é também o
+  // caminho de volta para o que não se pode mais clicar: o que está atrás do texto, o que ficou debaixo
+  // de outro, o que foi parar fora da página visível.
+  const elementosCap = useMemo<Elemento[]>(
+    () => (painel === 'elementos' ? elementosDo(imgEditor?.state.doc) : []),
+    [imgEditor, imgVez, painel],
+  )
+  /** os elementos marcados na lista, pela posição que têm agora: é com eles que se agrupa */
+  const [marcados, setMarcados] = useState<number[]>([])
+  useEffect(() => { setMarcados([]) }, [painel, capId])
+  const diagramacao = livro.diagramacao ?? {}
+  /** liga ou desliga uma chave do modo de diagramação, guardando-a no livro */
+  const mudarDiagramacao = (m: { livre?: boolean; semIma?: boolean }) => editarLivro(livro.id, l => {
+    const d = { ...l.diagramacao, ...m }
+    for (const k of ['livre', 'semIma'] as const) if (!d[k]) delete d[k]
+    if (Object.keys(d).length) l.diagramacao = d; else delete l.diagramacao
+  })
+  /** o tipo do elemento selecionado agora, ou nada quando a seleção está no texto */
+  const selecionado: 'image' | 'caixaTexto' | null = imgEditor?.isActive('image') ? 'image' : imgEditor?.isActive('caixaTexto') ? 'caixaTexto' : null
+  /**
+   * Escreve o mesmo atributo em vários elementos numa transação só — agrupar não pode custar um passo de
+   * desfazer por peça. Com `manter`, a seleção volta a apontar para aquele elemento: trocar os atributos
+   * de um nó o substitui, e a seleção do nó antigo se perde no caminho. Sem isto, o segundo clique em
+   * “Enviar para trás” não achava mais o elemento que o primeiro acabara de mexer.
+   */
+  const emVarios = (posicoes: number[], attrs: Record<string, unknown>, manter?: number) => {
+    if (!imgEditor || !posicoes.length) return
+    const tr = imgEditor.view.state.tr
+    for (const pos of posicoes) { const n = tr.doc.nodeAt(pos); if (n) tr.setNodeMarkup(pos, undefined, { ...n.attrs, ...attrs }) }
+    if (manter != null && tr.doc.nodeAt(manter)) tr.setSelection(NodeSelection.create(tr.doc, manter))
+    imgEditor.view.dispatch(tr)
+    if (manter != null) imgEditor.view.focus()
+    setImgVez(v => v + 1)
+  }
+  /** Põe o elemento selecionado na frente de todos, ou atrás de todos, entre os soltos do capítulo. */
+  const reordenar = (frente: boolean) => {
+    if (!imgEditor) return
+    const ordens = elementosCap.map(e => e.attrs.ordem ?? 0)
+    const alvo = imgEditor.state.selection.from
+    emVarios([alvo], { ordem: frente ? Math.max(0, ...ordens) + 1 : Math.min(0, ...ordens) - 1 }, alvo)
+  }
+  const refModelo = useRef<HTMLInputElement>(null)
+  const modeloVez = useRef<(typeof MODELOS)[number] | null>(null)
+  /**
+   * Põe um modelo no manuscrito. As peças entram no fluxo, e só depois as que o modelo manda soltar são
+   * fixadas: y é pixel desde o alto da folha, e a folha só sabe onde a figura caiu depois de desenhá-la.
+   * Escrever um y no modelo seria adivinhar — e adivinharia errado em todo livro de outro formato.
+   */
+  const aplicarModelo = async (m: (typeof MODELOS)[number], src: string) => {
+    if (!imgEditor) return
+    const g = novoGrupo()
+    // depois do bloco onde está o cursor, e não no ponto exato dele: um modelo nunca deve partir ao meio
+    // o parágrafo que a pessoa estava escrevendo (RN03)
+    const { $from } = imgEditor.state.selection
+    const onde = $from.depth === 0 ? $from.pos : $from.after(1)
+    imgEditor.chain().focus().insertContentAt(onde, m.conteudo(src, g)).run()
+    setImgVez(v => v + 1)
+    const arranjo = m.sobreposto
+    if (!arranjo) return
+    // duas voltas de quadro: a primeira desenha as peças, a segunda já tem a figura com altura medida
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const meus = elementosDo(imgEditor.state.doc).filter(e => e.attrs.grupo === g)
+      const fig = meus.find(e => e.tipo === 'image'), cx = meus.find(e => e.tipo === 'caixaTexto')
+      if (!fig || !cx) return
+      const dom = imgEditor.view.nodeDOM(fig.pos) as HTMLElement | null
+      const folha = dom?.closest<HTMLElement>('.folha')
+      if (!dom || !folha) return
+      const escala = folha.offsetWidth ? folha.getBoundingClientRect().width / folha.offsetWidth : 1
+      const r = dom.getBoundingClientRect(), f = folha.getBoundingClientRect()
+      const topo = (r.top - f.top) / escala, alta = r.height / escala
+      const tr = imgEditor.view.state.tr
+      const nf = tr.doc.nodeAt(fig.pos), nc = tr.doc.nodeAt(cx.pos)
+      if (nf) tr.setNodeMarkup(fig.pos, undefined, { ...nf.attrs, ancora: 'pagina', x: 0, y: Math.round(topo) })
+      if (nc) tr.setNodeMarkup(cx.pos, undefined, { ...nc.attrs, ancora: 'pagina', x: arranjo.x, y: Math.round(topo + alta * arranjo.fracao) })
+      imgEditor.view.dispatch(tr)
+      setImgVez(v => v + 1)
+    }))
+  }
   const [aberta, setAberta] = useState<string | null>(null)
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   // a folha tem tamanho real: em tela estreita começa menor, para caber
@@ -1195,7 +1286,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} aria-pressed={painel === 'revisao'} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
               {/* O painel da imagem precisa de porta própria: a da barra contextual só existe com uma
                   imagem selecionada, e uma imagem posta atrás do texto não recebe mais clique. */}
-              {!foco && <button className={painel === 'imagem' ? 'ativo' : ''} aria-pressed={painel === 'imagem'} onClick={() => setPainel(painel === 'imagem' ? null : 'imagem')} title="Propriedades da imagem: medidas em centímetros, recorte, rotação, camada e ancoragem">Imagem</button>}
+              {!foco && <button className={painel === 'elementos' ? 'ativo' : ''} aria-pressed={painel === 'elementos'} onClick={() => setPainel(painel === 'elementos' ? null : 'elementos')} title="Elementos da página: imagens e caixas de texto, com as medidas, as camadas, o agrupamento e os modelos de página ilustrada">Elementos</button>}
               {!foco && <button className={painel === 'cor' ? 'ativo' : ''} aria-pressed={painel === 'cor'} onClick={() => setPainel(painel === 'cor' ? null : 'cor')} title="Cor da página: o fundo e a cor do texto desta página, deste capítulo ou do livro">Cor da página</button>}
               <button className={busca ? 'ativo' : ''} aria-pressed={!!busca} onClick={() => (busca ? fecharBusca() : abrirBusca(false))} title="Localizar e substituir no livro inteiro (Ctrl+F · Ctrl+H)">Localizar</button>
               {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
@@ -1237,7 +1328,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
-                  painelImg={painel === 'imagem'} aoPainelImg={() => setPainel(painel === 'imagem' ? null : 'imagem')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
+                  painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
+                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
@@ -1259,31 +1351,103 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             aoAplicar={mapa => editarLivro(livro.id, l => { if (Object.keys(mapa).length) l.cores = mapa; else delete l.cores })} />
         </aside>
       )}
-      {!foco && painel === 'imagem' && (
+      {!foco && painel === 'elementos' && (
         <aside className="lateral">
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
-          {imgEditor && imgEditor.isActive('image')
-            ? <PropriedadesImagem key={imgVez} at={imgEditor.getAttributes('image')} pg={pg} natural={imgNatural}
-                mudar={m => imgEditor.chain().focus().updateAttributes('image', m).run()}
-                excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setPainel(null) }} />
-            : <>
-                <h2>Propriedades da imagem</h2>
-                <p className="dica">Clique numa imagem do manuscrito para ver e acertar as propriedades dela aqui.</p>
-                {/* Uma imagem posta atrás do texto não recebe mais clique — é essa a ideia, para não
-                    disputar o cursor com o parágrafo. Mas então não haveria como voltar a ela: esta
-                    lista é o caminho de volta, e serve também para achar a figura que ficou longe. */}
-                {!!imagensDoCap.length && (
-                  <div className="prop-lista">
-                    <h3>Imagens deste capítulo</h3>
-                    {imagensDoCap.map((im, i) => (
-                      <button key={im.pos} onClick={() => imgEditor?.chain().focus().setNodeSelection(im.pos).run()}>
-                        <img src={im.src} alt="" />
-                        <span>{im.alt || `Imagem ${i + 1}`}{im.camada === 'atras' ? ' · atrás do texto' : im.camada === 'frente' ? ' · à frente do texto' : ''}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>}
+          <h2>Elementos da página</h2>
+
+          <div className="prop-grupo">
+            <h3>Modo de diagramação</h3>
+            <label className="check" title="Mostra na folha a coluna do texto — as margens que a gráfica também conhece. Só na tela: nada disto sai no PDF.">
+              <input type="checkbox" checked={!!diagramacao.livre} onChange={e => mudarDiagramacao({ livre: e.target.checked })} />
+              Diagramação livre: mostrar a coluna do texto
+            </label>
+            <label className="check" title="Com o imã ligado, as peças encostam nas margens, no meio da página e nas bordas das outras peças. Desligue-o quando o lugar que você quer é justamente o que o imã corrige.">
+              <input type="checkbox" checked={!diagramacao.semIma} onChange={e => mudarDiagramacao({ semIma: !e.target.checked })} />
+              Alinhamento automático ao arrastar
+            </label>
+          </div>
+
+          {selecionado && imgEditor ? (
+            <>
+              <div className="prop-grupo">
+                <h3>Ordem e grupo</h3>
+                <div className="prop-botoes">
+                  <button onClick={() => reordenar(true)} title="Põe este elemento por cima dos outros que dividem a página com ele">Trazer à frente</button>
+                  <button onClick={() => reordenar(false)} title="Põe este elemento por baixo dos outros">Enviar para trás</button>
+                </div>
+                {imgEditor.getAttributes(selecionado).grupo
+                  ? <p className="dica">Este elemento está num grupo: arrastá-lo leva o grupo inteiro junto. Para soltá-lo, marque-o na lista abaixo e use “Desagrupar”.</p>
+                  : <p className="dica">Marque dois ou mais elementos na lista abaixo para agrupá-los: depois disso eles andam juntos.</p>}
+              </div>
+              {selecionado === 'image'
+                ? <PropriedadesImagem key={'i' + imgVez} at={imgEditor.getAttributes('image')} pg={pg} natural={imgNatural}
+                    mudar={m => imgEditor.chain().focus().updateAttributes('image', m).run()}
+                    excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setImgVez(v => v + 1) }} />
+                : <PropriedadesCaixa key={'c' + imgVez} at={imgEditor.getAttributes('caixaTexto')} pg={pg}
+                    mudar={m => imgEditor.chain().focus().updateAttributes('caixaTexto', m).run()}
+                    excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setImgVez(v => v + 1) }} />}
+            </>
+          ) : (
+            <>
+              <p className="dica">Clique numa imagem ou numa caixa de texto do manuscrito para acertar as propriedades dela aqui.</p>
+              <div className="prop-grupo">
+                <h3>Inserir</h3>
+                <div className="prop-botoes">
+                  <button disabled={!imgEditor || !editavel} onClick={() => { imgEditor?.chain().focus().inserirCaixa({}, '').run(); setImgVez(v => v + 1) }}
+                    title="Põe no cursor uma caixa de texto: um pedaço de texto que você pode mover e redimensionar à parte do resto">Caixa de texto</button>
+                </div>
+              </div>
+              {/* Um modelo não é um tema: é uma página já montada, que entra como conteúdo de verdade.
+                  Depois de posta, nenhuma peça dela é especial — move-se, redimensiona-se e apaga-se
+                  como qualquer outra. Um modelo que continuasse sendo modelo seria uma gaiola. */}
+              <div className="prop-grupo">
+                <h3>Modelos de página ilustrada</h3>
+                {MODELOS.map(m => (
+                  <button key={m.id} className="modelo-pg" disabled={!imgEditor || !editavel} title={m.resumo}
+                    onClick={() => { if (m.imagem) { modeloVez.current = m; refModelo.current?.click() } else void aplicarModelo(m, '') }}>
+                    <strong>{m.nome}</strong>
+                    <small>{m.resumo}</small>
+                  </button>
+                ))}
+                <input ref={refModelo} type="file" accept="image/png,image/jpeg" hidden
+                  onChange={async e => {
+                    const f = e.target.files?.[0], m = modeloVez.current
+                    e.target.value = ''
+                    modeloVez.current = null
+                    if (!f || !m) return
+                    try { await aplicarModelo(m, await imagemDoTexto(f)) } catch { void avisar('Não foi possível abrir esta imagem.') }
+                  }} />
+              </div>
+            </>
+          )}
+
+          {/* Um elemento posto atrás do texto não recebe mais clique — é essa a ideia, para não disputar
+              o cursor com o parágrafo. Mas então não haveria como voltar a ele: esta lista é o caminho
+              de volta, e serve também para achar o que ficou longe ou debaixo de outro. */}
+          {!!elementosCap.length && (
+            <div className="prop-grupo">
+              <h3>Neste capítulo</h3>
+              <ul className="prop-elementos">
+                {elementosCap.map(e => (
+                  <li key={e.pos}>
+                    <input type="checkbox" aria-label={`Marcar ${e.rotulo}`} checked={marcados.includes(e.pos)}
+                      onChange={ev => setMarcados(m => (ev.target.checked ? [...m, e.pos] : m.filter(x => x !== e.pos)))} />
+                    <button onClick={() => { imgEditor?.chain().focus().setNodeSelection(e.pos).run(); setImgVez(v => v + 1) }}>
+                      {e.tipo === 'image' ? '▣' : '¶'} {e.rotulo}
+                      {descricaoDe(e) && <small> · {descricaoDe(e)}</small>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="prop-botoes">
+                <button disabled={marcados.length < 2} title="Os elementos marcados passam a andar juntos: arrastar um leva os outros"
+                  onClick={() => { emVarios(marcados, { grupo: novoGrupo() }); setMarcados([]) }}>Agrupar os marcados</button>
+                <button disabled={!marcados.length} title="Solta os elementos marcados do grupo em que estão"
+                  onClick={() => { emVarios(marcados, { grupo: null }); setMarcados([]) }}>Desagrupar</button>
+              </div>
+            </div>
+          )}
         </aside>
       )}
       {!foco && painel === 'revisao' && (

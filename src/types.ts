@@ -440,6 +440,8 @@ export interface Livro {
   pagina?: Pagina
   /** cores próprias das páginas, por chave de abrangência (ver coresPagina.ts); ausente nos livros que não usam o recurso */
   cores?: Record<string, CorPagina>
+  /** o editor visual: a coluna do texto à vista e o imã do arrasto. Só a tela; nada disto sai no PDF. */
+  diagramacao?: { livre?: boolean; semIma?: boolean }
   capa?: Capa
   /** marca-página do livro, desenhado com as cores, a fonte e a arte da capa */
   marcaPagina?: MarcaPagina

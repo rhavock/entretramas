@@ -18,27 +18,14 @@
 // girando a figura na hora de desenhar.
 import Image from '@tiptap/extension-image'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { CAMADAS, ANCORAS, atribLivre, atribNumero as numero, atribTexto as texto, estiloComum, imantar, irmaosDoGrupo, pontosDeIma } from './elementos'
 
 type At = Record<string, any>
 
-/** Atributo de texto simples, gravado como data-*, que some do HTML quando está vazio. */
-const texto = (nome: string, valores: readonly string[]) => ({
-  default: null as string | null,
-  parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-' + nome); return v && valores.includes(v) ? v : null },
-  renderHTML: (at: At) => (at[nome] == null ? {} : { ['data-' + nome]: at[nome] }),
-})
-
-/** Atributo numérico, gravado como data-*, que some do HTML quando está vazio. */
-const numero = (nome: string) => ({
-  default: null as number | null,
-  parseHTML: (el: HTMLElement) => { const v = el.getAttribute('data-' + nome); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) },
-  renderHTML: (at: At) => (at[nome] == null ? {} : { ['data-' + nome]: at[nome] }),
-})
-
 export const ALINHAMENTOS_IMG = ['esquerda', 'centro', 'direita'] as const
 export const AJUSTES_IMG = ['coluna', 'pagina', 'inteira', 'sangria'] as const
-export const CAMADAS_IMG = ['atras', 'frente'] as const
-export const ANCORAS_IMG = ['paragrafo', 'pagina'] as const
+export const CAMADAS_IMG = CAMADAS
+export const ANCORAS_IMG = ANCORAS
 
 /** Quanto a imagem pode encolher ou crescer: abaixo de 5% ela some do alcance do dedo e do mouse. */
 const LIMITE = { min: 5, max: 100 }
@@ -64,8 +51,9 @@ export function estiloDaImagem(at: At): Record<string, string> {
   if (at.recorte != null) { const f = lerFoco(at.recorte); e.objectFit = 'cover'; e.objectPosition = `${f.x}% ${f.y}%` }
   if (at.rotacao) e.transform = `rotate(${at.rotacao}deg)`
   // fora do editor não há NodeView para pôr a imagem no lugar: o lugar tem de viajar no próprio style,
-  // ou a figura fixada na página chega à pré-visualização e ao PDF sem saber onde era para estar
-  if (at.ancora === 'pagina') { e.left = (at.x ?? 0) + '%'; e.top = (at.y ?? 0) + 'px' }
+  // ou a figura fixada na página chega à pré-visualização e ao PDF sem saber onde era para estar.
+  // O mesmo vale para a ordem de empilhamento, que só existe como número escrito.
+  Object.assign(e, estiloComum(at))
   return e
 }
 
@@ -105,6 +93,10 @@ export const ImagemDiagramada = Image.extend({
       y: numero('y'),
       // distância entre a imagem e o texto, em pixels
       afastamento: numero('afastamento'),
+      // quem fica por cima de quem, entre elementos soltos na mesma página
+      ordem: numero('ordem'),
+      // o apelido do grupo a que a imagem pertence; elementos do mesmo apelido andam juntos
+      grupo: atribLivre('grupo'),
     }
   },
 
@@ -158,7 +150,7 @@ export const ImagemDiagramada = Image.extend({
         img.src = n.attrs.src ?? ''
         img.alt = n.attrs.alt ?? ''
         if (n.attrs.title) img.title = n.attrs.title; else img.removeAttribute('title')
-        for (const a of ['largura', 'altura', 'alinhamento', 'ajuste', 'recorte', 'rotacao', 'camada', 'ancora', 'afastamento', 'x', 'y'] as const) atrib(caixa, a, n.attrs[a])
+        for (const a of ['largura', 'altura', 'alinhamento', 'ajuste', 'recorte', 'rotacao', 'camada', 'ancora', 'afastamento', 'x', 'y', 'ordem', 'grupo'] as const) atrib(caixa, a, n.attrs[a])
         // a largura vai no style além do data-*: é ela que o navegador usa para desenhar, e que o PDF mede
         moldura.style.width = n.attrs.largura == null ? '' : n.attrs.largura + '%'
         moldura.style.height = n.attrs.altura == null ? '' : n.attrs.altura + 'px'
@@ -174,11 +166,15 @@ export const ImagemDiagramada = Image.extend({
           caixa.style.left = (n.attrs.x ?? 0) + '%'
           caixa.style.top = (n.attrs.y ?? 0) + 'px'
         } else { caixa.style.left = ''; caixa.style.top = '' }
+        caixa.style.zIndex = e.zIndex ?? ''
       }
       pintar(node)
 
+      /** O imã está ligado? A pessoa pode desligá-lo (RN07), e a folha carrega o recado. */
+      const comIma = () => !caixa.closest('.folha')?.hasAttribute('data-sem-ima')
+
       /** Grava os atributos numa transação só e mantém a imagem selecionada. */
-      const gravar = (mudanca: At) => {
+      const gravar = (mudanca: At, tambem: { pos: number; attrs: At }[] = []) => {
         if (typeof getPos !== 'function') return
         const pos = getPos()
         if (typeof pos !== 'number') return
@@ -186,8 +182,13 @@ export const ImagemDiagramada = Image.extend({
         // dela: montá-la com state.doc rende "Selection passed to setSelection must point at the
         // current document", e a mudança fica só no style, perdendo-se no próximo carregamento
         const tr = editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...mudanca })
+        for (const o of tambem) tr.setNodeMarkup(o.pos, undefined, o.attrs)
         tr.setSelection(NodeSelection.create(tr.doc, pos))
         editor.view.dispatch(tr)
+        // O gesto acontece nas alças, que não são o editor: depois dele o foco fica no corpo da página, e
+        // o Esc — que existe justamente para soltar a seleção — não teria onde pousar. Devolver o foco ao
+        // editor é o que faz o teclado continuar valendo sobre o elemento que acabou de ser mexido.
+        editor.view.focus()
       }
 
       // As oito alças: quatro cantos e quatro meios de aresta. Cantos e laterais mexem na largura, com a
@@ -217,12 +218,6 @@ export const ImagemDiagramada = Image.extend({
         guia.style.left = onde + '%'
       }
       mostrarGuia(null)
-
-      /** Encosta num valor próximo quando a distância é pequena; diz também se encostou, para a guia. */
-      const imantar = (v: number, pontos: number[], tolerancia = 2) => {
-        for (const p of pontos) if (Math.abs(v - p) <= tolerancia) return { v: p, imantou: true }
-        return { v, imantou: false }
-      }
 
       let arrastando = false
       alcas.addEventListener('pointerdown', ev => {
@@ -259,7 +254,7 @@ export const ImagemDiagramada = Image.extend({
           }
           // frações redondas da coluna: as larguras que um projeto gráfico costuma querer
           const bruta = limitar(larguraInicial + ((e.clientX - x0) * sinalX / coluna) * 100)
-          const { v, imantou } = imantar(bruta, [25, 33, 50, 66, 75, 100])
+          const { v, imantou } = imantar(bruta, [25, 33, 50, 66, 75, 100], 2, comIma())
           moldura.style.width = v + '%'
           mostrarGuia(imantou ? (onde.includes('o') ? 0 : v) : null)
         }
@@ -300,6 +295,10 @@ export const ImagemDiagramada = Image.extend({
         const px0 = node.attrs.x ?? 0, py0 = node.attrs.y ?? 0
         // a folha é desenhada com zoom: um pixel de tela não é um pixel de folha, e a conta precisa saber disso
         const escala = folha ? (folha.getBoundingClientRect().width / (folha.clientWidth || 1)) || 1 : 1
+        // quem anda junto: o grupo inteiro, pelo mesmo deslocamento, gravado na mesma transação
+        const irmaos = recortando ? [] : irmaosDoGrupo(editor.state.doc, node.attrs.grupo, (typeof getPos === 'function' ? getPos() : -1) as number)
+        const domIrmaos = irmaos.map(i => (editor.view.nodeDOM(i.pos) as HTMLElement | null) ?? null)
+        let fx = px0, fy = py0
         arrastando = true
         caixa.classList.add('medindo')
         img.setPointerCapture(ev.pointerId)
@@ -323,12 +322,17 @@ export const ImagemDiagramada = Image.extend({
           const refer = (caixa.offsetParent as HTMLElement | null) ?? folha
           const larguraRef = refer ? refer.clientWidth || 1 : 1
           const bruta = px0 + ((e.clientX - x0) / escala / larguraRef) * 100
-          // a margem esquerda, o meio e a margem direita: os três lugares onde uma imagem solta quer parar
-          const larg = node.attrs.largura ?? 0
-          const { v, imantou } = imantar(bruta, [0, 50 - larg / 2, 100 - larg], 1.5)
-          caixa.style.left = v + '%'
-          caixa.style.top = (py0 + (e.clientY - y0) / escala) + 'px'
-          mostrarGuia(imantou ? v : null)
+          // as margens e o meio da página, e as bordas de todo outro elemento solto: os lugares onde uma
+          // imagem solta quer parar. Sem os outros elementos, duas figuras ficam quase alinhadas — que
+          // em papel impresso é pior do que desalinhadas de propósito.
+          const larg = node.attrs.largura ?? (moldura.getBoundingClientRect().width / escala / larguraRef) * 100
+          const { v, imantou } = imantar(bruta, pontosDeIma(caixa, larg), 1.5, comIma())
+          fx = v
+          fy = py0 + (e.clientY - y0) / escala
+          caixa.style.left = fx + '%'
+          caixa.style.top = fy + 'px'
+          mostrarGuia(imantou ? fx : null)
+          domIrmaos.forEach((el, i) => { if (el) { el.style.left = ((irmaos[i].attrs.x ?? 0) + (fx - px0)) + '%'; el.style.top = ((irmaos[i].attrs.y ?? 0) + (fy - py0)) + 'px' } })
         }
         const soltar = () => {
           img.removeEventListener('pointermove', mover)
@@ -337,8 +341,9 @@ export const ImagemDiagramada = Image.extend({
           caixa.classList.remove('medindo')
           mostrarGuia(null)
           arrastando = false
-          if (recortando) gravar({ recorte: foco || node.attrs.recorte })
-          else gravar({ x: Math.round(parseFloat(caixa.style.left) * 10) / 10, y: Math.round(parseFloat(caixa.style.top)) })
+          if (recortando) { gravar({ recorte: foco || node.attrs.recorte }); return }
+          const nx = Math.round(fx * 10) / 10, ny = Math.round(fy)
+          gravar({ x: nx, y: ny }, irmaos.map(i => ({ pos: i.pos, attrs: { ...i.attrs, x: Math.round(((i.attrs.x ?? 0) + (nx - px0)) * 10) / 10, y: Math.round((i.attrs.y ?? 0) + (ny - py0)) } })))
         }
         img.addEventListener('pointermove', mover)
         img.addEventListener('pointerup', soltar)

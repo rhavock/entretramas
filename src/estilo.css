@@ -2561,3 +2561,68 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cor-previa .corpo { font-size: 12.5px; line-height: 1.5; opacity: .92; }
 .cor-intervalo { display: flex; align-items: center; gap: 6px; margin: .2em 0 .8em 24px; font-size: 13px; }
 .cor-intervalo input { width: 62px; text-align: center; padding: 5px 4px; }
+
+/* ---------- Caixa de texto e elementos da página (US01 etapa 3) ----------
+   A caixa é um bloco como outro qualquer até alguém arrastá-la: enquanto ninguém mexe, ela ocupa a
+   coluna e se comporta como um parágrafo largo. Toda a diagramação mora em data-*, porque é assim que
+   ela continua valendo na pré-visualização, no PDF e em qualquer lugar que não seja o editor. */
+.cx-caixa { position: relative; box-sizing: border-box; }
+.cx-dentro > :first-child { margin-top: 0; }
+.cx-dentro > :last-child { margin-bottom: 0; }
+.cx-dentro > p { text-indent: 0; }
+.cx-caixa[data-ancora=pagina] { position: absolute; z-index: 2; }
+.cx-caixa[data-camada=atras] { z-index: 0; }
+.cx-caixa[data-camada=frente] { z-index: 3; }
+
+/* A pega é a única parte da caixa em que um clique não quer dizer "escreva aqui". Fica discreta até a
+   caixa ser tocada: uma borda sempre visível seria enfeite dentro de um livro. */
+.cx-pega { position: absolute; top: -3px; left: 0; right: 0; height: 10px; cursor: move; touch-action: none; opacity: 0; transition: opacity .12s; }
+.cx-pega::before { content: ''; position: absolute; left: 50%; top: 3px; width: 34px; height: 4px; margin-left: -17px; border-radius: 2px; background: var(--vinho); }
+[data-tom=escuro] .cx-pega::before { background: var(--ouro); }
+.cx-caixa:hover .cx-pega, .cx-caixa.selecionada .cx-pega { opacity: .85; }
+.cx-caixa.selecionada { outline: 2px solid var(--vinho); outline-offset: 2px; }
+[data-tom=escuro] .cx-caixa.selecionada { outline-color: var(--ouro); }
+.cx-caixa.medindo { user-select: none; }
+.texto .cx-caixa.ProseMirror-selectednode { outline: 2px solid var(--vinho); }
+
+.cx-alcas { display: none; }
+.cx-caixa.selecionada .cx-alcas { display: block; position: absolute; inset: 0; pointer-events: none; }
+.cx-alca { position: absolute; width: 10px; height: 10px; background: var(--papel, #fff); border: 2px solid var(--vinho); border-radius: 2px; pointer-events: auto; touch-action: none; }
+[data-tom=escuro] .cx-alca { border-color: var(--ouro); }
+.cx-alca-no { top: -6px; left: -6px; cursor: nwse-resize; } .cx-alca-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.cx-alca-so { bottom: -6px; left: -6px; cursor: nesw-resize; } .cx-alca-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.cx-alca-n { top: -6px; left: 50%; margin-left: -5px; cursor: ns-resize; } .cx-alca-s { bottom: -6px; left: 50%; margin-left: -5px; cursor: ns-resize; }
+.cx-alca-o { top: 50%; left: -6px; margin-top: -5px; cursor: ew-resize; } .cx-alca-e { top: 50%; right: -6px; margin-top: -5px; cursor: ew-resize; }
+@media (pointer: coarse) {
+  .cx-alca { width: 14px; height: 14px; }
+  .cx-alca::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); }
+  .cx-pega { height: 16px; opacity: .6; }
+}
+
+/* Modo de diagramação livre: a coluna do texto passa a ser visível. Não é uma grade — é a margem, que
+   é a única linha que a gráfica também conhece. O que se vê aqui é o que vai ser aparado lá. */
+.folha[data-livre]::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: var(--pg-esq, 0); right: var(--pg-dir, 0);
+  border-left: 1px dashed var(--vinho); border-right: 1px dashed var(--vinho); opacity: .28;
+  pointer-events: none; z-index: 1;
+}
+[data-tom=escuro] .folha[data-livre]::before { border-color: var(--ouro); }
+
+/* Elementos agrupados e elementos que se atropelam: os dois são sinalizados só enquanto o painel está
+   aberto. Fora dele, a folha tem de parecer o livro — e livro não tem contorno tracejado. */
+.folha[data-marcar] [data-grupo] { outline: 1px dashed var(--vinho); outline-offset: 3px; }
+[data-tom=escuro] .folha[data-marcar] [data-grupo] { outline-color: var(--ouro); }
+.folha[data-marcar] .sobreposto { outline: 2px dashed #c0392b; outline-offset: 3px; }
+
+/* O painel de elementos: a lista é a porta de volta para o que não se pode mais clicar — o que está
+   atrás do texto, o que ficou escondido debaixo de outro, o que saiu da página visível. */
+.prop-elementos { display: grid; gap: .3rem; }
+.prop-elementos li { display: flex; align-items: center; gap: .5rem; }
+.prop-elementos input[type=checkbox] { width: auto; flex: none; margin: 0; }
+.prop-elementos button { flex: 1; text-align: left; font-size: .9em; padding: .25rem .4rem; }
+.prop-elementos .conflito { color: #c0392b; font-size: .8em; }
+.prop-elementos small { opacity: .7; }
+.cx-amostra { display: inline-block; width: 1rem; height: 1rem; border-radius: 3px; border: 1px solid var(--linha, #ccc); vertical-align: -3px; }
+.modelo-pg { display: grid; gap: .15rem; width: 100%; text-align: left; padding: .5rem .6rem; margin-bottom: .4rem; }
+.modelo-pg strong { font-weight: 600; }
+.modelo-pg small { opacity: .75; font-weight: 400; line-height: 1.35; white-space: normal; }
