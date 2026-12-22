@@ -443,6 +443,10 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 /* ---------- Revisão de UX: foco, contraste, toque e telas estreitas ---------- */
 :root { --suave: #675a4c; } [data-skin=nevoa] { --suave: #56616b; } [data-skin=bosque] { --suave: #586150; } [data-skin=rosa] { --suave: #6b5956; }
 input, select, textarea { border-color: var(--borda-forte); }
+/* Fica no documento e some da tela: serve a quem usa leitor de tela e a quem navega pelo índice de
+   cabeçalhos, sem ocupar um pixel. Não é display:none nem visibility:hidden, que o tirariam também
+   da leitura — é um retângulo de 1px recortado, que é como isto se faz sem apagar o texto. */
+.so-leitores { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--vinho); outline-offset: 2px; }
 /* O anel de foco é como quem anda de teclado sabe onde está, e era --vinho nos dois tons: no escuro,
    azul médio sobre quase-preto, de 2,49 a 2,73 — abaixo dos 3:1 que um indicador de foco pede. Mesma
@@ -1180,7 +1184,11 @@ label.aceite { display: flex; flex-direction: row; align-items: flex-start; gap:
 label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; accent-color: var(--ouro); }
 
 /* ---- Capítulos: arrastar e soltar, menu de opções, numeração e desfazer da organização ---- */
-.capitulos h4 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Os rótulos das laterais eram h4 pela aparência — miúdos, em versalete. Com o h1 da oficina acima
+   deles, passam a h2, que é o nível certo; aqui a cara do antigo h4 é devolvida, para que o esquema
+   da página mude sem que a tela mude. */
+.oficina h2 { font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); margin: 0 0 .8em; }
+.capitulos h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .capitulos .desfazer-org { display: inline-flex; gap: 4px; }
 .capitulos .desfazer-org button { padding: 0 7px; min-height: 26px; font-size: 15px; line-height: 1; }
 .capitulos li { position: relative; }
@@ -1192,6 +1200,19 @@ label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; acc
 .capitulos li:hover .pega { opacity: 1; }
 .capitulos .mais { border: 0; background: none; padding: 2px 8px; font-weight: 700; letter-spacing: 1px; color: var(--suave); border-radius: var(--raio-p, 6px); }
 .capitulos .mais:hover, .capitulos .mais.ativo { color: var(--ouro); background: rgba(127,127,127,.12); }
+/* Três controles do editor fixam o próprio tamanho (18px o do emblema, 26 o de desfazer) e por isso
+   escapavam da regra de 44px do alto do arquivo. Fazê-los crescer de verdade moveria o que está em
+   volta — o ornamento fica dentro da cabeça do capítulo, os outros dois dentro da fileira do título
+   da lateral. Então o que cresce é só a área que recebe o toque, num ::after absoluto, que não ocupa
+   espaço nenhum: a tela fica igual e o dedo encontra o alvo. */
+@media (pointer: coarse) {
+  .trocar-emblema, .capitulos .desfazer-org button, .capitulos .mais { position: relative; }
+  .trocar-emblema::after, .capitulos .mais::after { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+  /* desfazer e refazer são vizinhos com 4px entre eles: 44 de largura em cada faria um roubar o toque
+     do outro, que é defeito pior que o pequeno. A altura vai aos 44; a largura cresce até onde não
+     encosta — 32px, acima dos 24 que a norma pede. */
+  .capitulos .desfazer-org button::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 44px; transform: translate(-50%, -50%); }
+}
 .capitulos .renomear-cap { flex: 1; min-width: 0; margin: 4px 6px; font: 500 16px/1.2 var(--titulo); }
 .capitulos .numeracao { display: block; margin-top: 12px; font: 11px var(--ui); color: var(--suave); }
 .capitulos .numeracao select { width: 100%; margin-top: 3px; }

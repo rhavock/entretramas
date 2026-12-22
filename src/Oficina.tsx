@@ -47,6 +47,10 @@ export default function Oficina({ id, ir, extrair, cap }: { id: string; ir(t: Te
 
   return (
     <section className={'oficina' + (foco ? ' foco' : '')}>
+      {/* O título do livro é um campo que se edita, e campo não é cabeçalho: a tela não tinha nível 1
+          nenhum, e os rótulos das laterais abriam direto no 4. Este h1 dá à oficina o título que ela já
+          mostra — para o leitor de tela e para quem salta de cabeçalho em cabeçalho. Aos olhos não existe. */}
+      <h1 className="so-leitores">{livro.titulo || 'Manuscrito sem título'}</h1>
       {!foco && (
         <div className="barra-livro">
           <span className="titulo-caixa" data-valor={livro.titulo}><input className="titulo-livro" size={1} title={livro.titulo} value={livro.titulo} disabled={!editavel} aria-label="Título do livro" onChange={e => editarLivro(id, l => { l.titulo = e.target.value })} /></span>

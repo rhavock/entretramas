@@ -977,14 +977,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     <div className="manuscrito" onScroll={aoRolar}>
       {!foco && (
         <aside className="capitulos">
-          <h4>Capítulos
+          <h2>Capítulos
             {editavel && (
               <span className="desfazer-org">
                 <button disabled={!pilha.feitos.length} onClick={() => voltar(false)} aria-label="Desfazer a última mudança na organização dos capítulos" title={pilha.feitos.length ? `Desfazer: ${pilha.feitos.at(-1)!.rotulo}` : 'Nada para desfazer na organização dos capítulos'}>↶</button>
                 <button disabled={!pilha.refeitos.length} onClick={() => voltar(true)} aria-label="Refazer a mudança desfeita na organização dos capítulos" title={pilha.refeitos.length ? `Refazer: ${pilha.refeitos.at(-1)!.rotulo}` : 'Nada para refazer'}>↷</button>
               </span>
             )}
-          </h4>
+          </h2>
           <ol>
             {livro.capitulos.map((c, i) => (
               <li key={c.id} className={(c.id === cap?.id ? 'ativo' : '') + (arrasto?.de === i ? ' arrastando' : '') + (arrasto && arrasto.sobre === i && arrasto.de !== i ? (arrasto.depois ? ' solta-depois' : ' solta-antes') : '')}
@@ -1107,7 +1107,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       {!foco && painel === 'fichas' && (
         <aside className="lateral">
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
-          <h4>Fichas para consulta</h4>
+          <h2>Fichas para consulta</h2>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
           <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} abrirFicha={abrirFicha} />
         </aside>
@@ -1115,7 +1115,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       {!foco && painel === 'revisao' && (
         <aside className="lateral">
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
-          <h4>Revisão deste capítulo</h4>
+          <h2>Revisão deste capítulo</h2>
           <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.{cap && <> Capítulo: <strong>{cap.titulo || 'Sem título'}</strong>.</>}</p>
           {!alertas.length && <p>Nenhum apontamento.</p>}
           {alertas.map((a, i) => <div key={i} className="alerta"><strong>{a.tipo}</strong>{a.texto && <span> — {a.texto}</span>}<q>{a.trecho}</q></div>)}
