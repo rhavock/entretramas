@@ -476,16 +476,19 @@ async function indexar(db: Banco, gemini: string, ids?: string[]) {
     .bind(...(ids ?? [])).all<ParaVetorizar & { id: string; obra: string; assina: string }>()).results
   const pendentes = candidatos.filter(c => assinatura(textoDaFicha(c) + '\u0000' + textoDoEnredo(c)) !== c.assina)
   const rodada = pendentes.slice(0, POR_RODADA)
+  const falhas: string[] = []
   let feitos = 0
   for (const c of rodada) {
     const ficha = textoDaFicha(c), enredo = textoDoEnredo(c)
-    const [vf, ve] = await Promise.all([vetorDe(gemini, ficha, 'documento'), enredo ? vetorDe(gemini, enredo, 'documento') : Promise.resolve(null)])
+    const [vf, ve] = await Promise.all([vetorDe(gemini, ficha, 'documento', falhas), enredo ? vetorDe(gemini, enredo, 'documento', falhas) : Promise.resolve(null)])
     if (!vf) continue // sem a ficha não há linha: um vetor de enredo sozinho acharia a obra sem saber o título dela
     await db.prepare('INSERT INTO cat_vetores (livro, obra, ficha, enredo, assina, em) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(livro) DO UPDATE SET obra = excluded.obra, ficha = excluded.ficha, enredo = excluded.enredo, assina = excluded.assina, em = excluded.em')
       .bind(c.id, c.obra, empacotar(vf), ve ? empacotar(ve) : '', assinatura(ficha + '\u0000' + enredo), Date.now()).run()
     feitos++
   }
-  return { feitos, faltam: pendentes.length - feitos, total: candidatos.length }
+  // o motivo só sai quando nada entrou: com uma obra que seja gravada, a rodada funcionou e o resto é ruído
+  const motivo = feitos || !falhas.length ? '' : [...new Set(falhas)][0]
+  return { feitos, faltam: pendentes.length - feitos, total: candidatos.length, motivo }
 }
 
 /**

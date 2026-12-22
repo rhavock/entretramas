@@ -45,8 +45,15 @@ export const MINIMO_PARA_MEDIA = 5
 
 export type Vetor = Int8Array
 
-/** O vetor de um texto, já normalizado e em inteiros de um byte. Devolve null quando a IA não respondeu: a busca comum segue sem ela. */
-export async function vetorDe(chave: string, texto: string, tipo: 'documento' | 'pergunta'): Promise<Vetor | null> {
+/**
+ * O vetor de um texto, já normalizado e em inteiros de um byte. Devolve null quando a IA não respondeu: a busca
+ * comum segue sem ela, e ninguém fica esperando.
+ *
+ * `falhas` é por onde o motivo sai. Sem isso, o painel da moderação só sabia dizer que nada entrou no índice —
+ * e "nada entrou" descreve igualmente uma chave recusada, uma cota estourada e um modelo que saiu do ar, que
+ * são três consertos diferentes. Quem busca não vê nada disto: o motivo é para quem administra.
+ */
+export async function vetorDe(chave: string, texto: string, tipo: 'documento' | 'pergunta', falhas?: string[]): Promise<Vetor | null> {
   const corpo = JSON.stringify({
     content: { parts: [{ text: texto.slice(0, 8000) }], role: 'user' },
     taskType: tipo === 'pergunta' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT',
@@ -54,11 +61,15 @@ export async function vetorDe(chave: string, texto: string, tipo: 'documento' | 
   })
   for (const modelo of MODELOS) {
     let r: Response
-    try { r = await fetch(API + modelo + ':embedContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: corpo, signal: AbortSignal.timeout(8000) }) } catch { continue }
-    if (!r.ok) continue
+    try { r = await fetch(API + modelo + ':embedContent', { method: 'POST', headers: { 'x-goog-api-key': chave, 'Content-Type': 'application/json' }, body: corpo, signal: AbortSignal.timeout(8000) }) } catch { falhas?.push(`${modelo}: não respondeu a tempo`); continue }
+    if (!r.ok) {
+      const msg = ((await r.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? ''
+      falhas?.push(`${modelo}: ${r.status}${msg ? ' — ' + msg.slice(0, 160) : ''}`)
+      continue
+    }
     const j = (await r.json().catch(() => null)) as { embedding?: { values?: number[] } } | null
     const v = j?.embedding?.values
-    if (!v?.length) continue
+    if (!v?.length) { falhas?.push(`${modelo}: respondeu sem vetor`); continue }
     // normaliza antes de encolher: sem isso, o vetor do 001 em 256 dimensões sai com norma 0,38 e toda proximidade sai menor do que é
     const norma = Math.hypot(...v) || 1
     const q = new Int8Array(v.length)

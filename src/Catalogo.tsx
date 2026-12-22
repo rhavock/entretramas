@@ -1120,7 +1120,7 @@ export default function Catalogo() {
 interface Pendente extends FichaLivro { evidencia: string; porQuem: string; reenvios: number }
 interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
 interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
-interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number>; feitos?: number; faltam?: number; total?: number }
+interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number>; feitos?: number; faltam?: number; total?: number; motivo?: string }
 
 /** Validar cadastros e autorias, unificar obras repetidas, corrigir dados e analisar denúncias (RF12). */
 export function ModeracaoCatalogo() {
@@ -1226,6 +1226,9 @@ export function ModeracaoCatalogo() {
           e ficha de personagem não são lidos (RN04). Uma rodada vetoriza até doze obras; repita até não faltar nenhuma.
         </p>
         {m.faltam != null && <p className="dica" role="status">{m.feitos ? `${m.feitos} ${m.feitos === 1 ? 'obra entrou' : 'obras entraram'} no índice nesta rodada. ` : 'Nada entrou nesta rodada. '}{m.faltam ? `Ainda faltam ${m.faltam} de ${m.total}.` : `O índice está completo: ${m.total} ${m.total === 1 ? 'obra' : 'obras'}.`}</p>}
+        {/* “nada entrou” descreve igualmente uma chave recusada, uma cota estourada e um modelo fora do ar, que são
+            três consertos diferentes: quando a rodada falha inteira, o serviço conta qual dos três foi */}
+        {!!m.motivo && <p className="aviso" role="alert">A IA recusou o pedido: <code>{m.motivo}</code></p>}
         <div className="rodape"><button disabled={ocupado} onClick={() => agir('vetorizar')}>{ocupado ? 'Vetorizando…' : 'Preencher o índice'}</button></div>
       </div>
 
