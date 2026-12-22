@@ -7,6 +7,11 @@ export const PX_CM = 96 / 2.54
 export const PX_PT = 96 / 72
 /** faixa de mesa que separa uma página da outra na tela, em px */
 export const VAO = 22
+
+/** Sangria da gráfica, em milímetros: a borda que se imprime a mais e se apara depois do corte.
+    Mora aqui, e não no gerador de PDF, porque a tela também precisa dela: é o quanto uma figura
+    “página inteira com sangria” avança para fora do papel. */
+export const SANGRIA_MM = 5
 /** altura reservada ao título do capítulo no alto da sua primeira página, em px */
 export const CABECA = 118
 
@@ -170,7 +175,7 @@ export function estiloFolha(pg: Pagina): CSSProperties {
   return {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
     // as margens viram variáveis para que uma imagem ajustada à página saiba de quanto precisa sair
-    '--pg-esq': g.esq + 'px', '--pg-dir': g.dir + 'px',
+    '--pg-esq': g.esq + 'px', '--pg-dir': g.dir + 'px', '--pg-sangria': px(SANGRIA_MM) + 'px', '--pg-alt': g.H + 'px', '--pg-sup': g.sup + 'px', '--pg-inf': g.inf + 'px',
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
     '--pg-recuo': pg.recuo + 'cm', '--pg-recuo1': pg.recuoTodos ? pg.recuo + 'cm' : '0cm', ...(fonteTitulo(pg) ? { '--pg-tit-fonte': familia(fonteTitulo(pg)) } : {}), ...(pg.tituloTamanho ? { '--pg-tit-tam': pg.tituloTamanho + 'pt' } : {}),
     ...(pg.tituloNegrito === false ? { '--pg-tit-peso': '400' } : {}), ...(pg.num.tamanho ? { '--pg-num-tam': pg.num.tamanho + 'pt' } : {}),

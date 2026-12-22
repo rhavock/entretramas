@@ -1,10 +1,11 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { fonteGuardada } from './fontesLocais'
-import { PDFDocument, concatTransformationMatrix, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio } from './pagina'
+import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
 import { paginar } from './paginar'
+import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
@@ -71,7 +72,7 @@ export const EQUIVALENTES: Record<string, string> = {
 /** Quando a fonte pedida não existe aqui nem tem equivalente: a do mesmo feitio que vai dentro do arquivo. */
 const FAMILIA_PADRAO: Record<'serif' | 'sans' | 'mono', string> = { serif: 'tinos', sans: 'arimo', mono: 'cousine' }
 
-export const SANGRIA_MM = 5
+export { SANGRIA_MM }
 const PT = 0.75 // pontos por px de tela
 const MM = 72 / 25.4
 
@@ -347,10 +348,26 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       }
       for (const im of raiz.querySelectorAll('img')) {
         const r = im.getBoundingClientRect()
-        const img = await imagem(im.getAttribute('src') ?? '')
-        if (!img || !r.width) continue
+        if (!r.width) continue
+        // O tamanho e a posição saem de graça, porque o que se desenha é o retângulo medido na tela.
+        // Recorte e rotação não: o primeiro vira pixels cortados aqui, já que o pdf-lib não sabe
+        // esconder parte de uma figura; a segunda vira um ângulo, com a origem corrigida à mão.
+        const foco = focoDe(im)
+        const fonteImg = im.getAttribute('src') ?? ''
+        const img = await imagem(foco ? await cortar(fonteImg, foco.x, foco.y, r.width, r.height) : fonteImg)
+        if (!img) continue
         const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
-        d.p.drawImage(img, { x: d.x, y: d.y, width: r.width * PT, height: r.height * PT })
+        const w = r.width * PT, h = r.height * PT
+        const giro = rotacaoDe(im)
+        if (!giro) { d.p.drawImage(img, { x: d.x, y: d.y, width: w, height: h }); continue }
+        // O pdf-lib gira em torno do canto de baixo à esquerda e no sentido anti-horário; o CSS gira em
+        // torno do centro e no horário. Então o ângulo troca de sinal e a origem anda até onde o canto
+        // vai parar depois do giro — sem isso a figura sai girada e fora do lugar, que é pior que torta.
+        const t = (-giro * Math.PI) / 180
+        const cxp = d.x + w / 2, cyp = d.y + h / 2
+        const ox = (-w / 2) * Math.cos(t) + (h / 2) * Math.sin(t)
+        const oy = (-w / 2) * Math.sin(t) - (h / 2) * Math.cos(t)
+        d.p.drawImage(img, { x: cxp + ox, y: cyp + oy, width: w, height: h, rotate: degrees(-giro) })
       }
       for (const td of raiz.querySelectorAll('td, th')) {
         const r = td.getBoundingClientRect()

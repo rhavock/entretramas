@@ -17,6 +17,7 @@ import { renumerar, tituloNovo, transicao, type Passo } from './capitulos'
 import { publicarTrechoDoEditor } from './Portal'
 import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
+import PropriedadesImagem from './PropriedadesImagem'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
 import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
@@ -82,11 +83,15 @@ async function imagemDoTexto(f: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido, painelImg, aoPainelImg, aoImagem }: {
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
   /** onde o cursor pousou neste capítulo, para a retomada saber o lugar (RF05) */
   aoPousar?(pos: number): void
   aoMudar(html: string): void; aoClicarNome(id: string, r: DOMRect): void; aoCriar?(e: TEditor | null): void
+  /** o painel de propriedades da imagem está aberto, e como abri-lo ou fechá-lo */
+  painelImg?: boolean; aoPainelImg?(): void
+  /** uma imagem entrou ou saiu da seleção neste capítulo: o painel lateral vive disto */
+  aoImagem?(e: TEditor | null): void
   /** o cursor chegou à borda do capítulo e a seta pede para continuar: -1 para o anterior, 1 para o seguinte */
   aoSair?(d: 1 | -1): boolean
   /** o autor pediu um capítulo novo a partir de um ponto do texto: o que fica neste e o que vai para o novo */
@@ -268,6 +273,11 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     return () => { dom.removeEventListener('mouseup', aplicar); window.removeEventListener('keydown', sair); dom.classList.remove('com-pincel') }
   }, [editor, pincel])
 
+  // O painel lateral precisa saber qual editor tem uma imagem selecionada, e um manuscrito tem um editor
+  // por capítulo. Quem avisa é o capítulo que recebe a barra — o ativo —, porque só nele a seleção conta.
+  const temImagem = !!editor?.isActive('image')
+  useEffect(() => { if (barra) aoImagem?.(editor ?? null) }, [temImagem, editor, barra])
+
   // ----- barra de formatação -----
   let ferramentas = null
   if (editavel && editor && barra) {
@@ -360,7 +370,12 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
                 onClick={() => editor.chain().focus().updateAttributes('image', { ajuste: editor.getAttributes('image').ajuste === v ? null : v, largura: null, altura: null }).run()}>{v === 'coluna' ? 'Texto' : 'Página'}</button>
             ))}
             <button title="Devolver a imagem ao tamanho e à posição de origem" aria-label="Restaurar a imagem"
-              onClick={() => editor.chain().focus().updateAttributes('image', { largura: null, altura: null, alinhamento: null, ajuste: null }).run()}>Original</button>
+              onClick={() => editor.chain().focus().updateAttributes('image', { largura: null, altura: null, alinhamento: null, ajuste: null, recorte: null, rotacao: null, camada: null, ancora: null, x: null, y: null, afastamento: null }).run()}>Original</button>
+            {/* O que cabe numa barra é o gesto rápido; a medida exata, o recorte, a camada e a ancoragem
+                pedem espaço e nome por extenso, e é isso que o painel dá. */}
+            <button className={painelImg ? 'ativo' : ''} aria-pressed={!!painelImg}
+              title="Abrir as propriedades da imagem: medidas em centímetros, recorte, rotação, camada e ancoragem"
+              onClick={() => aoPainelImg?.()}>Propriedades</button>
             <span className="sep" aria-hidden="true" />
           </span>
         )}
@@ -481,7 +496,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 }
 
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -490,6 +505,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void; aoDividir(id: string, antes: string, depois: string, titulo: string): void
   /** onde o cursor pousou, para a retomada voltar ao ponto (RF05) */
   aoPousar(id: string, pos: number): void
+  painelImg?: boolean; aoPainelImg?(): void; aoImagem?(e: TEditor | null): void
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -556,6 +572,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         </div>
       )}
       <Editor key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
+        painelImg={painelImg} aoPainelImg={aoPainelImg} aoImagem={aoImagem}
         aoCriar={e => aoEditor(cap.id, e)}
         aoMudar={html => { if (!sumario) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
         aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)}
@@ -571,7 +588,30 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const setConfig = useApp(s => s.setConfig)
   /** capítulo ativo: o que tem o cursor (enquanto está à vista) ou, sem isso, o que está na tela */
   const [capId, setCapId] = useState<string | undefined>(livro.capitulos[0]?.id)
-  const [painel, setPainel] = useState<'fichas' | 'revisao' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  // o editor que tem uma imagem selecionada agora, e o tamanho de origem dela: o painel precisa dos dois,
+  // o segundo para saber se a resolução dá para imprimir no tamanho que a pessoa escolheu
+  const [imgEditor, setImgEditor] = useState<TEditor | null>(null)
+  // o editor é sempre o mesmo objeto, então trocá-lo não redesenha nada: quem avisa que a seleção mudou
+  // é este contador, que anda a cada aviso do capítulo ativo
+  const [imgVez, setImgVez] = useState(0)
+  const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null)
+  const imgSrc = imgEditor?.isActive('image') ? String(imgEditor.getAttributes('image').src ?? '') : ''
+  useEffect(() => {
+    if (!imgSrc) return setImgNatural(null)
+    const i = new Image()
+    let vivo = true
+    i.onload = () => { if (vivo) setImgNatural({ w: i.naturalWidth, h: i.naturalHeight }) }
+    i.src = imgSrc
+    return () => { vivo = false }
+  }, [imgSrc])
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'imagem' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  const imagensDoCap = useMemo(() => {
+    const fora: { pos: number; src: string; alt: string; camada: string | null }[] = []
+    const d = imgEditor?.state.doc
+    if (!d || painel !== 'imagem') return fora
+    d.descendants((n, pos) => { if (n.type.name === 'image') fora.push({ pos, src: String(n.attrs.src ?? ''), alt: String(n.attrs.alt ?? ''), camada: n.attrs.camada ?? null }) })
+    return fora
+  }, [imgEditor, imgVez, painel])
   const [aberta, setAberta] = useState<string | null>(null)
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   // a folha tem tamanho real: em tela estreita começa menor, para caber
@@ -1078,6 +1118,9 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <button className={links ? 'ativo' : ''} aria-pressed={links} onClick={() => setConfig({ links: !links })} title="Mostrar como links os nomes de personagens, lugares e objetos que já têm ficha">Links do universo</button>
               {!foco && <button className={painel === 'fichas' ? 'ativo' : ''} aria-pressed={painel === 'fichas'} onClick={() => setPainel(painel === 'fichas' ? null : 'fichas')}>Fichas</button>}
               {!foco && <button className={painel === 'revisao' ? 'ativo' : ''} aria-pressed={painel === 'revisao'} onClick={() => setPainel(painel === 'revisao' ? null : 'revisao')}>Revisão</button>}
+              {/* O painel da imagem precisa de porta própria: a da barra contextual só existe com uma
+                  imagem selecionada, e uma imagem posta atrás do texto não recebe mais clique. */}
+              {!foco && <button className={painel === 'imagem' ? 'ativo' : ''} aria-pressed={painel === 'imagem'} onClick={() => setPainel(painel === 'imagem' ? null : 'imagem')} title="Propriedades da imagem: medidas em centímetros, recorte, rotação, camada e ancoragem">Imagem</button>}
               <button className={busca ? 'ativo' : ''} aria-pressed={!!busca} onClick={() => (busca ? fecharBusca() : abrirBusca(false))} title="Localizar e substituir no livro inteiro (Ctrl+F · Ctrl+H)">Localizar</button>
               {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
               <button className={foco ? 'ativo' : ''} aria-pressed={foco} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
@@ -1117,7 +1160,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
-                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} />
+                  barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
+                  painelImg={painel === 'imagem'} aoPainelImg={() => setPainel(painel === 'imagem' ? null : 'imagem')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
@@ -1130,6 +1174,33 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <h2>Fichas para consulta</h2>
           {!livro.fichas.length && <p className="dica">Crie fichas na aba Universo. Com “Links do universo” ligado, os nomes que têm ficha viram links no texto: clique em um para ler a ficha.</p>}
           <FichasConsulta fichas={livro.fichas} aberta={aberta} setAberta={setAberta} abrirFicha={abrirFicha} />
+        </aside>
+      )}
+      {!foco && painel === 'imagem' && (
+        <aside className="lateral">
+          <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
+          {imgEditor && imgEditor.isActive('image')
+            ? <PropriedadesImagem key={imgVez} at={imgEditor.getAttributes('image')} pg={pg} natural={imgNatural}
+                mudar={m => imgEditor.chain().focus().updateAttributes('image', m).run()}
+                excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setPainel(null) }} />
+            : <>
+                <h2>Propriedades da imagem</h2>
+                <p className="dica">Clique numa imagem do manuscrito para ver e acertar as propriedades dela aqui.</p>
+                {/* Uma imagem posta atrás do texto não recebe mais clique — é essa a ideia, para não
+                    disputar o cursor com o parágrafo. Mas então não haveria como voltar a ela: esta
+                    lista é o caminho de volta, e serve também para achar a figura que ficou longe. */}
+                {!!imagensDoCap.length && (
+                  <div className="prop-lista">
+                    <h3>Imagens deste capítulo</h3>
+                    {imagensDoCap.map((im, i) => (
+                      <button key={im.pos} onClick={() => imgEditor?.chain().focus().setNodeSelection(im.pos).run()}>
+                        <img src={im.src} alt="" />
+                        <span>{im.alt || `Imagem ${i + 1}`}{im.camada === 'atras' ? ' · atrás do texto' : im.camada === 'frente' ? ' · à frente do texto' : ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>}
         </aside>
       )}
       {!foco && painel === 'revisao' && (

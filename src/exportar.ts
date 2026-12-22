@@ -3,7 +3,8 @@ import { AlignmentType, Document, Footer, FootnoteReferenceRun, Header, HeadingL
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
-import { nomeFonte, numeroCap, paginaDe } from './pagina'
+import { geoDe, nomeFonte, numeroCap, paginaDe } from './pagina'
+import { cortar } from './recorteImagem'
 import { docxSobreOriginal, emblemaDocx, tamanhosImg } from './docxSaida'
 import { MARCA_EMBLEMA } from './docx'
 import type { Original } from './docx'
@@ -15,7 +16,7 @@ import { agrupar, comNotas, partesNota } from './notas'
 import { ENTRE_WORD, fonteTitulo } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
-interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg' | 'img' | 'tab'; src?: string; alt?: string; imgLarg?: number | null; imgAlinh?: string | null; linhas?: { t: string; cab: boolean }[][]; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
+interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg' | 'img' | 'tab'; src?: string; alt?: string; imgLarg?: number | null; imgAlinh?: string | null; imgAlt?: number | null; imgFoco?: string | null; imgGiro?: number; linhas?: { t: string; cab: boolean }[][]; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -35,7 +36,9 @@ function blocos(html: string): Bloco[] {
     if (el.tagName === 'IMG') {
       // o PDF mede a tela e por isso não precisa disto; o Word monta o documento do zero e precisa
       const larg = dado(el, 'largura'), aj = el.getAttribute('data-ajuste')
-      out.push({ tipo: 'img', src: el.getAttribute('src') ?? '', alt: el.getAttribute('alt') ?? '', imgLarg: aj === 'coluna' || aj === 'pagina' ? 100 : larg, imgAlinh: el.getAttribute('data-alinhamento'), ...nulo })
+      out.push({ tipo: 'img', src: el.getAttribute('src') ?? '', alt: el.getAttribute('alt') ?? '',
+        imgLarg: aj === 'coluna' || aj === 'pagina' || aj === 'inteira' || aj === 'sangria' ? 100 : larg,
+        imgAlinh: el.getAttribute('data-alinhamento'), imgAlt: dado(el, 'altura'), imgFoco: el.getAttribute('data-recorte'), imgGiro: dado(el, 'rotacao') ?? 0, ...nulo })
       return
     }
     if (el.hasAttribute('data-tabela')) {
@@ -76,6 +79,22 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
   })
   // se o livro já abre com uma página avulsa (a capa do autor), não gera outra folha de rosto
   const tamanhos = await tamanhosImg(livro)
+  // O Word não recorta imagem pela biblioteca que usamos, então os pixels são cortados aqui, antes. O
+  // laço que monta o documento é síncrono, e cortar não é: por isso a passagem é em duas etapas, uma
+  // que junta o que precisa de tesoura e outra que monta. A chave inclui a forma da moldura, porque é
+  // ela que decide o que fica de fora.
+  const gPg = geoDe(pg)
+  const colunaPx = gPg.W - gPg.esq - gPg.dir
+  const formaDe = (b: Bloco) => (b.imgLarg != null && b.imgAlt ? ((b.imgLarg / 100) * colunaPx) / b.imgAlt : 0)
+  const chaveCorte = (b: Bloco) => `${b.src}|${b.imgFoco}|${Math.round(formaDe(b) * 1000)}`
+  const recortes = new Map<string, string>()
+  for (const cap of livro.capitulos) for (const b of blocos(cap.html)) {
+    if (b.tipo !== 'img' || !b.imgFoco || !formaDe(b)) continue
+    const k = chaveCorte(b)
+    if (recortes.has(k)) continue
+    const [fx, fy] = b.imgFoco.split(',').map(Number)
+    recortes.set(k, await cortar(b.src ?? '', isNaN(fx) ? 50 : fx, isNaN(fy) ? 50 : fy, formaDe(b) * 1000, 1000))
+  }
   const emb = await emblemaDocx(pg)
   // o emblema da abertura do capítulo, igual ao da tela e ao do PDF
   const emblema = () => emb ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 360 }, children: [new ImageRun({ type: emb.ext === 'jpg' ? 'jpg' : 'png', data: Uint8Array.from(atob(emb.b64), ch => ch.charCodeAt(0)), transformation: { width: emb.w, height: emb.h }, altText: { title: MARCA_EMBLEMA, description: MARCA_EMBLEMA, name: MARCA_EMBLEMA } })] })] : []
@@ -97,12 +116,23 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
       if (b.tipo === 'pg') { filhos.push(new Paragraph({ children: [new PageBreak()] })); continue }
       if (b.tipo === 'hr') { filhos.push(new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })); continue }
       if (b.tipo === 'img') {
-        const m = (b.src ?? '').match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(b.src ?? '')
+        const corte = b.imgFoco ? recortes.get(chaveCorte(b)) : null
+        const fonte = corte ?? b.src ?? ''
+        const m = fonte.match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(b.src ?? '')
         // a largura vem em porcentagem da coluna; t.w já é o que cabe nela, então a conta é direta
         // e a altura acompanha, que é o que mantém a proporção também no Word
         const escala = b.imgLarg == null ? 1 : Math.max(0.05, Math.min(1, b.imgLarg / 100))
         const alinha = b.imgAlinh === 'esquerda' ? AlignmentType.LEFT : b.imgAlinh === 'direita' ? AlignmentType.RIGHT : AlignmentType.CENTER
-        if (m && t) filhos.push(new Paragraph({ alignment: alinha, children: [new ImageRun({ type: m[1].toLowerCase() === 'png' ? 'png' : m[1].toLowerCase() === 'gif' ? 'gif' : 'jpg', data: Uint8Array.from(atob(m[2]), ch => ch.charCodeAt(0)), transformation: { width: Math.round(t.w * escala), height: Math.round(t.h * escala) }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] }))
+        if (m && t) {
+          const larguraW = Math.round(t.w * escala)
+          // recortada, a figura tem a forma da moldura e não mais a sua; esticada de propósito pela alça
+          // de cima, tem a altura que a pessoa deu. Sem nenhum dos dois, a proporção manda, como sempre.
+          const forma = formaDe(b)
+          const alturaW = corte && forma ? Math.round(larguraW / forma)
+            : b.imgAlt != null && b.imgLarg != null ? Math.round(b.imgAlt * (larguraW / ((b.imgLarg / 100) * colunaPx)))
+            : Math.round(t.h * escala)
+          filhos.push(new Paragraph({ alignment: alinha, children: [new ImageRun({ type: m[1].toLowerCase() === 'png' ? 'png' : m[1].toLowerCase() === 'gif' ? 'gif' : 'jpg', data: Uint8Array.from(atob(m[2]), ch => ch.charCodeAt(0)), transformation: { width: larguraW, height: alturaW, ...(b.imgGiro ? { rotation: b.imgGiro } : {}) }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] }))
+        }
         continue
       }
       if (b.tipo === 'tab') {

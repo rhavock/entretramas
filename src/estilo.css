@@ -451,6 +451,14 @@ input, select, textarea { border-color: var(--borda-forte); }
 .img-caixa { display: flex; margin: 0; padding: 0; line-height: 0; justify-content: center; }
 .img-moldura { position: relative; display: block; max-width: 100%; line-height: 0; }
 .img-moldura > img { display: block; width: 100%; height: auto; margin: 0; }
+/* Com recorte, a moldura tem uma forma escolhida e esconde o que sobra: a figura a cobre inteira sem
+   se deformar (object-fit), e o foco diz que parte dela fica à mostra (object-position). Nenhum pixel
+   do arquivo é tocado — o recorte é não destrutivo por construção, e não por disciplina. */
+.img-caixa[data-recorte] .img-moldura, .folha img[data-recorte] { overflow: hidden; }
+.img-caixa[data-recorte] .img-moldura > img { height: 100%; }
+/* Girar é pintura, não espaço: o retângulo que a imagem reserva no texto continua o mesmo, e é isso
+   que impede uma rotação de empurrar o parágrafo seguinte para outra página. */
+.img-caixa[data-rotacao] .img-moldura > img, .folha img[data-rotacao] { transform-origin: center; }
 
 /* O alinhamento mora em dois lugares diferentes porque os dois caminhos têm formas diferentes: no editor
    é o <figure> que alinha a moldura, por ser flex; no HTML guardado existe só o <img>, e lá quem alinha
@@ -468,6 +476,43 @@ input, select, textarea { border-color: var(--borda-forte); }
   width: calc(100% + var(--pg-esq, 0px) + var(--pg-dir, 0px));
   max-width: none; margin-left: calc(var(--pg-esq, 0px) * -1); margin-right: calc(var(--pg-dir, 0px) * -1);
 }
+/* "Página inteira" toma as duas medidas do papel, e não só a largura: é a ilustração de abertura que
+   ocupa a folha de ponta a ponta. A figura cobre esse retângulo sem se deformar, cortando o que
+   sobrar — que é a única saída honesta quando a forma do papel não é a forma da imagem. */
+.img-caixa[data-ajuste=inteira] .img-moldura, .img-caixa[data-ajuste=sangria] .img-moldura,
+.folha img[data-ajuste=inteira], .folha img[data-ajuste=sangria] {
+  max-width: none; height: var(--pg-alt, auto);
+}
+.img-caixa[data-ajuste=inteira] .img-moldura, .folha img[data-ajuste=inteira] {
+  width: calc(100% + var(--pg-esq, 0px) + var(--pg-dir, 0px));
+  margin-left: calc(var(--pg-esq, 0px) * -1); margin-right: calc(var(--pg-dir, 0px) * -1);
+}
+/* A sangria é a borda que a gráfica apara depois de cortar: a figura precisa passar da borda do papel
+   para que um corte um milímetro torto não deixe uma tira branca. Quanto, é a gráfica que diz, e é por
+   isso que --pg-sangria vem da configuração da página e não de um número fixo aqui. */
+.img-caixa[data-ajuste=sangria] .img-moldura, .folha img[data-ajuste=sangria] {
+  width: calc(100% + var(--pg-esq, 0px) + var(--pg-dir, 0px) + var(--pg-sangria, 0px) * 2);
+  margin-left: calc((var(--pg-esq, 0px) + var(--pg-sangria, 0px)) * -1);
+  margin-right: calc((var(--pg-dir, 0px) + var(--pg-sangria, 0px)) * -1);
+}
+.img-caixa[data-ajuste=inteira] .img-moldura > img, .img-caixa[data-ajuste=sangria] .img-moldura > img { height: 100%; object-fit: cover; }
+
+/* Fixar na página tira a imagem do fluxo: o texto deixa de lhe reservar espaço e passa a correr por
+   cima ou por baixo dela, conforme a camada. É a diferença entre uma figura que anda com o parágrafo
+   e uma que fica onde foi posta, por mais que se escreva acima. */
+.img-caixa[data-ancora=pagina], .folha img[data-ancora=pagina] { position: absolute; z-index: 2; }
+.img-caixa[data-camada=atras], .folha img[data-camada=atras] { z-index: 0; pointer-events: none; }
+.img-caixa[data-camada=frente], .folha img[data-camada=frente] { z-index: 3; }
+/* O texto precisa de uma camada própria para poder ficar por cima da imagem de fundo: sem isto ele
+   fica no plano de baixo e a figura o cobre, mesmo quando a escolha foi "atrás do texto". */
+.folha .texto { position: relative; z-index: 1; }
+/* a imagem de fundo volta a receber o clique quando é ela que está selecionada, senão não há como soltá-la */
+.img-caixa[data-camada=atras].selecionada { pointer-events: auto; }
+
+/* A linha-guia aparece só durante o arrasto, quando a borda encosta num lugar que significa alguma
+   coisa. É fina e some sozinha: serve para confirmar o encontro, não para enfeitar a folha. */
+.img-guia { display: none; position: absolute; top: -8px; bottom: -8px; width: 0; border-left: 1px dashed var(--vinho); pointer-events: none; z-index: 4; }
+[data-tom=escuro] .img-guia { border-left-color: var(--ouro); }
 
 /* As alças só aparecem com a imagem selecionada, e não no modo de leitura. */
 .img-alcas { display: none; }
@@ -2463,3 +2508,31 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 }
 /* quem pediu menos movimento ao sistema não vê transição nenhuma aqui */
 @media (prefers-reduced-motion: reduce) { .faixa-priv-atalho { transition: none; } }
+
+/* ---- Painel de propriedades da imagem ---- */
+/* O painel herda o .check da lateral, que alinha o rótulo à direita por ser feito para frases longas.
+   Aqui as frases são curtas e vêm em lista: o que se quer é a marca e o nome lado a lado, à esquerda,
+   para a coluna de marcas ficar reta e o olho descer por ela. */
+.prop-imagem h2 { margin: 0 0 1em; }
+.prop-grupo { margin: 0 0 1.4em; }
+.prop-grupo h3 { font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); margin: 0 0 .7em; }
+.prop-imagem .prop-radios .check, .prop-imagem .prop-grupo > .check { display: flex; align-items: flex-start; justify-content: flex-start; gap: 8px; text-align: left; margin: 0 0 .45em; font-size: 13px; line-height: 1.35; }
+/* A regra base dá width 100% a todo input, e um rádio de 251px não deixa nada para o nome ao lado:
+   a casa já resolve isso com width auto dentro de label.check, e aqui é a mesma solução. */
+.prop-imagem .prop-radios input, .prop-imagem .prop-grupo > .check input { width: auto; flex: none; margin: 2px 0 0; padding: 0; }
+.prop-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.prop-botoes button { flex: 1 1 auto; min-width: 64px; }
+/* O número que a faixa escolhe fica ao lado dela, e não embaixo: quem arrasta está olhando para a faixa. */
+.prop-faixa { display: flex; align-items: center; gap: 10px; }
+.prop-faixa input[type=range] { flex: 1; min-width: 0; }
+.prop-faixa output { font: 600 12px/1 var(--ui); color: var(--suave); min-width: 44px; text-align: right; }
+.prop-fim { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 1.6em; }
+.prop-fim button { flex: 1 1 auto; }
+/* O aviso de resolução é informativo, não bloqueia nada: por isso avisa com cor de recado e não de erro. */
+.aviso-res { font-size: 12.5px; line-height: 1.45; margin: .7em 0 0; padding: .6em .8em; border-radius: 8px; background: color-mix(in srgb, var(--ouro) 14%, transparent); border-left: 3px solid var(--ouro); }
+/* A lista de imagens do capítulo: o caminho de volta para a figura que foi parar atrás do texto. */
+.prop-lista { margin-top: 1.4em; }
+.prop-lista button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 6px; padding: 6px 8px; }
+.prop-lista img { width: 44px; height: 32px; object-fit: cover; border-radius: 4px; flex: none; }
+.prop-lista span { font-size: 12.5px; line-height: 1.3; }
+.prop-eixo { font-size: 14px; color: var(--suave); min-width: 14px; text-align: center; }
