@@ -15,7 +15,7 @@ import { agrupar, comNotas, partesNota } from './notas'
 import { ENTRE_WORD, fonteTitulo } from './pagina'
 
 interface Trecho { t: string; b: boolean; i: boolean; u: boolean; fonte?: string; tam?: number; cor?: string; br?: boolean; nota?: string }
-interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg' | 'img' | 'tab'; src?: string; alt?: string; linhas?: { t: string; cab: boolean }[][]; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
+interface Bloco { tipo: 'p' | 'h2' | 'h3' | 'hr' | 'pg' | 'img' | 'tab'; src?: string; alt?: string; imgLarg?: number | null; imgAlinh?: string | null; linhas?: { t: string; cab: boolean }[][]; trechos: Trecho[]; alinha: string | null; recuo: number | null; antes: number | null; depois: number | null; entre: number | null; esq: number; ep?: boolean; vs?: boolean }
 
 function blocos(html: string): Bloco[] {
   const doc = new DOMParser().parseFromString(html, 'text/html')
@@ -32,7 +32,12 @@ function blocos(html: string): Bloco[] {
   const dado = (el: Element, a: string) => { const v = el.getAttribute('data-' + a); return v === null || v === '' || isNaN(Number(v)) ? null : Number(v) }
   const visitar = (el: Element) => {
     const nulo = { trechos: [], alinha: null, recuo: null, antes: null, depois: null, entre: null, esq: 0 }
-    if (el.tagName === 'IMG') { out.push({ tipo: 'img', src: el.getAttribute('src') ?? '', alt: el.getAttribute('alt') ?? '', ...nulo }); return }
+    if (el.tagName === 'IMG') {
+      // o PDF mede a tela e por isso não precisa disto; o Word monta o documento do zero e precisa
+      const larg = dado(el, 'largura'), aj = el.getAttribute('data-ajuste')
+      out.push({ tipo: 'img', src: el.getAttribute('src') ?? '', alt: el.getAttribute('alt') ?? '', imgLarg: aj === 'coluna' || aj === 'pagina' ? 100 : larg, imgAlinh: el.getAttribute('data-alinhamento'), ...nulo })
+      return
+    }
     if (el.hasAttribute('data-tabela')) {
       const linhas = [...el.querySelectorAll('tr')].map(tr => [...tr.children].filter(c => /^(TD|TH)$/.test(c.tagName)).map(c => ({ t: (c as HTMLElement).innerText ?? c.textContent ?? '', cab: c.tagName === 'TH' })))
       if (linhas.some(l => l.length)) out.push({ tipo: 'tab', linhas, ...nulo })
@@ -93,7 +98,11 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
       if (b.tipo === 'hr') { filhos.push(new Paragraph({ text: '* * *', alignment: AlignmentType.CENTER, spacing: { before: 240, after: 240 } })); continue }
       if (b.tipo === 'img') {
         const m = (b.src ?? '').match(/^data:image\/(png|jpe?g|gif);base64,(.+)$/i), t = tamanhos.get(b.src ?? '')
-        if (m && t) filhos.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ type: m[1].toLowerCase() === 'png' ? 'png' : m[1].toLowerCase() === 'gif' ? 'gif' : 'jpg', data: Uint8Array.from(atob(m[2]), ch => ch.charCodeAt(0)), transformation: { width: t.w, height: t.h }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] }))
+        // a largura vem em porcentagem da coluna; t.w já é o que cabe nela, então a conta é direta
+        // e a altura acompanha, que é o que mantém a proporção também no Word
+        const escala = b.imgLarg == null ? 1 : Math.max(0.05, Math.min(1, b.imgLarg / 100))
+        const alinha = b.imgAlinh === 'esquerda' ? AlignmentType.LEFT : b.imgAlinh === 'direita' ? AlignmentType.RIGHT : AlignmentType.CENTER
+        if (m && t) filhos.push(new Paragraph({ alignment: alinha, children: [new ImageRun({ type: m[1].toLowerCase() === 'png' ? 'png' : m[1].toLowerCase() === 'gif' ? 'gif' : 'jpg', data: Uint8Array.from(atob(m[2]), ch => ch.charCodeAt(0)), transformation: { width: Math.round(t.w * escala), height: Math.round(t.h * escala) }, altText: { title: b.alt ?? '', description: b.alt ?? '', name: b.alt ?? '' } })] }))
         continue
       }
       if (b.tipo === 'tab') {

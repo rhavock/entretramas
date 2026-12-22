@@ -344,6 +344,26 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
           </span>
         )}
         <button onClick={() => refImagem.current?.click()} title="Inserir uma imagem (JPEG ou PNG) na posição do cursor">Imagem</button>
+        {/* A barra da imagem só existe enquanto houver uma imagem selecionada: é contextual de verdade,
+            e some sozinha quando o cursor volta ao texto. O tamanho se puxa pelas alças; aqui ficam as
+            decisões que alça nenhuma expressa — onde a imagem se alinha e até onde ela se estende. */}
+        {editor.isActive('image') && (
+          <span className="img-controles" role="group" aria-label="Diagramação da imagem">
+            <span className="sep" aria-hidden="true" />
+            {([['esquerda', 'Alinhar à esquerda', '⇤'], ['centro', 'Centralizar', '↔'], ['direita', 'Alinhar à direita', '⇥']] as const).map(([v, t, i]) => (
+              <button key={v} className={editor.getAttributes('image').alinhamento === v ? 'ativo' : ''} title={t} aria-label={t}
+                onClick={() => editor.chain().focus().updateAttributes('image', { alinhamento: editor.getAttributes('image').alinhamento === v ? null : v }).run()}>{i}</button>
+            ))}
+            <span className="sep" aria-hidden="true" />
+            {([['coluna', 'Ocupar a largura do texto'], ['pagina', 'Ocupar a largura da página, passando as margens']] as const).map(([v, t]) => (
+              <button key={v} className={editor.getAttributes('image').ajuste === v ? 'ativo' : ''} title={t} aria-label={t}
+                onClick={() => editor.chain().focus().updateAttributes('image', { ajuste: editor.getAttributes('image').ajuste === v ? null : v, largura: null, altura: null }).run()}>{v === 'coluna' ? 'Texto' : 'Página'}</button>
+            ))}
+            <button title="Devolver a imagem ao tamanho e à posição de origem" aria-label="Restaurar a imagem"
+              onClick={() => editor.chain().focus().updateAttributes('image', { largura: null, altura: null, alinhamento: null, ajuste: null }).run()}>Original</button>
+            <span className="sep" aria-hidden="true" />
+          </span>
+        )}
         <button onClick={() => { const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id)); setGaleria((l?.imagens ?? []).map(i => ({ id: i.id, nome: [l!.fichas.find(f => f.id === i.fichaId)?.nome, i.fase].filter(Boolean).join(' · ') || 'Imagem' }))) }} title="Inserir no texto uma imagem da galeria do livro (retratos, lugares e objetos do Universo)">Da galeria</button>
         <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
         <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>

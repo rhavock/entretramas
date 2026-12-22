@@ -443,6 +443,55 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 /* ---------- Revisão de UX: foco, contraste, toque e telas estreitas ---------- */
 :root { --suave: #675a4c; } [data-skin=nevoa] { --suave: #56616b; } [data-skin=bosque] { --suave: #586150; } [data-skin=rosa] { --suave: #6b5956; }
 input, select, textarea { border-color: var(--borda-forte); }
+/* ---- Imagem diagramada: tamanho, alinhamento e ajuste à página ---- */
+/* O editor embrulha cada imagem num <figure> para ter onde pendurar as alças. O navegador dá margem
+   a um figure por conta própria — 1em em cima e embaixo, 40px nas laterais —, e só isso já moveria
+   todo manuscrito que já existe. Aqui o embrulho é zerado: ele não ocupa nada que a imagem sozinha
+   não ocupasse. */
+.img-caixa { display: flex; margin: 0; padding: 0; line-height: 0; justify-content: center; }
+.img-moldura { position: relative; display: block; max-width: 100%; line-height: 0; }
+.img-moldura > img { display: block; width: 100%; height: auto; margin: 0; }
+
+/* O alinhamento mora em dois lugares diferentes porque os dois caminhos têm formas diferentes: no editor
+   é o <figure> que alinha a moldura, por ser flex; no HTML guardado existe só o <img>, e lá quem alinha
+   são as margens dele. O mesmo atributo, lido de dois jeitos, com o mesmo resultado na tela. */
+.img-caixa[data-alinhamento=esquerda] { justify-content: flex-start; }
+.img-caixa[data-alinhamento=direita] { justify-content: flex-end; }
+.folha img[data-alinhamento] { display: block; max-width: 100%; height: auto; }
+.folha img[data-alinhamento=centro] { margin-left: auto; margin-right: auto; }
+.folha img[data-alinhamento=direita] { margin-left: auto; margin-right: 0; }
+.folha img[data-alinhamento=esquerda] { margin-left: 0; margin-right: auto; }
+/* "Largura do texto" é a coluna toda; "largura da página" sai das margens, puxando para cada lado
+   exatamente o que a folha reservou — por isso estiloFolha publica --pg-esq e --pg-dir. */
+.img-caixa[data-ajuste=coluna] .img-moldura, .folha img[data-ajuste=coluna] { width: 100%; }
+.img-caixa[data-ajuste=pagina] .img-moldura, .folha img[data-ajuste=pagina] {
+  width: calc(100% + var(--pg-esq, 0px) + var(--pg-dir, 0px));
+  max-width: none; margin-left: calc(var(--pg-esq, 0px) * -1); margin-right: calc(var(--pg-dir, 0px) * -1);
+}
+
+/* As alças só aparecem com a imagem selecionada, e não no modo de leitura. */
+.img-alcas { display: none; }
+.img-caixa.selecionada .img-alcas { display: block; position: absolute; inset: 0; pointer-events: none; }
+/* O tracejado que o ProseMirror põe no nó selecionado cercaria o <figure>, e o figure é a coluna toda:
+   um retângulo pálido em volta de nada, ao lado da imagem que de fato está selecionada. Quem marca a
+   seleção aqui é a moldura. */
+.texto .img-caixa.ProseMirror-selectednode { outline: none; }
+.img-caixa.selecionada .img-moldura { outline: 2px solid var(--vinho); outline-offset: 2px; }
+[data-tom=escuro] .img-caixa.selecionada .img-moldura { outline-color: var(--ouro); }
+.img-alca { position: absolute; width: 10px; height: 10px; background: var(--papel, #fff); border: 2px solid var(--vinho); border-radius: 2px; pointer-events: auto; touch-action: none; }
+[data-tom=escuro] .img-alca { border-color: var(--ouro); }
+.img-alca-no { top: -6px; left: -6px; cursor: nwse-resize; } .img-alca-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.img-alca-so { bottom: -6px; left: -6px; cursor: nesw-resize; } .img-alca-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.img-alca-n { top: -6px; left: 50%; margin-left: -5px; cursor: ns-resize; } .img-alca-s { bottom: -6px; left: 50%; margin-left: -5px; cursor: ns-resize; }
+.img-alca-o { top: 50%; left: -6px; margin-top: -5px; cursor: ew-resize; } .img-alca-e { top: 50%; right: -6px; margin-top: -5px; cursor: ew-resize; }
+/* enquanto se arrasta, o texto ao redor não deve ser selecionado sem querer */
+.img-caixa.medindo { user-select: none; }
+/* no dedo as alças precisam ser maiores do que o olho pede */
+@media (pointer: coarse) {
+  .img-alca { width: 14px; height: 14px; }
+  .img-alca::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); }
+}
+
 /* Fica no documento e some da tela: serve a quem usa leitor de tela e a quem navega pelo índice de
    cabeçalhos, sem ocupar um pixel. Não é display:none nem visibility:hidden, que o tirariam também
    da leitura — é um retângulo de 1px recortado, que é como isto se faz sem apagar o texto. */

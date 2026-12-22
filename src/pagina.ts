@@ -169,6 +169,8 @@ export function estiloFolha(pg: Pagina): CSSProperties {
   const g = geoDe(pg)
   return {
     width: g.W, paddingTop: g.sup, paddingLeft: g.esq, paddingRight: g.dir,
+    // as margens viram variáveis para que uma imagem ajustada à página saiba de quanto precisa sair
+    '--pg-esq': g.esq + 'px', '--pg-dir': g.dir + 'px',
     '--pg-fonte': familia(pg.fonte), '--pg-tam': pg.tamanho + 'pt', '--pg-entre': String(pg.entre),
     '--pg-recuo': pg.recuo + 'cm', '--pg-recuo1': pg.recuoTodos ? pg.recuo + 'cm' : '0cm', ...(fonteTitulo(pg) ? { '--pg-tit-fonte': familia(fonteTitulo(pg)) } : {}), ...(pg.tituloTamanho ? { '--pg-tit-tam': pg.tituloTamanho + 'pt' } : {}),
     ...(pg.tituloNegrito === false ? { '--pg-tit-peso': '400' } : {}), ...(pg.num.tamanho ? { '--pg-num-tam': pg.num.tamanho + 'pt' } : {}),
