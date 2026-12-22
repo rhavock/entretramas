@@ -3,8 +3,9 @@ main = "index.ts"
 compatibility_date = "2026-11-01"
 
 [vars]
-# Sites autorizados a chamar o serviço
-ORIGENS = "https://rhavock.github.io,http://localhost:5173"
+# Sites autorizados a chamar o serviço. O endereço do GitHub Pages continua valendo enquanto o domínio próprio
+# não assume sozinho: durante a mudança os dois respondem, e nenhum pedido fica de fora.
+ORIGENS = "https://entretramas.net.br,https://www.entretramas.net.br,https://rhavock.github.io,http://localhost:5173"
 
 # No máximo 6 pedidos por minuto para cada endereço IP
 [[ratelimits]]
