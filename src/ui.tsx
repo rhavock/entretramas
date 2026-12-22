@@ -116,3 +116,25 @@ export function Progresso({ rotulo, fracao, passo, estimativa = 60 }: { rotulo: 
     </div>
   )
 }
+
+/**
+ * O lugar do conteúdo enquanto ele não chega.
+ *
+ * Não é enfeite. Sem ele a área fica vazia, a linha "Carregando…" ocupa uma altura que o conteúdo não vai ter, e
+ * quando a lista chega a página inteira pula — e é o pulo que faz a pessoa perder de vista o ponto onde estava
+ * olhando. Por isso o que entra aqui tem a forma e a quantidade do que vem: cartões do tamanho de um cartão,
+ * linhas da altura de uma linha, e não um girador no meio do nada.
+ *
+ * Para quem usa leitor de tela os retângulos não existem, porque desenho não se lê: o que existe é o aviso em
+ * palavras, que é o que serve. É por isso que o rótulo é obrigatório.
+ */
+export function Esperando({ rotulo, quantos = 6, forma = 'cartao' }: { rotulo: string; quantos?: number; forma?: 'cartao' | 'linha' }) {
+  return (
+    <>
+      <p className="so-leitores" role="status">{rotulo}</p>
+      <div className={'esperando esperando-' + forma} aria-hidden="true">
+        {Array.from({ length: quantos }, (_, i) => <span key={i} />)}
+      </div>
+    </>
+  )
+}

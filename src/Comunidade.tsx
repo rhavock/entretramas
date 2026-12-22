@@ -3,7 +3,7 @@
 // Curtir, comentar e publicar aqui não rendem penas.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from './store'
-import { Modal, avisar, confirmar } from './ui'
+import { Esperando, Modal, avisar, confirmar } from './ui'
 import { irParaPerfil } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
@@ -576,7 +576,7 @@ export default function Comunidade() {
       )}
 
       {erro && <p className="aviso erro" role="alert">{erro} <button className="link" onClick={() => carregar()}>Tentar de novo</button></p>}
-      {!v && !erro && <p className="dica">Carregando a Comunidade…</p>}
+      {!v && !erro && <Esperando rotulo="Carregando a Comunidade…" forma="linha" quantos={4} />}
 
       {v && (
         <>

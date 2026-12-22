@@ -2634,3 +2634,19 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cat-sentido h3 { margin-top: 0 }
 .cat-por-sentido { display: flex; flex-direction: column; gap: .35rem }
 .cat-por-sentido > small { padding-left: .15rem }
+
+/* O lugar do conteúdo enquanto ele não chega ---------------------------------------------------- */
+/* A grade é a mesma de .cat-grade, de propósito: o retângulo precisa cair onde o cartão vai cair, senão o
+   placeholder resolve a espera e cria o pulo que ele existia para evitar. */
+.esperando { margin: 18px 0; }
+.esperando span { display: block; border-radius: 3px; background: var(--mesa); background-image: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.45) 50%, transparent 70%); background-size: 200% 100%; animation: brilho-barra 1.6s linear infinite; }
+/* Uma linha só, em qualquer largura. Quantas colunas cabem é decisão da tela, e não dá para saber em JavaScript
+   na hora de escolher quantos retângulos mandar: por isso vão retângulos de sobra e as linhas seguintes têm altura
+   zero, recortadas pelo overflow. Reservar mais do que uma linha seria trocar um pulo por outro, já que ninguém
+   sabe de antemão quantos resultados vêm. */
+.esperando-cartao { display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); grid-template-rows: auto; column-gap: 16px; row-gap: 0; grid-auto-rows: 0; overflow: hidden; }
+/* 2:3 é a proporção de capa que o catálogo usa; o resto do cartão (título, autoria, nota) cabe nos 62px de baixo */
+.esperando-cartao span { aspect-ratio: 2 / 3; margin-bottom: 62px; }
+.esperando-linha { display: grid; gap: 14px; }
+.esperando-linha span { height: 96px; border-radius: var(--raio-p, 9px); }
+@media (prefers-reduced-motion: reduce) { .esperando span { animation: none; } }

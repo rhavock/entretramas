@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NomeDePessoa } from './Perfil'
 import { useApp } from './store'
 import RankingDoCatalogo, { MetaNaEstante } from './Leitor'
-import { Modal, avisar, confirmar } from './ui'
+import { Esperando, Modal, avisar, confirmar } from './ui'
 import { capaMiniatura } from './capa'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
@@ -678,6 +678,8 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       {erro && <div className="aviso erro" role="alert">{erro}</div>}
       <p className="dica" role="status">{carregando ? 'Procurando…' : r ? (r.total ? `${numero(r.total)} ${r.total === 1 ? 'obra encontrada' : 'obras encontradas'}` : busca || usados ? 'Nenhuma obra do catálogo corresponde à busca.' : 'O catálogo ainda está vazio. Busque uma obra para trazê-la de uma base bibliográfica.') : ''}</p>
 
+      {/* só na primeira busca: depois dela a lista anterior continua na tela, e trocá-la por retângulos seria perder o que já estava à vista */}
+      {carregando && !r && <Esperando rotulo="Procurando no catálogo…" quantos={12} />}
       {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
 
       {!!r?.sentido?.length && (
@@ -744,7 +746,7 @@ function Estante({ abrir }: { abrir(id: string): void }) {
   const [so, setSo] = useState('')
   useEffect(() => { pedir<{ livros: NaEstante[] }>('estante').then(v => setLivros(v.livros)).catch(e => setErro((e as Error).message)) }, [])
   if (erro) return <div className="aviso erro" role="alert">{erro}</div>
-  if (!livros) return <p className="dica">Abrindo a sua estante…</p>
+  if (!livros) return <Esperando rotulo="Abrindo a sua estante…" quantos={12} />
   const conta = (p: string) => (p === 'favorito' ? livros.filter(l => l.favorito).length : livros.filter(l => l.prateleira === p).length)
   const lista = !so ? livros : so === 'favorito' ? livros.filter(l => l.favorito) : livros.filter(l => l.prateleira === so)
   return (
