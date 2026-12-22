@@ -2626,3 +2626,11 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .modelo-pg { display: grid; gap: .15rem; width: 100%; text-align: left; padding: .5rem .6rem; margin-bottom: .4rem; }
 .modelo-pg strong { font-weight: 600; }
 .modelo-pg small { opacity: .75; font-weight: 400; line-height: 1.35; white-space: normal; }
+
+/* Busca pelo sentido (fase 2 da Busca Inteligente) --------------------------------------------- */
+/* O bloco vem depois da lista de verdade e precisa parecer outra coisa, não a continuação dela: a borda tracejada
+   diz que ali a correspondência é de sentido, e não de palavra. */
+.cat-sentido { border: 1px dashed var(--borda-forte); background: transparent }
+.cat-sentido h3 { margin-top: 0 }
+.cat-por-sentido { display: flex; flex-direction: column; gap: .35rem }
+.cat-por-sentido > small { padding-left: .15rem }

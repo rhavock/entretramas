@@ -212,3 +212,11 @@ CREATE INDEX IF NOT EXISTS perfil_nomes_dono ON perfil_nomes (dono, atual DESC, 
 -- O que a pessoa escolhe mostrar: se é leitora, escritora ou as duas coisas, os gêneros que lê e escreve e os links
 -- autorais. Nada daqui vem do manuscrito: é tudo digitado por ela.
 CREATE TABLE IF NOT EXISTS perfil_dados (dono TEXT PRIMARY KEY, tipo TEXT NOT NULL DEFAULT 'ambos', leio TEXT NOT NULL DEFAULT '', escrevo TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
+
+-- ---------- Busca pelo sentido (fase 2 da Busca Inteligente) ----------
+-- O índice semântico do catálogo: dois vetores por edição publicada, guardados em texto (inteiros de um byte em
+-- base64, 256 dimensões). `ficha` é a bibliografia em palavras e `enredo` é a sinopse, separados para que o mais
+-- próximo dos dois diga também por que a obra apareceu. `assina` é a marca do texto que foi ao vetor: quando a
+-- obra é corrigida, a marca deixa de bater e a linha é refeita. Nada aqui vem de manuscrito (RN04).
+CREATE TABLE IF NOT EXISTS cat_vetores (livro TEXT PRIMARY KEY, obra TEXT NOT NULL, ficha TEXT NOT NULL DEFAULT '', enredo TEXT NOT NULL DEFAULT '', assina TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cat_vetores_obra ON cat_vetores (obra);

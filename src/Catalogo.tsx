@@ -153,7 +153,8 @@ async function sinopseDaOl(chave: string): Promise<string> {
   } catch { return '' }
 }
 
-interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[] }
+interface PeloSentido { livro: FichaLivro; perto: number; porque: 'ficha' | 'enredo' }
+interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[]; sentido?: PeloSentido[] }
 interface Comentario { id: string; autor: string; pid?: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
@@ -679,6 +680,19 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
 
       {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
 
+      {!!r?.sentido?.length && (
+        <div className="bloco cat-sentido">
+          <h3>Pelo sentido do que você pediu</h3>
+          {/* a RN05 manda a correspondência exata vir antes: por isso este bloco fica depois da lista, e nunca se mistura a ela */}
+          <p className="dica">Estas não trazem as palavras que você digitou. Vieram por se parecerem com o que você descreveu — pela ficha ou pelo enredo, conforme marcado em cada uma.</p>
+          <div className="cat-grade">{r.sentido.map(x => (
+            <div key={x.livro.id} className="cat-por-sentido">
+              <CardLivro livro={{ ...x.livro, media: 0, quantas: 0, resenhas: 0, naEstante: '' }} abrir={() => abrir(x.livro.id)} />
+              <small className="dica">{x.porque === 'enredo' ? 'pelo enredo' : 'pela ficha'} · {x.perto >= 0.75 ? 'bem perto' : 'perto'} do que você pediu</small>
+            </div>))}</div>
+        </div>
+      )}
+
       {!!r?.sugestoes.length && (
         <div className="bloco">
           <h3>Você quis dizer…</h3>
@@ -1104,7 +1118,7 @@ export default function Catalogo() {
 interface Pendente extends FichaLivro { evidencia: string; porQuem: string; reenvios: number }
 interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
 interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
-interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number> }
+interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number>; feitos?: number; faltam?: number; total?: number }
 
 /** Validar cadastros e autorias, unificar obras repetidas, corrigir dados e analisar denúncias (RF12). */
 export function ModeracaoCatalogo() {
@@ -1199,6 +1213,18 @@ export function ModeracaoCatalogo() {
               <button className="perigo" disabled={ocupado} onClick={async () => { if (await confirmar('Remover este conteúdo do catálogo? Não tem volta.', 'Remover')) void agir('decidir', { tipo: 'denuncia', id: d.id, ok: true }) }}>Remover</button>
             </div>
           </li>))}</ul>
+      </div>
+
+      {/* o índice do sentido: preenchido a pedido, por rodadas, porque cada obra custa duas chamadas de IA */}
+      <div className="bloco">
+        <h3>Índice da busca pelo sentido</h3>
+        <p className="dica">
+          A busca pelo sentido acha a obra pelo que ela é, e não pelas palavras digitadas. Para isso cada obra publicada
+          precisa estar no índice. Só entram título, autoria, gênero, coleção, editora, ano e sinopse: manuscrito, capítulo
+          e ficha de personagem não são lidos (RN04). Uma rodada vetoriza até doze obras; repita até não faltar nenhuma.
+        </p>
+        {m.faltam != null && <p className="dica" role="status">{m.feitos ? `${m.feitos} ${m.feitos === 1 ? 'obra entrou' : 'obras entraram'} no índice nesta rodada. ` : 'Nada entrou nesta rodada. '}{m.faltam ? `Ainda faltam ${m.faltam} de ${m.total}.` : `O índice está completo: ${m.total} ${m.total === 1 ? 'obra' : 'obras'}.`}</p>}
+        <div className="rodape"><button disabled={ocupado} onClick={() => agir('vetorizar')}>{ocupado ? 'Vetorizando…' : 'Preencher o índice'}</button></div>
       </div>
 
       <div className="rodape"><button disabled={ocupado} onClick={() => agir('moderar')}>Atualizar</button></div>

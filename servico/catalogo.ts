@@ -6,6 +6,7 @@ import { Recusa, type Banco } from './portal'
 import { registrar } from './privacidade'
 import { sem } from './comunidade'
 import { apagarLeitor, leitor, pontuar } from './leitor'
+import { assinatura, desempacotar, empacotar, MARGEM, MINIMO_PARA_MEDIA, PERTO, type ParaVetorizar, proximidade, textoDaFicha, textoDoEnredo, vetorDe } from './semantica'
 
 export const POR_PAGINA = 24
 const MAX_RESENHA = 6000, MAX_COMENTARIO = 1000
@@ -325,11 +326,14 @@ async function marcarOsQueJaTemos(db: Banco, achados: Externo[]): Promise<Extern
 }
 
 /** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
-async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, googleBooks?: string) {
+async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, googleBooks?: string, gemini?: string) {
   const termo = sem(cortar(corpo.busca, 120))
   const f = (corpo.filtros ?? {}) as Record<string, unknown>
   const ordem = (ORDENS as readonly string[]).includes(String(corpo.ordem)) ? String(corpo.ordem) as typeof ORDENS[number] : (termo ? 'relevancia' : 'populares')
-  const onde: string[] = ["l.estado = 'publicado'"], args: unknown[] = []
+  // os filtros vêm separados do termo: a busca pelo sentido, mais abaixo, usa os mesmos filtros e outra pergunta,
+  // e misturar os dois aqui obrigaria a desfazer a cláusula do termo depois
+  const filtros: string[] = ["l.estado = 'publicado'"], argsFiltros: unknown[] = []
+  const onde: string[] = [], args: unknown[] = []
   if (termo) {
     // o termo vem sem acentos e em minúsculas, como a coluna de busca; o ISBN digitado com traços também é limpo
     const palavras = [...new Set(termo.split(/\s+/).filter(p => p.length > 1))].slice(0, 6)
@@ -343,37 +347,38 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
   // os filtros de texto procuram na coluna de busca, que já está sem acentos
   for (const campo of ['genero', 'autor', 'editora'] as const) {
     const v = cortar(f[campo], 120)
-    if (v) { onde.push("l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(v)) + '%') }
+    if (v) { filtros.push("l.busca LIKE ? ESCAPE '\\'"); argsFiltros.push('%' + escaparLike(sem(v)) + '%') }
   }
   // a coleção procura na mesma chave, mas só entre os livros que têm uma: assim "fantasia" não traz o gênero junto
   const colecao = cortar(f.colecao, 120)
-  if (colecao) { onde.push("l.colecao != '' AND l.busca LIKE ? ESCAPE '\\'"); args.push('%' + escaparLike(sem(colecao)) + '%') }
-  if (cortar(f.idioma, 8)) { onde.push('l.idioma = ?'); args.push(cortar(f.idioma, 8)) }
-  if (f.formato === 'fisico' || f.formato === 'digital') { onde.push('l.formato = ?'); args.push(f.formato) }
-  if (f.independente) onde.push('l.independente = 1')
-  if (f.nacional === 'sim') onde.push('l.nacional = 1')
-  if (f.nacional === 'nao') onde.push('l.nacional = 0')
-  if (inteiro(f.anoDe, 2100)) { onde.push('l.ano >= ?'); args.push(inteiro(f.anoDe, 2100)) }
-  if (inteiro(f.anoAte, 2100)) { onde.push('l.ano <= ? AND l.ano > 0'); args.push(inteiro(f.anoAte, 2100)) }
-  if (inteiro(f.paginasDe, 9999)) { onde.push('l.paginas >= ?'); args.push(inteiro(f.paginasDe, 9999)) }
-  if (inteiro(f.paginasAte, 9999)) { onde.push('l.paginas <= ? AND l.paginas > 0'); args.push(inteiro(f.paginasAte, 9999)) }
+  if (colecao) { filtros.push("l.colecao != '' AND l.busca LIKE ? ESCAPE '\\'"); argsFiltros.push('%' + escaparLike(sem(colecao)) + '%') }
+  if (cortar(f.idioma, 8)) { filtros.push('l.idioma = ?'); argsFiltros.push(cortar(f.idioma, 8)) }
+  if (f.formato === 'fisico' || f.formato === 'digital') { filtros.push('l.formato = ?'); argsFiltros.push(f.formato) }
+  if (f.independente) filtros.push('l.independente = 1')
+  if (f.nacional === 'sim') filtros.push('l.nacional = 1')
+  if (f.nacional === 'nao') filtros.push('l.nacional = 0')
+  if (inteiro(f.anoDe, 2100)) { filtros.push('l.ano >= ?'); argsFiltros.push(inteiro(f.anoDe, 2100)) }
+  if (inteiro(f.anoAte, 2100)) { filtros.push('l.ano <= ? AND l.ano > 0'); argsFiltros.push(inteiro(f.anoAte, 2100)) }
+  if (inteiro(f.paginasDe, 9999)) { filtros.push('l.paginas >= ?'); argsFiltros.push(inteiro(f.paginasDe, 9999)) }
+  if (inteiro(f.paginasAte, 9999)) { filtros.push('l.paginas <= ? AND l.paginas > 0'); argsFiltros.push(inteiro(f.paginasAte, 9999)) }
   const notaMin = Math.min(5, Math.max(0, Number(f.nota) || 0))
 
   const sql = `SELECT ${COLUNAS.split(', ').map(c => 'l.' + c).join(', ')},
       (SELECT COUNT(*) FROM cat_notas n WHERE n.obra = l.obra) AS quantas,
       (SELECT AVG(n.nota) FROM cat_notas n WHERE n.obra = l.obra) AS media,
       (SELECT COUNT(*) FROM cat_estante e WHERE e.obra = l.obra) AS leitores
-    FROM cat_livros l WHERE ${onde.join(' AND ')}${notaMin ? ' AND (SELECT AVG(n.nota) FROM cat_notas n WHERE n.obra = l.obra) >= ?' : ''}
+    FROM cat_livros l WHERE ${[...filtros, ...onde].join(' AND ')}${notaMin ? ' AND (SELECT AVG(n.nota) FROM cat_notas n WHERE n.obra = l.obra) >= ?' : ''}
     GROUP BY l.obra`
-  if (notaMin) args.push(notaMin)
+  const todosArgs = [...argsFiltros, ...args]
+  if (notaMin) todosArgs.push(notaMin)
   const por = {
     relevancia: 'quantas DESC, media DESC, l.criadoEm DESC', avaliados: 'quantas DESC, media DESC', melhores: 'media DESC, quantas DESC',
     populares: 'leitores DESC, quantas DESC', lancamentos: 'l.ano DESC, l.criadoEm DESC', alfabetica: 'l.titulo COLLATE NOCASE',
   }[ordem]
-  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM (${sql})`).bind(...args).first<{ n: number }>())?.n ?? 0
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM (${sql})`).bind(...todosArgs).first<{ n: number }>())?.n ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   const pagina = Math.min(paginas, Math.max(1, Math.floor(Number(corpo.pagina)) || 1))
-  const r = await db.prepare(`${sql} ORDER BY ${por}, l.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(...args, (pagina - 1) * POR_PAGINA).all<Livro & { quantas: number; media: number | null; leitores: number }>()
+  const r = await db.prepare(`${sql} ORDER BY ${por}, l.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(...todosArgs, (pagina - 1) * POR_PAGINA).all<Livro & { quantas: number; media: number | null; leitores: number }>()
   const resenhas = await resenhasDe(db, r.results.map(l => l.obra))
   const naEstante = await minhaEstante(db, eu)
 
@@ -390,6 +395,17 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
       sugestoes = ids.map(i => lista.results.find(l => l.id === i)).filter((l): l is Livro => !!l).map(fichaDe)
     }
   }
+  // ---------- a busca pelo sentido (fase 2) ----------
+  // Roda depois da busca por palavras, nunca no lugar dela: a RN05 manda a correspondência exata vir primeiro, e
+  // é por isso que o resultado sai num bloco à parte em vez de se misturar à lista. Custa uma chamada de IA por
+  // pergunta — por isso só acontece quando vale: na primeira página, quando a pessoa escreveu uma frase (e não um
+  // título ou um ISBN) ou quando as palavras não acharam nada. Sem chave de IA, nada disto existe e a busca é a de sempre.
+  let sentido: { livro: ReturnType<typeof fichaDe>; perto: number; porque: 'ficha' | 'enredo' }[] = []
+  const frase = termo.split(/\s+/).filter(p => p.length > 2 && !VAZIAS.has(p)).length >= 3
+  if (gemini && termo && pagina === 1 && !soIsbn(corpo.busca) && (frase || !total)) {
+    sentido = await porSentido(db, gemini, cortar(corpo.busca, 200), filtros, argsFiltros, new Set(r.results.map(l => l.obra)))
+  }
+
   // as bases externas respondem a toda busca, e não só quando o catálogo falha (RF04): o catálogo nasce pequeno,
   // e quem procura "guerra" quer ver também o que ainda não foi importado — não só a única obra que já entrou.
   // O que já está no catálogo não some da lista: aparece marcado, porque sumir sem explicação confunde mais.
@@ -397,9 +413,79 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
   if (termo && pagina === 1) await db.prepare('INSERT INTO cat_buscas (dia, achou, n) VALUES (?, ?, 1) ON CONFLICT(dia, achou) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), total ? 1 : 0).run().catch(() => {})
 
   return {
-    total, pagina, paginas, porPagina: POR_PAGINA, ordem, sugestoes, externos: achados,
+    total, pagina, paginas, porPagina: POR_PAGINA, ordem, sugestoes, externos: achados, sentido,
     livros: r.results.map(l => ({ ...fichaDe(l), media: l.media ? Math.round(l.media * 10) / 10 : 0, quantas: l.quantas, resenhas: resenhas(l.obra), naEstante: naEstante.get(l.id) ?? '' })),
   }
+}
+
+
+// ---------- o índice semântico (fase 2 da Busca Inteligente) ----------
+/** Palavras que não dizem nada sozinhas: é por elas que se distingue uma frase ("um livro sobre luto") de um título. */
+const VAZIAS = new Set('a o as os um uma uns umas de do da dos das em no na nos nas por para com sem sob ate e ou que se me te lhe nos vos eu tu ele ela nao sim mais menos muito pouco ser ter haver estar quero queria gostaria livro livros obra obras leitura'.split(' '))
+/** Quantos vetores a pergunta chega a ler. Acima disto a leitura inteira deixaria de ser barata, e o índice pediria outro desenho. */
+const TETO_VETORES = 4000
+/** Quantas obras o índice vetoriza por chamada: cada uma custa duas chamadas de IA, e o Worker tem teto de pedidos externos por requisição. */
+const POR_RODADA = 12
+
+/**
+ * As obras mais próximas do que foi pedido, pelo sentido e não pelas palavras. Sai sempre num bloco à parte, depois
+ * da lista de verdade (RN05), e nunca repete uma obra que a busca por palavras já trouxe. A obra entra pelo melhor
+ * dos seus dois vetores, e o que ganhou vira o motivo que a tela mostra: pela ficha ou pelo enredo.
+ */
+async function porSentido(db: Banco, gemini: string, pergunta: string, filtros: string[], argsFiltros: unknown[], jaVistas: Set<string>) {
+  const q = await vetorDe(gemini, pergunta, 'pergunta')
+  if (!q) return [] // a IA não respondeu: a busca por palavras já foi entregue, e ninguém fica esperando por ela
+  const linhas = (await db.prepare(`SELECT v.livro, v.obra, v.ficha, v.enredo FROM cat_vetores v JOIN cat_livros l ON l.id = v.livro WHERE ${filtros.join(' AND ')} LIMIT ${TETO_VETORES}`)
+    .bind(...argsFiltros).all<{ livro: string; obra: string; ficha: string; enredo: string }>()).results
+  const porObra = new Map<string, { livro: string; perto: number; porque: 'ficha' | 'enredo' }>()
+  for (const linha of linhas) {
+    const vf = desempacotar(linha.ficha), ve = desempacotar(linha.enredo)
+    const pf = vf ? proximidade(q, vf) : -1, pe = ve ? proximidade(q, ve) : -1
+    const perto = Math.max(pf, pe)
+    if (perto < 0) continue
+    const atual = porObra.get(linha.obra)
+    if (!atual || perto > atual.perto) porObra.set(linha.obra, { livro: linha.livro, perto, porque: pe >= pf ? 'enredo' : 'ficha' })
+  }
+  // A média entra no corte, e por isso é tirada de TODAS as obras, inclusive as que a busca por palavras já trouxe:
+  // tirá-la só das sobras mudaria o corte conforme o que a outra busca achou, e a mesma obra passaria ou não
+  // dependendo de quem a acompanhava. As já vistas saem depois de a média estar feita.
+  const todas = [...porObra.values()]
+  const media = todas.reduce((a, b) => a + b.perto, 0) / (todas.length || 1)
+  const corte = todas.length >= MINIMO_PARA_MEDIA ? Math.max(PERTO, media + MARGEM) : PERTO
+  const sobras = [...porObra.entries()].filter(([obra]) => !jaVistas.has(obra)).map(([, v]) => v)
+  const melhores = sobras.filter(x => x.perto >= corte).sort((a, b) => b.perto - a.perto).slice(0, 6)
+  if (!melhores.length) return []
+  const ids = melhores.map(m => m.livro)
+  const lista = (await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<Livro>()).results
+  return melhores.flatMap(m => {
+    const l = lista.find(x => x.id === m.livro)
+    return l ? [{ livro: fichaDe(l), perto: Math.round(m.perto * 100) / 100, porque: m.porque }] : []
+  })
+}
+
+/**
+ * Preenche o índice: vetoriza as obras publicadas que ainda não têm vetor, ou cujo texto mudou desde o último.
+ * Trabalha por rodadas e devolve quantas faltam, em vez de tentar o catálogo inteiro de uma vez — o Worker tem
+ * teto de pedidos externos por requisição, e uma rodada que estoura esse teto não grava nada do que já fez.
+ */
+async function indexar(db: Banco, gemini: string, ids?: string[]) {
+  const alvo = ids?.length ? ` AND l.id IN (${ids.map(() => '?').join(',')})` : ''
+  const candidatos = (await db.prepare(
+    `SELECT l.id, l.obra, l.titulo, l.subtitulo, l.autores, l.editora, l.colecao, l.genero, l.ano, l.idioma, l.sinopse, COALESCE(v.assina, '') AS assina
+       FROM cat_livros l LEFT JOIN cat_vetores v ON v.livro = l.id WHERE l.estado = 'publicado'${alvo}`)
+    .bind(...(ids ?? [])).all<ParaVetorizar & { id: string; obra: string; assina: string }>()).results
+  const pendentes = candidatos.filter(c => assinatura(textoDaFicha(c) + '\u0000' + textoDoEnredo(c)) !== c.assina)
+  const rodada = pendentes.slice(0, POR_RODADA)
+  let feitos = 0
+  for (const c of rodada) {
+    const ficha = textoDaFicha(c), enredo = textoDoEnredo(c)
+    const [vf, ve] = await Promise.all([vetorDe(gemini, ficha, 'documento'), enredo ? vetorDe(gemini, enredo, 'documento') : Promise.resolve(null)])
+    if (!vf) continue // sem a ficha não há linha: um vetor de enredo sozinho acharia a obra sem saber o título dela
+    await db.prepare('INSERT INTO cat_vetores (livro, obra, ficha, enredo, assina, em) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(livro) DO UPDATE SET obra = excluded.obra, ficha = excluded.ficha, enredo = excluded.enredo, assina = excluded.assina, em = excluded.em')
+      .bind(c.id, c.obra, empacotar(vf), ve ? empacotar(ve) : '', assinatura(ficha + '\u0000' + enredo), Date.now()).run()
+    feitos++
+  }
+  return { feitos, faltam: pendentes.length - feitos, total: candidatos.length }
 }
 
 /**
@@ -544,7 +630,7 @@ async function moderacao(db: Banco) {
 // ---------- Pedidos ----------
 
 /** Trata um pedido do catálogo. `eu` é a conta de quem pede (já conferida) e `adm` diz se ela modera o serviço. */
-export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean, corpo: Record<string, unknown>, googleBooks?: string) {
+export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean, corpo: Record<string, unknown>, googleBooks?: string, gemini?: string) {
   const agora = Date.now()
   const obraDoLivro = async (alvo: string) => {
     const l = await db.prepare('SELECT id, obra, estado FROM cat_livros WHERE id = ?').bind(alvo).first<{ id: string; obra: string; estado: string }>()
@@ -554,7 +640,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   /** autoria confirmada nesta obra: o autor não avalia o próprio livro por estrelas (RN08) */
   const autorDaObra = async (obra: string) => !!(await db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros v ON v.id = a.livro WHERE a.dono = ? AND v.obra = ? AND a.estado = 'aceita'").bind(eu, obra).first())
 
-  if (rota === 'explorar') return explorar(db, eu, corpo, googleBooks)
+  if (rota === 'explorar') return explorar(db, eu, corpo, googleBooks, gemini)
   // a Open Library que o navegador consulta por conta própria não passa pelo serviço: ele pergunta aqui quais
   // daqueles achados o catálogo já tem, porque só o serviço enxerga o catálogo inteiro, e não só a busca da tela
   if (rota === 'conhecidos') {
@@ -810,8 +896,13 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   }
 
   // RF12: moderação e administração do catálogo
-  if (rota === 'moderar' || rota === 'decidir' || rota === 'unificar' || rota === 'corrigir') {
+  if (rota === 'moderar' || rota === 'decidir' || rota === 'unificar' || rota === 'corrigir' || rota === 'vetorizar') {
     if (!adm) throw new Recusa(403, 'Esta área é só da moderação do catálogo.')
+    // o índice do sentido se preenche por rodadas, a pedido: é a moderação que decide quando gastar IA com ele
+    if (rota === 'vetorizar') {
+      if (!gemini) throw new Recusa(503, 'A busca pelo sentido precisa da chave de IA, que não está ligada neste serviço.')
+      return { ...(await indexar(db, gemini)), ...(await moderacao(db)) }
+    }
     if (rota === 'decidir') {
       const tipo = String(corpo.tipo ?? ''), alvo = cortar(corpo.id, 60), ok = !!corpo.ok, motivo = cortar(corpo.motivo, 300)
       if (tipo === 'livro') {
@@ -824,6 +915,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
           db.prepare('UPDATE cat_livros SET estado = ?, motivo = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'publicado' : 'recusado', ok ? '' : motivo, agora, alvo),
           anotar(db, alvo, eu, 'moderacao', ok ? 'aprovacao' : 'recusa', l.estado, ok ? 'publicado' : 'recusado', ok ? '' : motivo, '', agora),
         ])
+        // a obra aprovada entra no índice do sentido agora, e não na próxima rodada: quem acabou de publicar quer
+        // achá-la já. Se a IA não responder, a linha fica pendente e a rodada da moderação a pega depois.
+        if (ok && gemini) await indexar(db, gemini, [alvo]).catch(() => {})
       } else if (tipo === 'autoria') await db.prepare('UPDATE cat_autorias SET estado = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'aceita' : 'recusada', agora, alvo).run()
       else if (tipo === 'denuncia') {
         const d = await db.prepare('SELECT resenha, comentario FROM cat_denuncias WHERE id = ?').bind(alvo).first<{ resenha: string; comentario: string }>()

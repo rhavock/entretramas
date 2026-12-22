@@ -142,7 +142,7 @@ export default {
       }
       if (noCatalogo) {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
-        try { return json(200, await catalogo(env.PORTAL, caminho.slice(10), eu, ehAdmin(env.ADMINS, sessao.email), corpo, env.GOOGLE_BOOKS)) } catch (e) {
+        try { return json(200, await catalogo(env.PORTAL, caminho.slice(10), eu, ehAdmin(env.ADMINS, sessao.email), corpo, env.GOOGLE_BOOKS, env.GEMINI_API_KEY)) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O catálogo não respondeu agora. Tente de novo em instantes.' })
         }
       }
