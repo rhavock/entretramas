@@ -2,7 +2,7 @@ import { FontesPdf } from './FontesPdf'
 import { semCapa, temCapa } from './diagramacao'
 import { useState } from 'react'
 import type { Livro } from './types'
-import { gerarBackup, gerarDocx, gerarEpub } from './exportar'
+import { avisosEpub, gerarBackup, gerarDocx, gerarEpub } from './exportar'
 import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
 import { paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
@@ -45,7 +45,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
         <h3>E-book (EPUB)</h3>
         <p className="dica">EPUB 3 com sumário, para leitores digitais e envio ao Kindle. O texto é fluido: a paginação fica por conta do aparelho de leitura. A sinopse e a editora da aba Capa e o gênero do livro vão junto, para a vitrine das lojas.</p>
         <label className="check" title="Desmarque para o e-book sair sem a imagem de capa e sem a folha de rosto. O livro guardado não muda."><input type="checkbox" checked={rosto} onChange={e => setRosto(e.target.checked)} /> Incluir a capa (imagem de capa e folha de rosto)</label>
-        <button className="primario" disabled={!editavel} onClick={() => rodar('EPUB', async () => baixar(await gerarEpub(rosto ? livro : await semCapa(livro), rosto), `${nome}.epub`))}>Gerar EPUB</button>
+        <button className="primario" disabled={!editavel} onClick={() => rodar('EPUB', async () => { baixar(await gerarEpub(rosto ? livro : await semCapa(livro), rosto), `${nome}.epub`); return ['EPUB gerado.', ...avisosEpub(livro)].join(' ') })}>Gerar EPUB</button>
       </section>
       <section className="bloco">
         <h3>Word (DOCX)</h3>

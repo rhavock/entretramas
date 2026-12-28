@@ -221,6 +221,29 @@ export async function gerarDocx(livro: Livro, rosto = true): Promise<{ blob: Blo
 
 // ---------- EPUB ----------
 
+/**
+ * O que o e-book não consegue reproduzir, em palavras (RF10). O EPUB não tem página: o aparelho de leitura
+ * repagina conforme a tela, a fonte e o tamanho que a pessoa escolheu, e o que foi posto num ponto exato da
+ * página não tem mais ponto exato onde ficar. Uma sobreposição feita para uma página de 14 por 21 vira, numa
+ * tela de telefone, uma figura em cima de outra coisa — ou nada em cima de nada.
+ *
+ * Fica à parte de gerarEpub() de propósito: as duas telas que exportam e-book só precisam da frase, e não
+ * carregar um aviso por dentro de um gerador que devolve um arquivo mantém cada coisa no seu lugar.
+ */
+export function avisosEpub(livro: Livro): string[] {
+  const avisos: string[] = []
+  const conta = (re: RegExp) => livro.capitulos.reduce((n, c) => n + (c.html.match(re)?.length ?? 0), 0)
+  const soltos = conta(/data-ancora="pagina"/g)
+  const camadas = conta(/data-camada="(atras|frente)"/g)
+  const caixas = conta(/data-caixa/g)
+  if (soltos) avisos.push(`${soltos === 1 ? 'Um elemento está fixado num ponto da página, e no e-book ele volta' : `${soltos} elementos estão fixados em pontos da página, e no e-book eles voltam`} ao fluxo do texto: o aparelho de leitura repagina pela tela e pela fonte de quem lê, e sem página fixa não há ponto exato onde ficar. No PDF ${soltos === 1 ? 'ele sai' : 'eles saem'} exatamente como ${soltos === 1 ? 'está' : 'estão'} na tela.`)
+  if (camadas) avisos.push(`${camadas === 1 ? 'Uma imagem está atrás ou à frente do texto; essa sobreposição não' : `${camadas} imagens estão atrás ou à frente do texto; essas sobreposições não`} ${camadas === 1 ? 'se repete' : 'se repetem'} no e-book, porque ela foi medida para uma página de tamanho fixo e a tela de quem lê não tem esse tamanho. ${camadas === 1 ? 'A imagem sai' : 'As imagens saem'} no texto, na ordem em que ${camadas === 1 ? 'está' : 'estão'} no manuscrito.`)
+  if (caixas) avisos.push(`${caixas === 1 ? 'Uma caixa de texto sai' : `${caixas} caixas de texto saem`} como ${caixas === 1 ? 'parágrafo comum' : 'parágrafos comuns'}: o texto vai inteiro, o fundo, o traço e o lugar na página não.`)
+  const cores = Object.keys(livro.cores ?? {}).filter(k => k !== CHAVE_LIVRO).length
+  if (cores) avisos.push(`${cores === 1 ? 'Uma página ou capítulo tem cor própria, e ela não vai' : `${cores} páginas ou capítulos têm cor própria, e elas não vão`} para o e-book: sem página não há onde prender uma cor de página. A cor do livro inteiro, essa, viaja.`)
+  return avisos
+}
+
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {

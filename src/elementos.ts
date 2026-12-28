@@ -142,6 +142,47 @@ export function sobreposicoes(folha: HTMLElement | null | undefined): Set<number
   return marcados
 }
 
+/**
+ * Quais elementos soltos estão por cima do texto. É o outro lado da RF08, e o que mais importa: o elemento
+ * fixado na página não se move quando o texto cresce — essa é a razão de fixá-lo —, de modo que uma edição
+ * num capítulo anterior empurra o texto para debaixo dele sem que nada se mexa na página onde o estrago
+ * aparece. Quem escreveu o capítulo 3 não tem como saber que o 12 quebrou, e é justamente esse o caso que a
+ * história chama de essencial.
+ *
+ * Mede-se contra as linhas, não contra o bloco do parágrafo: o parágrafo é uma caixa com folgas, e uma figura
+ * pousada no vão entre duas linhas não cobre palavra alguma. Só os parágrafos que cruzam a figura são abertos
+ * linha a linha, então o custo acompanha o que há de elemento solto, e não o tamanho do capítulo.
+ *
+ * Fica de fora o que está atrás do texto, que é fundo por escolha de quem o pôs lá, e o que a pessoa mesma
+ * acabou de arrastar para cima de uma palavra — isso ela está vendo. O alvo é o conflito que ninguém pediu.
+ */
+export function cobrindoTexto(folha: HTMLElement | null | undefined): Set<number> {
+  const marcados = new Set<number>()
+  if (!folha) return marcados
+  const soltos = [...folha.querySelectorAll<HTMLElement>('[data-ancora=pagina]')]
+  if (!soltos.length) return marcados
+  const paragrafos = [...folha.querySelectorAll<HTMLElement>('.texto p, .texto h1, .texto h2, .texto h3')]
+  soltos.forEach((el, i) => {
+    if (el.getAttribute('data-camada') === 'atras') return
+    const r = el.getBoundingClientRect()
+    if (!r.width || !r.height) return
+    for (const p of paragrafos) {
+      if (p.contains(el)) continue
+      const b = p.getBoundingClientRect()
+      if (!(r.left < b.right && b.left < r.right && r.top < b.bottom && b.top < r.bottom)) continue
+      if (!(p.textContent ?? '').trim()) continue
+      // o parágrafo cruza a figura: abrir em linhas e ver se alguma delas está mesmo debaixo dela
+      const faixa = document.createRange()
+      faixa.selectNodeContents(p)
+      for (const l of faixa.getClientRects()) {
+        if (!l.width || !l.height) continue
+        if (r.left < l.right && l.left < r.right && r.top < l.bottom && l.top < r.bottom) { marcados.add(i); return }
+      }
+    }
+  })
+  return marcados
+}
+
 /** Os outros elementos do mesmo grupo, com a posição que têm no documento agora. */
 export function irmaosDoGrupo(doc: PMNode | null | undefined, grupo: string | null | undefined, exceto: number): { pos: number; attrs: At }[] {
   const out: { pos: number; attrs: At }[] = []

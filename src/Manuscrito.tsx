@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
@@ -24,7 +24,7 @@ import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type M
 import { assinar, corHex } from './formato'
 import PropriedadesImagem from './PropriedadesImagem'
 import PropriedadesCaixa from './PropriedadesCaixa'
-import { descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
+import { cobrindoTexto, descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
 import { MODELOS } from './modelosPagina'
 import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
 import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
@@ -515,7 +515,7 @@ function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   return meus.map(k => `${k}=${c[k].fundo ?? ''}/${c[k].texto ?? ''}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -531,6 +531,9 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   livre?: boolean; semIma?: boolean
   /** o painel de elementos está aberto: só então a folha sinaliza grupos e sobreposições */
   marcar?: boolean
+  /** quantos elementos deste capítulo estão em conflito agora: o contorno tracejado é discreto demais para
+   *  quem está escrevendo em outro capítulo, e é lá que o estrago costuma nascer (RF08) */
+  aoConflito?(capitulo: string, quantos: number): void
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
@@ -592,10 +595,14 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
     const folha = folhaRef.current
     if (!folha) return
     for (const el of folha.querySelectorAll('.sobreposto')) el.classList.remove('sobreposto')
-    if (!marcar) return
+    // A conta corre sempre, mesmo com o painel fechado: é dela que sai o aviso, e sem elemento solto na
+    // folha as duas funções voltam na primeira linha, de modo que o capítulo comum não paga nada por isto.
     const soltos = [...folha.querySelectorAll<HTMLElement>('[data-ancora=pagina]')]
-    for (const i of sobreposicoes(folha)) soltos[i]?.classList.add('sobreposto')
-  }, [marcar, rev, zoom, chaveCtx, med?.paginas, cap.html])
+    const emConflito = new Set([...sobreposicoes(folha), ...cobrindoTexto(folha)])
+    aoConflito?.(cap.id, emConflito.size)
+    if (!marcar) return
+    for (const i of emConflito) soltos[i]?.classList.add('sobreposto')
+  }, [marcar, rev, zoom, chaveCtx, med?.paginas, cap.html, aoConflito])
   const m0 = margemDe(livro, pg, cap, primeira, 0)
   const numTopo = pg.num.onde === 'cabecalho' ? m0.numero : ''
   // o sumário é automático: o texto vem da medição do livro e não se edita à mão
@@ -674,6 +681,13 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     return () => { vivo = false }
   }, [imgSrc])
   const [painel, setPainel] = useState<'fichas' | 'revisao' | 'elementos' | 'cor' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  /** capítulo → quantos elementos dele estão em conflito. Precisa ser estável: a folha o tem como dependência. */
+  const [conflitos, setConflitos] = useState<Record<string, number>>({})
+  const anotarConflito = useCallback((capitulo: string, quantos: number) => setConflitos(c => {
+    if ((c[capitulo] ?? 0) === quantos) return c
+    if (!quantos) { const { [capitulo]: _fora, ...resto } = c; return resto }
+    return { ...c, [capitulo]: quantos }
+  }), [])
   // Enquanto o painel de cores está aberto, a folha desenha este mapa no lugar do guardado: é assim
   // que a pré-visualização acontece no próprio livro, e não numa miniatura (RF08).
   const [previaCores, setPreviaCores] = useState<Record<string, CorPagina> | null>(null)
@@ -1196,6 +1210,23 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
   }, [menu])
   const iMenu = menu ? livro.capitulos.findIndex(c => c.id === menu.id) : -1
+  /**
+   * O aviso em palavras. Conta elementos, não capítulos, porque é o elemento que está no lugar errado; mas
+   * nomeia o capítulo, que é para onde a pessoa precisa ir. Dois nomes bastam: a lista inteira viraria um
+   * parágrafo na barra, e quem tem conflito em cinco capítulos vai ao painel de qualquer jeito.
+   */
+  const aviso = useMemo(() => {
+    const quais = livro.capitulos.filter(c => conflitos[c.id])
+    const quantos = quais.reduce((n, c) => n + conflitos[c.id], 0)
+    if (!quantos) return { quantos: 0, texto: '' }
+    const nomes = quais.slice(0, 2).map(c => `“${c.titulo || 'Sem título'}”`).join(' e ')
+    const resto = quais.length - 2
+    const onde = quais.length === 1 ? `em ${nomes}` : `em ${nomes}${resto > 0 ? ` e em mais ${resto} ${resto === 1 ? 'capítulo' : 'capítulos'}` : ''}`
+    return { quantos, texto: quantos === 1
+      ? `Um elemento fixado na página está sobre o texto ou sobre outro elemento, ${onde}.`
+      : `${quantos} elementos fixados na página estão sobre o texto ou sobre outro elemento, ${onde}.` }
+  }, [conflitos, livro.capitulos])
+
   const alertas = useMemo(() => (painel === 'revisao' && cap ? [...revisar(cap.html), ...inconsistencias(livro).filter(a => a.capituloId === cap.id)] : []), [painel, cap?.html, livro.fichas])
   const ficha = livro.fichas.find(f => f.id === fichaAberta)
   const paginaAtual = Math.min((medida?.caps[naTela.i]?.pagina ?? 1) + naTela.k, medida?.total ?? Infinity)
@@ -1294,6 +1325,15 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <button className={foco ? 'ativo' : ''} aria-pressed={foco} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
             </span>
           </div>
+          {/* O aviso da RF08. Não bloqueia nem corrige nada: diz o que há e abre a porta para o lugar onde se
+              resolve. Nomeia o capítulo porque o conflito quase nunca está naquele em que se está escrevendo —
+              o elemento fixado continua onde foi posto, e é o texto que cresce por baixo dele. */}
+          {!!aviso.quantos && (
+            <div className="aviso conflito" role="status">
+              <span>{aviso.texto}</span>
+              {painel !== 'elementos' && <button onClick={() => setPainel('elementos')}>Ver em Elementos</button>}
+            </div>
+          )}
           {busca && (
             <div className="barra-busca" role="search" aria-label="Localizar e substituir" onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); fecharBusca() } }}>
               <div className="linha">
@@ -1330,7 +1370,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
-                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
+                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}

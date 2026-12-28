@@ -2652,6 +2652,12 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 [data-tom=escuro] .folha[data-marcar] [data-grupo] { outline-color: var(--ouro); }
 .folha[data-marcar] .sobreposto { outline: 2px dashed #c0392b; outline-offset: 3px; }
 
+/* O aviso de conflito fica na faixa da barra, e não sobre a folha: a folha tem de parecer o livro. É uma
+   linha, não um alarme — o problema é real, mas não impede escrever, e quem está no meio de uma frase não
+   deve ser arrancado dela. */
+.aviso.conflito { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.aviso.conflito button { flex: none; }
+
 /* O painel de elementos: a lista é a porta de volta para o que não se pode mais clicar — o que está
    atrás do texto, o que ficou escondido debaixo de outro, o que saiu da página visível. */
 .prop-elementos { display: grid; gap: .3rem; }

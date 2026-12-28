@@ -9,7 +9,7 @@ import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida 
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, semCapa, soltarRecuos, temCapa, validarEpub, type Achado } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
 import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
-import { gerarEpub } from './exportar'
+import { avisosEpub, gerarEpub } from './exportar'
 import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
 
 const igual = (a: Pagina, b: Pagina) => JSON.stringify(completar(a)) === JSON.stringify(completar(b))
@@ -140,7 +140,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
         const erros = await validarEpub(blob)
         if (erros.length) { setMsg('O EPUB foi gerado, mas a checagem encontrou problemas e ele não foi baixado: ' + erros.slice(0, 4).join('; ') + '.'); return }
         baixar(blob, `${nome}.epub`)
-        setMsg('EPUB gerado e conferido: estrutura, sumário navegável, ordem de leitura, imagens e links internos estão em ordem.')
+        setMsg(['EPUB gerado e conferido: estrutura, sumário navegável, ordem de leitura, imagens e links internos estão em ordem.', ...avisosEpub(livro)].join(' '))
       }
     } catch (e) { setMsg('Falha ao exportar: ' + (e as Error).message) } finally { setOcupado('') }
   }
