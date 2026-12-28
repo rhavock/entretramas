@@ -10,6 +10,8 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 
 interface Estado {
   pronto: boolean
+  /** por que a estante guardada não abriu, quando não abriu */
+  falhaAbrir: string | null
   livros: Livro[]
   sub: Assinatura
   config: Config
@@ -87,6 +89,7 @@ function agendar() {
 
 export const useApp = create<Estado>((setState, getState) => ({
   pronto: false,
+  falhaAbrir: null,
   livros: [],
   sub: novaAssinatura(),
   config: { provedor: 'demo', endpoint: 'https://api.openai.com/v1/images/generations', modelo: 'gpt-image-1', iaModelo: '', links: true, iaAutorizada: false, revisaoAutorizada: false, skin: 'pergaminho', fundo: 'liso' },
@@ -97,12 +100,19 @@ export const useApp = create<Estado>((setState, getState) => ({
   salvoEm: null,
   erro: null,
   async iniciar() {
-    const salvo = await get(CHAVE)
-    if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true, lixeira: (() => { const todos: NaLixeira[] = salvo.lixeira ?? [], limite = Date.now() - DIAS_LIXEIRA * 86_400_000; todos.filter(x => x.em < limite).forEach(x => limparRestos(x.livro)); return todos.filter(x => x.em >= limite) })() })
-    else {
-      setState({ pronto: true })
-      agendar()
-    }
+    if (getState().pronto) return
+    setState({ falhaAbrir: null })
+    // enquanto a leitura não dá certo, `pronto` continua falso, e a trava de agendar() impede que uma estante vazia
+    // seja gravada por cima da que está guardada
+    try {
+      const salvo = await get(CHAVE)
+      if (salvo && !Array.isArray(salvo.livros)) throw new Error('A estante guardada não pôde ser lida.')
+      if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true, lixeira: (() => { const todos: NaLixeira[] = salvo.lixeira ?? [], limite = Date.now() - DIAS_LIXEIRA * 86_400_000; todos.filter(x => x.em < limite).forEach(x => limparRestos(x.livro)); return todos.filter(x => x.em >= limite) })() })
+      else {
+        setState({ pronto: true })
+        agendar()
+      }
+    } catch (e) { setState({ falhaAbrir: (e as Error)?.message || 'O navegador não respondeu.' }) }
   },
   criarLivro(dados) {
     const id = uid()
@@ -156,7 +166,7 @@ export const useApp = create<Estado>((setState, getState) => ({
         copia.atualizadoEm = Date.now()
         ultimaEdicao.id = id; ultimaEdicao.t = copia.atualizadoEm
         // cada capítulo mexido leva a hora da mudança
-        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca) n.em = copia.atualizadoEm }
+        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
         for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
         // e o mesmo para o Universo, o Enredo e a Capa

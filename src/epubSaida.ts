@@ -11,7 +11,7 @@ import { xmlSeguro as xml } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
 import { agrupar, comNotas } from './notas'
-import { emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 
@@ -113,7 +113,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     if (!c.avulsa) {
       const t = c.tit, st = [t?.fonte && `font-family:"${t.fonte}",serif`, t?.tam && `font-size:${Math.round(t.tam / pg.tamanho * 100) / 100}em`, t?.b !== undefined && `font-weight:${t.b ? 'bold' : 'normal'}`, t?.i && 'font-style:italic', t?.alinha && `text-align:${t.alinha}`].filter(Boolean).join(';')
       const sub = c.sub?.trim(), emb = await desenho(pg.abertura.ornamento, emblemaProprio(pg), EMB_H, tinta(0))
-      abertura = `${pg.abertura.numero ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${xml(c.titulo.trim()) || '…'}</h1>${sub ? `<p class="sub-cap">${xml(sub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
+      abertura = `${comRotulo(pg, c) ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${xml(c.titulo.trim()) || '…'}</h1>${sub ? `<p class="sub-cap">${xml(sub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
     }
     // a cor de uma página só acompanha a passagem que estava nela
     if (lg && temCorPg) {

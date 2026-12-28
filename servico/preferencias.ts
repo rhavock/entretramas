@@ -9,8 +9,8 @@ import { Recusa, type Banco } from './portal'
  * Strella continuam sendo dadas em cada aparelho, de propósito.
  */
 
-/** O tamanho que cabe. Sobra para a lista de favoritos e para uma paleta tirada de um cenário. */
-const TETO = 12_000
+/** O tamanho que cabe: favoritos, uma paleta tirada de um cenário e a lista das fotografias de ambiente (só endereço e crédito). */
+const TETO = 60_000
 
 export async function preferencias(db: Banco, rota: string, corpo: Record<string, unknown>, eu: string) {
   if (rota === 'ler') {

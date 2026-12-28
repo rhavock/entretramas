@@ -2,7 +2,7 @@
 // (trechos, comentários, brilhos e o nome de autor) num banco D1 da Cloudflare. O código de convite nunca sai daqui:
 // cada pessoa é identificada pelo rótulo do convite (ex.: "Acesso 1"), e os outros veem apenas o nome de autor.
 import { registrar } from './privacidade'
-import { denunciar, estaOculto, estaSuspenso, ocultos, suspensos } from './moderacao'
+import { denunciar, estaAVista, estaOculto, estaSuspenso, exigirVoz, ocultos, suspensos } from './moderacao'
 import { muros, queSigo } from './social'
 
 interface Linha { [k: string]: unknown }
@@ -74,6 +74,13 @@ async function ler(db: Banco, eu: string) {
   }
 }
 
+/** Quem pode ler pode guardar, comentar e brilhar: a mesma regra da leitura, para uma porta não desmentir a outra (RF04). */
+async function exigirLeitura(db: Banco, eu: string, t: { dono: string; visibilidade: string }) {
+  if (t.dono === eu) return
+  const aberto = t.visibilidade === 'todos' || (t.visibilidade === 'seguidores' && (await queSigo(db, eu)).has(t.dono))
+  if (!aberto || !(await estaAVista(db, eu, t.dono))) throw new Recusa(403, 'Este trecho não está aberto para você.')
+}
+
 /** Trata um pedido do Portal. `eu` é o rótulo do convite de quem pede (já conferido). Toda resposta devolve o Portal atualizado. */
 export async function portal(db: Banco, rota: string, eu: string, corpo: Record<string, unknown>) {
   const agora = Date.now()
@@ -119,8 +126,8 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     const alvo = cortar(corpo.id, 60)
     const t = await db.prepare('SELECT dono, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; visibilidade: string }>()
     if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
-    if (t.dono !== eu && t.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
     const ja = await db.prepare('SELECT 1 AS x FROM trechos_salvos WHERE dono = ? AND trecho = ?').bind(eu, alvo).first()
+    if (!ja) await exigirLeitura(db, eu, t)
     await db.prepare(ja ? 'DELETE FROM trechos_salvos WHERE dono = ? AND trecho = ?' : 'INSERT INTO trechos_salvos (dono, trecho, em) VALUES (?, ?, ?)')
       .bind(...(ja ? [eu, alvo] : [eu, alvo, agora])).run()
   } else if (rota === 'retirar') {
@@ -138,7 +145,7 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     const dele = await db.prepare('SELECT dono, comentar, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; comentar: number; visibilidade: string }>()
     if (!dele) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
     if (await estaOculto(db, 'trecho', alvo)) throw new Recusa(403, 'Este trecho está fora de exibição por decisão da moderação.')
-    if (dele.dono !== eu && dele.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
+    await exigirLeitura(db, eu, dele)
     if (!dele.comentar) throw new Recusa(403, 'Quem publicou este trecho preferiu não receber comentários.')
     const n = await db.prepare('SELECT COUNT(*) AS n FROM comentarios WHERE trecho = ?').bind(alvo).first<{ n: number }>()
     if ((n?.n ?? 0) >= 200) throw new Recusa(409, 'Este trecho já chegou ao limite de comentários.')
@@ -150,7 +157,8 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     const t = await db.prepare('SELECT dono, visibilidade FROM trechos WHERE id = ?').bind(alvo).first<{ dono: string; visibilidade: string }>()
     if (!t) throw new Recusa(404, 'Este trecho foi retirado do Portal.')
     if (t.dono === eu) throw new Recusa(400, 'O brilho é dos leitores: não dá para brilhar o próprio trecho.')
-    if (t.visibilidade !== 'todos') throw new Recusa(403, 'Este trecho não está aberto para você.')
+    await exigirVoz(db, eu)
+    await exigirLeitura(db, eu, t)
     if (await estaOculto(db, 'trecho', alvo)) throw new Recusa(403, 'Este trecho está fora de exibição por decisão da moderação.')
     const ja = await db.prepare('SELECT 1 AS x FROM brilhos WHERE trecho = ? AND dono = ?').bind(alvo, eu).first()
     await db.prepare(ja ? 'DELETE FROM brilhos WHERE trecho = ? AND dono = ?' : 'INSERT INTO brilhos (trecho, dono) VALUES (?, ?)').bind(alvo, eu).run()

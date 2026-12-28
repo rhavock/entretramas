@@ -388,6 +388,17 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
     }).catch(() => { /* sem rede, vale a cópia local (RN09) */ })
   }, [aberto])
 
+  // O ambiente em uso pode ser uma imagem enviada de outro aparelho: ela é buscada na hora, sem esperar a janela abrir
+  const conta = useApp(s => s.sub.conta?.email)
+  const doLivro = useApp(s => s.livros.find(l => l.id === livroId)?.ambiente)
+  const falta = [doLivro, config.ambiente].find(a => a?.startsWith('proprio:') && !proprios.some(c => 'proprio:' + c.id === a))
+  useEffect(() => {
+    if (!conta || !falta) return
+    let vivo = true
+    void pedirCenarios('meus').then(r => { if (vivo) guardarProprios(r.proprios ?? []) }).catch(() => { /* sem rede, fica o fundo liso */ })
+    return () => { vivo = false }
+  }, [conta, falta])
+
   async function enviarProprio(nome: string, dados: string) {
     try {
       const r = await pedirCenarios('guardar', { nome, dados, ...(trocando ? { id: trocando } : {}) })
@@ -475,7 +486,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
             {lista.length === 0
               ? <p className="dica">Nenhum ambiente com esse nome. Tente outra palavra ou veja todas as categorias.</p>
               : <div className="amb-grade">{lista.map(cartao)}</div>}
-            <p className="dica">A galeria é desenhada aqui dentro, cenário por cenário — nada vem de fora e nada é baixado. Os quatro cenários de recompensa abrem sozinhos quando a pena correspondente chega, e ficam seus para sempre. As fotografias dos bancos de imagens e o envio de cenários seus chegam na próxima etapa.</p>
+            <p className="dica">A galeria é desenhada aqui dentro, cenário por cenário — nada vem de fora e nada é baixado. Os quatro cenários de recompensa abrem sozinhos quando a pena correspondente chega, e ficam seus para sempre. As fotografias dos bancos de imagens ficam em <strong>Explorar</strong>, e as imagens suas, em <strong>Minha coleção</strong>.</p>
           </>}
 
           {aba === 'explorar' && <>

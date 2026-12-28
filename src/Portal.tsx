@@ -185,7 +185,7 @@ export default function Portal({ inicial = 'explorar' }: { inicial?: string } = 
             <p className="origem">
               <NomeDePessoa nome={t.autor} pid={t.pid} />{noAr && t.meu && ' (você)'} · de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · {quando(t.criadoEm)}
               {!!t.editadoEm && ' · editado'} · {contar(t.texto).toLocaleString('pt-BR')} palavras
-              {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Só quem segue você verá este trecho; enquanto os seguidores não chegam, ele fica guardado para você">Só seguidores</span>}
+              {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Só quem segue o autor vê este trecho">Só seguidores</span>}
               {t.spoiler && <span className="etiqueta">Spoiler</span>}
             </p>
             {t.spoiler && !inteiro
@@ -400,7 +400,7 @@ function Publicar({ noAr, pedir, editando, partida, onClose }: { noAr: boolean; 
                 </span>
               </label>
             </div>
-            {visibilidade === 'seguidores' && <p className="dica">Os seguidores ainda estão por vir. Até eles chegarem, um trecho assim fica guardado só para você — ninguém mais o vê.</p>}
+            {visibilidade === 'seguidores' && <p className="dica">Só quem segue você lê, comenta e guarda este trecho. Para os outros, ele não aparece.</p>}
             <div className="escolhas">
               <label className="caixa"><input type="checkbox" checked={comentar} onChange={e => setComentar(e.target.checked)} /> Permitir comentários</label>
               <label className="caixa"><input type="checkbox" checked={spoiler} onChange={e => setSpoiler(e.target.checked)} /> Adicionar aviso de spoiler</label>

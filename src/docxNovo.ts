@@ -21,7 +21,7 @@ import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
-import { cabecaDe, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
 import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
 import { EMBUTIDAS, woffParaSfnt } from './pdf'
@@ -536,9 +536,10 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
       const fsub = fonteTitulo(pg) || 'Cormorant Garamond', tsub = fonteTitulo(pg) || pg.tituloTamanho ? Math.min(pg.tamanho, 14) : 11.25
       const emb = await emblema('#' + (tintaTopo ?? '000000')), sub = cap.sub?.trim()
       const sobra = 40 - (emb ? 0 : -22) // px entre o fim da abertura e o texto
-      if (pg.abertura.numero) topo.push({ p: `<w:pStyle w:val="${MARCA_ROTULO}"/><w:spacing w:before="${twPx(desce + 10)}" w:after="0"/>`, r: ancoras + marca + texto(rotuloCap(numeroCap(livro, cap.id)), rPr({ fonte: fsub, cor: tintaTopo })) })
-      const espaco = pg.abertura.numero ? twPx(18) : twPx(desce + 18)
-      topo.push({ p: `<w:pStyle w:val="Heading1"/><w:spacing w:before="${espaco}" w:after="${twPx(sub || emb ? 8 : sobra)}"/><w:jc w:val="${jc}"/>`, r: (pg.abertura.numero ? '' : ancoras + marca) + texto(cap.titulo, rPr({ ...(t.fonte ? { fonte: ft } : {}), ...(t.b !== undefined ? { b: t.b } : {}), ...(t.i ? { i: true } : {}), cor: tintaTopo }, t.tam ? tam : undefined)) })
+      const rotulo = comRotulo(pg, cap)
+      if (rotulo) topo.push({ p: `<w:pStyle w:val="${MARCA_ROTULO}"/><w:spacing w:before="${twPx(desce + 10)}" w:after="0"/>`, r: ancoras + marca + texto(rotuloCap(numeroCap(livro, cap.id)), rPr({ fonte: fsub, cor: tintaTopo })) })
+      const espaco = rotulo ? twPx(18) : twPx(desce + 18)
+      topo.push({ p: `<w:pStyle w:val="Heading1"/><w:spacing w:before="${espaco}" w:after="${twPx(sub || emb ? 8 : sobra)}"/><w:jc w:val="${jc}"/>`, r: (rotulo ? '' : ancoras + marca) + texto(cap.titulo, rPr({ ...(t.fonte ? { fonte: ft } : {}), ...(t.b !== undefined ? { b: t.b } : {}), ...(t.i ? { i: true } : {}), cor: tintaTopo }, t.tam ? tam : undefined)) })
       if (sub) topo.push({ p: `<w:spacing w:before="0" w:after="${twPx(emb ? 4 : sobra)}" w:line="${twPx(24)}" w:lineRule="atLeast"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, r: texto(sub, rPr({ i: true, fonte: fsub, tam: tsub, cor: tintaTopo })) })
       if (emb?.im) topo.push({ p: `<w:spacing w:before="0" w:after="${twPx(sobra)}" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, r: desenho(ridNoTexto(emb.im), emb.w, emb.h, MARCA_EMBLEMA) })
     } else {

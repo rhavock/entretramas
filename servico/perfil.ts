@@ -239,13 +239,13 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
         (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
         (SELECT COUNT(*) FROM cat_comentarios m WHERE m.resenha = r.id) AS comentarios,
         (SELECT l.id FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro,
-        (SELECT l.capa FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
+        (SELECT CASE l.capa WHEN 'propria' THEN 'propria:' || l.id ELSE l.capa END FROM cat_livros l WHERE l.obra = r.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
       FROM cat_resenhas r JOIN cat_obras o ON o.id = r.obra WHERE r.dono = ? ORDER BY r.criadoEm DESC LIMIT 200`)
       .bind(dono).all<{ id: string; obra: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; titulo: string; autores: string; nota: number | null; curtidas: number; comentarios: number; livro: string | null; capa: string | null }>()
     // as notas sem resenha escrita também são avaliações da pessoa, e a aba as mostra ao lado das resenhas
     const so = await db.prepare(`SELECT n.obra AS obra, n.nota AS nota, n.em AS em, o.titulo AS titulo, o.autores AS autores,
         (SELECT l.id FROM cat_livros l WHERE l.obra = n.obra AND l.estado = 'publicado' ORDER BY l.ano DESC LIMIT 1) AS livro,
-        (SELECT l.capa FROM cat_livros l WHERE l.obra = n.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
+        (SELECT CASE l.capa WHEN 'propria' THEN 'propria:' || l.id ELSE l.capa END FROM cat_livros l WHERE l.obra = n.obra AND l.estado = 'publicado' AND l.capa != '' ORDER BY l.ano DESC LIMIT 1) AS capa
       FROM cat_notas n JOIN cat_obras o ON o.id = n.obra
       WHERE n.dono = ? AND n.obra NOT IN (SELECT obra FROM cat_resenhas WHERE dono = ?) ORDER BY n.em DESC LIMIT 200`)
       .bind(dono, dono).all<{ obra: string; nota: number; em: number; titulo: string; autores: string; livro: string | null; capa: string | null }>()

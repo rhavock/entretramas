@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as TeclaReact, type PointerEvent as PonteiroReact } from 'react'
 import { TIPOS, UM_TIPO } from './fichas'
-import type { Alfinete, CategoriaVinculo, Ficha, FioPainel, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
+import type { Alfinete, Capitulo, CategoriaVinculo, Ficha, FioPainel, Livro, NotaPainel, Painel as Dados, Relacao } from './types'
 import { palavras, uid, useApp } from './store'
 import { PALAVRAS_PAGINA } from './penasRegras'
 import { avisar, baixar, arquivoSeguro, confirmar, Modal, Retrato } from './ui'
@@ -8,6 +8,7 @@ import { carregarImagem } from './store'
 import { FichaView } from './Universo'
 import { mesmoNome } from './extracao'
 import { CATEGORIAS, ORDEM, categoriaDe, corDe, estadoDe, tracoDe } from './vinculos'
+import { contaComoCapitulo, SECOES, tipoDaSecao } from './secoes'
 
 // Painel narrativo: um quadro livre com os personagens em cards, as relações em setas e anotações soltas.
 // As posições, as cores e as anotações são do autor: a análise do manuscrito só acrescenta sugestões.
@@ -50,6 +51,21 @@ const pontas = (f: FioPainel): [string, string] => [f.de ?? 'n:' + f.nota, f.par
 const natDe = (f: FioPainel): Natureza => (f.natureza && NATUREZAS[f.natureza] ? f.natureza : 'confirmada')
 const corDoFio = (f: FioPainel) => f.cor || NATUREZAS[natDe(f)].cor
 const tracoDoFio = (f: FioPainel) => (f.traco ? { solida: '', tracejada: '7 5', pontilhada: '2 5' }[f.traco] : NATUREZAS[natDe(f)].traco)
+/** A superfície do quadro no arquivo exportado: a mesma cor de base e a mesma textura que o CSS dá à tela. */
+function pintarFundo(x: CanvasRenderingContext2D, fundo: Fundo, a: { x: number; y: number; w: number; h: number }) {
+  const [c0, c1] = { lousa: ['#24332d', '#18231f'], cortica: ['#c2924f', '#a97a3f'], papel: ['#ece1c8', '#d9cbaa'], madeira: ['#8a5e39', '#6b462b'], parede: ['#2a2d32', '#191b1e'], quadro: ['#f7f2e7', '#e9e2d2'] }[fundo]
+  const base = x.createLinearGradient(a.x, a.y, a.x + a.w * 0.4, a.y + a.h)
+  base.addColorStop(0, c0); base.addColorStop(1, c1)
+  x.save(); x.fillStyle = base; x.fillRect(a.x, a.y, a.w, a.h)
+  x.beginPath(); x.rect(a.x, a.y, a.w, a.h); x.clip()
+  const pontos = (passo: number, px: number, py: number, r: number, cor: string) => { x.fillStyle = cor; x.beginPath(); for (let i = a.x + passo * px; i < a.x + a.w + r; i += passo) for (let j = a.y + passo * py; j < a.y + a.h + r; j += passo) { x.moveTo(i + r, j); x.arc(i, j, r, 0, Math.PI * 2) } x.fill() }
+  if (fundo === 'lousa') pontos(24, 0.5, 0.5, 1.1, 'rgba(243, 236, 216, .13)')
+  if (fundo === 'cortica') { pontos(46, 0.18, 0.22, 2.4, 'rgba(92, 56, 20, .5)'); pontos(72, 0.62, 0.48, 3.4, 'rgba(120, 78, 32, .42)'); pontos(58, 0.36, 0.74, 2.4, 'rgba(72, 44, 16, .36)'); pontos(38, 0.84, 0.12, 2.4, 'rgba(140, 96, 44, .4)') }
+  if (fundo === 'papel') { pontos(180, 0.24, 0.3, 18, 'rgba(142, 112, 64, .16)'); pontos(240, 0.76, 0.68, 24, 'rgba(120, 92, 50, .14)') }
+  if (fundo === 'madeira') { x.strokeStyle = 'rgba(50, 30, 14, .32)'; x.lineWidth = 2; x.beginPath(); const t = a.h * 0.07; for (let i = a.x - t; i < a.x + a.w + t; i += 7) { x.moveTo(i, a.y); x.lineTo(i + t, a.y + a.h) } x.stroke() }
+  if (fundo === 'parede') { x.fillStyle = 'rgba(0, 0, 0, .18)'; for (let j = a.y; j < a.y + a.h; j += 6) x.fillRect(a.x, j, a.w, 3) }
+  x.restore()
+}
 /** O desenho de um barbante que passa por alfinetes: reto, curvado ou com a barriga frouxa de quem esticou à mão. */
 function desenhoDoFio(pts: Ponto[], feitio: FioPainel['feitio']): string {
   if (pts.length < 2) return ''
@@ -74,6 +90,9 @@ const ICONE: Record<'lugar' | 'objeto', string> = {
   objeto: 'M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Zm8 4.5 8-4.5M12 13v7m0-7L4 8.5',
 }
 
+/** O nome do que não é capítulo: a página avulsa, ou o prólogo, o interlúdio, o epílogo. */
+const semNumero = (c: Capitulo) => (c.avulsa ? 'Página avulsa' : SECOES[tipoDaSecao(c)])
+
 type Ponto = { x: number; y: number }
 type Caixa = Ponto & { w: number; h: number }
 const meio = (c: Caixa): Ponto => ({ x: c.x + c.w / 2, y: c.y + c.h / 2 })
@@ -83,6 +102,12 @@ function borda(c: Caixa, para: Ponto, folga = 5): Ponto {
   if (!dx && !dy) return o
   const t = Math.min((c.w / 2 + folga) / Math.abs(dx || 1e-9), (c.h / 2 + folga) / Math.abs(dy || 1e-9))
   return { x: o.x + dx * t, y: o.y + dy * t }
+}
+/** Leva um ponto a girar em volta de outro, em graus, como o CSS gira o card. */
+function rodar(p: Ponto, o: Ponto, graus: number): Ponto {
+  if (!graus) return p
+  const r = graus * Math.PI / 180, s = Math.sin(r), k = Math.cos(r), dx = p.x - o.x, dy = p.y - o.y
+  return { x: o.x + dx * k - dy * s, y: o.y + dx * s + dy * k }
 }
 const ponta = (p: Ponto, de: Ponto) => {
   const d = Math.hypot(p.x - de.x, p.y - de.y) || 1, ux = (p.x - de.x) / d, uy = (p.y - de.y) / d
@@ -173,12 +198,12 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   }, [])
 
   // ---------- cards de capítulo: sempre lidos do manuscrito, nunca copiados ----------
-  const capsNumerados = useMemo(() => { let n = 0; return livro.capitulos.map(c => ({ c, num: c.avulsa ? 0 : ++n })) }, [livro.capitulos])
+  const capsNumerados = useMemo(() => { let n = 0; return livro.capitulos.map(c => ({ c, num: contaComoCapitulo(c) ? ++n : 0 })) }, [livro.capitulos])
   const infoCap = (n: NotaPainel) => {
     const a = capsNumerados.find(x => x.c.id === n.capitulo)
     if (!a) return null
     const p = palavras(a.c.html)
-    return { cap: a.c, rotulo: a.num ? 'Capítulo ' + a.num : 'Página avulsa', titulo: a.c.titulo || 'Sem título', palavras: p, paginas: Math.max(1, Math.ceil(p / PALAVRAS_PAGINA)) }
+    return { cap: a.c, rotulo: a.num ? 'Capítulo ' + a.num : semNumero(a.c), titulo: a.c.titulo || 'Sem título', palavras: p, paginas: Math.max(1, Math.ceil(p / PALAVRAS_PAGINA)) }
   }
   const medidaCap = (i: NonNullable<ReturnType<typeof infoCap>>) => `≈ ${i.paginas} ${i.paginas === 1 ? 'página' : 'páginas'} · ${milhar(i.palavras)} ${i.palavras === 1 ? 'palavra' : 'palavras'}`
   /** O título que um item solto mostra: o do capítulo vem do manuscrito. */
@@ -241,11 +266,17 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   }
   // ---------- alfinetes: onde cada um está, agora, já contando o card que está sendo arrastado ----------
   const alfinetes = dados?.alfinetes ?? []
+  const giroDe = (k: string) => dados?.giro?.[k] ?? 0
+  /** A borda do card como ele está no mural, torto ou não: a conta é feita com ele reto e o ponto gira de volta. */
+  const bordaDe = (k: string, para: Ponto, folga?: number): Ponto => {
+    const c = caixas.get(k)!, o = meio(c), g = giroDe(k)
+    return rodar(borda(c, rodar(para, o, -g), folga), o, g)
+  }
   /** O ponto de um alfinete: dentro do card (e por isso o acompanha) ou fincado na superfície do mural. */
   function pontoAlf(a: Alfinete): Ponto | null {
     if (!a.em) return { x: a.x, y: a.y }
     const c = caixas.get(a.em)
-    return c ? { x: c.x + a.x * c.w, y: c.y + a.y * c.h } : null
+    return c ? rodar({ x: c.x + a.x * c.w, y: c.y + a.y * c.h }, meio(c), giroDe(a.em)) : null
   }
   const alfDe = (id: string) => alfinetes.find(a => a.id === id)
   /** Resolve uma ponta de barbante: 'a:<alfinete>' dá o ponto do alfinete; o resto é chave de card. */
@@ -253,7 +284,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     if (k.startsWith('a:')) { const a = alfDe(k.slice(2)); return a ? pontoAlf(a) : null }
 
     const c = caixas.get(k)
-    return c ? borda(c, mirando, 0) : null
+    return c ? bordaDe(k, mirando, 0) : null
   }
   const arrastado = gesto.current?.tipo === 'alfinete' && delta ? gesto.current.chave : null
   /** O alfinete que está sendo arrastado já aparece onde o ponteiro o levou, antes de a posição ser gravada. */
@@ -263,7 +294,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   }
   /** O estilo de um card: onde está, de que tamanho, quão torto e em que camada. */
   function estiloDoCard(k: string, base: CSSProperties): CSSProperties {
-    const g = dados?.giro?.[k] ?? 0, camada = dados?.ordem?.indexOf(k) ?? -1
+    const g = giroDe(k), camada = dados?.ordem?.indexOf(k) ?? -1
     return { ...base, ...(g ? { transform: `rotate(${g}deg)` } : {}), ...(camada >= 0 ? { zIndex: 2 + camada } : {}) }
   }
   const pontoDoAlf = (id: string): Ponto | null => { const a = alfDe(id); return a ? pontoVivo(a) : null }
@@ -275,8 +306,8 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     const alvoA = meios[0] ?? (bB ? meio(bB) : pontoDaPonta(kb, { x: 0, y: 0 }))
     const alvoB = meios[meios.length - 1] ?? (bA ? meio(bA) : pontoDaPonta(ka, { x: 0, y: 0 }))
     if (!alvoA || !alvoB) return null
-    const p0 = ka.startsWith('a:') ? pontoDoAlf(ka.slice(2)) : bA ? borda(bA, alvoA, 0) : null
-    const p1 = kb.startsWith('a:') ? pontoDoAlf(kb.slice(2)) : bB ? borda(bB, alvoB, 2) : null
+    const p0 = ka.startsWith('a:') ? pontoDoAlf(ka.slice(2)) : bA ? bordaDe(ka, alvoA, 0) : null
+    const p1 = kb.startsWith('a:') ? pontoDoAlf(kb.slice(2)) : bB ? bordaDe(kb, alvoB, 2) : null
     return p0 && p1 ? [p0, ...meios, p1] : null
   }
   const noMundo = (cx: number, cy: number): Ponto => { const r = quadro.current!.getBoundingClientRect(); return { x: (cx - r.left - vista.x) / vista.z, y: (cy - r.top - vista.y) / vista.z } }
@@ -345,6 +376,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
   /** Espeta um alfinete: dentro de um card, se o clique caiu sobre um, senão na própria superfície do mural. */
   function espetar(em: string | undefined, p: Ponto) {
     const id = uid(), c = em ? caixas.get(em) : null
+    if (c) p = rodar(p, meio(c), -giroDe(em!)) // o lugar no card é guardado com ele reto
     const lugar = c ? { x: Math.max(0.04, Math.min(0.96, (p.x - c.x) / c.w)), y: Math.max(0.04, Math.min(0.96, (p.y - c.y) / c.h)) } : { x: Math.round(p.x), y: Math.round(p.y) }
     gravar((_l, d) => { (d.alfinetes ??= []).push({ id, em, x: lugar.x, y: lugar.y, cor: CORES_ALFINETE[0] }) })
     setSel([]); setFio(null); setAlfSel(id)
@@ -382,7 +414,13 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         else if (livro.fichas.find(f => f.id === id)?.tipo === 'personagem') (p.fora ??= []).push(id)
         delete p.pos[id]
       }
-      p.fios = p.fios.filter(f => !pontas(f).some(k => chaves.includes(k)))
+      // os alfinetes espetados no card saem com ele, e os barbantes que saíam deles também
+      const soltos = (p.alfinetes ?? []).filter(a => a.em && chaves.includes(a.em)).map(a => a.id)
+      if (soltos.length) p.alfinetes = p.alfinetes!.filter(a => !soltos.includes(a.id))
+      p.fios = p.fios.filter(f => !pontas(f).some(k => chaves.includes(k) || soltos.includes(k.slice(2)) && k.startsWith('a:')))
+        .map(f => (f.por?.some(id => soltos.includes(id)) ? { ...f, por: f.por.filter(id => !soltos.includes(id)) } : f))
+      for (const k of chaves) if (p.giro) delete p.giro[k]
+      if (p.ordem) p.ordem = p.ordem.filter(k => !chaves.includes(k))
     })
     setSel(s => s.filter(k => !chaves.includes(k)))
     setFio(null); setEditando(null)
@@ -614,7 +652,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       const d = g.d ?? delta
       if (g.moveu && d) mudarAlf(g.chave!, a => {
         const c = a.em ? caixas.get(a.em) : null
-        if (c) { a.x = Math.max(0.04, Math.min(0.96, a.x + d.x / c.w)); a.y = Math.max(0.04, Math.min(0.96, a.y + d.y / c.h)) }
+        if (c) { const v = rodar(d, { x: 0, y: 0 }, -giroDe(a.em!)); a.x = Math.max(0.04, Math.min(0.96, a.x + v.x / c.w)); a.y = Math.max(0.04, Math.min(0.96, a.y + v.y / c.h)) }
         else { a.x = Math.round(a.x + d.x); a.y = Math.round(a.y + d.y) }
       })
       setDelta(null)
@@ -708,7 +746,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     const [c1, c2] = r.a < r.b ? [ca, cb] : [cb, ca], dist = Math.hypot(c2.x - c1.x, c2.y - c1.y) || 1
     const desvio = (i - (par.length - 1) / 2) * 46 + (r.curva ? 54 : 0)
     const c = { x: (ca.x + cb.x) / 2 - ((c2.y - c1.y) / dist) * desvio * 2, y: (ca.y + cb.y) / 2 + ((c2.x - c1.x) / dist) * desvio * 2 }
-    const p0 = borda(A, desvio ? c : cb), p1 = borda(B, desvio ? c : ca)
+    const p0 = bordaDe('f:' + r.a, desvio ? c : cb), p1 = bordaDe('f:' + r.b, desvio ? c : ca)
     const t = desvio ? { x: 0.25 * p0.x + 0.5 * c.x + 0.25 * p1.x, y: 0.25 * p0.y + 0.5 * c.y + 0.25 * p1.y } : { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
     return { p0, p1, c, desvio, t }
   }
@@ -781,8 +819,11 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
     try {
       // com itens selecionados, sai só a seleção (um grupo leva o que está dentro)
       const so = sel.length ? new Set(comMembros(sel)) : null, dentro = (k: string) => !so || so.has(k)
-      const cs = [...caixas].filter(([k]) => dentro(k)).map(([, c]) => c), M = 48
-      const x0 = Math.min(...cs.map(c => c.x)) - M, y0 = Math.min(...cs.map(c => c.y)) - M, W = Math.max(...cs.map(c => c.x + c.w)) + M - x0, H = Math.max(...cs.map(c => c.y + c.h)) + M - y0
+      const M = 48
+      // um card torto ocupa mais do que a sua caixa: a folha conta os cantos onde eles de fato estão
+      const cantos = [...caixas].filter(([k]) => dentro(k)).flatMap(([k, c]) => [[c.x, c.y], [c.x + c.w, c.y], [c.x, c.y + c.h], [c.x + c.w, c.y + c.h]].map(([px, py]) => rodar({ x: px, y: py }, meio(c), giroDe(k))))
+      for (const a of alfinetes) if (!a.em && !so) cantos.push({ x: a.x, y: a.y })
+      const x0 = Math.min(...cantos.map(c => c.x)) - M, y0 = Math.min(...cantos.map(c => c.y)) - M, W = Math.max(...cantos.map(c => c.x)) + M - x0, H = Math.max(...cantos.map(c => c.y)) + M - y0
       const S = Math.max(1, Math.min(2, 6000 / Math.max(W, H)))
       const cv = document.createElement('canvas')
       cv.width = Math.round(W * S); cv.height = Math.round(H * S)
@@ -791,7 +832,11 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       const cs2 = getComputedStyle(document.documentElement), TITULO = cs2.getPropertyValue('--titulo').trim() || 'Georgia, serif', UI = cs2.getPropertyValue('--ui').trim() || 'system-ui, sans-serif'
       await document.fonts.ready
       x.scale(S, S); x.translate(-x0, -y0)
-      x.fillStyle = '#fbf8f0'; x.fillRect(x0, y0, W, H)
+      const fundo = dados?.fundo ?? 'lousa', escuro = fundo !== 'papel' && fundo !== 'quadro'
+      // sobre superfície escura, linhas e rótulos clareiam com o giz, como na lousa da tela
+      const noGiz = escuro && fundo !== 'cortica', contorno = noGiz ? '#1d2622' : '#fbf8f0'
+      const tinta = (cor: string) => { const h = noGiz && /^#([0-9a-f]{6})$/i.exec(cor); return h ? '#' + [0, 2, 4].map((i, k) => Math.round(parseInt(h[1].slice(i, i + 2), 16) * 0.52 + [243, 236, 216][k] * 0.48).toString(16).padStart(2, '0')).join('') : cor }
+      pintarFundo(x, fundo, { x: x0, y: y0, w: W, h: H })
       x.textBaseline = 'alphabetic'; x.lineCap = 'round'; x.lineJoin = 'round'
       const caixa = (c: Caixa, r: number) => { x.beginPath(); x.roundRect(c.x, c.y, c.w, c.h, r) }
       const rotulosFio: (() => void)[] = [] // saem por cima de todas as linhas, para nenhum fio cortar o texto
@@ -802,7 +847,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         const c = caixas.get('n:' + n.id)!
         caixa(c, 16); x.globalAlpha = 0.55; x.fillStyle = n.cor; x.fill(); x.globalAlpha = 1
         x.setLineDash([7, 5]); x.lineWidth = 1.5; x.strokeStyle = 'rgba(42,36,28,.35)'; x.stroke(); x.setLineDash([])
-        x.font = `600 17px ${TITULO}`; x.fillStyle = '#2a241c'; x.fillText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26)
+        x.font = `600 17px ${TITULO}`; x.fillStyle = escuro ? '#f3ecd8' : '#2a241c'; if (escuro) { x.lineWidth = 3; x.strokeStyle = 'rgba(0,0,0,.55)'; x.strokeText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26) } x.fillText(cabe(n.titulo || 'Grupo', c.w - 28), c.x + 14, c.y + 26)
       }
       // barbantes do mural investigativo, com os alfinetes por onde passam
       for (const f of dados?.fios ?? []) {
@@ -810,7 +855,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         if (!dentro(ka) || !dentro(kb)) continue
         const pts = pontosDoFio(f)
         if (!pts) continue
-        const p0 = pts[0], p1 = pts[pts.length - 1], meios = pts.slice(1, -1), cor = corDoFio(f), dir = f.direcao ?? 'sem'
+        const p0 = pts[0], p1 = pts[pts.length - 1], meios = pts.slice(1, -1), cor = tinta(corDoFio(f)), dir = f.direcao ?? 'sem'
         const trilha = new Path2D(desenhoDoFio(pts, f.feitio))
         x.setLineDash((tracoDoFio(f) || '').split(' ').filter(Boolean).map(Number)); x.lineWidth = (f.grossura ?? 1.6) * 1.1; x.strokeStyle = cor; x.stroke(trilha); x.setLineDash([])
         const seta = (q: Ponto, de: Ponto) => { const v = ponta(q, de).split(' ').map(w => w.split(',').map(Number)); x.beginPath(); x.moveTo(v[0][0], v[0][1]); x.lineTo(v[1][0], v[1][1]); x.lineTo(v[2][0], v[2][1]); x.closePath(); x.fillStyle = cor; x.fill() }
@@ -819,7 +864,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         const m = pts[Math.floor(pts.length / 2)] ?? p1
         const t = pts.length % 2 ? m : { x: (pts[pts.length / 2 - 1].x + m.x) / 2, y: (pts[pts.length / 2 - 1].y + m.y) / 2 }
         const txt = NATUREZAS[natDe(f)].marca + (f.rotulo ?? '')
-        if (txt.trim()) rotulosFio.push(() => { x.font = `italic 600 12.5px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = '#fbf8f0'; x.strokeText(txt, t.x, t.y - 8); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 8); x.textAlign = 'left' })
+        if (txt.trim()) rotulosFio.push(() => { x.font = `italic 600 12.5px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = contorno; x.strokeText(txt, t.x, t.y - 8); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 8); x.textAlign = 'left' })
       }
       // vínculos
       const alfineteNoPapel = (p: Ponto, cor: string, r: number) => {
@@ -836,7 +881,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
       }]
       for (const r of naTela) {
         if (!dentro('f:' + r.a) || !dentro('f:' + r.b)) continue
-        const { p0, p1, c, desvio, t } = tracado(r), cor = corDe(r), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
+        const { p0, p1, c, desvio, t } = tracado(r), cor = tinta(corDe(r)), dir = r.direcao ?? 'ida', sug = estadoDe(r) === 'sugerida'
         x.globalAlpha = sug ? 0.55 : 1
         x.beginPath(); x.moveTo(p0.x, p0.y); if (desvio) x.quadraticCurveTo(c.x, c.y, p1.x, p1.y); else x.lineTo(p1.x, p1.y)
         x.setLineDash((tracoDe(r) || '').split(' ').filter(Boolean).map(Number)); x.lineWidth = 2; x.strokeStyle = cor; x.stroke(); x.setLineDash([])
@@ -845,12 +890,14 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
         if (dir === 'dupla') seta(p0, desvio ? c : p1)
         x.globalAlpha = 1
         const txt = (sug ? '? ' : '') + (r.rotulo || (sug ? CATEGORIAS[categoriaDe(r)].nome : ''))
-        if (txt.trim()) rotulos.push(() => { x.font = `italic 600 13px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = '#fbf8f0'; x.strokeText(txt, t.x, t.y - 6); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 6); x.textAlign = 'left' })
+        if (txt.trim()) rotulos.push(() => { x.font = `italic 600 13px ${TITULO}`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = contorno; x.strokeText(txt, t.x, t.y - 6); x.fillStyle = cor; x.fillText(txt, t.x, t.y - 6); x.textAlign = 'left' })
       }
-      rotulos.forEach(f => f())
+      // os cards saem na ordem das camadas do mural, e cada um com a sua inclinação
+      const pecas: { k: string; pintar: () => Promise<void> }[] = []
       // anotações e imagens
       for (const n of notas.filter(n => n.tipo !== 'grupo' && dentro('n:' + n.id))) {
         const c = caixas.get('n:' + n.id)!
+        pecas.push({ k: 'n:' + n.id, pintar: async () => {
         x.save(); caixa(c, 4); x.shadowColor = 'rgba(28,42,34,.25)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = n.tipo === 'imagem' ? '#fff' : n.cor; x.fill(); x.restore()
         x.save(); caixa(c, 4); x.clip()
         if (n.tipo === 'imagem') {
@@ -864,11 +911,13 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           x.font = `13px ${UI}`; linhasDe(txt, c.w - 24).forEach((l, i) => x.fillText(l, c.x + 12, c.y + 46 + i * 17.5))
         }
         x.restore()
+        } })
       }
       // personagens
       for (const p of ps) {
         if (!dentro('f:' + p.id)) continue
         const c = caixas.get('f:' + p.id)!, g = grau.get(p.id) ?? 0, central = g >= 3 && g >= maior * 0.6, papel = papelDe(p)
+        pecas.push({ k: 'f:' + p.id, pintar: async () => {
         x.globalAlpha = ausentes.has(p.id) ? 0.35 : 1
         x.save(); caixa(c, 14); x.shadowColor = 'rgba(28,42,34,.28)'; x.shadowBlur = 10; x.shadowOffsetY = 4; x.fillStyle = '#fffdf7'; x.fill(); x.restore()
         caixa(c, 14); x.lineWidth = central ? 2.5 : p.tipo !== 'personagem' ? 1.8 : 1
@@ -900,8 +949,18 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
           x.font = `12px ${UI}`; x.fillStyle = '#4a4036'; x.fillText(laco ? `${laco} ${laco === 1 ? 'vínculo' : 'vínculos'}` : 'Sem vínculos ainda', tx, yl + 17)
         }
         x.textAlign = 'left'
+        } })
+      }
+      const naCamada = (k: string) => dados?.ordem?.indexOf(k) ?? -1
+      for (const { k, pintar } of pecas.sort((a, b) => naCamada(a.k) - naCamada(b.k))) {
+        const o = meio(caixas.get(k)!)
+        x.save(); x.translate(o.x, o.y); x.rotate(giroDe(k) * Math.PI / 180); x.translate(-o.x, -o.y)
+        await pintar()
+        x.restore()
       }
       x.globalAlpha = 1
+      // rótulos e alfinetes por cima de tudo, como no mural
+      rotulos.forEach(f => f())
       const png = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
       if (!png) throw new Error('sem imagem')
       const nomeArq = arquivoSeguro(livro.titulo || 'livro') + '_painel' + (so ? '_selecao' : '')
@@ -1349,7 +1408,7 @@ export default function Painel({ livro, editavel, analisar, abrirFicha, abrirCap
                   <li key={c.id}>
                     <label className={caps.marcados.includes(c.id) ? 'marcado' : ''}>
                       <input type="checkbox" disabled={ja} checked={ja || caps.marcados.includes(c.id)} onChange={() => alternar(c.id)} />
-                      <span>{num ? `Capítulo ${num}` : 'Página avulsa'} · {c.titulo || 'Sem título'}</span>
+                      <span>{num ? `Capítulo ${num}` : semNumero(c)} · {c.titulo || 'Sem título'}</span>
                       {ja && <small>já está no mural</small>}
                     </label>
                   </li>

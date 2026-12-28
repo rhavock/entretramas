@@ -26,6 +26,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CardLivro, type NaBusca } from './Catalogo'
 import { CartaoPessoa, type Pessoa } from './Perfil'
 import { identidade, STRELLA } from './extracao'
+import { CapaPequena } from './CapaDoCatalogo'
 
 /**
  * A partir de quantas letras vale perguntar, e quanto esperar antes. Os dois números vêm dos requisitos não
@@ -205,7 +206,7 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
                   {achar.livros.map((l, i) => (
                     <li key={'d' + l.id} role="presentation" className={'busca-item' + (marcado === base + i ? ' marcado' : '')}>
                       <button type="button" role="option" aria-selected={marcado === base + i} onClick={() => irA('#/catalogo/obra/' + encodeURIComponent(l.id))}>
-                        {l.capa ? <img src={l.capa} alt="" className="busca-capa" /> : <span className="busca-capa vazia" aria-hidden="true" />}
+                        <CapaPequena capa={l.capa} livro={l.id} classe="busca-capa" semCapa={<span className="busca-capa vazia" aria-hidden="true" />} />
                         <span className="busca-texto"><strong>{l.titulo}</strong><em>{l.autores || 'autoria não informada'}</em></span>
                       </button>
                     </li>
@@ -236,7 +237,7 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
                 {(sug?.livros ?? []).map((l, i) => (
                   <li key={l.id} role="presentation" className={'busca-item' + (marcado === i ? ' marcado' : '')}>
                     <button type="button" role="option" aria-selected={marcado === i} onClick={() => irA('#/catalogo/obra/' + encodeURIComponent(l.id))}>
-                      {l.capa ? <img src={l.capa} alt="" className="busca-capa" /> : <span className="busca-capa vazia" aria-hidden="true" />}
+                      <CapaPequena capa={l.capa} livro={l.id} classe="busca-capa" semCapa={<span className="busca-capa vazia" aria-hidden="true" />} />
                       <span className="busca-texto"><strong>{l.titulo}</strong><em>{l.autores || 'autoria não informada'}</em></span>
                     </button>
                   </li>

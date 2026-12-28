@@ -5,6 +5,7 @@
 // manuscrito, capítulo, ficha, mapa nem rascunho, e nem poderia haver — nada disso passa por estas rotas.
 import { Recusa, type Banco } from './portal'
 import { registrar } from './privacidade'
+import { haMuro } from './social'
 
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
@@ -28,6 +29,30 @@ export async function suspensos(db: Banco) {
 /** Esta conta está suspensa? Serve às rotas que precisam recusar a publicação antes de gravar. */
 export const estaSuspenso = async (db: Banco, dono: string) =>
   !!(await db.prepare('SELECT 1 AS x FROM mod_suspensos WHERE dono = ?').bind(dono).first())
+
+/** Quem está suspenso não publica, não comenta e não reage em lugar nenhum da área social. */
+export async function exigirVoz(db: Banco, eu: string) {
+  if (await estaSuspenso(db, eu)) throw new Recusa(403, 'Seu perfil está suspenso da área social. Sua biblioteca continua inteira e só sua.')
+}
+
+/** Reagir ao que outra pessoa escreveu: precisa de voz, e de não haver bloqueio entre as duas (RN14, CA13). */
+export async function exigirLaco(db: Banco, eu: string, outro: string) {
+  await exigirVoz(db, eu)
+  if (await haMuro(db, eu, outro)) throw new Recusa(403, 'Não dá para interagir com esta pessoa: há um bloqueio entre vocês.')
+}
+
+/**
+ * A condição, em SQL, de que o que `coluna` escreveu está à vista de `eu`: nem perfil suspenso, nem bloqueio entre os
+ * dois. Quem modera vê tudo, porque precisa enxergar o que vai julgar.
+ */
+export const aVista = (coluna: string, eu: string, adm = false): { sql: string; args: string[] } => adm ? { sql: '1 = 1', args: [] } : {
+  sql: `(${coluna} NOT IN (SELECT dono FROM mod_suspensos) AND ${coluna} NOT IN (SELECT bloqueado FROM com_bloqueios WHERE dono = ?) AND ${coluna} NOT IN (SELECT dono FROM com_bloqueios WHERE bloqueado = ?))`,
+  args: [eu, eu],
+}
+/** A mesma pergunta, para uma pessoa só. */
+export async function estaAVista(db: Banco, eu: string, outro: string, adm = false) {
+  return adm || (!(await estaSuspenso(db, outro)) && !(await haMuro(db, eu, outro)))
+}
 
 /** Este conteúdo está oculto? Serve à porta de cada publicação, para o endereço direto também ser recusado (8.2). */
 export const estaOculto = async (db: Banco, tipo: Tipo, alvo: string) =>

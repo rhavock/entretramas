@@ -46,6 +46,8 @@ export interface Capitulo {
   html: string
   /** página avulsa (capa, dedicatória, epígrafe…): sem título de capítulo na folha nem nas exportações */
   avulsa?: boolean
+  /** o que esta parte é, quando o autor escolheu; sem escolha, o título diz ("Prólogo"), e o resto é capítulo */
+  secao?: TipoSecao
   /** posição do título deste capítulo no DOCX original, quando o livro foi importado */
   o?: number
   /** peça pronta do livro (folha de rosto, sumário, agradecimentos…): uma página avulsa com papel conhecido */
@@ -53,6 +55,9 @@ export interface Capitulo {
   /** quando o capítulo foi mexido pela última vez (a sincronização usa para saber qual versão é a mais recente) */
   em?: number
 }
+
+/** Tipos editoriais das partes do manuscrito (US05). Só 'capitulo' recebe número. */
+export type TipoSecao = 'capitulo' | 'prologo' | 'prefacio' | 'introducao' | 'interludio' | 'epilogo' | 'posfacio' | 'dedicatoria' | 'agradecimentos' | 'outra'
 
 export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'
 /** o que vai escrito no cabeçalho corrente de uma página */
@@ -601,6 +606,8 @@ export interface Config {
   animacao?: 'auto' | 'sim' | 'nao'
   /** cenários de fotografia guardados da busca (RF02): só a referência e o crédito, nunca a imagem copiada */
   fotos?: FotoCenario[]
+  /** de qual conta são as fotos daqui, depois de juntadas às dela: a partir daí, vale o que a conta diz */
+  fotosDaConta?: string
   /** cópia local dos cenários que o escritor enviou (RF04); o original mora na conta, isto é só para pintar na hora */
   proprios?: CenarioProprio[]
   /** a paleta tirada das cores de um cenário (RF06); vestida por cima da skin enquanto estiver aqui */

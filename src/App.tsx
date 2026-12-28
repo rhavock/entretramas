@@ -36,6 +36,24 @@ function telaDoEndereco(): Tela {
   return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
+/**
+ * A espera da abertura. Se a leitura do que está guardado falhar, ou demorar demais, a tela diz o que houve e oferece
+ * tentar de novo, em vez de ficar parada para sempre. Nada é gravado enquanto a estante não abrir.
+ */
+function Abrindo() {
+  const falha = useApp(s => s.falhaAbrir), iniciar = useApp(s => s.iniciar)
+  const [demora, setDemora] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setDemora(true), 10_000); return () => clearTimeout(t) }, [])
+  if (!falha && !demora) return <p className="carregando">Abrindo sua oficina…</p>
+  return (
+    <div className="carregando" role="alert">
+      <p>{falha ? 'Não consegui abrir a sua oficina.' : 'Está demorando mais que o normal para abrir a sua oficina.'}</p>
+      <p className="dica">Os seus livros continuam guardados neste navegador: nada foi apagado nem gravado por cima. Feche outras abas do Entretramas e tente de novo.{falha && <><br />O navegador respondeu: {falha}</>}</p>
+      <p><button className="primario" onClick={() => void iniciar()}>Tentar de novo</button> <button onClick={() => location.reload()}>Recarregar a página</button></p>
+    </div>
+  )
+}
+
 export default function App() {
   const { pronto, iniciar, sub, erro } = useApp()
   const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
@@ -83,7 +101,7 @@ export default function App() {
     addEventListener('resize', ver)
     return () => { el.removeEventListener('scroll', ver); removeEventListener('resize', ver) }
   }, [pronto])
-  if (!pronto) return <p className="carregando">Abrindo sua oficina…</p>
+  if (!pronto) return <Abrindo />
 
   // a verificação de certificado é para quem recebeu o documento: abre sem conta e sem convite
   if (tela.nome === 'verificar' && tela.chave) return <Verificar chave={tela.chave} sair={() => setTela({ nome: 'biblioteca' })} />

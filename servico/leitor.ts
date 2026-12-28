@@ -83,13 +83,13 @@ async function ranking(db: Banco, dono: string, periodo: Periodo) {
   const chave = chavePeriodo(periodo)
   const [eu, lista, meu, total] = await Promise.all([
     db.prepare('SELECT nome FROM cat_ranking WHERE dono = ?').bind(dono).first<{ nome: string }>(),
-    db.prepare(`SELECT p.dono AS dono, r.nome AS nome, p.pontos AS pontos FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.pontos > 0 ORDER BY p.pontos DESC, p.atingiuEm ASC, p.dono LIMIT ${NO_RANKING}`).bind(chave).all<{ dono: string; nome: string; pontos: number }>(),
+    db.prepare(`SELECT p.dono AS dono, r.nome AS nome, p.pontos AS pontos FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.pontos > 0 AND p.dono NOT IN (SELECT dono FROM mod_suspensos) ORDER BY p.pontos DESC, p.atingiuEm ASC, p.dono LIMIT ${NO_RANKING}`).bind(chave).all<{ dono: string; nome: string; pontos: number }>(),
     db.prepare('SELECT pontos, atingiuEm FROM cat_leitor_periodos WHERE dono = ? AND periodo = ?').bind(dono, chave).first<{ pontos: number; atingiuEm: number }>(),
-    db.prepare('SELECT COUNT(*) AS n FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.pontos > 0').bind(chave).first<{ n: number }>(),
+    db.prepare('SELECT COUNT(*) AS n FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.pontos > 0 AND p.dono NOT IN (SELECT dono FROM mod_suspensos)').bind(chave).first<{ n: number }>(),
   ])
   let posicao = 0
   if (eu && meu && meu.pontos > 0) {
-    const frente = await db.prepare('SELECT COUNT(*) AS n FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.dono <> ? AND (p.pontos > ? OR (p.pontos = ? AND (p.atingiuEm < ? OR (p.atingiuEm = ? AND p.dono < ?))))')
+    const frente = await db.prepare('SELECT COUNT(*) AS n FROM cat_leitor_periodos p JOIN cat_ranking r ON r.dono = p.dono WHERE p.periodo = ? AND p.dono <> ? AND p.dono NOT IN (SELECT dono FROM mod_suspensos) AND (p.pontos > ? OR (p.pontos = ? AND (p.atingiuEm < ? OR (p.atingiuEm = ? AND p.dono < ?))))')
       .bind(chave, dono, meu.pontos, meu.pontos, meu.atingiuEm, meu.atingiuEm, dono).first<{ n: number }>()
     posicao = (frente?.n ?? 0) + 1
   }

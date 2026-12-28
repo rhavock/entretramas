@@ -6,6 +6,7 @@ import type { Capitulo, Livro, Pagina } from './types'
 import { uid } from './store'
 import { assinar, canonizar } from './formato'
 import { PAGINA_PADRAO, paginaDe } from './pagina'
+import { contaComoCapitulo } from './secoes'
 
 export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -507,7 +508,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     if (capa.cabeca) capa.itens.unshift(capa.cabeca)
     capa.avulsa = true; capa.titulo = 'Capa'; capa.auto = false; delete capa.o
   }
-  if (!temH1) { let n = 0; for (const p of partes) if (!p.avulsa) { n++; if (p.auto) p.titulo = `Capítulo ${n}` } }
+  if (!temH1) { let n = 0; for (const p of partes) if (contaComoCapitulo(p)) { n++; if (p.auto) p.titulo = `Capítulo ${n}` } }
   // a primeira página avulsa, quando só traz o título do livro, é a capa
   if (partes[0]?.avulsa && (partes[0].itens.filter(i => i.tipo !== 'vazio').length <= 3 || partes[0].chars < 400)) partes[0].titulo = 'Capa'
 

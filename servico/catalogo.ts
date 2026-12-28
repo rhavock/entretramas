@@ -5,6 +5,7 @@
 import { Recusa, type Banco } from './portal'
 import { registrar } from './privacidade'
 import { sem } from './comunidade'
+import { aVista, exigirLaco, exigirVoz } from './moderacao'
 import { apagarLeitor, leitor, pontuar } from './leitor'
 import { assinatura, desempacotar, empacotar, MARGEM, MINIMO_PARA_MEDIA, PERTO, type ParaVetorizar, proximidade, textoDaFicha, textoDoEnredo, vetorDe } from './semantica'
 
@@ -574,13 +575,15 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const historico = souDono || adm ? await historicoDe(db, l.id, nomes) : []
   const minha = await db.prepare('SELECT nota FROM cat_notas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ nota: number }>()
   const aparentadas = await parecidas(db, l, naEstante)
+  // resenha e comentário de perfil suspenso, ou com bloqueio no meio, saem da página da obra; a nota continua na média
+  const vr = aVista('r.dono', eu, adm), vc = aVista('dono', eu, adm)
   const rs = await db.prepare(`SELECT r.id, r.dono, r.texto, r.spoiler, r.criadoEm, r.editadoEm,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id AND c.dono = ?) AS curti,
       (SELECT n.nota FROM cat_notas n WHERE n.obra = r.obra AND n.dono = r.dono) AS nota
-    FROM cat_resenhas r WHERE r.obra = ? ORDER BY curtidas DESC, r.criadoEm DESC LIMIT 100`).bind(eu, l.obra).all<{ id: string; dono: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; curtidas: number; curti: number; nota: number | null }>()
+    FROM cat_resenhas r WHERE r.obra = ? AND ${vr.sql} ORDER BY curtidas DESC, r.criadoEm DESC LIMIT 100`).bind(eu, l.obra, ...vr.args).all<{ id: string; dono: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; curtidas: number; curti: number; nota: number | null }>()
   const ids = rs.results.map(r => r.id)
-  const cs = ids.length ? (await db.prepare(`SELECT id, resenha, dono, texto, criadoEm FROM cat_comentarios WHERE resenha IN (${ids.map(() => '?').join(',')}) ORDER BY criadoEm LIMIT 400`).bind(...ids).all<{ id: string; resenha: string; dono: string; texto: string; criadoEm: number }>()).results : []
+  const cs = ids.length ? (await db.prepare(`SELECT id, resenha, dono, texto, criadoEm FROM cat_comentarios WHERE resenha IN (SELECT id FROM cat_resenhas WHERE obra = ?) AND ${vc.sql} ORDER BY criadoEm LIMIT 400`).bind(l.obra, ...vc.args).all<{ id: string; resenha: string; dono: string; texto: string; criadoEm: number }>()).results : []
   const nome = (dono: string) => nomes.get(dono) || SEM_NOME
   const pids = await codigos(db)
   const pid = (dono: string) => pids.get(dono) ?? ''
@@ -701,6 +704,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
 
   // RF05: o autor cadastra uma obra já publicada; o cadastro manual passa por validação (RN03)
   if (rota === 'cadastrar') {
+    await exigirVoz(db, eu)
     const titulo = cortar(corpo.titulo, 220), autores = cortar(corpo.autores, 300)
     if (!titulo || !autores) throw new Recusa(400, 'Informe ao menos o título e o autor da obra.')
     if (!corpo.declaro) throw new Recusa(400, 'É preciso declarar que a obra já foi publicada e que você pode fornecer os materiais.')
@@ -735,6 +739,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
    * não há limite de tentativas, e a correção acontece sempre no mesmo registro, sem duplicar nada (RF04, CA12).
    */
   if (rota === 'editar') {
+    await exigirVoz(db, eu)
     const alvo = cortar(corpo.id, 60)
     const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(alvo).first<Livro>()
     if (!l) throw new Recusa(404, 'Este cadastro não existe mais.')
@@ -792,6 +797,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
 
   // RF04: trocar ou tirar a capa própria depois do cadastro — quem cadastrou a obra, ou a moderação
   if (rota === 'trocar-capa') {
+    await exigirVoz(db, eu)
     const alvo = cortar(corpo.livro, 60)
     const l = await db.prepare('SELECT dono FROM cat_livros WHERE id = ?').bind(alvo).first<{ dono: string }>()
     if (!l) throw new Recusa(404, 'Este livro não existe mais.')
@@ -805,6 +811,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
 
   // RF06: pedir a vinculação de uma obra que já está no catálogo ao perfil do autor
   if (rota === 'vincular') {
+    await exigirVoz(db, eu)
     const l = await obraDoLivro(cortar(corpo.livro, 60))
     const evidencia = cortar(corpo.evidencia, 400)
     if (!evidencia) throw new Recusa(400, 'Informe um link oficial que comprove a sua autoria.')
@@ -817,6 +824,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   if (rota === 'avaliar') {
     const l = await obraDoLivro(cortar(corpo.livro, 60))
     const nota = Math.min(5, Math.max(0, Math.round(Number(corpo.nota) || 0)))
+    if (nota) await exigirVoz(db, eu)
     if (await autorDaObra(l.obra)) throw new Recusa(403, 'As estrelas são dos leitores: quem assina a obra não avalia o próprio livro.')
     await db.prepare(nota ? 'INSERT INTO cat_notas (obra, dono, nota, em) VALUES (?, ?, ?, ?) ON CONFLICT(obra, dono) DO UPDATE SET nota = excluded.nota, em = excluded.em' : 'DELETE FROM cat_notas WHERE obra = ? AND dono = ?')
       .bind(...(nota ? [l.obra, eu, nota, agora] : [l.obra, eu])).run()
@@ -826,6 +834,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
 
   // RF09: criar, editar e excluir a própria resenha
   if (rota === 'resenhar') {
+    await exigirVoz(db, eu)
     const l = await obraDoLivro(cortar(corpo.livro, 60))
     const t = texto(corpo.texto, MAX_RESENHA)
     if (t.length < 10) throw new Recusa(400, 'Escreva um pouco mais na resenha.')
@@ -853,8 +862,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   }
   if (rota === 'curtir-resenha') {
     const alvo = cortar(corpo.id, 60)
-    const r = await db.prepare('SELECT id, obra FROM cat_resenhas WHERE id = ?').bind(alvo).first<{ id: string; obra: string }>()
+    const r = await db.prepare('SELECT id, obra, dono FROM cat_resenhas WHERE id = ?').bind(alvo).first<{ id: string; obra: string; dono: string }>()
     if (!r) throw new Recusa(404, 'Esta resenha não existe mais.')
+    await exigirLaco(db, eu, r.dono)
     const ja = await db.prepare('SELECT 1 AS x FROM cat_curtidas WHERE resenha = ? AND dono = ?').bind(alvo, eu).first()
     await db.prepare(ja ? 'DELETE FROM cat_curtidas WHERE resenha = ? AND dono = ?' : 'INSERT INTO cat_curtidas (resenha, dono, em) VALUES (?, ?, ?)').bind(...(ja ? [alvo, eu] : [alvo, eu, agora])).run()
     return obra(db, eu, adm, cortar(corpo.livro, 60))
@@ -862,7 +872,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
   if (rota === 'comentar-resenha') {
     const alvo = cortar(corpo.id, 60), t = texto(corpo.texto, MAX_COMENTARIO)
     if (!t) throw new Recusa(400, 'O comentário está vazio.')
-    if (!(await db.prepare('SELECT 1 AS x FROM cat_resenhas WHERE id = ?').bind(alvo).first())) throw new Recusa(404, 'Esta resenha não existe mais.')
+    const r = await db.prepare('SELECT dono FROM cat_resenhas WHERE id = ?').bind(alvo).first<{ dono: string }>()
+    if (!r) throw new Recusa(404, 'Esta resenha não existe mais.')
+    await exigirLaco(db, eu, r.dono)
     const n = await db.prepare('SELECT COUNT(*) AS n FROM cat_comentarios WHERE resenha = ?').bind(alvo).first<{ n: number }>()
     if ((n?.n ?? 0) >= 200) throw new Recusa(409, 'Esta resenha já chegou ao limite de comentários.')
     await db.prepare('INSERT INTO cat_comentarios (id, resenha, dono, texto, criadoEm) VALUES (?, ?, ?, ?, ?)').bind(id(), alvo, eu, t, agora).run()

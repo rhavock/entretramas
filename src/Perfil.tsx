@@ -5,6 +5,7 @@ import { identidade, STRELLA } from './extracao'
 import { FotoDePerfil } from './Comunidade'
 import { Denunciar } from './Portal'
 import type { Tela } from './App'
+import { CapaPequena } from './CapaDoCatalogo'
 import { ESPECIAIS, nomeConquista, PENAS, penScoreTotal } from './penasRegras'
 import { CONQUISTAS_LEITOR } from './leituraRegras'
 
@@ -127,8 +128,8 @@ const Conta = ({ n, nome }: { n: number; nome: string }) => (
 )
 
 /** A capa de um livro na estante ou numa resenha; sem capa cadastrada, o título faz as vezes dela. */
-const CapaLivro = ({ capa, titulo }: { capa: string; titulo: string }) =>
-  capa ? <img src={capa} alt="" loading="lazy" /> : <span className="perfil-capa-lisa">{titulo}</span>
+const CapaLivro = ({ capa, titulo, livro }: { capa: string; titulo: string; livro?: string }) =>
+  <CapaPequena capa={capa} livro={livro} semCapa={<span className="perfil-capa-lisa">{titulo}</span>} />
 
 /** A aba da estante (6.2): o que o Catálogo já guarda, com busca, prateleiras e ordenação. */
 function AbaEstante({ quem, eu }: { quem: string; eu: boolean }) {
@@ -168,7 +169,7 @@ function AbaEstante({ quem, eu }: { quem: string; eu: boolean }) {
         {lista.map(l => (
           <div key={l.id} className="perfil-livro">
             <button className="perfil-livro-capa" onClick={() => irParaLivro(l.id)} title={`Ver ${l.titulo} no Catálogo`}>
-              <CapaLivro capa={l.capa} titulo={l.titulo} />
+              <CapaLivro capa={l.capa} titulo={l.titulo} livro={l.id} />
               {l.favorito && <span className="perfil-favorito" title="Favorito" aria-label="Favorito">★</span>}
             </button>
             <strong>{l.titulo}</strong>
@@ -200,7 +201,7 @@ function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
         const escondida = r.spoiler && !abertos.includes(r.id)
         return (
           <article key={r.id} className="perfil-resenha-cheia">
-            <button className="perfil-livro-capa" onClick={() => irParaLivro(r.livro)} title={`Ver ${r.titulo} no Catálogo`}><CapaLivro capa={r.capa} titulo={r.titulo} /></button>
+            <button className="perfil-livro-capa" onClick={() => irParaLivro(r.livro)} title={`Ver ${r.titulo} no Catálogo`}><CapaLivro capa={r.capa} titulo={r.titulo} livro={r.livro} /></button>
             <div>
               <header>
                 <strong>{r.titulo}</strong>
@@ -226,7 +227,7 @@ function AbaResenhas({ quem, eu }: { quem: string; eu: boolean }) {
           <div className="perfil-estante">
             {dados.avaliacoes.map(a => (
               <div key={a.obra} className="perfil-livro">
-                <button className="perfil-livro-capa" onClick={() => irParaLivro(a.livro)} title={`Ver ${a.titulo} no Catálogo`}><CapaLivro capa={a.capa} titulo={a.titulo} /></button>
+                <button className="perfil-livro-capa" onClick={() => irParaLivro(a.livro)} title={`Ver ${a.titulo} no Catálogo`}><CapaLivro capa={a.capa} titulo={a.titulo} livro={a.livro} /></button>
                 <strong>{a.titulo}</strong>
                 <small>{a.autores || 'autoria não informada'}</small>
                 <p className="perfil-livro-estado"><Estrelas nota={a.nota} /></p>
@@ -411,7 +412,7 @@ function AbaObras({ quem, eu, ir, destaque, aoDestacar }: { quem: string; eu: bo
           <h3 className="perfil-sub">Obras publicadas</h3>
           {d.publicadas.map(o => (
             <article key={o.id} className="perfil-obra-cheia">
-              <button className="perfil-livro-capa" onClick={() => irParaLivro(o.id)} title={`Ver ${o.titulo} no Catálogo`}><CapaLivro capa={o.capa} titulo={o.titulo} /></button>
+              <button className="perfil-livro-capa" onClick={() => irParaLivro(o.id)} title={`Ver ${o.titulo} no Catálogo`}><CapaLivro capa={o.capa} titulo={o.titulo} livro={o.id} /></button>
               <div>
                 <header>
                   <strong>{o.titulo}{o.subtitulo && <>: {o.subtitulo}</>}</strong>
@@ -569,7 +570,7 @@ function AbaTrechos({ quem, eu }: { quem: string; eu: boolean }) {
               <small>
                 {t.livro ? <>de “{t.livro}”{t.capitulo && `, ${t.capitulo}`} · </> : null}{dia(t.criadoEm)}
                 {!!t.editadoEm && ' · editado'} · {num(t.palavras)} {t.palavras === 1 ? 'palavra' : 'palavras'}
-                {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Enquanto os seguidores não chegam, só você vê este trecho">Só seguidores</span>}
+                {t.visibilidade === 'seguidores' && <span className="etiqueta" title="Só quem segue o autor vê este trecho">Só seguidores</span>}
               </small>
             </header>
             {escondido
@@ -810,8 +811,8 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
           <h2 className="titulo-regua">Em destaque</h2>
           <article className="perfil-obra-cheia">
             {v.destaque.tipo === 'livro'
-              ? <button className="perfil-livro-capa" onClick={() => irParaLivro(v.destaque!.id)} title={`Ver ${v.destaque.titulo} no Catálogo`}><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} /></button>
-              : <span className="perfil-livro-capa estatica"><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} /></span>}
+              ? <button className="perfil-livro-capa" onClick={() => irParaLivro(v.destaque!.id)} title={`Ver ${v.destaque.titulo} no Catálogo`}><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} livro={v.destaque.id} /></button>
+              : <span className="perfil-livro-capa estatica"><CapaLivro capa={v.destaque.capa} titulo={v.destaque.titulo} livro={v.destaque.id} /></span>}
             <div>
               <header>
                 <strong>{v.destaque.titulo}{v.destaque.provisorio && <em className="perfil-provisorio"> (título provisório)</em>}</strong>
@@ -843,7 +844,7 @@ export default function Perfil({ quem, ir }: { quem: string; ir(t: Tela): void }
           <div className="perfil-obras">
             {v.obras.map(o => (
               <button key={o.id} className="perfil-obra" onClick={() => irParaLivro(o.id)} title={`Ver ${o.titulo} no Catálogo`}>
-                {o.capa ? <img src={o.capa} alt="" loading="lazy" /> : <span className="perfil-capa-lisa">{o.titulo}</span>}
+                <CapaLivro capa={o.capa} titulo={o.titulo} livro={o.id} />
                 <strong>{o.titulo}</strong>
                 <small>{[o.genero, o.ano || ''].filter(Boolean).join(' · ')}</small>
               </button>

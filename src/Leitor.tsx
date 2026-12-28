@@ -6,6 +6,7 @@ import { identidade, STRELLA } from './extracao'
 import { CONQUISTAS_LEITOR, META_MAXIMA, METAS_SUGERIDAS, MINIMO_MELHORES, PONTOS, progressoLeitura, RANKINGS_LIVRO, type Leituras, type RankingLivro } from './leituraRegras'
 import { avisar, confirmar, Modal } from './ui'
 import { data } from './planos'
+import { CapaPequena } from './CapaDoCatalogo'
 
 const num = (n: number) => n.toLocaleString('pt-BR')
 const nota1 = (n: number) => n.toFixed(1).replace('.', ',')
@@ -187,7 +188,7 @@ function Livros({ abrir }: { abrir(id: string): void }) {
         : <ol className="ranking-livros">{livros.map(l => (
             <li key={l.id}>
               <span className="pos">{l.pos}º</span>
-              <button className="capinha" onClick={() => abrir(l.id)} aria-label={`Abrir ${l.titulo}`}>{l.capa ? <img src={l.capa} alt="" loading="lazy" /> : <i aria-hidden="true">{l.titulo.slice(0, 1)}</i>}</button>
+              <button className="capinha" onClick={() => abrir(l.id)} aria-label={`Abrir ${l.titulo}`}><CapaPequena capa={l.capa} livro={l.id} semCapa={<i aria-hidden="true">{l.titulo.slice(0, 1)}</i>} /></button>
               <div>
                 <button className="link" onClick={() => abrir(l.id)}><strong>{l.titulo}</strong></button>
                 <small>{l.autores || 'Autoria não informada'}{l.ano ? ` · ${l.ano}` : ''}{l.genero ? ` · ${l.genero}` : ''}</small>

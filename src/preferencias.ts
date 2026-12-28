@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from './store'
 import { identidade, STRELLA } from './extracao'
-import type { Config } from './types'
+import type { Config, FotoCenario } from './types'
 
 /**
  * As preferências que são do escritor, e não do navegador (RF04, RN02, CA02). Quem entra de outro computador
@@ -14,16 +14,31 @@ import type { Config } from './types'
 const GUARDADAS = [
   'vistaEstante', 'ordemEstante', 'ordemSentido',
   'skin', 'cenario', 'ambiente', 'escurecer', 'luzCenario', 'favoritos', 'animacao',
-  'blurPainel', 'blurCenario', 'paletaPropria', 'metaDia', 'somConquistas', 'avisosPenas',
+  'blurPainel', 'blurCenario', 'transparencia', 'paletaPropria', 'fotos', 'metaDia', 'somConquistas', 'avisosPenas',
 ] as const satisfies readonly (keyof Config)[]
 
 type Guardada = (typeof GUARDADAS)[number]
 export type Preferencias = Partial<Pick<Config, Guardada>>
 
+/**
+ * As fotografias que vão para a conta. Cada uma é só o endereço e o crédito, mas sessenta delas podem passar do que a
+ * conta guarda: entram primeiro a que está em uso e as da coleção, depois as mais novas, até encher.
+ */
+const LETRAS_DE_FOTOS = 40_000
+function queCabem(config: Config) {
+  const usa = (id: string) => (config.ambiente === 'foto:' + id ? 2 : config.favoritos?.includes('foto:' + id) ? 1 : 0)
+  let sobra = LETRAS_DE_FOTOS
+  const ficam = new Set([...(config.fotos ?? [])].sort((a, b) => usa(b.id) - usa(a.id)).filter(f => (sobra -= JSON.stringify(f).length) >= 0).map(f => f.id))
+  return config.fotos!.filter(f => ficam.has(f.id))
+}
+/** Junta as fotografias deste aparelho às da conta, sem repetir. */
+const juntarFotos = (a: FotoCenario[], b: FotoCenario[]) => [...a, ...b.filter(f => !a.some(x => x.id === f.id))].slice(0, 60)
+
 /** Só o que é preferência, e só o que existe: enviar `undefined` apagaria do outro aparelho o que nunca foi mexido. */
 export function sodasPreferencias(config: Config): Preferencias {
   const saida: Record<string, unknown> = {}
   for (const k of GUARDADAS) if (config[k] !== undefined) saida[k] = config[k]
+  if (config.fotos) saida.fotos = queCabem(config)
   return saida as Preferencias
 }
 
@@ -58,7 +73,10 @@ export function usePreferenciasDaConta() {
       const prefs = (r.prefs ?? null) as Preferencias | null
       // conta sem preferência nenhuma: as deste navegador é que viram as da conta, na primeira gravação
       sabido.current = JSON.stringify(prefs ?? {})
-      if (prefs && Object.keys(prefs).length) setConfig(prefs)
+      // as fotos guardadas antes de elas viajarem existem só aqui: na primeira vez somam-se às da conta, em vez de sumir
+      const aqui = useApp.getState().config, email = useApp.getState().sub.conta?.email
+      const fotos = !aqui.fotosDaConta ? juntarFotos(prefs?.fotos ?? [], aqui.fotos ?? []) : aqui.fotosDaConta === email ? prefs?.fotos : prefs?.fotos ?? []
+      setConfig({ ...(prefs ?? {}), ...(fotos ? { fotos } : {}), fotosDaConta: email })
     }).catch(() => { /* sem rede; a cópia local continua valendo (RN09) */ })
     return () => { vivo = false }
   }, [conta])

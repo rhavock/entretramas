@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'secoes-sem-numero', em: '2026-12-28', titulo: 'Prólogo não é capítulo 1', alvo: '.capitulos',
+    texto: 'Prólogo, interlúdio, epílogo e outras partes ficam sem número, e a contagem dos capítulos passa por elas, na página e nos arquivos exportados. O Entretramas reconhece pelo título; para mudar, use “Tipo” no menu do capítulo.' },
   { id: 'biblioteca-lexical', em: '2026-12-28', titulo: 'A palavra que você procura, sem sair da frase', alvo: '.barra-formato',
     texto: 'Selecione uma palavra e uma barra discreta oferece sinônimos, significado, antônimos e a Estrela, já na flexão certa. Um clique troca só aquela ocorrência, e dá para desfazer. Marque com ♥ as palavras que combinam com a obra e com ⊘ as que você evita. Em Revisão, veja as que mais se repetem no capítulo. No teclado: Shift+F7.' },
   { id: 'exportar-fiel', em: '2026-12-28', titulo: 'O arquivo exportado passou a ser a obra que você diagramou',

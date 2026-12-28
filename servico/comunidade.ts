@@ -3,6 +3,7 @@
 // Cada pessoa aparece pelo nome de autor(a) que escolheu (o mesmo do Portal); o e-mail e o convite nunca saem daqui.
 // Curtir, comentar e publicar não rendem penas.
 import { Recusa, type Banco } from './portal'
+import { aVista, estaAVista, exigirLaco, exigirVoz } from './moderacao'
 
 export const POR_PAGINA = 20
 const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000, MAX_IMAGEM = 700_000 // caracteres da imagem já reduzida pelo navegador
@@ -56,11 +57,22 @@ async function marcar(db: Banco, perfis: Perfis, eu: string, post: string, comen
   const semNome = achados.filter(a => !perfis.get(a.dono)?.pseudonimo).map(a => a.dono)
   const contas = semNome.length ? (await db.prepare(`SELECT dono, nome FROM contas WHERE dono IN (${semNome.map(() => '?').join(',')})`).bind(...semNome).all<{ dono: string; nome: string }>()).results : []
   for (const a of achados) {
+    if (!(await estaAVista(db, eu, a.dono))) continue // com bloqueio entre as duas, a marcação não vira aviso (RN14)
     const nome = perfis.get(a.dono)?.pseudonimo || contas.find(c => c.dono === a.dono)?.nome.trim()
     if (!nome || !texto.includes('@' + nome)) continue
     st.push(db.prepare('INSERT OR IGNORE INTO com_marcados (post, comentario, dono, nome) VALUES (?, ?, ?, ?)').bind(post, comentario, a.dono, nome), ...(jaAvisados.includes(a.dono) ? [] : aviso(db, a.dono, 'marcou', eu, post, comentario, agora)))
   }
   await db.batch(st)
+}
+/** Os comentários à vista: os de quem está suspenso ou bloqueado somem, e as respostas a eles vão junto. */
+const falasAVista = (eu: string, adm: boolean) => {
+  const fala = aVista('m.dono', eu, adm), mae = aVista('q.dono', eu, adm)
+  return { sql: `(${fala.sql} AND NOT EXISTS (SELECT 1 FROM com_comentarios q WHERE q.id = m.pai AND NOT ${mae.sql}))`, args: [...fala.args, ...mae.args] }
+}
+/** Quantos avisos novos há, sem contar os de quem não está mais à vista. */
+async function avisosNovos(db: Banco, eu: string, adm: boolean, agora: number) {
+  const v = aVista('de', eu, adm)
+  return (await db.prepare(`SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ? AND ${v.sql}`).bind(eu, agora, ...v.args).first<{ n: number }>())?.n ?? 0
 }
 /** As marcações de um grupo de textos: para cada um, os nomes marcados e o código público de cada pessoa. */
 async function marcadosDe(db: Banco, onde: string, args: unknown[]) {
@@ -89,19 +101,22 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
   // a publicação marcada para sair depois só aparece para quem a escreveu: a fila é dela, e de mais ninguém
   onde = `(${onde}) AND (p.criadoEm <= ? OR p.dono = ?)`
   args = [...args, agora, eu]
+  const visto = aVista('p.dono', eu, adm), falas = falasAVista(eu, adm)
+  onde += ` AND ${visto.sql}`
+  args.push(...visto.args)
   const total = (await db.prepare(`SELECT COUNT(*) AS n FROM com_posts p WHERE ${onde}`).bind(...args).first<{ n: number }>())?.n ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   const pagina = Math.min(paginas, Math.max(1, Math.floor(Number(corpo.pagina)) || 1))
   if (termo && !autorDe && !umPost && pagina === 1) await db.prepare('INSERT INTO com_buscas (dia, n) VALUES (?, 1) ON CONFLICT(dia) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10)).run().catch(() => {})
   const posts = await db.prepare(`SELECT p.id, p.dono, p.texto, p.imagem, p.criadoEm, p.editadoEm,
       (SELECT COUNT(*) FROM com_curtidas c WHERE c.post = p.id) AS curtidas,
-      (SELECT COUNT(*) FROM com_comentarios m WHERE m.post = p.id) AS comentarios,
+      (SELECT COUNT(*) FROM com_comentarios m WHERE m.post = p.id AND ${falas.sql}) AS comentarios,
       (SELECT COUNT(*) FROM com_curtidas c WHERE c.post = p.id AND c.dono = ?) AS curti
-    FROM com_posts p WHERE ${onde} ORDER BY p.criadoEm DESC, p.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(eu, ...args, (pagina - 1) * POR_PAGINA).all<Post>()
+    FROM com_posts p WHERE ${onde} ORDER BY p.criadoEm DESC, p.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(...falas.args, eu, ...args, (pagina - 1) * POR_PAGINA).all<Post>()
   const denuncias = adm ? (await db.prepare('SELECT COUNT(*) AS n FROM com_denuncias').first<{ n: number }>())?.n ?? 0 : 0
   const { fotos, fotoDe } = await fotosDe(db, [eu, ...posts.results.map(p => p.dono)])
   const marcados = posts.results.length ? await marcadosDe(db, `m.comentario = '' AND m.post IN (${posts.results.map(() => '?').join(',')})`, posts.results.map(p => p.id)) : () => []
-  const avisos = (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(eu, agora).first<{ n: number }>())?.n ?? 0
+  const avisos = await avisosNovos(db, eu, adm, agora)
   return {
     eu: { nome: perfis.get(eu)?.pseudonimo ?? '', bio: perfis.get(eu)?.bio ?? '', foto: fotoDe(eu), admin: adm, denuncias, avisos },
     total, pagina, paginas, porPagina: POR_PAGINA, filtro, fotos,
@@ -109,12 +124,12 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
   }
 }
 
-async function comentariosDe(db: Banco, eu: string, post: string) {
-  const perfis = await nomes(db)
+async function comentariosDe(db: Banco, eu: string, adm: boolean, post: string) {
+  const perfis = await nomes(db), falas = falasAVista(eu, adm)
   const r = await db.prepare(`SELECT m.id, m.pai, m.dono, m.texto, m.criadoEm, m.editadoEm,
       (SELECT COUNT(*) FROM com_curtidas_c c WHERE c.comentario = m.id) AS curtidas,
       (SELECT COUNT(*) FROM com_curtidas_c c WHERE c.comentario = m.id AND c.dono = ?) AS curti
-    FROM com_comentarios m WHERE m.post = ? ORDER BY m.criadoEm, m.id LIMIT 500`).bind(eu, post).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; editadoEm: number; curtidas: number; curti: number }>()
+    FROM com_comentarios m WHERE m.post = ? AND ${falas.sql} ORDER BY m.criadoEm, m.id LIMIT 500`).bind(eu, post, ...falas.args).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; editadoEm: number; curtidas: number; curti: number }>()
   const { fotos, fotoDe } = await fotosDe(db, r.results.map(c => c.dono))
   const marcados = await marcadosDe(db, "m.post = ? AND m.comentario != ''", [post])
   return { fotos, comentarios: r.results.map(c => ({ id: c.id, pai: c.pai, foto: fotoDe(c.dono), autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, meu: c.dono === eu, texto: c.texto, criadoEm: c.criadoEm, editadoEm: c.editadoEm, curtidas: c.curtidas, curti: !!c.curti, marcados: marcados(c.id) })) }
@@ -157,6 +172,12 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
     if (!p) throw new Recusa(404, 'Esta publicação não existe mais.')
     return p
   }
+  /** A publicação de quem está suspenso, ou com bloqueio no meio, não abre nem pelo endereço direto. */
+  const postAVista = async (alvo: string) => {
+    const p = await postDe(alvo)
+    if (!(await estaAVista(db, eu, p.dono, adm))) throw new Recusa(404, 'Esta publicação não está disponível.')
+    return p
+  }
 
   if (rota === 'ler') return ler(db, eu, adm, corpo)
 
@@ -177,6 +198,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   }
 
   if (rota === 'publicar') {
+    await exigirVoz(db, eu)
     const texto = cortar(corpo.texto, MAX_TEXTO), imagem = imagemValida(corpo.imagem)
     if (!texto && !imagem) throw new Recusa(400, 'A publicação está vazia: escreva algo ou escolha uma imagem.')
     const quando = horaMarcada(corpo.quando, agora)
@@ -199,6 +221,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'editar') {
     const p = await postDe(cortar(corpo.id, 60))
     if (p.dono !== eu) throw new Recusa(403, 'Só quem publicou pode editar a publicação.')
+    await exigirVoz(db, eu)
     const texto = cortar(corpo.texto, MAX_TEXTO), tirar = corpo.tirarImagem === true
     const naFila = p.criadoEm > agora, remarcada = naFila ? horaMarcada(corpo.quando, agora) : 0
     const tem = !tirar && !!(await db.prepare('SELECT 1 AS x FROM com_imagens WHERE post = ?').bind(p.id).first())
@@ -219,13 +242,14 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   }
 
   if (rota === 'imagem') {
-    const r = await db.prepare('SELECT dados FROM com_imagens WHERE post = ?').bind(cortar(corpo.post, 60)).first<{ dados: string }>()
+    const r = await db.prepare('SELECT dados FROM com_imagens WHERE post = ?').bind((await postAVista(cortar(corpo.post, 60))).id).first<{ dados: string }>()
     if (!r) throw new Recusa(404, 'Esta imagem não existe mais.')
     return { dados: r.dados }
   }
 
   if (rota === 'curtir') {
-    const p = await postDe(cortar(corpo.post, 60))
+    const p = await postAVista(cortar(corpo.post, 60))
+    await exigirLaco(db, eu, p.dono)
     // a chave (publicação, pessoa) garante uma curtida só por pessoa, mesmo com cliques repetidos
     const ja = await db.prepare('SELECT 1 AS x FROM com_curtidas WHERE post = ? AND dono = ?').bind(p.id, eu).first()
     await db.prepare(ja ? 'DELETE FROM com_curtidas WHERE post = ? AND dono = ?' : 'INSERT OR IGNORE INTO com_curtidas (post, dono, em) VALUES (?, ?, ?)').bind(...(ja ? [p.id, eu] : [p.id, eu, agora])).run()
@@ -237,17 +261,20 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'curtir-comentario') {
     const c = await db.prepare('SELECT id, post, dono FROM com_comentarios WHERE id = ?').bind(cortar(corpo.id, 60)).first<{ id: string; post: string; dono: string }>()
     if (!c) throw new Recusa(404, 'Este comentário não existe mais.')
+    await postAVista(c.post)
+    await exigirLaco(db, eu, c.dono)
     // como nas publicações: a chave (comentário, pessoa) garante uma curtida só por pessoa
     const ja = await db.prepare('SELECT 1 AS x FROM com_curtidas_c WHERE comentario = ? AND dono = ?').bind(c.id, eu).first()
     await (ja ? db.prepare('DELETE FROM com_curtidas_c WHERE comentario = ? AND dono = ?').bind(c.id, eu) : db.prepare('INSERT OR IGNORE INTO com_curtidas_c (comentario, post, dono, em) VALUES (?, ?, ?, ?)').bind(c.id, c.post, eu, agora)).run()
     if (!ja) await db.batch([...aviso(db, c.dono, 'curtiu-c', eu, c.post, c.id, agora), db.prepare('SELECT 1')])
-    return comentariosDe(db, eu, c.post)
+    return comentariosDe(db, eu, adm, c.post)
   }
 
-  if (rota === 'comentarios') return comentariosDe(db, eu, (await postDe(cortar(corpo.post, 60))).id)
+  if (rota === 'comentarios') return comentariosDe(db, eu, adm, (await postAVista(cortar(corpo.post, 60))).id)
 
   if (rota === 'comentar') {
-    const p = await postDe(cortar(corpo.post, 60)), texto = cortar(corpo.texto, MAX_COMENTARIO)
+    const p = await postAVista(cortar(corpo.post, 60)), texto = cortar(corpo.texto, MAX_COMENTARIO)
+    await exigirLaco(db, eu, p.dono)
     if (!texto) throw new Recusa(400, 'O comentário está vazio.')
     const hoje = await db.prepare('SELECT COUNT(*) AS n FROM com_comentarios WHERE dono = ? AND criadoEm > ?').bind(eu, ontem).first<{ n: number }>()
     if ((hoje?.n ?? 0) >= COMENTARIOS_POR_DIA) throw new Recusa(429, 'Você comentou muitas vezes nas últimas 24 horas. Volte amanhã.')
@@ -256,6 +283,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
     if (pai) {
       const c = await db.prepare('SELECT id, pai, dono FROM com_comentarios WHERE id = ? AND post = ?').bind(pai, p.id).first<{ id: string; pai: string; dono: string }>()
       if (!c) throw new Recusa(404, 'O comentário que você ia responder não existe mais.')
+      await exigirLaco(db, eu, c.dono)
       pai = c.pai || c.id; respondido = c.dono
     }
     const novo = id()
@@ -266,7 +294,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
       ...(p.dono !== respondido ? aviso(db, p.dono, 'comentou', eu, p.id, novo, agora) : []),
     ])
     await marcar(db, await nomes(db), eu, p.id, novo, texto, corpo.marcados, agora, [p.dono, respondido]) // quem já recebe o aviso do comentário não recebe outro pela marcação
-    return comentariosDe(db, eu, p.id)
+    return comentariosDe(db, eu, adm, p.id)
   }
 
   if (rota === 'editar-comentario' || rota === 'excluir-comentario') {
@@ -274,6 +302,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
     if (!c) throw new Recusa(404, 'Este comentário não existe mais.')
     if (rota === 'editar-comentario') {
       if (c.dono !== eu) throw new Recusa(403, 'Só quem escreveu pode editar o comentário.')
+      await exigirVoz(db, eu)
       const texto = cortar(corpo.texto, MAX_COMENTARIO)
       if (!texto) throw new Recusa(400, 'O comentário não pode ficar vazio.')
       await db.prepare('UPDATE com_comentarios SET texto = ?, editadoEm = ? WHERE id = ?').bind(texto, agora, c.id).run()
@@ -287,11 +316,11 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
         db.prepare('DELETE FROM com_comentarios WHERE id = ? OR pai = ?').bind(c.id, c.id),
       ])
     }
-    return comentariosDe(db, eu, c.post)
+    return comentariosDe(db, eu, adm, c.post)
   }
 
   if (rota === 'denunciar') {
-    const p = await postDe(cortar(corpo.post, 60)), comentario = cortar(corpo.comentario, 60)
+    const p = await postAVista(cortar(corpo.post, 60)), comentario = cortar(corpo.comentario, 60)
     if (comentario && !(await db.prepare('SELECT 1 AS x FROM com_comentarios WHERE id = ? AND post = ?').bind(comentario, p.id).first())) throw new Recusa(404, 'Este comentário não existe mais.')
     // uma denúncia por pessoa para cada conteúdo
     if (!(await db.prepare('SELECT 1 AS x FROM com_denuncias WHERE post = ? AND comentario = ? AND dono = ?').bind(p.id, comentario, eu).first()))
@@ -303,7 +332,7 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
     // pela publicação (clique no nome) ou pelo código público (clique numa marcação)
     const pid = cortar(corpo.pid, 60)
     const p = { dono: pid ? await donoDoPid(db, pid) : (await postDe(cortar(corpo.post, 60))).dono }, perfis = await nomes(db)
-    if (!p.dono) throw new Recusa(404, 'Este perfil não existe mais.')
+    if (!p.dono || !(await estaAVista(db, eu, p.dono, adm))) throw new Recusa(404, 'Este perfil não está disponível.')
     const n = await db.prepare('SELECT COUNT(*) AS n, MIN(criadoEm) AS desde FROM com_posts WHERE dono = ?').bind(p.dono).first<{ n: number; desde: number | null }>()
     const foto = await db.prepare('SELECT dados FROM com_fotos WHERE dono = ?').bind(p.dono).first<{ dados: string }>()
     return { nome: perfis.get(p.dono)?.pseudonimo || SEM_NOME, sobre: perfis.get(p.dono)?.bio ?? '', foto: foto?.dados ?? '', publicacoes: n?.n ?? 0, desde: n?.desde ?? 0, eu: p.dono === eu, pid: await pidDe(db, p.dono) }
@@ -313,7 +342,8 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'pessoas') {
     const termo = sem(cortar(corpo.termo, 40)), perfis = await nomes(db)
     // o nome de autor(a) de quem escolheu um; para os demais, o nome da conta
-    const contas = (await db.prepare('SELECT dono, nome FROM contas').all<{ dono: string; nome: string }>()).results
+    const v = aVista('dono', eu, adm)
+    const contas = (await db.prepare(`SELECT dono, nome FROM contas WHERE ${v.sql}`).bind(...v.args).all<{ dono: string; nome: string }>()).results
     const todos = contas.map(c => ({ dono: c.dono, pseudonimo: perfis.get(c.dono)?.pseudonimo || c.nome.trim() }))
     const achados = todos.filter(p => p.pseudonimo && p.dono !== eu && sem(p.pseudonimo).includes(termo))
       .sort((a, b) => Number(sem(b.pseudonimo).startsWith(termo)) - Number(sem(a.pseudonimo).startsWith(termo)) || a.pseudonimo.localeCompare(b.pseudonimo)).slice(0, 6)
@@ -324,11 +354,11 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   }
 
   // os avisos de quem pede: curtidas, comentários, respostas e marcações. `lidos` marca tudo como visto depois de listar.
-  if (rota === 'avisos-n') return { n: (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(eu, agora).first<{ n: number }>())?.n ?? 0 }
+  if (rota === 'avisos-n') return { n: await avisosNovos(db, eu, adm, agora) }
   if (rota === 'avisos') {
-    const perfis = await nomes(db)
+    const perfis = await nomes(db), v = aVista('a.de', eu, adm)
     const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, m.texto AS textoComentario
-      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL) ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora)
+      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL) AND ${v.sql} ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora, ...v.args)
       .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null }>()
     const { fotos, fotoDe } = await fotosDe(db, r.results.map(a => a.de))
     await db.batch([

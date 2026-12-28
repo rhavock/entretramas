@@ -9,6 +9,7 @@ import { Esperando, Modal, avisar, confirmar } from './ui'
 import { capaMiniatura } from './capa'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
+import { CAPA_PROPRIA, useCapa } from './CapaDoCatalogo'
 
 export interface FichaLivro {
   id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; colecao: string; isbn: string; asin: string
@@ -217,28 +218,16 @@ function Estrelas({ nota, avaliar, tam = 'normal' }: { nota: number; avaliar?(n:
   )
 }
 
-/** Marca que o livro usa a capa guardada no próprio Entretramas, em vez de um endereço de fora. */
-export const CAPA_PROPRIA = 'propria'
-
 /**
  * A capa do catálogo: a arte original, quando a fonte permite, a imagem que o autor enviou (buscada sob demanda,
  * para a lista não carregar dezenas delas) ou uma capa lisa com título e autor.
  */
 function Capa({ livro, altura = 190, versao = 0 }: { livro: { id?: string; capa: string; titulo: string; autores: string }; altura?: number; versao?: number }) {
-  const [falhou, setFalhou] = useState(false)
-  const [propria, setPropria] = useState('')
-  const guardada = livro.capa === CAPA_PROPRIA
-  useEffect(() => {
-    if (!guardada || !livro.id) return
-    let vivo = true
-    pedir<{ dados: string }>('capa', { livro: livro.id }).then(r => { if (vivo) { setPropria(r.dados); if (!r.dados) setFalhou(true) } }).catch(() => vivo && setFalhou(true))
-    return () => { vivo = false }
-  }, [guardada, livro.id, versao])
+  const { src, falhou, aoFalhar } = useCapa(livro.capa, livro.id, versao)
   const estilo = { height: altura, width: Math.round(altura * 0.66) }
-  const src = guardada ? propria : livro.capa
-  if (!livro.capa || falhou) return <span className="cat-capa lisa" style={estilo}><strong>{livro.titulo}</strong><em>{livro.autores}</em></span>
+  if (falhou) return <span className="cat-capa lisa" style={estilo}><strong>{livro.titulo}</strong><em>{livro.autores}</em></span>
   if (!src) return <span className="cat-capa lisa carregando" style={estilo} aria-label={`Carregando a capa de ${livro.titulo}`} />
-  return <img className="cat-capa" style={estilo} src={src} alt={`Capa de ${livro.titulo}`} loading="lazy" onError={() => setFalhou(true)} />
+  return <img className="cat-capa" style={estilo} src={src} alt={`Capa de ${livro.titulo}`} loading="lazy" onError={aoFalhar} />
 }
 
 /** Um livro no resultado da busca. */
@@ -400,7 +389,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
             {o.podeEditar && <button className="primario" onClick={() => setCorrigindo(true)}>Corrigir cadastro</button>}
             {!!o.historico.length && <button onClick={() => setHistorico(true)}>Histórico do cadastro</button>}
-            {(o.souDono || o.souAutor) && !o.podeEditar && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
+            {(o.souDono || souAdm) && !o.podeEditar && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
             {souAdm && <button onClick={() => setFicha(true)} title="Correção bibliográfica da moderação">Corrigir dados</button>}
           </div>
         </div>

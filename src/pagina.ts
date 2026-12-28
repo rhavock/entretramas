@@ -1,6 +1,7 @@
 // Página do livro: tamanho, margens, tipografia padrão e numeração.
 import type { CSSProperties } from 'react'
-import type { Livro, Pagina } from './types'
+import type { Capitulo, Pagina, Livro } from './types'
+import { levaRotulo } from './secoes'
 
 export const PX_MM = 96 / 25.4
 export const PX_CM = 96 / 2.54
@@ -47,11 +48,12 @@ export const SUB_H = 26
 export const ENTRE_WORD = 1.15
 export const entreNoWord = (v: number) => Math.round(v / ENTRE_WORD * 100) / 100
 export const entreDoWord = (v: number) => Math.round(v * ENTRE_WORD * 10000) / 10000
-export const cabecaDe = (pg: Pagina, cap?: { sub?: string }) => (cap?.sub?.trim() ? SUB_H : 0) + CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
+export const cabecaDe = (pg: Pagina, cap?: Pick<Capitulo, 'titulo'> & Partial<Capitulo>) => (cap?.sub?.trim() ? SUB_H : 0) + CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero && (!cap || levaRotulo(cap)) ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
 /** "CAPÍTULO 3" com as letras separadas por espaços finos: assim o espaçamento sai igual na tela e no PDF, que desenha palavra por palavra. */
 export const rotuloCap = (n: number) => [...'CAPÍTULO'].join(' ') + '  ' + [...String(n || 1)].join(' ')
-/** Número do capítulo, contando só os capítulos de verdade (páginas avulsas ficam de fora). */
-export const numeroCap = (l: Livro, capId: string) => { let n = 0; for (const c of l.capitulos) { if (!c.avulsa) n++; if (c.id === capId) return n } return n }
+/** O rótulo sai nesta abertura? A página precisa pedir, e a parte precisa ser um capítulo que ainda não o traga escrito. */
+export const comRotulo = (pg: Pagina, cap: Capitulo) => pg.abertura.numero && levaRotulo(cap)
+export { numeroCap } from './secoes'
 
 export const TAMANHOS: Record<string, { nome: string; w: number; h: number }> = {
   '14x21': { nome: '14 × 21 cm', w: 140, h: 210 },

@@ -155,7 +155,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
           <select value={pg.abertura.separador === 'proprio' && pg.abertura.emblema ? 'proprio' : ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{pg.abertura.emblema && <option value="proprio">Meu emblema</option>}{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>
         </label>
       </div>
-      <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (páginas avulsas não contam)</label>
+      <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (prólogo, interlúdio, epílogo e páginas avulsas não levam número)</label>
       <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
       <EscolhaEmblema ab={pg.abertura} aoMudar={ab => mudar({ abertura: ab })} />
       <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
