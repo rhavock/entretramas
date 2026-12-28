@@ -2,6 +2,7 @@
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
+import { corDaPagina } from './coresPagina'
 import { cabecaDe, chavePagina, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { paginar, type Margem } from './paginar'
 
@@ -194,7 +195,7 @@ export interface MedidaCap {
 }
 export interface Medida { caps: MedidaCap[]; total: number }
 /** Abre em página ímpar quando a opção está ligada: os capítulos e as peças, menos os créditos (que ficam no verso do rosto). */
-const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos')
+export const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos')
 
 const memo = new Map<string, { paginas: number; restoFinal: number; marcas: { termo: string; k: number }[] }>()
 
@@ -272,6 +273,10 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
       folhaP.append(janela)
     } finally { desmontar() }
     margem = margemDe(livro, pg, cap, med.pagina, k)
+    // a cor escolhida para a página: o papel e a tinta, como na folha do Manuscrito e no PDF
+    const cor = corDaPagina(livro.cores, cap.id, k)
+    if (cor?.fundo && !folhaP.style.backgroundColor) folhaP.style.backgroundColor = cor.fundo
+    if (cor?.texto) { folhaP.style.color = cor.texto; for (const v of ['--texto', '--tinta', '--suave']) folhaP.style.setProperty(v, cor.texto) }
   }
   const texto = (t: string, cls: string, alto: boolean) => {
     const d = document.createElement('div')
@@ -289,4 +294,26 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     folhaP.append(a)
   }
   return folhaP
+}
+
+/** O que a medição sabe de um capítulo e o HTML não diz: em que página dele cai cada bloco, o tamanho de cada figura e onde fica o que está fixado na folha. */
+export interface Lugar { blocos: number[]; imgs: { w: number; h: number }[]; soltos: { k: number; x: number; y: number; w: number; h: number }[]; indice: number[]; paginas: number }
+export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: MedidaCap): Promise<Lugar> {
+  const g = geoDe(pg), { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
+  try {
+    await Promise.all([...raiz.querySelectorAll('img')].map(im => im.decode().catch(() => {})))
+    const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+    const cy = raiz.getBoundingClientRect().top, cx = folha.getBoundingClientRect().left
+    const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y + 1) k++; return k }
+    return {
+      paginas: tops.length,
+      blocos: [...raiz.children].map(e => qual(e.getBoundingClientRect().top - cy)),
+      imgs: [...raiz.querySelectorAll('img')].map(im => ({ w: im.offsetWidth, h: im.offsetHeight })),
+      soltos: [...raiz.querySelectorAll<HTMLElement>('[data-ancora=pagina]')].map(e => {
+        const r = e.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2, k = qual(my - cy), w = e.offsetWidth, h = e.offsetHeight
+        return { k, w, h, x: mx - w / 2 - cx, y: g.sup + (my - h / 2 - cy - tops[k]) }
+      }),
+      indice: [...raiz.querySelectorAll('span[data-indice]')].map(s => qual(s.getBoundingClientRect().top - cy + 2)),
+    }
+  } finally { desmontar() }
 }

@@ -1,0 +1,190 @@
+// O e-book: um EPUB 3 que leva da página diagramada tudo o que sobrevive sem página.
+//
+// O aparelho de leitura repagina pela tela e pela letra de quem lê. O que é de estilo viaja: fonte, entrelinha, recuos,
+// capitular, ornamentos, separadores, cor do capítulo, caixa com fundo e traço. O que é de lugar — um ponto exato da
+// folha, o cabeçalho, o número — não tem onde ficar, e é dito ao autor antes do download (fidelidade.ts).
+import JSZip from 'jszip'
+import type { Livro } from './types'
+import { capaJpeg } from './capa'
+import { CHAVE_LIVRO, chaveDaPagina, chaveDoCapitulo, type CorPagina } from './coresPagina'
+import { xmlSeguro as xml } from './formato'
+import { prontaPara, type ImagemPronta } from './imagemArquivo'
+import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
+import { agrupar, comNotas } from './notas'
+import { emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { EMBUTIDAS, EQUIVALENTES } from './pdf'
+import { cortar, focoDe, rotacaoDe } from './recorteImagem'
+
+const corCss = (c?: CorPagina) => [c?.fundo && `background-color:${c.fundo}`, c?.texto && `color:${c.texto}`].filter(Boolean).join(';')
+
+/** Gira os pixels de uma figura: muitos leitores ignoram a rotação escrita no estilo. */
+async function girar(src: string, graus: number, w: number, h: number): Promise<{ src: string; w: number }> {
+  const im = new Image()
+  im.src = src
+  try { await im.decode() } catch { return { src, w } }
+  const rad = graus * Math.PI / 180, cos = Math.abs(Math.cos(rad)), sen = Math.abs(Math.sin(rad))
+  const W = im.naturalWidth, H = W * h / w, c = document.createElement('canvas')
+  c.width = Math.max(1, Math.round(W * cos + H * sen)); c.height = Math.max(1, Math.round(W * sen + H * cos))
+  const g = c.getContext('2d')!
+  g.translate(c.width / 2, c.height / 2); g.rotate(rad); g.drawImage(im, -W / 2, -H / 2, W, H)
+  try { return { src: c.toDataURL('image/png'), w: w * cos + h * sen } } catch { return { src, w } }
+}
+
+export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
+  const pg = paginaDe(livro), g = geoDe(pg), util = g.W - g.esq - g.dir
+  const medida = await medirLivro(livro)
+  if (!medida) throw new Error('A medição das páginas foi interrompida. Tente de novo.')
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  const ser = new XMLSerializer()
+  const pagina = (titulo: string, corpo: string, estilo = '') => `<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="pt-BR" xml:lang="pt-BR"><head><meta charset="utf-8"/><title>${xml(titulo.trim()) || 'Sem título'}</title><link rel="stylesheet" type="text/css" href="estilo.css"/></head><body${estilo ? ` style="${xml(estilo)}"` : ''}>${corpo}</body></html>`
+
+  // cada figura vira um arquivo do e-book, uma vez só, no formato que as lojas aceitam
+  const figuras = new Map<ImagemPronta, string>()
+  const arquivoDe = (im: ImagemPronta) => {
+    let nome = figuras.get(im)
+    if (!nome) { nome = `img${figuras.size + 1}.${im.ext}`; figuras.set(im, nome); zip.file('OEBPS/' + nome, im.bytes) }
+    return nome
+  }
+  const vetor = (id: string, cor: string) => prontaPara('data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}" width="${ORN_W}" height="${ORN_H}"><path d="${ORNAMENTOS[id].d}" fill="${cor}"/></svg>`), ['png'])
+  /** O ornamento ou o emblema do autor, já como marcação; vazio quando não há. */
+  const desenho = async (id: string, proprio: string, altMax: number, cor: string) => {
+    const im = proprio ? await prontaPara(proprio, ['png', 'jpg', 'gif']) : ORNAMENTOS[id] ? await vetor(id, cor) : null
+    if (!im) return ''
+    const k = Math.min(ORN_W / im.w, altMax / im.h, proprio ? 1 : Infinity)
+    return `<img class="orn" src="${arquivoDe(im)}" alt="" role="presentation" style="width:${Math.round(im.w * k)}px"/>`
+  }
+  const emPt = (v: string) => { const n = parseFloat(v); return v.endsWith('px') ? n * 0.75 : v.endsWith('pt') ? n : NaN }
+
+  for (const [i, c] of livro.capitulos.entries()) {
+    const corCap = livro.cores?.[chaveDoCapitulo(c.id)], tinta = (k: number) => (livro.cores?.[chaveDaPagina(c.id, k)] ?? corCap ?? livro.cores?.[CHAVE_LIVRO])?.texto ?? '#000000'
+    const temCorPg = Object.keys(livro.cores ?? {}).some(k => k.startsWith(`p:${c.id}:`))
+    const lg = temCorPg || c.html.includes('<img') ? await lugaresDe(livro, pg, c, medida.caps[i]) : null
+    // caractere de controle, colado de outro programa, deixaria a página inteira ilegível para o leitor
+    const d = new DOMParser().parseFromString(c.html.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''), 'text/html')
+    for (const [n, img] of [...d.querySelectorAll('img')].entries()) {
+      const m = lg?.imgs[n], aj = img.getAttribute('data-ajuste'), foco = focoDe(img), giro = rotacaoDe(img)
+      const cheia = aj === 'inteira' || aj === 'sangria', w0 = m?.w || 0, h0 = m?.h || 0
+      let src = img.getAttribute('src') ?? '', w = w0
+      if (foco && w0 && h0 && !cheia) src = await cortar(src, foco.x, foco.y, w0, h0)
+      if (giro && w0 && h0) { const r = await girar(src, giro, w0, h0); src = r.src; w = r.w }
+      const pronta = await prontaPara(src, ['png', 'jpg', 'gif'])
+      if (!pronta) { img.remove(); continue } // a conferência conta as figuras e barra o arquivo
+      img.setAttribute('src', arquivoDe(pronta))
+      if (!img.hasAttribute('alt')) img.setAttribute('alt', '')
+      for (const a of ['width', 'height', 'title']) img.removeAttribute(a)
+      // largura relativa quando o autor a escolheu; a de tamanho natural só encolhe se a tela for menor que ela
+      img.setAttribute('style', cheia || aj ? 'width:100%' : !w ? '' : img.hasAttribute('data-largura') ? `width:${Math.min(100, Math.round(w / util * 100))}%` : `width:${Math.round(w)}px`)
+      if (!img.getAttribute('style')) img.removeAttribute('style')
+    }
+    const filhos = [...d.body.children]
+    // tamanhos em pontos viram proporção do corpo: assim crescem junto quando o leitor aumenta a letra
+    for (const el of d.querySelectorAll<HTMLElement>('[style*="font-size"]')) { const pt = emPt(el.style.fontSize); if (pt) el.style.fontSize = Math.round(pt / pg.tamanho * 100) / 100 + 'em' }
+    for (const cx of d.querySelectorAll<HTMLElement>('div[data-caixa]')) {
+      const solta = cx.getAttribute('data-ancora') === 'pagina'
+      for (const p of ['position', 'left', 'top', 'right', 'bottom', 'min-height', 'z-index', 'transform']) cx.style.removeProperty(p)
+      if (solta) { cx.style.marginLeft = cx.style.marginRight = 'auto' }
+      if (!cx.getAttribute('data-recheio') && (cx.getAttribute('data-fundo') || cx.getAttribute('data-borda'))) cx.style.padding = '.6em'
+    }
+    for (const a of d.querySelectorAll('a')) { const h = a.getAttribute('href') ?? ''; if (!/^(https?:\/\/|mailto:)\S+$/i.test(h) && !(h.startsWith('#') && d.getElementById(h.slice(1)))) a.replaceWith(...a.childNodes); else for (const x of ['target', 'rel', 'class']) a.removeAttribute(x) }
+    // o primeiro parágrafo do capítulo e o que vem depois de um subtítulo ou de uma pausa não têm recuo, como na página
+    filhos.forEach((el, n) => { if (el.tagName === 'P' && !pg.recuoTodos && (!n || /^(H\d|HR)$/.test(filhos[n - 1].tagName))) el.classList.add('abre') })
+    if (!c.avulsa && pg.abertura.capitular) {
+      const p = filhos.find(el => !el.hasAttribute('data-epigrafe'))
+      if (p?.tagName === 'P' && !p.hasAttribute('data-verso') && !/^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) {
+        let no: Node | null = p.firstChild
+        while (no?.nodeType === 1 && /^(STRONG|B|EM|I|U|SPAN)$/.test((no as Element).tagName)) no = no.firstChild
+        if (no?.nodeType === 3 && LETRA_CAPITULAR.test(no.textContent ?? '')) {
+          const t = no as Text, letra = String.fromCodePoint(t.data.codePointAt(0)!), s = d.createElement('span')
+          s.className = 'capitular'; s.textContent = letra
+          t.data = t.data.slice(letra.length); t.before(s); p.classList.add('abre')
+        }
+      }
+    }
+    for (const hr of d.querySelectorAll('hr:not([data-quebra])')) {
+      const k = lg ? lg.blocos[filhos.indexOf(hr)] ?? 0 : 0, s = await desenho(pg.abertura.separador, separadorProprio(pg), SEP_H, tinta(k))
+      if (s) { const div = d.createElement('div'); div.className = 'sep'; div.innerHTML = s; hr.replaceWith(div); const n = filhos.indexOf(hr); if (n >= 0) filhos[n] = div }
+    }
+    for (const q of d.querySelectorAll('hr[data-quebra]')) q.setAttribute('data-quebra', 'pagina')
+
+    // a abertura do capítulo
+    let abertura = ''
+    if (!c.avulsa) {
+      const t = c.tit, st = [t?.fonte && `font-family:"${t.fonte}",serif`, t?.tam && `font-size:${Math.round(t.tam / pg.tamanho * 100) / 100}em`, t?.b !== undefined && `font-weight:${t.b ? 'bold' : 'normal'}`, t?.i && 'font-style:italic', t?.alinha && `text-align:${t.alinha}`].filter(Boolean).join(';')
+      const sub = c.sub?.trim(), emb = await desenho(pg.abertura.ornamento, emblemaProprio(pg), EMB_H, tinta(0))
+      abertura = `${pg.abertura.numero ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${xml(c.titulo.trim()) || '…'}</h1>${sub ? `<p class="sub-cap">${xml(sub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
+    }
+    // a cor de uma página só acompanha a passagem que estava nela
+    if (lg && temCorPg) {
+      let faixa: HTMLElement | null = null, atual = -1
+      filhos.forEach((el, n) => {
+        const k = lg.blocos[n] ?? 0, cor = corCss(livro.cores?.[chaveDaPagina(c.id, k)])
+        if (k !== atual) { atual = k; faixa = null; if (cor) { faixa = d.createElement('div'); faixa.className = 'folha-cor'; faixa.setAttribute('style', cor); el.before(faixa); if (k === 0 && abertura) { faixa.innerHTML = abertura; abertura = '' } } }
+        if (faixa && el.parentNode) faixa.append(el)
+      })
+    }
+
+    // o sumário do e-book não tem números de página: cada entrada é um link para o seu capítulo
+    // no e-book não há página fixa: cada termo do índice leva aos capítulos em que foi marcado
+    const termos = c.peca === 'indice' ? agrupar(livro.capitulos.flatMap((x, k) => (x.peca === 'indice' ? [] : [...new DOMParser().parseFromString(x.html, 'text/html').querySelectorAll('span[data-indice]')].map(s => ({ termo: s.getAttribute('data-indice') ?? '', onde: k }))))) : []
+    const corpo = c.peca === 'indice'
+      ? '<h2>Índice remissivo</h2>' + termos.map(t => `<p class="sum">${xml(t.termo)}: ${[...new Set(t.onde)].map(k => `<a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(livro.capitulos[k]))}</a>`).join(', ')}</p>`).join('')
+      : c.peca === 'sumario'
+      ? '<h2>Sumário</h2>' + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
+      : (() => { const f = new DOMParser().parseFromString(comNotas(d.body.innerHTML, true), 'text/html'); return [...f.body.childNodes].map(nd => ser.serializeToString(nd)).join('') })()
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (abertura + corpo) || '<p></p>', corCss(corCap)))
+  }
+
+  // as fontes livres que o Entretramas traz vão junto; as da Microsoft vão na substituta de mesmas medidas, sob o nome pedido
+  const fontes: { nome: string; css: string }[] = []
+  const ftit = fonteTitulo(pg) || 'Cormorant Garamond'
+  for (const f of new Set([pg.fonte, ftit, ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)])) {
+    const emb = EMBUTIDAS[f.toLowerCase()] ?? EMBUTIDAS[EQUIVALENTES[f.toLowerCase()] ?? '']
+    if (emb) for (const [v, st] of [['n', ''], ['b', 'font-weight:bold;'], ['i', 'font-style:italic;'], ['bi', 'font-weight:bold;font-style:italic;']] as const) {
+      const nome = `fonte${fontes.length + 1}.woff`
+      zip.file('OEBPS/' + nome, await (await fetch(emb[v])).arrayBuffer())
+      fontes.push({ nome, css: `@font-face{font-family:"${f}";${st}src:url(${nome}) format("woff")}` })
+    }
+  }
+
+  // a capa criada na aba Capa abre o e-book e é a imagem que as lojas e os leitores mostram
+  const capa = livro.capa && comCapa ? await capaJpeg(livro).catch(() => null) : null
+  if (capa) {
+    zip.file('OEBPS/capa.jpg', await capa.arrayBuffer())
+    zip.file('OEBPS/capa.xhtml', pagina(livro.titulo, `<div style="text-align:center;margin:0;padding:0"><img src="capa.jpg" alt="Capa: ${xml(livro.titulo)}" style="max-width:100%;max-height:100%;margin:0 auto"/></div>`))
+  }
+  const em = (pt: number) => Math.round(pt / pg.tamanho * 100) / 100 + 'em', generica = /arial|helvet|calibri|verdana|tahoma|segoe|aptos|sans|arimo|carlito/i.test(pg.fonte) ? 'sans-serif' : 'serif'
+  const corLivro = corCss(livro.cores?.[CHAVE_LIVRO]), n = pg.abertura.capitular
+  zip.file('OEBPS/estilo.css', [
+    ...fontes.map(f => f.css),
+    `body{font-family:"${pg.fonte}",${generica};line-height:${pg.entre};${pg.hifenizar ? '-epub-hyphens:auto;hyphens:auto;' : ''}${corLivro}}`,
+    `h1{font-family:"${ftit}",serif;font-size:${em(pg.tituloTamanho ?? TITULO_PT)};font-weight:${pg.tituloNegrito === false ? 'normal' : 'bold'};line-height:1.2;text-align:center;margin:${pg.abertura.altura === 'terco' ? '5em' : '2em'} 0 1.4em}h1.segue{margin-bottom:.4em}p.rotulo+h1{margin-top:.4em}`,
+    `p.sub-cap{font-family:"${ftit}",serif;text-align:center;text-indent:0;font-style:italic;margin:0 0 1.6em}p.rotulo{font-family:"${ftit}",serif;text-align:center;text-indent:0;margin:${pg.abertura.altura === 'terco' ? '6em' : '3em'} 0 0;font-size:.85em;letter-spacing:.25em;text-transform:uppercase}`,
+    'h2,h3,h4{text-align:center;line-height:1.25;hyphens:none}h2{font-size:1.45em;margin:1.1em 0 .5em}h3{font-size:1.2em;margin:.9em 0 .4em}h1,h2,h3,hr,.sep{clear:both}h1,h2,h3{page-break-after:avoid;break-after:avoid}',
+    `p{margin:${em(pg.antes)} 0 ${em(pg.depois)};text-indent:${pg.recuo}cm;text-align:justify;white-space:pre-wrap${pg.viuvas ? ';orphans:2;widows:2' : ''}}p.abre{text-indent:0}p.sum{text-indent:0;text-align:left;margin:.4em 0}p:empty{min-height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}`,
+    'p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}',
+    n ? `.capitular{float:left;font-size:${n === 3 ? 3.4 : 2.3}em;line-height:.85;padding:.04em .08em 0 0}` : '',
+    'sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}',
+    'div[data-caixa]{box-sizing:border-box;max-width:100%;margin-top:1em;margin-bottom:1em;page-break-inside:avoid;break-inside:avoid}div[data-caixa] p{text-indent:0}.folha-cor{padding:1em;margin:1em 0}',
+    'img{max-width:100%;height:auto;display:block;margin:1em auto}img[data-alinhamento=esquerda]{margin-left:0}img[data-alinhamento=direita]{margin-right:0}img[data-fluxo=contorno]{float:left;max-width:50%;margin:.2em 1em .6em 0}img[data-fluxo=contorno][data-alinhamento=direita]{float:right;margin:.2em 0 .6em 1em}img[data-fluxo=linha]{display:inline;vertical-align:baseline;margin:0 .2em}',
+    'img.orn{display:inline-block;margin:0}.emblema{text-align:center;margin:0 0 1.8em}.sep{text-align:center;margin:1.5em 0}li p{text-indent:0}blockquote{margin:1em 2.4em}pre,code{font-family:monospace;white-space:pre-wrap}',
+    'table{border-collapse:collapse;margin:1em auto;font-size:.92em}td,th{border:1px solid #8a8076;padding:.2em .5em;vertical-align:top;text-align:left}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;break-after:page;margin:0}hr[data-quebra]:after{content:""}',
+  ].join('\n'))
+
+  const lista = livro.capitulos.map((c, i) => ({ c, i })).filter(({ c }) => noSumario(c) || !livro.capitulos.some(noSumario)), rotulo = (c: Livro['capitulos'][number]) => xml(tituloNoSumario(c).trim()) || 'Sem título'
+  zip.file('OEBPS/nav.xhtml', pagina('Sumário', `<nav epub:type="toc"><h1>Sumário</h1><ol>${lista.map(({ c, i }) => `<li><a href="cap${i + 1}.xhtml">${rotulo(c)}</a></li>`).join('')}</ol></nav>`))
+  // sumário no formato antigo (NCX): leitores mais velhos ainda navegam por ele
+  zip.file('OEBPS/toc.ncx', `<?xml version="1.0" encoding="utf-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="pt-BR"><head><meta name="dtb:uid" content="urn:entretramas:${livro.id}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head><docTitle><text>${xml(livro.titulo)}</text></docTitle><navMap>${lista.map(({ c, i }, k) => `<navPoint id="np${k + 1}" playOrder="${k + 1}"><navLabel><text>${rotulo(c)}</text></navLabel><content src="cap${i + 1}.xhtml"/></navPoint>`).join('')}</navMap></ncx>`)
+  // o que as lojas mostram na vitrine: sinopse e editora (da aba Capa) e o gênero do livro
+  const vitrine = [livro.capa?.sinopse?.trim() ? `<dc:description>${xml(livro.capa.sinopse.trim())}</dc:description>` : '', livro.capa?.editora?.trim() ? `<dc:publisher>${xml(livro.capa.editora.trim())}</dc:publisher>` : '', livro.genero?.trim() ? `<dc:subject>${xml(livro.genero.trim())}</dc:subject>` : ''].join('')
+  const isbn = livro.capa?.isbn?.replace(/[^0-9Xx]/g, ''), figs = [...figuras].map(([im, nome]) => ({ nome, tipo: im.mime }))
+  zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="pt-BR">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo.trim()) || 'Sem título'}</dc:title><dc:creator>${xml(livro.autor.trim()) || 'Autor'}</dc:creator><dc:language>pt-BR</dc:language>${vitrine}${isbn ? `<dc:source>urn:isbn:${isbn}</dc:source>` : ''}${capa ? '<meta name="cover" content="capa-img"/>' : ''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="estilo.css" media-type="text/css"/>${fontes.map((f, i) => `<item id="fonte${i + 1}" href="${f.nome}" media-type="font/woff"/>`).join('')}${figs.map((f, i) => `<item id="fig${i + 1}" href="${f.nome}" media-type="${f.tipo}"/>`).join('')}${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<spine toc="ncx">${capa ? '<itemref idref="capa"/>' : ''}${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
+</package>`)
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' })
+}

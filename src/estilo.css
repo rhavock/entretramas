@@ -731,7 +731,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pagina-previa.vazia { background: none; box-shadow: none; }
 .previa-janela { position: absolute; left: 0; overflow: hidden; }
 .previa-janela .folha { position: absolute; margin: 0; background: none; box-shadow: none; }
-.previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; }
+.previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; } .pagina-previa[style*='--tinta'] :is(.previa-margem, .texto, .cabeca-cap *) { color: inherit; }
 .previa-margem.esq { justify-content: flex-start; } .previa-margem.dir { justify-content: flex-end; } .previa-margem.corrente { font-style: italic; font-size: 8.5pt; white-space: nowrap; overflow: hidden; }
 .previa-guia { position: absolute; outline: 1px dashed rgba(163,38,47,.7); pointer-events: none; }
 .com-guias .pagina-previa.impar::before, .com-guias .pagina-previa.par::before { content: 'lombada'; position: absolute; top: 4px; font: 8px var(--ui); letter-spacing: .1em; text-transform: uppercase; color: rgba(163,38,47,.8); z-index: 1; }
@@ -2761,3 +2761,24 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 /* A descoberta (fase 3): a linha que explica por que aquelas obras estão ali é um aviso de honestidade, não um
    texto de ajuda — ela só aparece quando a escolha NÃO foi baseada em nada que a pessoa tenha feito. */
 .busca-dica.miuda { font-size: 12px; padding: 2px 8px 8px; font-style: italic; }
+
+/* ---------- Exportar obra: um formato por vez, o que muda nele e o arquivo à vista antes do download ---------- */
+.conteudo.exp { max-width: 1120px; }
+.exp-abas { display: flex; gap: 6px; margin: 0 0 16px; border-bottom: 1px solid var(--borda-forte); }
+.exp-abas button { border: 0; background: none; padding: 10px 20px; font-weight: 600; letter-spacing: .06em; color: var(--suave); border-radius: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.exp-abas button.ativo { color: var(--tinta); border-bottom-color: var(--ouro); }
+.exp-corpo { display: grid; grid-template-columns: minmax(300px, 5fr) 6fr; gap: 28px; align-items: start; }
+.exp-lado { display: flex; flex-direction: column; gap: 10px; min-width: 0; } .exp-lado > * { margin: 0; }
+.exp-modo { border: 1px solid var(--borda-forte); border-radius: 8px; padding: 8px 14px 12px; min-width: 0; } .exp-modo legend { font-size: 13px; color: var(--suave); padding: 0 4px; overflow-wrap: anywhere; }
+.exp-modo label { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; } .exp-modo small { display: block; color: var(--suave); line-height: 1.4; }
+.exp-limites { border-left: 3px solid var(--ouro); padding: 2px 0 2px 14px; } .exp-limites h3 { margin: 0 0 6px; font-size: 16px; }
+.exp-limites ul, .exp-erro ul, .exp-aviso ul { margin: 0; padding: 0 0 0 16px; display: grid; gap: 7px; font-size: 13.5px; line-height: 1.45; } .exp-limites em { color: var(--suave); }
+.exp-erro, .exp-aviso { border: 1px solid #b4444c; background: rgba(163,38,47,.1); border-radius: 8px; padding: 10px 14px; font-size: 14px; } .exp-aviso { border-color: var(--ouro); background: rgba(176,141,87,.14); } .exp-erro ul, .exp-aviso ul { margin-top: 6px; }
+.exp-ok { font-size: 14px; border-left: 3px solid #4c8a5c; padding-left: 14px; }
+.exp-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.exp-previa { background: var(--mesa); border: 1px solid var(--borda); border-radius: 10px; height: min(70vh, 720px); display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.exp-vazia { margin: auto; text-align: center; color: var(--suave); padding: 24px; } .exp-vazia p { margin: 0 0 10px; }
+.exp-folhear { display: flex; gap: 12px; align-items: center; justify-content: center; padding: 8px; margin: 0; font-size: 13px; color: var(--suave); flex: none; } .exp-folhear button { padding: 2px 11px; }
+.exp-leitor { flex: 1; width: 100%; border: 0; min-height: 0; } .exp-rolo { flex: 1; overflow: auto; min-height: 0; padding: 4px 16px 16px; } .exp-rolo > div { width: fit-content; margin: 0 auto; }
+.exp-backup { margin-top: 28px; } .diag-limites { margin: 8px 0; font-size: 13px; }
+@media (max-width: 860px) { .exp-corpo { grid-template-columns: 1fr; } .exp-previa { height: 62vh; } }

@@ -152,7 +152,6 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     const larguraUtil = (pg.largura - pg.esq - pg.dir) * PX_MM
     for (let i = 0; i < docs.length; i++) for (const im of docs[i].querySelectorAll('img')) {
       const src = im.getAttribute('src') ?? ''
-      if (!/^data:image\/(png|jpe?g);/i.test(src)) { erro(`Em ${nome(i)}, há uma imagem que não é JPEG nem PNG: ela não sai no PDF.`); continue }
       const t = await tamanhoImagem(src)
       if (!t) { erro(`Em ${nome(i)}, há uma imagem que não abre.`); continue }
       const dpi = Math.round(t.w / (Math.min(t.w, larguraUtil) / 96))
@@ -174,9 +173,8 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     if (!livro.capa) aviso('O livro ainda não tem capa: o e-book sai sem imagem de capa. Crie uma na aba Capa.')
     const semAlt = docs.reduce((n, d) => n + [...d.querySelectorAll('img')].filter(im => !im.getAttribute('alt')?.trim()).length, 0)
     if (semAlt) aviso(`${semAlt} ${semAlt === 1 ? 'imagem está' : 'imagens estão'} sem texto alternativo: leitores de tela não conseguem descrevê-la${semAlt === 1 ? '' : 's'}.`)
-    for (const d of docs) if ([...d.querySelectorAll('img')].some(im => /^data:image\/(gif|webp)/i.test(im.getAttribute('src') ?? ''))) { aviso('Há imagem em GIF ou WebP: alguns leitores antigos não a mostram. Prefira JPEG ou PNG.'); break }
     info('No e-book o texto é fluido: tamanho da página, margens, cabeçalhos e números de página não se aplicam; quem lê escolhe a fonte e o tamanho.')
-    info('Kindle: envie o EPUB pelo KDP ou pelo Send to Kindle, que o convertem. Na conversão, a fonte do livro costuma ser trocada pela do aparelho e os emblemas dos capítulos não aparecem.')
+    info('Kindle: envie o EPUB pelo KDP ou pelo Send to Kindle, que o convertem. Na conversão, a fonte do livro costuma ser trocada pela do aparelho.')
   }
   return a
 }

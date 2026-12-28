@@ -21,6 +21,8 @@ const arred = (v: number, casas = 2) => Math.round(v * 10 ** casas) / 10 ** casa
 /** O DOCX de origem, guardado junto ao livro, e o que é preciso para saber o que mudou desde a importação. */
 /** Marca que o Entretramas põe no emblema do capítulo ao exportar, para reconhecê-lo ao reabrir o arquivo. */
 export const MARCA_EMBLEMA = 'entretramas:emblema'
+/** O desenho que separa as cenas, a caixa de texto e a linha “Capítulo N”: ao reabrir, voltam a ser o que eram. */
+export const MARCA_SEPARADOR = 'entretramas:separador', MARCA_CAIXA = 'entretramas:caixa', MARCA_FUNDO = 'entretramas:fundo', MARCA_ROTULO = 'EntreRotulo'
 /**
  * O emblema que o Entretramas desenha na abertura do capítulo, quando ele volta dentro de um .docx.
  * As exportações novas vêm com a marca no texto alternativo; as antigas (e as que passaram pelo Word ou
@@ -156,6 +158,14 @@ interface Bloco {
   paginaAntes?: boolean
   imagens: { src: string; w: number; h: number; alt?: string; arquivo?: string }[]
   tabela?: string
+  /** marcação já pronta de um elemento do Entretramas (a caixa de texto) */
+  pronto?: string
+  /** estilo do parágrafo no arquivo */
+  estilo?: string
+  /** só segura uma âncora ou separa duas tabelas: não é uma linha do autor */
+  calco?: boolean
+  /** a letra grande que abre o capítulo: pertence ao parágrafo seguinte */
+  capitular?: boolean
 }
 
 interface Leitura { est: ReturnType<typeof lerEstilos>; midia: Map<string, string>; /** nome do arquivo de cada imagem dentro do .docx, pelo mesmo identificador */ arquivos: Map<string, string>; imagens: number; notas: Map<string, string> }
@@ -222,7 +232,7 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
           const dp = c.getElementsByTagName('wp:docPr')[0]
           const alt = (dp?.getAttribute('descr') || dp?.getAttribute('name') || '').trim()
           const id = blip ? blip.getAttributeNS(R, 'embed') ?? blip.getAttribute('r:embed') ?? '' : ''
-          if (src) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0, alt, arquivo: L.arquivos.get(id) })
+          if (src && alt !== MARCA_FUNDO) imagens.push({ src, w: Math.round(Number(ext?.getAttribute('cx')) / 9525) || 0, h: Math.round(Number(ext?.getAttribute('cy')) / 9525) || 0, alt, arquivo: L.arquivos.get(id) })
           break
         }
       }
@@ -251,8 +261,23 @@ function lerParagrafo(p: Element, o: number, L: Leitura): Bloco {
   return {
     o, trechos, texto: trechos.map(t => (t.br ? ' ' : t.t)).join('').trim(), nivel: e.nivel, titulo: e.titulo, jc: e.jc,
     esq: e.esq ?? 0, dir: e.dir ?? 0, primeira: e.primeira ?? 0, antes: e.antes ?? 0, depois: e.depois ?? 0, entre: arred(entre),
-    sz, fonte: (maior('fonte') as string) ?? e.fonte ?? '', quebraAntes, quebraDepois, paginaAntes, imagens,
+    sz, fonte: (maior('fonte') as string) ?? e.fonte ?? '', quebraAntes, quebraDepois, paginaAntes, imagens, estilo: attr(um(pPr, 'pStyle')) ?? undefined,
+    calco: !trechos.length && !imagens.length && e.regra === 'exact' && (e.linha ?? 99) <= 20, capitular: attr(um(pPr, 'framePr'), 'dropCap') === 'drop',
   }
+}
+
+/** A caixa de texto do Entretramas viaja como tabela de uma célula, com a marca na legenda: ao voltar, é caixa de novo. */
+function lerCaixa(tbl: Element, o: number, L: Leitura): string {
+  const pr = um(tbl, 'tblPr'), tc = tbl.getElementsByTagNameNS(W, 'tc')[0], cor = (v: string | null) => (v && /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : '')
+  const fundo = cor(attr(um(pr, 'shd'), 'fill')), b = um(um(pr, 'tblBorders'), 'top'), borda = b && !['nil', 'none'].includes(attr(b) ?? '') ? cor(attr(b, 'color')) : ''
+  const recheio = Math.round(num(um(um(pr, 'tblCellMar'), 'top'), 'w') / 15), jc = attr(um(pr, 'jc'))
+  const dentro = [...(tc?.children ?? [])].filter(c => c.localName === 'p').map(p => lerParagrafo(p, o, L)).filter(x => !x.calco).map(x => {
+    const t = x.trechos.map(r => { const s = r.nota !== undefined ? `<sup data-nota="${escAttr(r.nota)}" data-ref="${escAttr(r.ref ?? '')}"></sup>` : r.br ? '<br>' : esc(r.t); return (r.b ? '<strong>' : '') + (r.i ? '<em>' : '') + (r.u ? '<u>' : '') + s + (r.u ? '</u>' : '') + (r.i ? '</em>' : '') + (r.b ? '</strong>' : '') }).join('')
+    const al = x.jc === 'center' ? 'center' : x.jc === 'right' ? 'right' : x.jc === 'left' ? 'left' : ''
+    return `<p${al ? ` data-alinha="${al}"` : ''}>${x.imagens.map(i => `<img src="${escAttr(i.src)}"${i.w ? ` width="${i.w}"` : ''}>`).join('')}${t}</p>`
+  }).join('')
+  const at = { fundo, borda, espessura: borda ? Math.max(1, Math.round(num(b, 'sz') / 6)) : '', recheio: recheio || '', alinhamento: jc === 'center' ? 'centro' : jc === 'right' ? 'direita' : '' }
+  return `<div data-caixa=""${Object.entries(at).map(([k, v]) => (v ? ` data-${k}="${v}"` : '')).join('')}><div class="cx-dentro">${dentro || '<p></p>'}</div></div>`
 }
 
 function lerTabela(tbl: Element, o: number, L: Leitura): Bloco {
@@ -264,6 +289,7 @@ function lerTabela(tbl: Element, o: number, L: Leitura): Bloco {
     return `<tr>${celulas.join('')}</tr>`
   })
   const vazio: Bloco = { o, trechos: [], texto: '', esq: 0, dir: 0, primeira: 0, antes: 0, depois: 0, entre: 0, sz: 0, fonte: '', quebraAntes: false, quebraDepois: false, imagens: [] }
+  if (attr(um(um(tbl, 'tblPr'), 'tblCaption')) === MARCA_CAIXA) return { ...vazio, texto: 'caixa', pronto: lerCaixa(tbl, o, L), tabela: ' ' }
   return { ...vazio, texto: tbl.textContent?.trim() ? 'tabela' : '', tabela: `<table><tbody>${linhasT.join('')}</tbody></table>` }
 }
 
@@ -341,8 +367,17 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
 
   const L: Leitura = { est, midia, arquivos, imagens: 0, notas: lerNotas(await ler('word/endnotes.xml'), 'e', lerNotas(await ler('word/footnotes.xml'), 'f')) }
   const blocos: Bloco[] = []
+  let letra: Bloco | null = null, quebrar = false
   ;[...corpo.children].forEach((c, o) => {
-    if (c.localName === 'p') blocos.push(lerParagrafo(c, o, L))
+    if (c.localName === 'p') {
+      const b = lerParagrafo(c, o, L)
+      if (b.calco) { if (b.quebraAntes || b.quebraDepois) quebrar = true; return }
+      if (quebrar) { b.quebraAntes = true; quebrar = false }
+      if (b.capitular && b.trechos.length) { letra = b; return }
+      // a letra volta a ser só a primeira do parágrafo, no tamanho dele
+      if (letra) { const p = b.trechos.find(t => t.t.trim()) ?? letra.trechos[0]; b.trechos.unshift(...letra.trechos.map(t => ({ ...t, sz: p.sz, fonte: p.fonte }))); b.texto = letra.texto + b.texto; b.quebraAntes ||= letra.quebraAntes; letra = null }
+      blocos.push(b)
+    }
     else if (c.localName === 'tbl') blocos.push(lerTabela(c, o, L))
   })
 
@@ -381,6 +416,8 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   }
 
   const item = (b: Bloco): Item => {
+    if (b.estilo === 'EntreSeparador') return { tipo: 'hr', o: b.o }
+    if (b.pronto) return { tipo: 'bruto', html: b.pronto }
     if (b.tabela) return { tipo: 'bruto', html: `<div data-tabela data-o="${b.o}">${b.tabela}</div>` }
     if (!b.texto && b.imagens.length) {
       const im = b.imagens[0]
@@ -423,6 +460,8 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   for (let bi = 0; bi < blocos.length; bi++) {
     const b = blocos[bi]
     const cheio = !!b.texto || b.imagens.length > 0
+    // “Capítulo N”, escrito pelo app acima do título: volta a ser gerado por ele
+    if (b.estilo === MARCA_ROTULO) { cabecas.push(b.o); vazios = 0; continue }
     if (!cheio && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) { atual.itens.push({ tipo: 'vazio', o: b.o }); atual.alt += altura(b) } continue }
     // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
     // ...menos na página de abertura: ali as linhas em branco só afastam o título do nome e dos contatos do autor, que ficam na mesma página

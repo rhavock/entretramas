@@ -204,3 +204,6 @@ export function Capitular(ativa: () => boolean) {
     },
   })
 }
+
+/** texto para o XML: sem os caracteres de controle que ele proíbe e que às vezes vêm colados de outros programas */
+export const xmlSeguro = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

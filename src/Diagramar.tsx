@@ -6,11 +6,11 @@ import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } f
 import { uid, useApp } from './store'
 import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
-import { conferir, DESTINOS, MODELOS, paginaDoModelo, semCapa, soltarRecuos, temCapa, validarEpub, type Achado } from './diagramacao'
+import { conferir, DESTINOS, MODELOS, paginaDoModelo, soltarRecuos, type Achado } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
-import { avisoFontes, gerarPdf, SANGRIA_MM } from './pdf'
-import { avisosEpub, gerarEpub } from './exportar'
-import { arquivoSeguro, baixar, confirmar, Modal } from './ui'
+import { SANGRIA_MM } from './pdf'
+import { limitesDe, preparar } from './fidelidade'
+import { baixar, confirmar, Modal } from './ui'
 
 const igual = (a: Pagina, b: Pagina) => JSON.stringify(completar(a)) === JSON.stringify(completar(b))
 const data = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -130,18 +130,11 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   async function exportar(tipo: 'pdf' | 'epub') {
     setOcupado(tipo === 'pdf' ? 'Gerando o PDF…' : 'Gerando o EPUB…'); setMsg('')
     try {
-      const nome = arquivoSeguro(livro.titulo)
-      if (tipo === 'pdf') {
-        const r = await gerarPdf(comCapa ? livro : await semCapa(livro), sangria, grafica)
-        baixar(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${nome}_miolo${grafica ? '_grafica' : ''}.pdf`)
-        setMsg(`PDF do miolo gerado com ${r.paginas} páginas${!comCapa && temCapa(livro) ? ', sem a capa' : medida && r.paginas !== medida.total ? ` (a prévia mostrava ${medida.total}: confira)` : ', as mesmas da prévia'}${grafica ? '. Preparado no padrão PDF/X-4 para papel não revestido' : ''}${avisoFontes(r.substituidas, grafica)}.`)
-      } else {
-        const blob = await gerarEpub(comCapa ? livro : await semCapa(livro), comCapa)
-        const erros = await validarEpub(blob)
-        if (erros.length) { setMsg('O EPUB foi gerado, mas a checagem encontrou problemas e ele não foi baixado: ' + erros.slice(0, 4).join('; ') + '.'); return }
-        baixar(blob, `${nome}.epub`)
-        setMsg(['EPUB gerado e conferido: estrutura, sumário navegável, ordem de leitura, imagens e links internos estão em ordem.', ...avisosEpub(livro)].join(' '))
-      }
+      const r = await preparar(tipo, livro, { capa: comCapa, sangria, grafica, modo: 'novo' })
+      if (r.erros.length) { setMsg('O arquivo não passou na conferência e não foi baixado: ' + r.erros.slice(0, 4).join('; ') + '.'); return }
+      if (r.avisos.length && !(await confirmar(r.avisos.join(' '), 'Baixar assim mesmo', false))) return
+      baixar(r.blob, r.nome)
+      setMsg(`${tipo.toUpperCase()} exportado. ${r.resumo}`)
     } catch (e) { setMsg('Falha ao exportar: ' + (e as Error).message) } finally { setOcupado('') }
   }
 
@@ -226,6 +219,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={grafica} onChange={e => setGrafica(e.target.checked)} /> Padrão para gráfica (PDF/X-4)</label>
             </div>
           )}
+          {destino !== 'impresso' && <details className="diag-limites"><summary>O que muda no e-book</summary><ul className="diag-achados">{limitesDe('epub', livro, { modo: 'novo' }).map(l => <li key={l.titulo} className="aviso"><b>{l.titulo}</b> {l.texto}{l.saida ? ' ' + l.saida : ''}</li>)}</ul></details>}
           {destino !== 'impresso' && <div className="diag-linha"><button className="primario" disabled={!!ocupado} onClick={() => exportar('epub')}>Exportar EPUB</button><span className="dica">O arquivo é conferido antes de baixar.</span></div>}
           <p className="dica">A capa é exportada à parte, na aba Capa, que já usa o número de páginas do miolo para calcular a lombada. O DOCX editável está na aba Exportar.</p>
         </div>

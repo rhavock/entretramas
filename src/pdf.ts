@@ -7,6 +7,7 @@ import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS
 import { corDaPagina, lerCor } from './coresPagina'
 import { paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
+import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
@@ -68,7 +69,7 @@ export const EQUIVALENTES: Record<string, string> = {
   calibri: 'carlito', cambria: 'caladea', georgia: 'gelasio',
   arial: 'arimo', helvetica: 'arimo', 'liberation sans': 'arimo',
   'times new roman': 'tinos', times: 'tinos', 'liberation serif': 'tinos',
-  'courier new': 'cousine', courier: 'cousine',
+  'courier new': 'cousine', courier: 'cousine', monospace: 'cousine',
 }
 /** Quando a fonte pedida não existe aqui nem tem equivalente: a do mesmo feitio que vai dentro do arquivo. */
 const FAMILIA_PADRAO: Record<'serif' | 'sans' | 'mono', string> = { serif: 'tinos', sans: 'arimo', mono: 'cousine' }
@@ -78,7 +79,7 @@ const PT = 0.75 // pontos por px de tela
 const MM = 72 / 25.4
 
 /** Abre um arquivo WOFF (tabelas comprimidas) e devolve a fonte TrueType/OpenType que ele embrulha. */
-async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
+export async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
   const v = new DataView(bytes)
   if (v.getUint32(0) !== 0x774f4646) return new Uint8Array(bytes)
   const n = v.getUint16(12)
@@ -107,7 +108,7 @@ async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 // As ligaduras (fi, fl, ff…) ficam desligadas: o PDF só guarda a largura das letras que têm código próprio, e a letra
 // ligada saía com uma largura errada, abrindo um vão no meio da palavra ("fi m", "crucifi cado"). A folha na tela faz o mesmo.
 const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
-interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; css: string; cor: Color }
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; s: boolean; css: string; cor: Color }
 
 /** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
 export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.length ? '' : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} numa fonte livre do mesmo feitio, embutida no arquivo. Para a fonte ir de verdade no PDF, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
@@ -115,7 +116,7 @@ export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.leng
  * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
  * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
  */
-export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[] }> {
+export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[]; /** letras que nenhuma das fontes do arquivo tem: saíram como “?” */ perdidas: string[]; /** figuras que não puderam ser desenhadas */ semFigura: number }> {
   const pg = paginaDe(livro), g = geoDe(pg)
   // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
   // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
@@ -205,15 +206,18 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     }
     return paginas[n]
   }
+  let semFigura = 0
+  const perdidas = new Set<string>()
   const imagens = new Map<string, Promise<PDFImage | null>>()
   const imagem = (src: string) => {
     let p = imagens.get(src)
     if (!p) {
       p = (async () => {
-        const m = src.match(/^data:image\/(png|jpe?g);base64,(.+)$/i)
-        if (!m) return null
-        const bin = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))
-        try { return m[1].toLowerCase() === 'png' ? await pdf.embedPng(bin) : await pdf.embedJpg(bin) } catch { return null }
+        // o PDF só guarda PNG e JPEG: as outras (GIF, WebP, SVG) são convertidas antes, em vez de sumirem
+        const im = await prontaPara(src, ['png', 'jpg'])
+        try { if (im) return im.ext === 'png' ? await pdf.embedPng(im.bytes) : await pdf.embedJpg(im.bytes) } catch { /* conta como figura perdida */ }
+        semFigura++
+        return null
       })()
       imagens.set(src, p)
     }
@@ -241,7 +245,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         let e = estilos.get(el)
         if (!e) {
           const cs = getComputedStyle(el)
-          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
+          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u, a[href]'), s: !!el.closest('s, del, strike'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
           estilos.set(el, e)
         }
         return e
@@ -269,7 +273,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
 
       const escrever = async (t: string, r: DOMRect, e: Estilo) => {
         const { f, tem } = await fonte(e.fam, e.b, e.i)
-        const s = [...t.replace(/\u00ad/g, '')].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : ch === ' ' ? ' ' : '?')).join('')
+        const s = [...t.replace(/\u00ad/g, '')].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : /[\s\p{C}]/u.test(ch) && ch.length === 1 ? ' ' : (perdidas.add(ch), '?'))).join('')
         const k = qual((r.top + r.bottom) / 2 - cy)
         const d = ponto(r.left, r.top + baseDe(e), k)
         const size = e.px * PT
@@ -286,6 +290,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
         if (encaixar) d.p.pushOperators(popGraphicsState())
         if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
+        if (e.s) d.p.drawLine({ start: { x: d.x, y: d.y + size * 0.24 }, end: { x: d.x + medida, y: d.y + size * 0.24 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k) : e.cor })
       }
 
       /**
@@ -355,6 +360,17 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa]')) if (!aFrente(el)) fundoDe(el)
       for (const im of raiz.querySelectorAll<HTMLElement>('img[data-camada=atras]')) await figura(im)
       await percorrerTexto(el => !aFrente(el))
+
+      // o ponto e o número das listas são desenho do navegador, e não texto: o percurso do texto não os encontra
+      for (const li of raiz.querySelectorAll<HTMLElement>('li')) {
+        faixa.selectNodeContents(li)
+        const r = [...faixa.getClientRects()].find(q => q.width > 0 && q.height > 0), lista = li.parentElement
+        if (!r || !lista) continue
+        const e = estiloDe(li.querySelector('p') ?? li), { f, tem } = await fonte(e.fam, false, false), size = e.px * PT
+        const s = lista.tagName === 'OL' ? `${(Number(lista.getAttribute('start')) || 1) + [...lista.children].indexOf(li)}.` : tem.has(0x2022) ? '•' : '-'
+        const k = qual((r.top + r.bottom) / 2 - cy), d = ponto(li.getBoundingClientRect().left, r.top + baseDe(e), k)
+        d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) - size * 0.45, y: d.y, size, font: f, color: tinta(k) })
+      }
 
       // sumário: o número da página de cada entrada, à direita, na última linha dela
       for (const el of raiz.querySelectorAll<HTMLElement>('p[data-pag]')) {
@@ -473,5 +489,5 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const bytes = await pdf.save(grafica ? { useObjectStreams: false } : undefined)
   // o PDF/X-4 é PDF 1.6; a biblioteca sempre escreve 1.7 no cabeçalho, e o arquivo não usa nada além do 1.6
   if (grafica && bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36
-  return { bytes, paginas: pdf.getPageCount(), substituidas: [...substituidas] }
+  return { bytes, paginas: pdf.getPageCount(), substituidas: [...substituidas], perdidas: [...perdidas], semFigura }
 }
