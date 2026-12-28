@@ -1,3 +1,4 @@
+import { naFila, useAvisosCatalogo, useVigiaDeAvisos } from './avisosCatalogo'
 import { useEffect, useRef, useState } from 'react'
 import { usePreferenciasDaConta } from './preferencias'
 import { useApp } from './store'
@@ -101,6 +102,8 @@ export default function App() {
     addEventListener('resize', ver)
     return () => { el.removeEventListener('scroll', ver); removeEventListener('resize', ver) }
   }, [pronto])
+  useVigiaDeAvisos()
+  const filaCatalogo = useAvisosCatalogo(s => naFila(s.fila))
   if (!pronto) return <Abrindo />
 
   // a verificação de certificado é para quem recebeu o documento: abre sem conta e sem convite
@@ -124,7 +127,7 @@ export default function App() {
           <button className={naMinhaPagina ? 'ativo' : ''} aria-current={naMinhaPagina ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>
           <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
-          {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Administração</button>}
+          {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Administração{!!filaCatalogo && <span className="nav-conta" title="Itens do catálogo à espera da moderação">{filaCatalogo}<span className="so-leitores"> itens do catálogo à espera</span></span>}</button>}
         </nav>
         <BuscaNoTopo abrirResultados={(termo, filtro) => setTela({ nome: 'busca', termo, filtro })} />
         <Ambiente livroId={tela.nome === 'livro' ? tela.id : undefined} />

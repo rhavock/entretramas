@@ -42,6 +42,27 @@ const CAMPOS: Record<string, string> = {
   evidencia: 'evidência de publicação',
 }
 
+/** O que se pode pedir para corrigir numa obra já publicada (RF06). A capa e a evidência têm caminho próprio. */
+const CORRIGIVEIS = ['titulo', 'subtitulo', 'autores', 'editora', 'colecao', 'isbn', 'asin', 'genero', 'idioma', 'paginas', 'ano', 'sinopse', 'formato', 'compra'] as const
+type Corrigivel = typeof CORRIGIVEIS[number]
+/** Como se pode ordenar as resenhas (RF09). A relevância junta as curtidas, a conversa que rendeu e o quanto a pessoa desenvolveu o texto. */
+const ORDEM_RESENHAS: Record<string, string> = {
+  relevancia: 'curtidas * 3 + conversas + MIN(LENGTH(r.texto), 1200) / 400.0 DESC, r.criadoEm DESC',
+  popularidade: 'curtidas DESC, conversas DESC, r.criadoEm DESC',
+  data: 'r.criadoEm DESC',
+}
+/** Links de compra, um por linha. Só endereço de site entra: isto vira um link em que qualquer leitor clica. */
+function linksDe(v: unknown): string {
+  const linhas = texto(v, 4000).split('\n').map(x => x.trim()).filter(Boolean)
+  if (linhas.length > 10) throw new Recusa(400, 'Guarde no máximo 10 links de venda.')
+  for (const u of linhas) {
+    let ok = u.length <= 400
+    try { ok &&= /^https?:$/.test(new URL(u).protocol) } catch { ok = false }
+    if (!ok) throw new Recusa(400, `Este link não parece um endereço completo: ${u.slice(0, 80)}. Comece por https://`)
+  }
+  return [...new Set(linhas)].join('\n')
+}
+
 interface Livro {
   id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; asin: string
   colecao: string; sinopse: string; genero: string; idioma: string; paginas: number; ano: number; capa: string; formato: string
@@ -69,6 +90,25 @@ function parecido(a: string, b: string) {
 const anotar = (db: Banco, livro: string, quem: string, papel: 'autor' | 'moderacao', acao: string, de: string, para: string, motivo: string, campos: string, em: number) =>
   db.prepare('INSERT INTO cat_historico (id, livro, quem, papel, acao, de, para, motivo, campos, em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(id(), livro, quem, papel, acao, de, para, motivo, campos, em)
+
+/** Um aviso para a pessoa: o que a moderação decidiu. Sem dono (a conta saiu), não há a quem avisar. */
+const avisarPessoa = (db: Banco, dono: string, livro: string, tipo: string, motivo: string, em: number) =>
+  dono ? [db.prepare('INSERT INTO cat_avisos (id, dono, livro, tipo, texto, em) VALUES (?, ?, ?, ?, ?, ?)').bind(id(), dono, livro, tipo, motivo, em)] : []
+
+/** Os avisos de quem pediu e, para a moderação, quanto há na fila à espera dela. */
+async function avisos(db: Banco, eu: string, adm: boolean) {
+  const [r, n, fila] = await Promise.all([
+    db.prepare('SELECT a.id, a.livro, a.tipo, a.texto, a.em, a.lidoEm, l.titulo FROM cat_avisos a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? ORDER BY a.em DESC, a.rowid DESC LIMIT 30').bind(eu)
+      .all<{ id: string; livro: string; tipo: string; texto: string; em: number; lidoEm: number; titulo: string }>(),
+    db.prepare('SELECT COUNT(*) AS n FROM cat_avisos a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.lidoEm = 0').bind(eu).first<{ n: number }>(),
+    adm ? db.prepare(`SELECT (SELECT COUNT(*) FROM cat_livros WHERE estado IN ('pendente', 'revalidar')) AS cadastros,
+      (SELECT COUNT(*) FROM cat_livros WHERE estado = 'revalidar') AS reenvios,
+      (SELECT COUNT(*) FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.estado = 'pendente') AS autorias,
+      (SELECT COUNT(*) FROM cat_correcoes c JOIN cat_livros l ON l.id = c.livro WHERE c.estado = 'pendente') AS correcoes,
+      (SELECT COUNT(*) FROM cat_denuncias) AS denuncias`).first<Record<string, number>>() : null,
+  ])
+  return { avisos: r.results.map(a => ({ id: a.id, livro: a.livro, titulo: a.titulo, tipo: a.tipo, motivo: a.texto, em: a.em, lido: !!a.lidoEm })), novos: n?.n ?? 0, fila }
+}
 
 async function perfis(db: Banco) {
   const r = await db.prepare('SELECT dono, pseudonimo FROM perfis').all<{ dono: string; pseudonimo: string }>()
@@ -556,7 +596,7 @@ async function parecidas(db: Banco, l: Livro, naEstante: Map<string, string>) {
 }
 
 /** A página individual da obra (RF07): dados bibliográficos, edições, avaliações e resenhas. */
-async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
+async function obra(db: Banco, eu: string, adm: boolean, livroId: string, ordem = '') {
   const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(livroId).first<Livro>()
   if (!l) throw new Recusa(404, 'Este livro não está mais no catálogo.')
   if (l.estado !== 'publicado' && l.dono !== eu && !adm) throw new Recusa(404, 'Este livro ainda não entrou no catálogo.')
@@ -573,15 +613,20 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
   const souDono = !!eu && l.dono === eu
   // RF07: o histórico é do responsável pelo cadastro e da moderação; o leitor comum não precisa dele
   const historico = souDono || adm ? await historicoDe(db, l.id, nomes) : []
+  // RF06: publicada a obra, quem a assina ou cadastrou propõe a correção; e quem teve a autoria confirmada cuida dos links
+  const publicada = l.estado === 'publicado', podePedir = publicada && (!!souAutor || souDono)
+  const correcao = podePedir ? await db.prepare('SELECT campos, nota, estado, motivo, criadoEm FROM cat_correcoes WHERE livro = ? AND dono = ? ORDER BY criadoEm DESC LIMIT 1').bind(l.id, eu)
+    .first<{ campos: string; nota: string; estado: string; motivo: string; criadoEm: number }>() : null
   const minha = await db.prepare('SELECT nota FROM cat_notas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ nota: number }>()
   const aparentadas = await parecidas(db, l, naEstante)
   // resenha e comentário de perfil suspenso, ou com bloqueio no meio, saem da página da obra; a nota continua na média
   const vr = aVista('r.dono', eu, adm), vc = aVista('dono', eu, adm)
   const rs = await db.prepare(`SELECT r.id, r.dono, r.texto, r.spoiler, r.criadoEm, r.editadoEm,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id) AS curtidas,
+      (SELECT COUNT(*) FROM cat_comentarios k WHERE k.resenha = r.id) AS conversas,
       (SELECT COUNT(*) FROM cat_curtidas c WHERE c.resenha = r.id AND c.dono = ?) AS curti,
       (SELECT n.nota FROM cat_notas n WHERE n.obra = r.obra AND n.dono = r.dono) AS nota
-    FROM cat_resenhas r WHERE r.obra = ? AND ${vr.sql} ORDER BY curtidas DESC, r.criadoEm DESC LIMIT 100`).bind(eu, l.obra, ...vr.args).all<{ id: string; dono: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; curtidas: number; curti: number; nota: number | null }>()
+    FROM cat_resenhas r WHERE r.obra = ? AND ${vr.sql} ORDER BY ${(Object.hasOwn(ORDEM_RESENHAS, ordem) && ORDEM_RESENHAS[ordem]) || ORDEM_RESENHAS.relevancia} LIMIT 100`).bind(eu, l.obra, ...vr.args).all<{ id: string; dono: string; texto: string; spoiler: number; criadoEm: number; editadoEm: number; curtidas: number; curti: number; nota: number | null }>()
   const ids = rs.results.map(r => r.id)
   const cs = ids.length ? (await db.prepare(`SELECT id, resenha, dono, texto, criadoEm FROM cat_comentarios WHERE resenha IN (SELECT id FROM cat_resenhas WHERE obra = ?) AND ${vc.sql} ORDER BY criadoEm LIMIT 400`).bind(l.obra, ...vc.args).all<{ id: string; resenha: string; dono: string; texto: string; criadoEm: number }>()).results : []
   const nome = (dono: string) => nomes.get(dono) || SEM_NOME
@@ -593,6 +638,7 @@ async function obra(db: Banco, eu: string, adm: boolean, livroId: string) {
     souAutor: !!souAutor, souDono, pedidoAutoria: pedido?.estado ?? '', lidoEm: lidoEm?.em ?? 0,
     // RF01/RF05: só o responsável corrige, e só enquanto o cadastro estiver com ele (recusado ou em correção)
     historico, reenvios: historico.filter(h => h.acao === 'reenvio').length, podeEditar: souDono && COM_O_AUTOR.includes(l.estado),
+    podePedir, podeLinks: publicada && !!souAutor, correcao: correcao && { ...correcao, campos: JSON.parse(correcao.campos) as Record<string, string | number> },
     parecidas: aparentadas,
     edicoes: edicoes.results.map(e => ({ id: e.id, titulo: e.titulo, editora: e.editora, isbn: e.isbn, ano: e.ano, paginas: e.paginas, idioma: e.idioma, capa: e.capa, formato: e.formato, atual: e.id === l.id })),
     resenhas: rs.results.map(r => ({
@@ -633,13 +679,14 @@ async function estante(db: Banco, eu: string) {
 
 /** O que a moderação precisa ver (RF12): cadastros aguardando, pedidos de autoria, denúncias e os números do catálogo. */
 async function moderacao(db: Banco) {
-  const [pendentes, autorias, denuncias, numeros, buscas] = await Promise.all([
+  const [pendentes, autorias, denuncias, numeros, buscas, correcoes] = await Promise.all([
     // RF03/CA07: a fila junta os cadastros novos e os que voltaram corrigidos, e diz quantas vezes cada um já voltou
     db.prepare(`SELECT ${COLUNAS}, (SELECT COUNT(*) FROM cat_historico h WHERE h.livro = cat_livros.id AND h.acao = 'reenvio') AS reenvios
       FROM cat_livros WHERE estado IN ('pendente', 'revalidar') ORDER BY estado DESC, criadoEm`).all<Livro & { reenvios: number }>(),
     db.prepare(`SELECT a.id, a.livro, a.dono, a.nome, a.evidencia, a.criadoEm, l.titulo, l.autores FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.estado = 'pendente' ORDER BY a.criadoEm`).all<{ id: string; livro: string; dono: string; nome: string; evidencia: string; criadoEm: number; titulo: string; autores: string }>(),
-    db.prepare(`SELECT d.id, d.resenha, d.comentario, d.motivo, d.criadoEm, r.texto, r.obra, o.titulo
-      FROM cat_denuncias d LEFT JOIN cat_resenhas r ON r.id = d.resenha LEFT JOIN cat_obras o ON o.id = r.obra ORDER BY d.criadoEm`).all<{ id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string | null; titulo: string | null }>(),
+    db.prepare(`SELECT d.id, d.resenha, d.comentario, d.motivo, d.criadoEm, CASE WHEN d.comentario != '' THEN k.texto ELSE r.texto END AS texto, o.titulo
+      FROM cat_denuncias d LEFT JOIN cat_comentarios k ON k.id = d.comentario AND d.comentario != ''
+      LEFT JOIN cat_resenhas r ON r.id = COALESCE(k.resenha, d.resenha) LEFT JOIN cat_obras o ON o.id = r.obra ORDER BY d.criadoEm`).all<{ id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string | null; titulo: string | null }>(),
     db.prepare(`SELECT (SELECT COUNT(*) FROM cat_livros WHERE estado = 'publicado') AS livros,
       (SELECT COUNT(*) FROM cat_livros WHERE estado = 'revalidar') AS revalidar,
       (SELECT COUNT(*) FROM cat_livros WHERE estado IN ('recusado', 'corrigindo')) AS recusados,
@@ -647,11 +694,18 @@ async function moderacao(db: Banco) {
       (SELECT COUNT(*) FROM cat_resenhas) AS resenhas, (SELECT COUNT(DISTINCT dono) FROM cat_estante) AS leitores,
       (SELECT COUNT(*) FROM cat_autorias WHERE estado = 'aceita') AS autores`).first<Record<string, number>>(),
     db.prepare("SELECT achou, SUM(n) AS n FROM cat_buscas WHERE dia >= ? GROUP BY achou").bind(new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)).all<{ achou: number; n: number }>(),
+    db.prepare(`SELECT c.id AS pedido, c.dono AS quem, c.campos AS muda, c.nota, c.criadoEm AS pedidoEm, ${COLUNAS.split(', ').map(x => 'l.' + x).join(', ')}
+      FROM cat_correcoes c JOIN cat_livros l ON l.id = c.livro WHERE c.estado = 'pendente' ORDER BY c.criadoEm`).all<Livro & { pedido: string; quem: string; muda: string; nota: string; pedidoEm: number }>(),
   ])
   const nomes = await perfis(db)
   return {
     pendentes: pendentes.results.map(l => ({ ...fichaDe(l), evidencia: l.evidencia, porQuem: nomes.get(l.dono) || SEM_NOME, reenvios: l.reenvios })),
     autorias: autorias.results.map(a => ({ id: a.id, livro: a.livro, titulo: a.titulo, autores: a.autores, nome: a.nome || nomes.get(a.dono) || SEM_NOME, evidencia: a.evidencia, criadoEm: a.criadoEm })),
+    // cada campo com o que está no catálogo hoje e o que o autor propõe: sem o antes, não há o que conferir
+    correcoes: correcoes.results.map(c => ({
+      id: c.pedido, livro: c.id, titulo: c.titulo, autores: c.autores, porQuem: nomes.get(c.quem) || SEM_NOME, nota: c.nota, criadoEm: c.pedidoEm,
+      campos: Object.entries(JSON.parse(c.muda) as Record<string, string | number>).map(([k, para]) => ({ nome: CAMPOS[k] ?? k, de: String(c[k as Corrigivel] || ''), para: String(para || '') })),
+    })),
     denuncias: denuncias.results.map(d => ({ id: d.id, resenha: d.resenha, comentario: d.comentario, motivo: d.motivo, criadoEm: d.criadoEm, texto: d.texto ?? '', obra: d.titulo ?? '' })),
     numeros: { ...(numeros ?? {}), buscasComResultado: buscas.results.find(b => b.achou === 1)?.n ?? 0, buscasSemResultado: buscas.results.find(b => b.achou === 0)?.n ?? 0 },
   }
@@ -682,7 +736,17 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const marcados = await marcarOsQueJaTemos(db, achados)
     return { conhecidos: Object.fromEntries(marcados.filter(e => e.jaNoCatalogo).map(e => [e.chave, e.jaNoCatalogo])) }
   }
-  if (rota === 'obra') return obra(db, eu, adm, cortar(corpo.id, 60))
+  // a ordem das resenhas vem em todo pedido que devolve a obra: curtir uma delas não pode desarrumar a lista
+  const ordem = cortar(corpo.ordem, 20)
+  if (rota === 'obra') return obra(db, eu, adm, cortar(corpo.id, 60), ordem)
+  if (rota === 'avisos') return avisos(db, eu, adm)
+  if (rota === 'avisos-lidos') {
+    const um = cortar(corpo.id, 60)
+    // sem dizer qual, valem os que a tela mostrou: um aviso que chegou nesse meio-tempo continua novo
+    await (um ? db.prepare('UPDATE cat_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0 AND id = ?').bind(agora, eu, um)
+      : db.prepare('UPDATE cat_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0 AND em <= ?').bind(agora, eu, inteiro(corpo.ate, agora))).run()
+    return avisos(db, eu, adm)
+  }
   if (rota === 'estante') return estante(db, eu)
 
   // RF04: importa do resultado externo que a pessoa escolheu, com os dados que a fonte permite
@@ -745,7 +809,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (!l) throw new Recusa(404, 'Este cadastro não existe mais.')
     // RF05/CA02: editar, corrigir e reenviar são do responsável pelo cadastro — a moderação só aprova ou recusa
     if (!l.dono || l.dono !== eu) throw new Recusa(403, 'Só quem cadastrou a obra pode corrigir este cadastro.')
-    if (l.estado === 'publicado') throw new Recusa(409, 'Esta obra já está no catálogo. Peça uma correção bibliográfica à moderação.')
+    if (l.estado === 'publicado') throw new Recusa(409, 'Esta obra já está no catálogo. Use “Pedir correção” na página dela.')
     if (NA_FILA.includes(l.estado)) throw new Recusa(409, 'Este cadastro está em análise. Aguarde a decisão da moderação para corrigi-lo de novo.')
     const enviar = !!corpo.reenviar
     const titulo = cortar(corpo.titulo, 220), autores = cortar(corpo.autores, 300)
@@ -782,7 +846,45 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     await db.batch(instrucoes)
     // a obra antiga ficou sem nenhuma edição apontando para ela: sai, para não sobrar agrupamento vazio
     if (novo.obra !== l.obra) await db.prepare('DELETE FROM cat_obras WHERE id = ? AND NOT EXISTS (SELECT 1 FROM cat_livros WHERE obra = ?)').bind(l.obra, l.obra).run()
-    return obra(db, eu, adm, alvo)
+    return obra(db, eu, adm, alvo, ordem)
+  }
+
+  /** RF06: a obra já está no catálogo. O autor diz o que está errado, e a moderação confere antes de mudar a ficha pública. */
+  if (rota === 'pedir-correcao') {
+    await exigirVoz(db, eu)
+    const alvo = cortar(corpo.livro, 60)
+    const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(alvo).first<Livro>()
+    if (!l || l.estado !== 'publicado') throw new Recusa(404, 'Este livro não está no catálogo.')
+    if (l.dono !== eu && !(await autorDaObra(l.obra))) throw new Recusa(403, 'Só quem assina ou cadastrou a obra pode pedir a correção.')
+    const quer = (corpo.campos ?? {}) as Record<string, unknown>
+    const limites: Partial<Record<Corrigivel, number>> = { titulo: 220, subtitulo: 220, autores: 300, editora: 120, colecao: 120, genero: 80, idioma: 8 }
+    const muda: Record<string, string | number> = {}
+    for (const c of CORRIGIVEIS) {
+      if (!Object.hasOwn(quer, c)) continue
+      const v = c === 'isbn' ? soIsbn(quer[c]) : c === 'asin' ? cortar(quer[c], 20).toUpperCase() : c === 'paginas' ? inteiro(quer[c], 9999) : c === 'ano' ? inteiro(quer[c], 2100)
+        : c === 'sinopse' ? texto(quer[c], 4000) : c === 'formato' ? (quer[c] === 'digital' ? 'digital' : 'fisico') : c === 'compra' ? (String(quer[c] ?? '').trim() === l.compra.trim() ? l.compra : linksDe(quer[c])) : cortar(quer[c], limites[c] ?? 120)
+      if (String(v) !== String(l[c])) muda[c] = v
+    }
+    if (muda.titulo === '' || muda.autores === '') throw new Recusa(400, 'O título e o autor da obra não podem ficar em branco.')
+    if (!Object.keys(muda).length) throw new Recusa(400, 'Nada mudou: altere ao menos um campo antes de enviar o pedido.')
+    await db.batch([
+      db.prepare("DELETE FROM cat_correcoes WHERE livro = ? AND dono = ? AND estado = 'pendente'").bind(alvo, eu),
+      db.prepare('INSERT INTO cat_correcoes (id, livro, dono, campos, nota, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(id(), alvo, eu, JSON.stringify(muda), texto(corpo.nota, 400), agora),
+      anotar(db, alvo, eu, 'autor', 'pedido', l.estado, l.estado, '', Object.keys(muda).map(c => CAMPOS[c]).join(', '), agora),
+    ])
+    return obra(db, eu, adm, alvo, ordem)
+  }
+
+  // RF06: os links oficiais de venda são do autor confirmado e valem na hora — não descrevem a obra, dizem onde ela está
+  if (rota === 'links') {
+    await exigirVoz(db, eu)
+    const l = await obraDoLivro(cortar(corpo.livro, 60))
+    if (!(await autorDaObra(l.obra))) throw new Recusa(403, 'Só quem teve a autoria confirmada atualiza os links de venda.')
+    await db.batch([
+      db.prepare('UPDATE cat_livros SET compra = ? WHERE id = ?').bind(linksDe(corpo.compra), l.id),
+      anotar(db, l.id, eu, 'autor', 'links', l.estado, l.estado, '', 'links de compra', agora),
+    ])
+    return obra(db, eu, adm, l.id, ordem)
   }
 
   // A capa guardada: pública depois da aprovação (CA10); antes, só para quem cadastrou e para a moderação
@@ -817,7 +919,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (!evidencia) throw new Recusa(400, 'Informe um link oficial que comprove a sua autoria.')
     await db.prepare("INSERT INTO cat_autorias (id, livro, dono, nome, evidencia, estado, criadoEm) VALUES (?, ?, ?, ?, ?, 'pendente', ?) ON CONFLICT(livro, dono) DO UPDATE SET evidencia = excluded.evidencia, estado = 'pendente', criadoEm = excluded.criadoEm, decididoEm = 0")
       .bind(id(), l.id, eu, cortar(corpo.nome, 120), evidencia, agora).run()
-    return obra(db, eu, adm, l.id)
+    return obra(db, eu, adm, l.id, ordem)
   }
 
   // RF08: uma nota por pessoa e obra; 0 tira a nota. A média e a distribuição são recalculadas na leitura.
@@ -829,7 +931,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     await db.prepare(nota ? 'INSERT INTO cat_notas (obra, dono, nota, em) VALUES (?, ?, ?, ?) ON CONFLICT(obra, dono) DO UPDATE SET nota = excluded.nota, em = excluded.em' : 'DELETE FROM cat_notas WHERE obra = ? AND dono = ?')
       .bind(...(nota ? [l.obra, eu, nota, agora] : [l.obra, eu])).run()
     if (nota) await pontuar(db, eu, 'nota', l.obra, agora)
-    return obra(db, eu, adm, l.id)
+    return obra(db, eu, adm, l.id, ordem)
   }
 
   // RF09: criar, editar e excluir a própria resenha
@@ -845,7 +947,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
       : 'INSERT INTO cat_resenhas (id, obra, dono, texto, spoiler, criadoEm) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(...(minha ? [t, spoiler, agora, minha.id] : [id(), l.obra, eu, t, spoiler, agora])).run()
     await pontuar(db, eu, 'resenha', l.obra, agora)
-    return obra(db, eu, adm, l.id)
+    return obra(db, eu, adm, l.id, ordem)
   }
   if (rota === 'apagar-resenha') {
     const alvo = cortar(corpo.id, 60)
@@ -854,11 +956,12 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     // RN11: nem o autor do livro nem ninguém além de quem escreveu (ou da moderação) retira uma crítica legítima
     if (r.dono !== eu && !adm) throw new Recusa(403, 'Só quem escreveu a resenha pode retirá-la.')
     await db.batch([
+      db.prepare('DELETE FROM cat_denuncias WHERE comentario IN (SELECT id FROM cat_comentarios WHERE resenha = ?)').bind(alvo),
       db.prepare('DELETE FROM cat_curtidas WHERE resenha = ?').bind(alvo), db.prepare('DELETE FROM cat_comentarios WHERE resenha = ?').bind(alvo),
       db.prepare('DELETE FROM cat_denuncias WHERE resenha = ?').bind(alvo), db.prepare('DELETE FROM cat_resenhas WHERE id = ?').bind(alvo),
     ])
     const l = await db.prepare(`SELECT id FROM cat_livros WHERE obra = ? AND estado = 'publicado' LIMIT 1`).bind(r.obra).first<{ id: string }>()
-    return l ? obra(db, eu, adm, l.id) : { ok: true }
+    return l ? obra(db, eu, adm, l.id, ordem) : { ok: true }
   }
   if (rota === 'curtir-resenha') {
     const alvo = cortar(corpo.id, 60)
@@ -867,7 +970,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     await exigirLaco(db, eu, r.dono)
     const ja = await db.prepare('SELECT 1 AS x FROM cat_curtidas WHERE resenha = ? AND dono = ?').bind(alvo, eu).first()
     await db.prepare(ja ? 'DELETE FROM cat_curtidas WHERE resenha = ? AND dono = ?' : 'INSERT INTO cat_curtidas (resenha, dono, em) VALUES (?, ?, ?)').bind(...(ja ? [alvo, eu] : [alvo, eu, agora])).run()
-    return obra(db, eu, adm, cortar(corpo.livro, 60))
+    return obra(db, eu, adm, cortar(corpo.livro, 60), ordem)
   }
   if (rota === 'comentar-resenha') {
     const alvo = cortar(corpo.id, 60), t = texto(corpo.texto, MAX_COMENTARIO)
@@ -878,17 +981,23 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const n = await db.prepare('SELECT COUNT(*) AS n FROM cat_comentarios WHERE resenha = ?').bind(alvo).first<{ n: number }>()
     if ((n?.n ?? 0) >= 200) throw new Recusa(409, 'Esta resenha já chegou ao limite de comentários.')
     await db.prepare('INSERT INTO cat_comentarios (id, resenha, dono, texto, criadoEm) VALUES (?, ?, ?, ?, ?)').bind(id(), alvo, eu, t, agora).run()
-    return obra(db, eu, adm, cortar(corpo.livro, 60))
+    return obra(db, eu, adm, cortar(corpo.livro, 60), ordem)
   }
   if (rota === 'apagar-comentario') {
     const alvo = cortar(corpo.id, 60)
     await db.prepare(adm ? 'DELETE FROM cat_comentarios WHERE id = ?' : 'DELETE FROM cat_comentarios WHERE id = ? AND dono = ?').bind(...(adm ? [alvo] : [alvo, eu])).run()
-    return obra(db, eu, adm, cortar(corpo.livro, 60))
+    await db.prepare("DELETE FROM cat_denuncias WHERE comentario = ? AND comentario NOT IN (SELECT id FROM cat_comentarios)").bind(alvo).run()
+    return obra(db, eu, adm, cortar(corpo.livro, 60), ordem)
   }
   if (rota === 'denunciar') {
     const resenha = cortar(corpo.resenha, 60), comentario = cortar(corpo.comentario, 60)
     if (!resenha && !comentario) throw new Recusa(400, 'Nada a denunciar.')
-    await db.prepare('INSERT INTO cat_denuncias (id, resenha, comentario, dono, motivo, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(id(), resenha, comentario, eu, cortar(corpo.motivo, 300), agora).run()
+    const alvo = await db.prepare(comentario ? 'SELECT dono FROM cat_comentarios WHERE id = ?' : 'SELECT dono FROM cat_resenhas WHERE id = ?').bind(comentario || resenha).first<{ dono: string }>()
+    if (!alvo) throw new Recusa(404, 'Este conteúdo já não está no catálogo.')
+    if (alvo.dono === eu) throw new Recusa(400, 'Este conteúdo é seu: você mesmo pode excluí-lo.')
+    // uma denúncia por pessoa e conteúdo: a segunda troca o motivo, em vez de encher a fila
+    await db.prepare(`DELETE FROM cat_denuncias WHERE dono = ? AND ${comentario ? 'comentario = ?' : "resenha = ? AND comentario = ''"}`).bind(eu, comentario || resenha).run()
+    await db.prepare('INSERT INTO cat_denuncias (id, resenha, comentario, dono, motivo, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(id(), comentario ? '' : resenha, comentario, eu, cortar(corpo.motivo, 300), agora).run()
     return { ok: true }
   }
 
@@ -945,7 +1054,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     if (rota === 'decidir') {
       const tipo = String(corpo.tipo ?? ''), alvo = cortar(corpo.id, 60), ok = !!corpo.ok, motivo = cortar(corpo.motivo, 300)
       if (tipo === 'livro') {
-        const l = await db.prepare('SELECT estado FROM cat_livros WHERE id = ?').bind(alvo).first<{ estado: string }>()
+        const l = await db.prepare('SELECT estado, dono FROM cat_livros WHERE id = ?').bind(alvo).first<{ estado: string; dono: string }>()
         if (!l) throw new Recusa(404, 'Este cadastro não existe mais.')
         if (!NA_FILA.includes(l.estado)) throw new Recusa(409, 'Este cadastro não está aguardando decisão da moderação.')
         // RF02/CA03: recusar sem dizer o porquê deixaria o autor sem saber o que corrigir
@@ -953,17 +1062,43 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
         await db.batch([
           db.prepare('UPDATE cat_livros SET estado = ?, motivo = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'publicado' : 'recusado', ok ? '' : motivo, agora, alvo),
           anotar(db, alvo, eu, 'moderacao', ok ? 'aprovacao' : 'recusa', l.estado, ok ? 'publicado' : 'recusado', ok ? '' : motivo, '', agora),
+          ...avisarPessoa(db, l.dono, alvo, ok ? 'aprovacao' : 'recusa', ok ? '' : motivo, agora),
         ])
         // a obra aprovada entra no índice do sentido agora, e não na próxima rodada: quem acabou de publicar quer
         // achá-la já. Se a IA não responder, a linha fica pendente e a rodada da moderação a pega depois.
         if (ok && gemini) await indexar(db, gemini, [alvo]).catch(() => {})
-      } else if (tipo === 'autoria') await db.prepare('UPDATE cat_autorias SET estado = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'aceita' : 'recusada', agora, alvo).run()
+      } else if (tipo === 'autoria') {
+        const a = await db.prepare("SELECT livro, dono FROM cat_autorias WHERE id = ? AND estado = 'pendente'").bind(alvo).first<{ livro: string; dono: string }>()
+        if (!a) throw new Recusa(409, 'Este pedido de autoria já foi decidido.')
+        await db.batch([
+          db.prepare('UPDATE cat_autorias SET estado = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'aceita' : 'recusada', agora, alvo),
+          ...avisarPessoa(db, a.dono, a.livro, ok ? 'autoria-aceita' : 'autoria-recusada', ok ? '' : motivo, agora),
+        ])
+      } else if (tipo === 'correcao') {
+        const c = await db.prepare("SELECT livro, dono, campos FROM cat_correcoes WHERE id = ? AND estado = 'pendente'").bind(alvo).first<{ livro: string; dono: string; campos: string }>()
+        if (!c) throw new Recusa(409, 'Este pedido já foi decidido, ou o autor enviou outro no lugar dele.')
+        if (!ok && !motivo) throw new Recusa(400, 'Informe o motivo da recusa: é por ele que o autor sabe o que faltou.')
+        const l = await db.prepare(`SELECT ${COLUNAS} FROM cat_livros WHERE id = ?`).bind(c.livro).first<Livro>()
+        if (!l) throw new Recusa(404, 'Este livro não existe mais.')
+        const pedido = JSON.parse(c.campos) as Record<string, string | number>, quais = CORRIGIVEIS.filter(k => Object.hasOwn(pedido, k))
+        const novo = { ...l, ...Object.fromEntries(quais.map(k => [k, pedido[k]])) } as Livro
+        // o título da obra só acompanha quando esta é a única edição dela: as outras não pediram para mudar
+        const sozinha = ok && (novo.titulo !== l.titulo || novo.autores !== l.autores) && (await db.prepare('SELECT COUNT(*) AS n FROM cat_livros WHERE obra = ?').bind(l.obra).first<{ n: number }>())?.n === 1
+        await db.batch([
+          db.prepare('UPDATE cat_correcoes SET estado = ?, motivo = ?, decididoEm = ? WHERE id = ?').bind(ok ? 'aceita' : 'recusada', ok ? '' : motivo, agora, alvo),
+          // os nomes das colunas saem da lista fixa CORRIGIVEIS, nunca do pedido
+          ...(ok ? [db.prepare(`UPDATE cat_livros SET ${quais.map(k => k + ' = ?').join(', ')}, busca = ? WHERE id = ?`).bind(...quais.map(k => pedido[k]), chaveBusca(novo), c.livro)] : []),
+          ...(sozinha ? [db.prepare('UPDATE cat_obras SET titulo = ?, autores = ?, chave = ? WHERE id = ?').bind(novo.titulo, novo.autores, chaveObra(novo.titulo, novo.autores), l.obra)] : []),
+          anotar(db, c.livro, eu, 'moderacao', ok ? 'pedido-aceito' : 'pedido-recusado', l.estado, l.estado, ok ? '' : motivo, quais.map(k => CAMPOS[k]).join(', '), agora),
+          ...avisarPessoa(db, c.dono, c.livro, ok ? 'correcao-aceita' : 'correcao-recusada', ok ? '' : motivo, agora),
+        ])
+      }
       else if (tipo === 'denuncia') {
         const d = await db.prepare('SELECT resenha, comentario FROM cat_denuncias WHERE id = ?').bind(alvo).first<{ resenha: string; comentario: string }>()
         // "ok" aqui é acatar a denúncia: o conteúdo inadequado sai
         if (d && ok) await db.batch(d.comentario
-          ? [db.prepare('DELETE FROM cat_comentarios WHERE id = ?').bind(d.comentario)]
-          : [db.prepare('DELETE FROM cat_curtidas WHERE resenha = ?').bind(d.resenha), db.prepare('DELETE FROM cat_comentarios WHERE resenha = ?').bind(d.resenha), db.prepare('DELETE FROM cat_resenhas WHERE id = ?').bind(d.resenha)])
+          ? [db.prepare('DELETE FROM cat_comentarios WHERE id = ?').bind(d.comentario), db.prepare('DELETE FROM cat_denuncias WHERE comentario = ?').bind(d.comentario)]
+          : [db.prepare('DELETE FROM cat_denuncias WHERE resenha = ? OR comentario IN (SELECT id FROM cat_comentarios WHERE resenha = ?)').bind(d.resenha, d.resenha), db.prepare('DELETE FROM cat_curtidas WHERE resenha = ?').bind(d.resenha), db.prepare('DELETE FROM cat_comentarios WHERE resenha = ?').bind(d.resenha), db.prepare('DELETE FROM cat_resenhas WHERE id = ?').bind(d.resenha)])
         await db.prepare('DELETE FROM cat_denuncias WHERE id = ?').bind(alvo).run()
       } else throw new Recusa(400, 'Decisão desconhecida.')
     }
@@ -1006,6 +1141,9 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
  * ficam no catálogo, já validados e com avaliações de outras pessoas: só deixam de apontar para a conta.
  */
 export const apagarCatalogo = (db: Banco, dono: string) => [
+  db.prepare('DELETE FROM cat_avisos WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_correcoes WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM cat_denuncias WHERE comentario IN (SELECT id FROM cat_comentarios WHERE dono = ? OR resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?))').bind(dono, dono),
   db.prepare('DELETE FROM cat_curtidas WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),
   db.prepare('DELETE FROM cat_comentarios WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),
   db.prepare('DELETE FROM cat_denuncias WHERE resenha IN (SELECT id FROM cat_resenhas WHERE dono = ?)').bind(dono),

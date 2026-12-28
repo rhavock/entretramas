@@ -275,7 +275,7 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
       perfil: await db.prepare('SELECT pseudonimo, bio FROM perfis WHERE dono = ?').bind(eu).first().catch(() => null),
       portal: await uma('SELECT id, titulo, texto, livro, capitulo, criadoEm FROM trechos WHERE dono = ?', eu),
       comunidade: { publicacoes: await uma('SELECT id, texto, criadoEm, editadoEm FROM com_posts WHERE dono = ?', eu), comentarios: await uma('SELECT id, post, texto, criadoEm FROM com_comentarios WHERE dono = ?', eu) },
-      catalogo: { estante: await uma('SELECT livro, obra, estado, em FROM cat_estante WHERE dono = ?', eu), notas: await uma('SELECT obra, nota, em FROM cat_notas WHERE dono = ?', eu), resenhas: await uma('SELECT id, obra, texto, criadoEm FROM cat_resenhas WHERE dono = ?', eu) },
+      catalogo: { estante: await uma('SELECT livro, obra, estado, em FROM cat_estante WHERE dono = ?', eu), correcoesPedidas: await uma('SELECT livro, campos, nota, estado, motivo, criadoEm FROM cat_correcoes WHERE dono = ?', eu), avisos: await uma('SELECT livro, tipo, texto, em, lidoEm FROM cat_avisos WHERE dono = ?', eu), notas: await uma('SELECT obra, nota, em FROM cat_notas WHERE dono = ?', eu), resenhas: await uma('SELECT id, obra, texto, criadoEm FROM cat_resenhas WHERE dono = ?', eu) },
       penas: await db.prepare('SELECT palavras, analises, atualizadoEm FROM penas_resumo WHERE dono = ?').bind(eu).first().catch(() => null),
       conquistas: await uma('SELECT id, em FROM penas_conquistas WHERE dono = ?', eu),
       certificados: await certificados(),

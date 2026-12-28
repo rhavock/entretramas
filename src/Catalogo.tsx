@@ -10,6 +10,7 @@ import { capaMiniatura } from './capa'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 import { haQuanto } from './Comunidade'
 import { CAPA_PROPRIA, useCapa } from './CapaDoCatalogo'
+import { buscarAvisos } from './avisosCatalogo'
 
 export interface FichaLivro {
   id: string; obra: string; titulo: string; subtitulo: string; autores: string; editora: string; colecao: string; isbn: string; asin: string
@@ -22,7 +23,7 @@ export interface FichaLivro {
 interface Historia { acao: string; de: string; para: string; motivo: string; campos: string; em: number; porQuem: string }
 /** Os estados do cadastro, como o autor os lê (RF06). */
 const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
-const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
+const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado', pedido: 'Correção pedida', 'pedido-aceito': 'Correção aplicada', 'pedido-recusado': 'Correção recusada', links: 'Links de venda atualizados' }
 export interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
 interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o título da obra na língua dela, quando o que se mostra é o de uma tradução */ original?: string; /** o nome de uma edição noutra língua, quando foi por ele que a busca achou a obra */ tambem?: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
 /**
@@ -177,7 +178,10 @@ interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
 interface Parecida extends FichaLivro { media: number; quantas: number; naEstante: string }
 interface Grupo { motivo: string; termo: string; livros: Parecida[] }
-interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; favorito: boolean; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[]; historico: Historia[]; reenvios: number; podeEditar: boolean }
+interface Obra { livro: FichaLivro; media: number; quantas: number; dist: number[]; minhaNota: number; naEstante: string; favorito: boolean; lidoEm: number; souAutor: boolean; souDono: boolean; pedidoAutoria: string; edicoes: Edicao[]; resenhas: Resenha[]; parecidas: Grupo[]; historico: Historia[]; reenvios: number; podeEditar: boolean; /** publicada: dá para pedir correção à moderação */ podePedir?: boolean; /** autoria confirmada: os links de venda são da pessoa */ podeLinks?: boolean; correcao?: PedidoCorrecao | null }
+/** O último pedido de correção da pessoa para esta edição, com o que ela propôs e o que a moderação respondeu. */
+interface PedidoCorrecao { campos: Record<string, string | number>; nota: string; estado: 'pendente' | 'aceita' | 'recusada'; motivo: string; criadoEm: number }
+const ORDENS_RESENHA = [{ id: 'relevancia', nome: 'relevância' }, { id: 'popularidade', nome: 'mais curtidas' }, { id: 'data', nome: 'mais recentes' }]
 interface NaEstante extends FichaLivro { prateleira: string; em: number; lidoEm: number; media: number; quantas: number; dist: number[]; minhaNota: number; favorito: boolean }
 
 /** O ano de uma leitura guardada, e vazio quando a pessoa não disse quando foi. */
@@ -294,6 +298,38 @@ function QuadroCorrecao({ livro, ocupado, fechar, guardar }: { livro: FichaLivro
   )
 }
 
+/** O pedido de correção de uma obra publicada: a ficha de hoje, que a pessoa conserta, e um recado para quem confere. */
+function PedirCorrecao({ livro, pedido, comLinks, ocupado, erro, fechar, enviar }: { livro: FichaLivro; pedido: PedidoCorrecao | null; /** quem ainda não teve a autoria confirmada pede também a troca dos links */ comLinks: boolean; ocupado: boolean; erro: string; fechar(): void; enviar(campos: Record<string, string>, nota: string): void }) {
+  const [f, setF] = useState<Record<string, string>>(() => ({
+    ...aCorrigir(livro), asin: livro.asin, idioma: livro.idioma, formato: livro.formato === 'digital' ? 'digital' : 'fisico', ...(comLinks ? { compra: livro.compra.join('\n') } : {}),
+    ...Object.fromEntries(Object.entries(pedido?.campos ?? {}).map(([k, v]) => [k, String(v || '')])),
+  }))
+  const [nota, setNota] = useState(pedido?.nota ?? '')
+  const campo = (k: string, rotulo: string, tam: number) => <label key={k}>{rotulo}<input value={f[k]} maxLength={tam} onChange={e => setF({ ...f, [k]: e.target.value })} /></label>
+  const { id: _id, ...campos } = f
+  return (
+    <Modal titulo="Pedir correção" onClose={fechar}>
+      <p className="dica">Conserte o que está errado e envie. A moderação compara com a ficha atual antes de publicar; avaliações e resenhas não mudam.{pedido ? ' Você já tem um pedido em análise: este entra no lugar dele.' : ''}</p>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      <div className="cat-grade-filtros">
+        {CAMPOS_CORRECAO.map(([k, rotulo, tam]) => campo(k, rotulo, tam))}
+        {campo('asin', 'ASIN', 20)}
+        <label>Idioma<select value={f.idioma} onChange={e => setF({ ...f, idioma: e.target.value })}>
+          {!IDIOMAS.some(i => i.id === f.idioma) && <option value={f.idioma}>{f.idioma || 'não informado'}</option>}
+          {IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
+        <label>Formato<select value={f.formato} onChange={e => setF({ ...f, formato: e.target.value })}><option value="fisico">físico</option><option value="digital">digital</option></select></label>
+      </div>
+      <label>Sinopse<textarea rows={4} maxLength={4000} value={f.sinopse} onChange={e => setF({ ...f, sinopse: e.target.value })} /></label>
+      {comLinks && <label>Links de compra (um por linha)<textarea rows={2} value={f.compra} placeholder="https://" onChange={e => setF({ ...f, compra: e.target.value })} /></label>}
+      <label>Recado para a moderação (opcional)<textarea rows={2} maxLength={400} value={nota} placeholder="onde conferir: o site da editora, a ficha catalográfica…" onChange={e => setNota(e.target.value)} /></label>
+      <div className="rodape">
+        <button onClick={fechar}>Cancelar</button>
+        <button className="primario" disabled={ocupado || !f.titulo.trim() || !f.autores.trim()} onClick={() => enviar(campos, nota.trim())}>Enviar à moderação</button>
+      </div>
+    </Modal>
+  )
+}
+
 /** A página individual da obra: dados bibliográficos, edições, avaliação, resenhas e onde comprar. */
 function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void; abrir(id: string): void; aoMudar?(): void }) {
   const [o, setO] = useState<Obra | null>(null)
@@ -308,8 +344,12 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
   const [trocando, setTrocando] = useState<{ propria: string; link: string } | null>(null)
   /** sobe de um a cada troca de capa, para a imagem na tela ser buscada de novo em vez de ficar a antiga */
   const [versaoCapa, setVersaoCapa] = useState(0)
-  /** a resenha que está sendo denunciada e o motivo que a pessoa escreve */
-  const [denuncia, setDenuncia] = useState<{ id: string; motivo: string } | null>(null)
+  /** a resenha ou o comentário que está sendo denunciado e o motivo que a pessoa escreve */
+  const [denuncia, setDenuncia] = useState<{ id: string; de: 'resenha' | 'comentario'; motivo: string } | null>(null)
+  const [ordem, setOrdem] = useState('relevancia')
+  /** o pedido de correção e os links de venda da obra já publicada (RF06) */
+  const [pedindo, setPedindo] = useState(false)
+  const [links, setLinks] = useState<string | null>(null)
   /** o formulário de correção do cadastro recusado está aberto (RF01) */
   const [corrigindo, setCorrigindo] = useState(false)
   const [historico, setHistorico] = useState(false)
@@ -321,7 +361,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
   // denunciar) não mexem no que está na tela, e quem chamou pede a obra de novo se precisar
   const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
     setOcupado(true); setErro('')
-    try { const v = await pedir<Obra>(rota, { livro: id, ...corpo }); if (v?.livro) { setO(v); aoMudar?.() } } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+    try { const v = await pedir<Obra>(rota, { livro: id, ordem, ...corpo }); if (v?.livro) { setO(v); aoMudar?.() } return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) }
   }
   useEffect(() => { void agir('obra', { id }) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -350,6 +390,12 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           <p>As alterações estão guardadas, mas a obra ainda não voltou para a fila. Reenvie para validação quando terminar.</p>
           {!!l.motivo && <p className="dica">Motivo da última recusa: {l.motivo}</p>}
         </div>
+      )}
+
+      {o.correcao?.estado === 'pendente' && <div className="aviso">O seu pedido de correção está com a moderação. Enquanto ela confere, a página continua como está.</div>}
+      {o.correcao?.estado === 'recusada' && (
+        <div className="aviso erro cat-recusa"><strong>O seu último pedido de correção não foi aceito</strong><p>{o.correcao.motivo}</p>
+          <p className="dica">Você pode ajustar e pedir de novo quando quiser.</p></div>
       )}
 
       <div className="cat-cabecalho">
@@ -404,6 +450,8 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
               : <button onClick={() => setVincular(true)} title={o.pedidoAutoria === 'recusada' ? 'O pedido anterior não foi aceito; envie uma prova de autoria mais clara' : 'Pedir a validação da autoria desta obra'}>{o.pedidoAutoria === 'recusada' ? 'Pedir a validação de novo' : 'Esta obra é minha'}</button>)}
             {o.souAutor && <span className="etiqueta">Autoria confirmada</span>}
             {o.podeEditar && <button className="primario" onClick={() => setCorrigindo(true)}>Corrigir cadastro</button>}
+            {o.podePedir && <button onClick={() => setPedindo(true)} title="Propor um conserto nos dados desta obra; a moderação confere antes de publicar">{o.correcao?.estado === 'pendente' ? 'Rever o pedido de correção' : 'Pedir correção'}</button>}
+            {o.podeLinks && <button onClick={() => setLinks(l.compra.join('\n'))} title="Os endereços oficiais em que a obra está à venda">Links de venda</button>}
             {!!o.historico.length && <button onClick={() => setHistorico(true)}>Histórico do cadastro</button>}
             {(o.souDono || souAdm) && !o.podeEditar && <button onClick={() => setTrocando({ propria: '', link: l.capa === CAPA_PROPRIA ? '' : l.capa })} title="A capa que aparece no catálogo">Trocar a capa</button>}
             {souAdm && <button onClick={() => setFicha(true)} title="Correção bibliográfica da moderação">Corrigir dados</button>}
@@ -444,6 +492,9 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
       <div className="bloco">
         <div className="secao-topo">
           <h3>Resenhas ({o.resenhas.length})</h3>
+          {o.resenhas.length > 1 && <label className="cat-ordem">Ordenar por
+            <select value={ordem} disabled={ocupado} onChange={e => { setOrdem(e.target.value); void agir('obra', { id, ordem: e.target.value }) }}>{ORDENS_RESENHA.map(x => <option key={x.id} value={x.id}>{x.nome}</option>)}</select>
+          </label>}
           {l.estado === 'publicado' && <button className="primario" onClick={() => setResenha({ texto: minha?.texto ?? '', spoiler: minha?.spoiler ?? false })}>{minha ? 'Editar minha resenha' : 'Escrever resenha'}</button>}
         </div>
         {!o.resenhas.length && <p className="dica">Nenhuma resenha ainda. A primeira pode ser a sua.</p>}
@@ -464,11 +515,13 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
                 <button onClick={() => setComentando({ ...comentando, [r.id]: comentando[r.id] ?? '' })}>Comentar{r.comentarios.length ? ` (${r.comentarios.length})` : ''}</button>
                 {r.meu
                   ? <button className="link perigo" onClick={async () => { if (await confirmar('Excluir a sua resenha? Os comentários e as curtidas dela saem junto.', 'Excluir')) void agir('apagar-resenha', { id: r.id }) }}>Excluir</button>
-                  : <button className="link" onClick={() => setDenuncia({ id: r.id, motivo: '' })}>Denunciar</button>}
+                  : <button className="link" onClick={() => setDenuncia({ id: r.id, de: 'resenha', motivo: '' })}>Denunciar</button>}
               </div>
               {!!r.comentarios.length && <ul className="cat-comentarios">{r.comentarios.map(c => (
                 <li key={c.id}><NomeDePessoa nome={c.autor} pid={c.pid} /> <span className="dica">{haQuanto(c.criadoEm)}</span><p>{c.texto}</p>
-                  {c.meu && <button className="link perigo" onClick={() => agir('apagar-comentario', { id: c.id })}>Excluir</button>}
+                  {c.meu
+                    ? <button className="link perigo" onClick={() => agir('apagar-comentario', { id: c.id })}>Excluir</button>
+                    : <button className="link" onClick={() => setDenuncia({ id: c.id, de: 'comentario', motivo: '' })}>Denunciar</button>}
                 </li>))}</ul>}
               {comentando[r.id] !== undefined && (
                 <form className="comentar" onSubmit={e => { e.preventDefault(); const t = comentando[r.id].trim(); if (!t) return; void agir('comentar-resenha', { id: r.id, texto: t }).then(() => setComentando({ ...comentando, [r.id]: '' })) }}>
@@ -507,16 +560,33 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
       )}
 
       {denuncia && (
-        <Modal titulo="Denunciar resenha" onClose={() => setDenuncia(null)}>
+        <Modal titulo={denuncia.de === 'resenha' ? 'Denunciar resenha' : 'Denunciar comentário'} onClose={() => setDenuncia(null)}>
           <p>A moderação do catálogo analisa o conteúdo denunciado e remove o que for inadequado. Crítica negativa, por si só, não é motivo de remoção.</p>
-          <label>O que há de errado nesta resenha?<textarea autoFocus rows={3} maxLength={300} value={denuncia.motivo} onChange={e => setDenuncia({ ...denuncia, motivo: e.target.value })} /></label>
+          <label>O que há de errado {denuncia.de === 'resenha' ? 'nesta resenha' : 'neste comentário'}?<textarea autoFocus rows={3} maxLength={300} value={denuncia.motivo} onChange={e => setDenuncia({ ...denuncia, motivo: e.target.value })} /></label>
           <div className="rodape">
             <button onClick={() => setDenuncia(null)}>Cancelar</button>
             <button className="perigo" disabled={ocupado} onClick={async () => {
               setOcupado(true)
-              try { await pedir('denunciar', { resenha: denuncia.id, motivo: denuncia.motivo.trim() }); setDenuncia(null); await avisar('Denúncia enviada à moderação. Obrigado por avisar.') }
-              catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+              try { await pedir('denunciar', { [denuncia.de]: denuncia.id, motivo: denuncia.motivo.trim() }); setDenuncia(null); void buscarAvisos(); await avisar('Denúncia enviada à moderação. Obrigado por avisar.') }
+              catch (e) { setDenuncia(null); setErro((e as Error).message) } finally { setOcupado(false) }
             }}>Enviar denúncia</button>
+          </div>
+        </Modal>
+      )}
+
+      {pedindo && <PedirCorrecao livro={l} pedido={o.correcao?.estado === 'pendente' ? o.correcao : null} comLinks={!o.podeLinks} ocupado={ocupado} erro={erro} fechar={() => setPedindo(false)} enviar={async (campos, nota) => {
+        if (!(await agir('pedir-correcao', { campos, nota }))) return
+        setPedindo(false); void buscarAvisos()
+        await avisar('Pedido enviado à moderação. Quando ela decidir, o aviso chega no sino, no alto da página.')
+      }} />}
+      {links !== null && (
+        <Modal titulo="Links de venda" onClose={() => setLinks(null)}>
+          <p className="dica">Os endereços oficiais em que a sua obra está à venda. Valem assim que você guardar e aparecem em “Onde comprar”, para esta edição.</p>
+          {erro && <div className="aviso erro" role="alert">{erro}</div>}
+          <label>Um link por linha, até dez<textarea autoFocus rows={5} value={links} placeholder="https://" onChange={e => setLinks(e.target.value)} /></label>
+          <div className="rodape">
+            <button onClick={() => setLinks(null)}>Cancelar</button>
+            <button className="primario" disabled={ocupado} onClick={() => void agir('links', { compra: links }).then(ok => { if (ok) setLinks(null) })}>Guardar os links</button>
           </div>
         </Modal>
       )}
@@ -544,7 +614,7 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
           })
           setCorrigindo(false); setVersaoCapa(v => v + 1)
           // RF03: o autor precisa saber que o reenvio deu certo, e não só ver a tela mudar
-          if (reenviar) await avisar('Correções enviadas. O cadastro voltou para a fila da moderação e você verá aqui o resultado da nova análise.')
+          if (reenviar) await avisar('Correções enviadas. O cadastro voltou para a fila da moderação e o resultado da nova análise chega no sino, no alto da página.')
         }} />
       )}
       {historico && (
@@ -1135,7 +1205,7 @@ export default function Catalogo() {
             <button role="tab" aria-selected={aba === 'cadastrar'} className={aba === 'cadastrar' ? 'ativo' : ''} onClick={() => ir('cadastrar')}>Cadastrar minha obra</button>
           </div>
           {obra
-            ? <PaginaObra id={obra} voltar={() => ir('explorar')} abrir={abrir} />
+            ? <PaginaObra key={obra} id={obra} voltar={() => ir('explorar')} abrir={abrir} />
             : aba === 'estante' ? <Estante abrir={abrir} />
             : aba === 'ranking' ? <RankingDoCatalogo abrir={abrir} />
             : aba === 'cadastrar' ? <Cadastrar abrir={abrir} inicial={vindoDoEditor ?? undefined} />
@@ -1151,7 +1221,8 @@ export default function Catalogo() {
 interface Pendente extends FichaLivro { evidencia: string; porQuem: string; reenvios: number }
 interface Autoria { id: string; livro: string; titulo: string; autores: string; nome: string; evidencia: string; criadoEm: number }
 interface DenunciaCat { id: string; resenha: string; comentario: string; motivo: string; criadoEm: number; texto: string; obra: string }
-interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; numeros: Record<string, number>; feitos?: number; faltam?: number; total?: number; motivo?: string }
+interface CorrecaoCat { id: string; livro: string; titulo: string; autores: string; porQuem: string; nota: string; criadoEm: number; campos: { nome: string; de: string; para: string }[] }
+interface Moderacao { pendentes: Pendente[]; autorias: Autoria[]; denuncias: DenunciaCat[]; correcoes?: CorrecaoCat[]; numeros: Record<string, number>; feitos?: number; faltam?: number; total?: number; motivo?: string }
 
 /** Validar cadastros e autorias, unificar obras repetidas, corrigir dados e analisar denúncias (RF12). */
 export function ModeracaoCatalogo() {
@@ -1165,7 +1236,7 @@ export function ModeracaoCatalogo() {
 
   const agir = async (rota: string, corpo: Record<string, unknown> = {}) => {
     setOcupado(true); setErro('')
-    try { setM(await pedir<Moderacao>(rota, corpo)) } catch (e) { setErro((e as Error).message) } finally { setOcupado(false) }
+    try { setM(await pedir<Moderacao>(rota, corpo)); void buscarAvisos(); return true } catch (e) { setErro((e as Error).message); return false } finally { setOcupado(false) }
   }
   useEffect(() => { void agir('moderar') }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1225,7 +1296,26 @@ export function ModeracaoCatalogo() {
             </div>
             <div className="acoes">
               <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'autoria', id: a.id, ok: true })}>Aceitar</button>
-              <button className="perigo" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'autoria', id: a.id, ok: false })}>Recusar</button>
+              <button className="perigo" disabled={ocupado} onClick={() => setRecusar({ tipo: 'autoria', id: a.id, titulo: a.titulo, motivo: '' })}>Recusar</button>
+            </div>
+          </li>))}</ul>
+      </div>
+
+      <div className="bloco">
+        <h3>Correções pedidas ({m.correcoes?.length ?? 0})</h3>
+        <p className="dica">Quem assina ou cadastrou uma obra publicada propõe o conserto; aceitar troca a ficha pública na hora. Recusar pede um motivo, que vai no aviso à pessoa.</p>
+        {!m.correcoes?.length && <p className="dica">Nenhum pedido aguardando.</p>}
+        <ul className="cat-moderacao">{m.correcoes?.map(c => (
+          <li key={c.id}>
+            <div>
+              <strong><a href={`#/catalogo/obra/${encodeURIComponent(c.livro)}`}>{c.titulo}</a></strong>
+              <small className="dica">pedida por {c.porQuem} · {haQuanto(c.criadoEm)}</small>
+              <dl className="cat-antes-depois">{c.campos.map(x => <div key={x.nome}><dt>{x.nome}</dt><dd><del>{x.de || 'em branco'}</del> <ins>{x.para || 'em branco'}</ins></dd></div>)}</dl>
+              {c.nota && <small>Recado: {c.nota}</small>}
+            </div>
+            <div className="acoes">
+              <button className="primario" disabled={ocupado} onClick={() => agir('decidir', { tipo: 'correcao', id: c.id, ok: true })}>Aplicar</button>
+              <button className="perigo" disabled={ocupado} onClick={() => setRecusar({ tipo: 'correcao', id: c.id, titulo: c.titulo, motivo: '' })}>Recusar</button>
             </div>
           </li>))}</ul>
       </div>
@@ -1266,13 +1356,18 @@ export function ModeracaoCatalogo() {
       <div className="rodape"><button disabled={ocupado} onClick={() => agir('moderar')}>Atualizar</button></div>
 
       {recusar && (
-        <Modal titulo="Recusar cadastro" onClose={() => setRecusar(null)}>
-          <p>Recusar o cadastro de <strong>{recusar.titulo}</strong>? A obra não entra no catálogo público, mas a recusa não é definitiva: o responsável vê o motivo, corrige o cadastro e pode reenviá-lo para nova análise.</p>
-          <label>Motivo<textarea autoFocus rows={3} maxLength={300} value={recusar.motivo} onChange={e => setRecusar({ ...recusar, motivo: e.target.value })} placeholder="ex.: a obra não possui uma imagem de capa" /></label>
-          <p className="dica">O motivo é obrigatório e aparece para quem cadastrou a obra, junto do formulário de correção.</p>
+        <Modal titulo={recusar.tipo === 'livro' ? 'Recusar cadastro' : recusar.tipo === 'autoria' ? 'Recusar autoria' : 'Recusar correção'} onClose={() => setRecusar(null)}>
+          {recusar.tipo === 'livro'
+            ? <p>Recusar o cadastro de <strong>{recusar.titulo}</strong>? A obra não entra no catálogo público, mas a recusa não é definitiva: o responsável vê o motivo, corrige o cadastro e pode reenviá-lo para nova análise.</p>
+            : recusar.tipo === 'autoria'
+              ? <p>Recusar o pedido de autoria de <strong>{recusar.titulo}</strong>? A pessoa recebe um aviso e pode pedir de novo com outra prova.</p>
+              : <p>Recusar a correção de <strong>{recusar.titulo}</strong>? A ficha continua como está, e a pessoa pode ajustar o pedido.</p>}
+          {erro && <div className="aviso erro" role="alert">{erro}</div>}
+          <label>Motivo<textarea autoFocus rows={3} maxLength={300} value={recusar.motivo} onChange={e => setRecusar({ ...recusar, motivo: e.target.value })} placeholder={recusar.tipo === 'livro' ? 'ex.: a obra não possui uma imagem de capa' : recusar.tipo === 'autoria' ? 'ex.: o link não mostra quem assina a obra' : 'ex.: o ISBN informado é de outra edição'} /></label>
+          <p className="dica">{recusar.tipo === 'autoria' ? 'O motivo é opcional, mas ajuda a pessoa a trazer a prova certa.' : 'O motivo é obrigatório e vai no aviso à pessoa.'}</p>
           <div className="rodape">
             <button onClick={() => setRecusar(null)}>Cancelar</button>
-            <button className="perigo" disabled={ocupado || !recusar.motivo.trim()} onClick={() => void agir('decidir', { tipo: recusar.tipo, id: recusar.id, ok: false, motivo: recusar.motivo.trim() }).then(() => setRecusar(null))}>Recusar</button>
+            <button className="perigo" disabled={ocupado || (recusar.tipo !== 'autoria' && !recusar.motivo.trim())} onClick={() => void agir('decidir', { tipo: recusar.tipo, id: recusar.id, ok: false, motivo: recusar.motivo.trim() }).then(ok => { if (ok) setRecusar(null) })}>Recusar</button>
           </div>
         </Modal>
       )}

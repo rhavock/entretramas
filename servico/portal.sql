@@ -180,6 +180,15 @@ CREATE TABLE IF NOT EXISTS cat_capas (livro TEXT PRIMARY KEY, dados TEXT NOT NUL
 -- o estado anterior e o novo, o motivo da recusa e os campos que a correção tocou. Os reenvios se contam por aqui.
 CREATE TABLE IF NOT EXISTS cat_historico (id TEXT PRIMARY KEY, livro TEXT NOT NULL, quem TEXT NOT NULL DEFAULT '', papel TEXT NOT NULL DEFAULT 'autor', acao TEXT NOT NULL, de TEXT NOT NULL DEFAULT '', para TEXT NOT NULL DEFAULT '', motivo TEXT NOT NULL DEFAULT '', campos TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS cat_historico_livro ON cat_historico (livro, em);
+-- Correção pedida depois que a obra já está no catálogo (US do catálogo, RF06): o autor propõe, a moderação aplica.
+-- `campos` é um JSON só com o que muda ({"editora": "..."}). Um pedido em aberto por pessoa e livro: o novo substitui o antigo.
+CREATE TABLE IF NOT EXISTS cat_correcoes (id TEXT PRIMARY KEY, livro TEXT NOT NULL, dono TEXT NOT NULL, campos TEXT NOT NULL, nota TEXT NOT NULL DEFAULT '', estado TEXT NOT NULL DEFAULT 'pendente', motivo TEXT NOT NULL DEFAULT '', criadoEm INTEGER NOT NULL, decididoEm INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS cat_correcoes_aberta ON cat_correcoes (livro, dono) WHERE estado = 'pendente';
+CREATE INDEX IF NOT EXISTS cat_correcoes_estado ON cat_correcoes (estado, criadoEm);
+-- Avisos do catálogo a uma pessoa: o que a moderação decidiu sobre o cadastro, a autoria ou a correção dela.
+-- `texto` é o motivo, quando há. A moderação não recebe linhas aqui: o aviso dela é o tamanho da própria fila.
+CREATE TABLE IF NOT EXISTS cat_avisos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, livro TEXT NOT NULL, tipo TEXT NOT NULL, texto TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL, lidoEm INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cat_avisos_dono ON cat_avisos (dono, em DESC);
 -- ---------- Central de Privacidade e proteção autoral ----------
 -- Permissões da Estrela manuscrito a manuscrito: o serviço recusa o envio que o autor não autorizou (RNF04).
 CREATE TABLE IF NOT EXISTS priv_obras (dono TEXT NOT NULL, livro TEXT NOT NULL, bloqueada INTEGER NOT NULL DEFAULT 0, fins TEXT NOT NULL DEFAULT '{}', atualizadoEm INTEGER NOT NULL, PRIMARY KEY (dono, livro));

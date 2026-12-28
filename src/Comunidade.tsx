@@ -1,6 +1,7 @@
 // Comunidade: o mural onde quem tem conta compartilha ideias, dúvidas e experiências de escrita.
 // As publicações ficam no serviço; a busca e a paginação são feitas lá, e esta tela recebe só a página pedida.
 // Curtir, comentar e publicar aqui não rendem penas.
+import { type Aviso as AvisoCatalogo, buscarAvisos, filaPorExtenso, FRASE_CATALOGO, naFila as naFilaDoCatalogo, useAvisosCatalogo } from './avisosCatalogo'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useApp } from './store'
 import { Esperando, Modal, avisar, confirmar } from './ui'
@@ -309,6 +310,19 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
   const [erro, setErro] = useState('')
   // abrir a lista já marca tudo como visto
   useEffect(() => { pedir<{ avisos: Aviso[]; fotos: string[] }>('avisos', { lidos: true }).then(x => { setR(x); dispatchEvent(new Event(EVENTO_AVISOS)) }).catch(e => setErro((e as Error).message)) }, [])
+  // os do catálogo entram na mesma lista. Ficam como estavam ao abrir, para o destaque de novo não sumir assim que viram lidos
+  const [doCatalogo, setDoCatalogo] = useState<AvisoCatalogo[]>([])
+  const fila = useAvisosCatalogo(s => s.fila)
+  useEffect(() => {
+    let vivo = true
+    void buscarAvisos().then(() => {
+      const { avisos, novos } = useAvisosCatalogo.getState()
+      if (!vivo) return
+      setDoCatalogo(avisos)
+      if (novos) void buscarAvisos('avisos-lidos', { ate: avisos[0].em })
+    })
+    return () => { vivo = false }
+  }, [])
   // fecha com Esc ou com um clique fora; a tela de trás continua livre
   const caixa = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -322,16 +336,29 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
       <h3>Avisos</h3>
       {erro && <p className="aviso erro" role="alert">{erro}</p>}
       {!r && !erro && <p className="dica">Carregando…</p>}
-      {r && !r.avisos.length && <p className="dica">Nenhum aviso por enquanto. Quando alguém curtir, comentar, marcar ou passar a acompanhar você, aparece aqui.</p>}
+      {r && !r.avisos.length && !doCatalogo.length && !naFilaDoCatalogo(fila) && <p className="dica">Nenhum aviso por enquanto. Quando alguém curtir, comentar, marcar ou passar a acompanhar você, ou quando a moderação decidir sobre uma obra sua, aparece aqui.</p>}
       <ul className="com-avisos">
-        {r?.avisos.map(a => (
+        {!!naFilaDoCatalogo(fila) && (
+          <li><button className="novo" onClick={() => { onClose(); location.hash = '#/admin/catalogo' }} title="Abrir a moderação do catálogo">
+            <i className="icone-catalogo" aria-hidden="true">⚖</i>
+            <span><strong>Moderação do catálogo</strong> À espera de decisão: {filaPorExtenso(fila!)}</span>
+          </button></li>
+        )}
+        {[...(r?.avisos ?? []).map(a => ({ em: a.criadoEm, item: (
           <li key={a.id}>
             <button className={a.novo ? 'novo' : ''} onClick={() => (a.tipo === 'seguidor' ? (location.hash = '#/perfil/' + (a.pid ?? '')) : ir(a))} title={a.tipo === 'seguidor' ? 'Ver o perfil' : 'Abrir a publicação'}>
-              <Avatar nome={a.de} foto={r.fotos[a.foto]} />
+              <Avatar nome={a.de} foto={r?.fotos[a.foto]} />
               <span><strong>{a.de}</strong> {FRASE[a.tipo]?.(a) ?? 'interagiu com você'}{a.trecho && <em>“{a.trecho}{a.trecho.length >= 140 ? '…' : ''}”</em>}<small>{haQuanto(a.criadoEm)}</small></span>
             </button>
           </li>
-        ))}
+        ) })), ...doCatalogo.map(a => ({ em: a.em, item: (
+          <li key={'cat-' + a.id}>
+            <button className={a.lido ? '' : 'novo'} onClick={() => { onClose(); location.hash = '#/catalogo/obra/' + encodeURIComponent(a.livro) }} title="Abrir a obra no catálogo">
+              <i className="icone-catalogo" aria-hidden="true">❧</i>
+              <span><strong>{a.titulo}</strong> {FRASE_CATALOGO[a.tipo] ?? 'tem novidade no catálogo'}{a.motivo && <em>Motivo: {a.motivo}</em>}<small>{haQuanto(a.em)}</small></span>
+            </button>
+          </li>
+        ) }))].sort((x, y) => y.em - x.em).map(x => x.item)}
       </ul>
     </div>
   )
@@ -399,13 +426,13 @@ let avisoEscolhido: Aviso | null = null
 
 /** O sininho do topo do site: mostra quantos avisos novos há e abre a lista; escolher um aviso leva à publicação, na Comunidade. */
 export function SinoDeAvisos({ irComunidade }: { irComunidade(): void }) {
-  const n = useAvisosDaComunidade()
+  const n = useAvisosDaComunidade() + useAvisosCatalogo(s => s.novos)
   const sessao = useApp(s => s.sub.conta?.sessao)
   const [aberto, setAberto] = useState(false)
   if (!STRELLA || !EXIGE_CONVITE || !sessao) return null
   return (
     <span className="sino-caixa">
-      <button data-novo="avisos" aria-expanded={aberto} className={'sino' + (n ? ' novo' : '')} onClick={() => setAberto(a => !a)} title="Avisos: curtidas, comentários e marcações" aria-label={n ? `Avisos: ${n} ${n === 1 ? 'novo' : 'novos'}` : 'Avisos'}>
+      <button data-novo="avisos" aria-expanded={aberto} className={'sino' + (n ? ' novo' : '')} onClick={() => setAberto(a => !a)} title="Avisos: curtidas, comentários, marcações e as decisões do catálogo" aria-label={n ? `Avisos: ${n} ${n === 1 ? 'novo' : 'novos'}` : 'Avisos'}>
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9Z" /><path d="M10 19a2 2 0 0 0 4 0" /></svg>
         {n > 0 && <span className="nav-conta">{n > 99 ? '99+' : n}</span>}
       </button>

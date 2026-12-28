@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'catalogo-avisos', em: '2026-12-28', titulo: 'O catálogo passou a responder a quem publica', alvo: '[data-novo=catalogo]',
+    texto: 'Com a obra já publicada, o autor pode pedir correção dos dados e, com a autoria confirmada, atualizar os links de venda na hora. As decisões da moderação chegam no sino do topo, com o motivo quando algo é recusado. As resenhas ganharam ordem por relevância, curtidas ou data, e os comentários também podem ser denunciados.' },
   { id: 'busca-manuscrito', em: '2026-12-28', titulo: 'A busca do manuscrito enxerga mais', alvo: '.barra-topo .direita',
     texto: 'Ctrl+F agora procura também nos títulos e subtítulos dos capítulos e não depende de acento: “sotao” acha “sótão”. O botão “Trechos” mostra tudo o que foi encontrado, por capítulo, e um clique leva até lá. Ao substituir, os acentos contam, para “esta” não virar “está”.' },
   { id: 'busca-completa', em: '2026-12-28', titulo: 'A busca do alto da tela ficou completa', alvo: '.busca-topo',
