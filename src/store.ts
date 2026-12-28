@@ -109,6 +109,7 @@ export const useApp = create<Estado>((setState, getState) => ({
       const salvo = await get(CHAVE)
       if (salvo && !Array.isArray(salvo.livros)) throw new Error('A estante guardada não pôde ser lida.')
       if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true, lixeira: (() => { const todos: NaLixeira[] = salvo.lixeira ?? [], limite = Date.now() - DIAS_LIXEIRA * 86_400_000; todos.filter(x => x.em < limite).forEach(x => limparRestos(x.livro)); return todos.filter(x => x.em >= limite) })() })
+      if (salvo) limparDescartadas([...getState().livros, ...getState().lixeira.map(x => x.livro)])
       else {
         setState({ pronto: true })
         agendar()
@@ -263,6 +264,23 @@ export async function carregarImagem(id: string): Promise<string | undefined> {
   const v = await get('img:' + id)
   if (v) cache.set(id, v)
   return v
+}
+const DESCARTE = 'entretramas:imagens-descartadas', ESPERA_DESCARTE = 86_400_000
+/**
+ * A imagem saiu da capa, mas o desfazer ainda pode pedi-la de volta: ela só é apagada de vez um dia depois, na abertura do
+ * site, e se nenhum livro, versão ou item da lixeira a usa.
+ */
+export function descartarImagem(id: string | undefined) {
+  if (!id) return
+  try { localStorage.setItem(DESCARTE, JSON.stringify([...descartadas().filter(x => x.id !== id), { id, em: Date.now() }])) } catch { /* sem guarda local: a imagem fica, e nada se perde */ }
+}
+const descartadas = (): { id: string; em: number }[] => { try { const v = JSON.parse(localStorage.getItem(DESCARTE) ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+function limparDescartadas(livros: Livro[]) {
+  const todas = descartadas()
+  if (!todas.length) return
+  const usadas = new Set(livros.flatMap(l => [...artesDoLivro(l), ...l.imagens.map(i => i.id)])), vencidas = todas.filter(x => Date.now() - x.em > ESPERA_DESCARTE)
+  for (const x of vencidas) if (!usadas.has(x.id)) void apagarImagem(x.id)
+  if (vencidas.length) try { localStorage.setItem(DESCARTE, JSON.stringify(todas.filter(x => !vencidas.includes(x)))) } catch { /* fica para a próxima */ }
 }
 export function apagarImagem(id: string) {
   cache.delete(id)

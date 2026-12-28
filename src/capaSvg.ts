@@ -2,11 +2,22 @@
 // e monta um SVG em milímetros. Assim a capa vetorial sai do mesmo código que desenha a prévia, o PDF e o TIFF:
 // textos continuam textos, formas continuam formas, e só a arte enviada pelo autor entra como imagem.
 
+import { ladrilhoDe, tomDe, vizinhos } from './fundoCapa'
+import type { TexturaCapa } from './types'
+
 const n = (v: number) => String(Math.round(v * 1000) / 1000)
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+/** Um degradê, com as paradas de cor; só vira definição do arquivo quando alguma forma o usa. */
+class Degrade {
+  paradas = ''
+  readonly tag: string
+  readonly pontos: string
+  constructor(tag: string, pontos: string) { this.tag = tag; this.pontos = pontos }
+  addColorStop(t: number, cor: string) { this.paradas += `<stop offset="${n(t)}" stop-color="${xml(cor)}"/>` }
+}
 interface Estado {
-  m: DOMMatrix; fillStyle: string; strokeStyle: string; lineWidth: number; lineJoin: string; traco: number[]
+  m: DOMMatrix; fillStyle: string | Degrade; strokeStyle: string; lineWidth: number; lineJoin: string; traco: number[]
   font: string; textAlign: string; textBaseline: string; letterSpacing: string; globalAlpha: number
   shadowColor: string; shadowBlur: number; shadowOffsetX: number; shadowOffsetY: number; recortes: string[]
 }
@@ -30,7 +41,9 @@ export class DesenhoSvg {
   scale(x: number, y: number) { this.e.m.scaleSelf(x, y) }
   getTransform() { return DOMMatrix.fromMatrix(this.e.m) }
   setLineDash(t: number[]) { this.e.traco = [...t] }
-  set fillStyle(v: string) { this.e.fillStyle = v } get fillStyle() { return this.e.fillStyle }
+  createLinearGradient(x1: number, y1: number, x2: number, y2: number) { return new Degrade('linearGradient', `x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}"`) }
+  createRadialGradient(_x: number, _y: number, _r: number, cx: number, cy: number, r: number) { return new Degrade('radialGradient', `cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}"`) }
+  set fillStyle(v: string | Degrade) { this.e.fillStyle = v } get fillStyle() { return this.e.fillStyle }
   set strokeStyle(v: string) { this.e.strokeStyle = v } get strokeStyle() { return this.e.strokeStyle }
   set lineWidth(v: number) { this.e.lineWidth = v } get lineWidth() { return this.e.lineWidth }
   set lineJoin(v: string) { this.e.lineJoin = v } get lineJoin() { return this.e.lineJoin }
@@ -72,7 +85,24 @@ export class DesenhoSvg {
   private opaco() { return this.e.globalAlpha < 1 ? ` opacity="${n(this.e.globalAlpha)}"` : '' }
   private matriz() { const m = this.e.m; return m.isIdentity ? '' : ` transform="matrix(${n(m.a)} ${n(m.b)} ${n(m.c)} ${n(m.d)} ${n(m.e)} ${n(m.f)})"` }
   private contorno() { return ` fill="none" stroke="${xml(this.e.strokeStyle)}" stroke-width="${n(this.e.lineWidth * Math.hypot(this.e.m.a, this.e.m.b))}" stroke-linejoin="${this.e.lineJoin}"${this.e.traco.length ? ` stroke-dasharray="${this.e.traco.map(n).join(' ')}"` : ''}` }
-  fill() { this.formas++; this.emitir(`<path d="${this.caminho}" fill="${xml(this.e.fillStyle)}"${this.opaco()}/>`) }
+  /** a cor de preenchimento de agora; o degradê acompanha a posição e o giro do momento, como na tela */
+  private tinta(): string {
+    const f = this.e.fillStyle
+    if (typeof f === 'string') return xml(f)
+    const id = `d${this.defs.length + 1}`
+    this.defs.push(`<${f.tag} id="${id}" gradientUnits="userSpaceOnUse" ${f.pontos}${this.matriz().replace(' transform=', ' gradientTransform=')}>${f.paradas}</${f.tag}>`)
+    return `url(#${id})`
+  }
+  /** textura: um ladrilho vetorial que se repete, e não uma imagem */
+  ladrilho(x: TexturaCapa, padrao: string, lado: number, [ax, ay, w, h]: [number, number, number, number]) {
+    const l = ladrilhoDe(x.id), id = `t${this.defs.length + 1}`, k = lado / l.lado
+    const t = this.getTransform(), m = `matrix(${n(t.a * k)} ${n(t.b * k)} ${n(t.c * k)} ${n(t.d * k)} ${n(t.e)} ${n(t.f)})`
+    const tracos = l.tracos.map(q => { const { cor, alfa } = tomDe(q, x, padrao), d = vizinhos(l).map(([i, j]) => `<path${i || j ? ` transform="translate(${i} ${j})"` : ''} d="${q.d}"/>`).join(''); return `<g opacity="${n(alfa)}" ${q.linha ? `fill="none" stroke="${xml(cor)}" stroke-width="${n(q.linha)}" stroke-linecap="round"` : `fill="${xml(cor)}"`}>${d}</g>` }).join('')
+    this.defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" width="${n(l.lado)}" height="${n(l.lado)}" patternTransform="${m}">${tracos}</pattern>`)
+    this.caminho = ''; this.rect(ax, ay, w, h)
+    this.emitir(`<path d="${this.caminho}" fill="url(#${id})"/>`, false)
+  }
+  fill() { this.formas++; this.emitir(`<path d="${this.caminho}" fill="${this.tinta()}"${this.opaco()}/>`) }
   stroke() { this.formas++; this.emitir(`<path d="${this.caminho}"${this.contorno()}${this.opaco()}/>`) }
   fillRect(x: number, y: number, w: number, h: number) { const c = this.caminho; this.caminho = ''; this.rect(x, y, w, h); this.fill(); this.caminho = c }
   strokeRect(x: number, y: number, w: number, h: number) { const c = this.caminho; this.caminho = ''; this.rect(x, y, w, h); this.stroke(); this.caminho = c }
@@ -87,16 +117,20 @@ export class DesenhoSvg {
     const estilo = f?.[1] ? 'italic' : 'normal', peso = f?.[2] === 'bold' ? '700' : f?.[2] && f[2] !== 'normal' ? f[2] : '400', tam = f ? parseFloat(f[3]) : 10, familia = f?.[4] ?? 'serif'
     this.fontes.add(`${familia.split(',')[0].replace(/["']/g, '').trim()}|${peso}|${estilo}`)
     // a linha de base é calculada aqui, porque os programas de desenho não entendem bem "dominant-baseline"
-    const mt = this.regua.measureText(t) as TextMetrics & { emHeightAscent?: number; emHeightDescent?: number }
-    const sobe = mt.emHeightAscent ?? mt.fontBoundingBoxAscent, desce = mt.emHeightDescent ?? mt.fontBoundingBoxDescent
-    const dy = this.e.textBaseline === 'middle' ? (sobe - desce) / 2 : this.e.textBaseline === 'top' || this.e.textBaseline === 'hanging' ? sobe : this.e.textBaseline === 'bottom' ? -desce : 0
+    // e é medida numa letra grande: nos tamanhos da capa (poucos milímetros) o navegador arredonda as medidas da fonte
+    let dy = 0
+    if (this.e.textBaseline !== 'alphabetic') {
+      this.regua.font = `${estilo} ${peso} 200px ${familia}`
+      const sobe = (base: CanvasTextBaseline) => { this.regua.textBaseline = base; return this.regua.measureText('H').actualBoundingBoxAscent }
+      dy = (sobe('alphabetic') - sobe(this.e.textBaseline as CanvasTextBaseline)) / 200 * tam
+    }
     const ancora = this.e.textAlign === 'center' ? 'middle' : this.e.textAlign === 'right' || this.e.textAlign === 'end' ? 'end' : 'start'
     const esp = parseFloat(this.e.letterSpacing) || 0
     // o espaçamento entre letras do canvas acrescenta um espaço depois da última letra; o SVG também, então a âncora bate
     this.textos++
     this.emitir(`<text x="${n(x)}" y="${n(y + dy)}"${this.matriz()} font-family="${xml(familia.replace(/"/g, "'"))}" font-size="${n(tam)}" font-weight="${peso}"${estilo === 'italic' ? ' font-style="italic"' : ''} text-anchor="${ancora}"${esp ? ` letter-spacing="${n(esp)}"` : ''}${pintura}${this.opaco()} xml:space="preserve">${xml(t)}</text>`)
   }
-  fillText(t: string, x: number, y: number) { this.texto(t, x, y, ` fill="${xml(this.e.fillStyle)}"`) }
+  fillText(t: string, x: number, y: number) { this.texto(t, x, y, ` fill="${this.tinta()}"`) }
   strokeText(t: string, x: number, y: number) { this.texto(t, x, y, ` fill="none" stroke="${xml(this.e.strokeStyle)}" stroke-width="${n(this.e.lineWidth)}" stroke-linejoin="${this.e.lineJoin}"`) }
 
   // ---- imagem: a arte do autor, com o recorte de origem

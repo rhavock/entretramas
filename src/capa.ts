@@ -1,7 +1,9 @@
 // Capa do livro: um único desenho (em milímetros) serve à prévia na tela, à capa do e-book,
 // à miniatura da estante e à capa aberta para gráfica (contracapa + lombada + capa, com sangria).
 import { PDFDocument, grayscale, rgb } from 'pdf-lib'
-import type { Capa, Enquadre, Livro } from './types'
+import type { Capa, Enquadre, Livro, TextoCapa } from './types'
+import { contraste } from './coresPagina'
+import { texturizar, tintaDoDegrade } from './fundoCapa'
 import { medirLivro } from './medir'
 import { paginaDe } from './pagina'
 import { carregarImagem } from './store'
@@ -184,11 +186,18 @@ function arteEnquadrada(g: CanvasRenderingContext2D, arte: HTMLImageElement, ref
 export interface Nota { onde: string; texto: string; correcao: string }
 interface Cena { livro: Livro; capa: Capa; m: Medidas; arte?: HTMLImageElement; arteVerso?: HTMLImageElement; arteLombada?: HTMLImageElement; notas?: Nota[]; /** medidas da capa aberta, para recortar a frente de uma arte que cobre tudo */ aberta?: Medidas }
 
+/** Trechos da lombada já ocupados pelo título, pelo autor e pela editora, em mm a partir do alto. */
+type Ocupado = [de: number, ate: number][]
 /** Textos livres do autor em uma face: centrados no ponto escolhido, uma linha por quebra. */
-function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'frente' | 'contracapa', x: number, y: number, W: number, H: number, sang = { esq: 0, dir: 0, v: 0 }) {
+function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: TextoCapa['face'], x: number, y: number, W: number, H: number, sang = { esq: 0, dir: 0, v: 0 }, ocupado: Ocupado = []) {
   // as camadas são desenhadas na ordem da lista: a última fica por cima
   for (const t of c.textos) {
     if (t.face !== face || (!t.forma && !t.texto.trim())) continue
+    const naLombada = face === 'lombada', nome = `“${t.texto.split('\n')[0].slice(0, 30)}”`
+    if (naLombada && !t.forma && W < LOMBADA_MINIMA) {
+      notas?.push({ onde: 'Lombada', texto: `O texto ${nome} não aparece: a lombada é fina demais para levar letras.`, correcao: `Ela precisa de pelo menos ${medida(LOMBADA_MINIMA, c.unidade)}. Com mais páginas ou um papel mais grosso, ele volta sozinho.` })
+      continue
+    }
     const px = x + W * t.x / 100, py = y + H * t.y / 100
     g.save()
     // nada passa da face: uma forma grande não invade a lombada. Nas bordas de fora, a forma segue até o fim da sangria,
@@ -196,7 +205,9 @@ function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'fr
     const fora = t.forma ? sang : { esq: 0, dir: 0, v: 0 }
     g.beginPath(); g.rect(x - fora.esq, y - fora.v, W + fora.esq + fora.dir, H + fora.v * 2); g.clip()
     g.translate(px, py)
-    if (t.giro) g.rotate(t.giro * Math.PI / 180)
+    // na lombada o texto desce, como o título: lê-se com o livro deitado de capa para cima
+    const giro = (t.giro ?? 0) + (naLombada && !t.forma && !t.horizontal ? 90 : 0)
+    if (giro) g.rotate(giro * Math.PI / 180)
     g.globalAlpha = Math.min(1, Math.max(0.05, (t.opacidade ?? 100) / 100))
     if (t.sombra) { const e = g.getTransform().a; g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = (t.forma ? 2.5 : t.tam * 0.18) * e; g.shadowOffsetY = (t.forma ? 1.2 : t.tam * 0.07) * e }
     g.fillStyle = t.cor
@@ -204,6 +215,7 @@ function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'fr
     if (borda) { g.strokeStyle = t.contorno!; g.lineWidth = t.contornoMm! * (t.forma ? 1 : 2); g.lineJoin = 'round' }
     if (t.forma) {
       const w = W * (t.larg ?? 40) / 100, h = H * (t.alt ?? 10) / 100
+      if (t.degrade) g.fillStyle = tintaDoDegrade(g, t.degrade, t.cor, [-w / 2, -h / 2, w, h])
       g.beginPath()
       if (t.forma === 'elipse') g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
       else {
@@ -229,6 +241,15 @@ function livres(g: CanvasRenderingContext2D, { capa: c, notas }: Cena, face: 'fr
     const larg = Math.max(...linhas.map(l => g.measureText(l).width)), alto = linhas.length * passo
     g.restore()
     const s = c.seguranca
+    if (naLombada && !t.giro) {
+      // a letra não ocupa a entrelinha: o que conta é da primeira à última linha
+      const grosso = (linhas.length - 1) * passo + t.tam * 0.8, [a, b] = t.horizontal ? [larg, grosso] : [grosso, larg], borda = 1
+      const de = py - b / 2 - y, ate = py + b / 2 - y
+      if (px - a / 2 < x + borda - 0.01 || px + a / 2 > x + W - borda + 0.01) notas?.push({ onde: 'Lombada', texto: `O texto ${nome} chega muito perto das dobras da lombada, que tem ${medida(W, c.unidade)}.`, correcao: 'Diminua a letra ou centralize-o: a dobra pode variar um pouco, e o texto passaria para a capa.' })
+      if (de < s || ate > H - s) notas?.push({ onde: 'Lombada', texto: `O texto ${nome} passa da área segura.`, correcao: `Afaste-o do alto e do pé da lombada ou diminua a letra: ele precisa ficar a pelo menos ${medida(s, c.unidade)} do corte.` })
+      else if (ocupado.some(([p, q]) => ate > p && de < q)) notas?.push({ onde: 'Lombada', texto: `O texto ${nome} fica por cima do título, do autor ou da editora.`, correcao: 'Mude a altura dele, ou desligue os textos automáticos da lombada para montá-la inteira à mão.' })
+      continue
+    }
     if (t.giro) continue // texto girado: a conferência da área segura fica por conta do autor, na prévia
     if (cx - larg / 2 < x + s || cx + larg / 2 > x + W - s || topo - passo / 2 < y + s || topo - passo / 2 + alto > y + H - s)
       notas?.push({ onde: face === 'frente' ? 'Capa' : 'Contracapa', texto: `O texto “${t.texto.split('\n')[0].slice(0, 30)}” passa da área segura.`, correcao: `Afaste-o das bordas ou diminua a letra: ele precisa ficar a pelo menos ${c.seguranca} mm do corte e das dobras.` })
@@ -307,8 +328,9 @@ function orelha(g: CanvasRenderingContext2D, { capa: c, arte, notas }: Cena, tex
     aoEncolher: () => notas?.push({ onde: nome, texto: `O texto da ${nome.toLowerCase()} ficou com letra muito pequena para caber.`, correcao: 'Encurte o texto ou aumente a largura das orelhas.' }) })
 }
 
-function lombada(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x: number, y: number, L: number, H: number) {
-  if (L < LOMBADA_MINIMA || (arte && c.artePronta === 'tudo')) return
+function lombada(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x: number, y: number, L: number, H: number): Ocupado {
+  if (L < LOMBADA_MINIMA || c.lombadaLivre || (arte && c.artePronta === 'tudo')) return []
+  const ocupado: Ocupado = []
   const tam = Math.min(L * 0.5, 6.5), folga = 12
   const autor = livro.autor && livro.autor !== 'Autor(a)' ? livro.autor : ''
   // título descendente (lê-se de cima para baixo com o livro deitado de capa para cima), como pede a norma brasileira
@@ -321,15 +343,18 @@ function lombada(g: CanvasRenderingContext2D, { livro, capa: c, arte }: Cena, x:
   g.letterSpacing = `${tam * 0.07}px`
   g.textAlign = 'left'
   const wAutor = autor ? g.measureText(autor.toUpperCase()).width : 0
-  if (autor) g.fillText(autor.toUpperCase(), folga, 0)
+  if (autor) { g.fillText(autor.toUpperCase(), folga, 0); ocupado.push([folga, folga + wAutor]) }
   g.letterSpacing = '0px'
   let t = tam
   const livre = H - folga * 2 - (wAutor ? wAutor + 8 : 0) - (c.editora.trim() ? 26 : 0)
   for (let i = 0; i < 30; i++) { g.font = fonteDe(c.fonte, t, 600); if (g.measureText(livro.titulo).width <= livre) break; t *= 0.94 }
   g.textAlign = 'center'
-  g.fillText(livro.titulo, folga + (wAutor ? wAutor + 8 : 0) + livre / 2, 0)
-  if (c.editora.trim()) { g.font = fonteDe(c.fonte, tam * 0.5, 500); g.textAlign = 'right'; g.fillStyle = c.destaque; g.fillText(c.editora.toUpperCase(), H - folga, 0) }
+  const meio = folga + (wAutor ? wAutor + 8 : 0) + livre / 2, wTitulo = g.measureText(livro.titulo).width
+  g.fillText(livro.titulo, meio, 0)
+  ocupado.push([meio - wTitulo / 2, meio + wTitulo / 2])
+  if (c.editora.trim()) { g.font = fonteDe(c.fonte, tam * 0.5, 500); g.textAlign = 'right'; g.fillStyle = c.destaque; g.fillText(c.editora.toUpperCase(), H - folga, 0); ocupado.push([H - folga - g.measureText(c.editora.toUpperCase()).width, H - folga]) }
   g.restore()
+  return ocupado
 }
 
 /** Desenha a arte cobrindo a área, sem deformar (o excesso é cortado por igual dos dois lados). */
@@ -357,6 +382,16 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
   // área de referência de uma arte que cobre a capa aberta, no corte; em "só a capa", é a capa aberta deslocada para a frente aparecer
   const a = cena.aberta ?? { ...m, sangria: 0 }
   const refTudo: [number, number, number, number] = aberta ? [s, s, total - s * 2, H] : [-(a.orelha + a.larg + a.lombada), 0, larguraAberta({ ...a, sangria: 0 }), a.alt]
+  if (c.degrade) {
+    // cada face com o seu, ou um só pela capa inteira; a sangria continua a cor da borda
+    const faces: [number, number][] = c.degrade.aberta || !aberta ? [] : [...(O ? [[s, O] as [number, number]] : []), [xv, W], ...(L > 0 ? [[xl, L] as [number, number]] : []), [xf, W], ...(O ? [[xf + W, O] as [number, number]] : [])]
+    if (!faces.length) { g.fillStyle = tintaDoDegrade(g, c.degrade, c.fundo, c.degrade.aberta ? refTudo : [0, 0, W, H]); g.fillRect(0, 0, total, alto) }
+    // cada uma é pintada até o fim da folha e a seguinte cobre o que passou: assim não sobra um fio entre duas faces
+    else faces.forEach(([x, w], i) => { const de = i ? x : 0; g.fillStyle = tintaDoDegrade(g, c.degrade!, c.fundo, [x, s, w, H]); g.fillRect(de, 0, total - de, alto) })
+  }
+  const textura = () => { if (c.textura) texturizar(g, c.textura, c.destaque, [0, 0, total, alto], [xf, s]) }
+  const naArte = !!c.textura?.naArte && c.artePronta === 'nao'
+  if (!naArte) textura()
   const eq = c.enquadre
   if (arte && pronta === 'tudo' && eq) arteEnquadrada(g, arte, refTudo, [0, 0, total, alto], eq, foraDe(c, 'tudo'), 0)
   else if (arte && pronta === 'tudo') {
@@ -380,12 +415,14 @@ export function pintar(g: CanvasRenderingContext2D, cena: Cena, modo: 'frente' |
     if (v && cena.arteVerso) arteEnquadrada(g, cena.arteVerso, [xv, s, W, H], O ? [xv, 0, W, alto] : [0, 0, xv + W, alto], v.enquadre ?? { modo: 'preencher' }, foraDe(c, 'contracapa'), v.escurecer ?? 0)
     if (lo && cena.arteLombada && L > 0) arteEnquadrada(g, cena.arteLombada, [xl, s, L, H], [xl, 0, L, alto], lo.enquadre ?? { modo: 'preencher' }, foraDe(c, 'lombada'), lo.escurecer ?? 0)
   }
+  if (naArte) textura()
   frente(g, cena, xf, s, W, H)
   livres(g, cena, 'frente', xf, s, W, H, { esq: 0, dir: O ? 0 : s, v: s })
   if (aberta) {
     verso(g, cena, xv, s, W, H)
     livres(g, cena, 'contracapa', xv, s, W, H, { esq: O ? 0 : s, dir: 0, v: s })
-    lombada(g, cena, xl, s, L, H)
+    const ocupado = lombada(g, cena, xl, s, L, H)
+    if (L > 0) livres(g, cena, 'lombada', xl, s, L, H, { esq: 0, dir: 0, v: s }, ocupado)
     if (O) { orelha(g, cena, c.orelhaTras, 'Orelha de trás', s, s, O, H); orelha(g, cena, c.orelhaFrente, 'Orelha da frente', xf + W, s, O, H) }
     if (guias) {
       g.save()
@@ -434,7 +471,7 @@ async function cenaDe(livro: Livro, m: Medidas, modo: 'frente' | 'aberta', notas
   const [arte, arteVerso, arteLombada] = await Promise.all([abrirArte(capa.imagemId), abrirArte(modo === 'aberta' ? capa.arteVerso?.imagemId : undefined), abrirArte(modo === 'aberta' ? capa.arteLombada?.imagemId : undefined)])
   // a frente de uma arte de capa aberta depende da lombada: precisa das páginas do miolo
   let aberta: Medidas | undefined
-  if (arte && (capa.artePronta === 'tudo' || (arteInteira(capa) && capa.enquadre)) && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
+  if (((arte && (capa.artePronta === 'tudo' || (arteInteira(capa) && capa.enquadre))) || capa.degrade?.aberta) && modo === 'frente') aberta = medidasDe(livro, capa.paginas || (await medirLivro(livro).catch(() => null))?.total || 0, DESTINOS.grafica.sangria)
   return { livro, capa, m, arte, arteVerso, arteLombada, notas, aberta }
 }
 
@@ -619,6 +656,8 @@ export function validar(livro: Livro, paginas: number, destino: Destino, arte: {
     }
     if (c.artePronta === 'tudo' && impresso && c.barras) alerta('Contracapa', 'A área branca do código de barras será desenhada por cima da arte pronta.', 'Se a arte já reserva esse espaço, desmarque a opção do código de barras.')
   }
+  // o texto pode ler bem numa ponta do degradê e sumir na outra
+  if (c.degrade && c.artePronta === 'nao' && (!c.imagemId || c.imagemEm === 'janela') && Math.min(contraste(c.tinta, c.degrade.cor) ?? 21, contraste(c.tinta, c.fundo) ?? 21) < 3) alerta('Capa', 'A cor do texto se confunde com uma das cores do degradê.', 'Mude a cor do texto ou a cor final do degradê até o título ler bem de ponta a ponta.')
   if (c.artePronta !== 'nao' && !c.imagemId) erro('Arte', 'Você escolheu usar a arte de um capista, mas ainda não enviou o arquivo.', 'Envie a arte em “Arte”, ou volte para um modelo.')
   if (c.imagemId && c.artePronta !== 'nao' && !c.creditoArte.trim()) alerta('Arte', 'A arte está sem crédito.', 'Anote quem fez a capa e a licença de uso: você responde pelas permissões.')
   if (impresso) for (const n of notas) r.push({ nivel: 'alerta', ...n })

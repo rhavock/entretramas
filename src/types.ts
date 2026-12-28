@@ -327,10 +327,36 @@ export interface Enquadre {
 /** Imagem própria da contracapa ou da lombada, com o seu enquadramento. */
 export interface ArteExtra { imagemId: string; nome?: string; enquadre?: Enquadre; /** véu escuro sobre a imagem, em % */ escurecer?: number }
 
+/** Degradê: sai da cor de fundo (ou da cor da forma) e chega a `cor`. */
+export interface DegradeCapa {
+  tipo: 'reto' | 'redondo'
+  cor: string
+  /** direção em graus: 0 = de cima para baixo, 90 = da esquerda para a direita */
+  giro?: number
+  /** em que altura do caminho as duas cores se encontram, em % (padrão 50) */
+  meio?: number
+  /** um degradê só, contínuo pela capa aberta; sem isto, cada face tem o seu */
+  aberta?: boolean
+}
+/** Textura do fundo, desenhada pelo Entretramas (ver fundoCapa.ts). */
+export interface TexturaCapa {
+  id: 'papel' | 'linho' | 'granulado' | 'gasta' | 'listras' | 'pontos' | 'losangos' | 'leques'
+  /** de 5 a 100; 50 é a do desenho original */
+  forca?: number
+  /** tamanho do desenho, em % */
+  tamanho?: number
+  /** cor do enfeite; sem ela, a de destaque da capa */
+  cor?: string
+  /** passa também por cima da arte (só quando ela é uma ilustração, e não uma capa pronta) */
+  naArte?: boolean
+}
+
 export interface Capa {
   /** desenho da frente; 'branco' não escreve nada: o autor monta com textos livres */
   modelo: 'classica' | 'faixa' | 'moderna' | 'branco'
   fundo: string
+  degrade?: DegradeCapa
+  textura?: TexturaCapa
   tinta: string
   destaque: string
   fonte: string
@@ -381,6 +407,8 @@ export interface Capa {
   isbn: string
   /** textos acrescentados pelo autor por cima do modelo ou da arte */
   textos: TextoCapa[]
+  /** a lombada não leva título, autor e editora: só o que o autor puser nela */
+  lombadaLivre?: boolean
   /** unidade em que as medidas são mostradas */
   unidade: 'mm' | 'cm' | 'pol' | 'px'
 }
@@ -388,7 +416,9 @@ export interface Capa {
 export interface TextoCapa {
   id: string
   texto: string
-  face: 'frente' | 'contracapa'
+  face: 'frente' | 'contracapa' | 'lombada'
+  /** na lombada, o texto acompanha o comprimento dela; com isto, é escrito de lado a lado (um “2”, um símbolo) */
+  horizontal?: boolean
   /** posição do centro do texto, em % da face */
   x: number
   y: number
@@ -399,6 +429,8 @@ export interface TextoCapa {
   italico: boolean
   /** camada de forma em vez de texto: `larg` e `alt` em % da face */
   forma?: 'retangulo' | 'elipse'
+  /** a forma vai da sua cor a outra */
+  degrade?: DegradeCapa
   larg?: number
   alt?: number
   /** fonte própria da camada; sem ela, vale a fonte da capa */

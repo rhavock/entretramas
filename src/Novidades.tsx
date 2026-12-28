@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'capa-fundo', em: '2026-12-28', titulo: 'A capa ganhou degradês, texturas e um desfazer completo', alvo: '[data-novo=capa-fundo]',
+    texto: 'O fundo da capa pode ir de uma cor a outra e receber textura de papel, linho, listras, losangos e outras. A lombada aceita textos seus, como “Livro 2” ou o nome da série. E Desfazer (Ctrl+Z) agora vale para tudo o que se muda na capa, até a arte trocada ou removida.' },
   { id: 'efeitos-texto', em: '2026-12-28', titulo: 'O texto aprendeu a fazer curva', alvo: '[data-novo=efeitos-texto]',
     texto: 'No Manuscrito, o botão Efeitos de texto põe um título ou uma frase em arco, para cima ou para baixo, com a intensidade que você quiser. Dá para afastar as letras, girar o elemento pela alça, arrastá-lo pela página e clicar duas vezes para mudar o que está escrito; se o texto não couber na curva, o painel avisa. Remover curvatura e Restaurar texto original desfazem o efeito sem perder uma palavra. No PDF as letras saem nítidas em qualquer ampliação, no e-book o arco vai como desenho, e no Word como figura.' },
   { id: 'celular', em: '2026-12-28', titulo: 'Escrever no celular ficou confortável',

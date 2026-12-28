@@ -84,7 +84,7 @@ export function HistoricoParte({ livro, parte, editavel, onClose }: { livro: Liv
     if (v.parte === 'universo') return ((d[0] ?? []) as { nome: string; tipo: string }[]).map(f => `${f.nome || 'Sem nome'} (${f.tipo})`)
     if (v.parte === 'enredo') return ((d[0] ?? []) as { titulo: string }[]).map((c, i) => `${i + 1}. ${c.titulo || 'Cena sem título'}`)
     const c = d[0] as Record<string, unknown> | null
-    return c ? Object.entries({ Modelo: c.modelo, Subtítulo: c.subtitulo, Sinopse: c.sinopse, Editora: c.editora, Fonte: c.fonte, Fundo: c.fundo, Tinta: c.tinta, Destaque: c.destaque, Formato: c.formato, 'Textos livres': Array.isArray(c.textos) ? c.textos.length : 0, Arte: c.imagemId ? 'com imagem' : 'sem imagem' }).filter(([, x]) => x !== undefined && x !== '').map(([k, x]) => `${k}: ${String(x).slice(0, 120)}`) : ['A capa ainda não tinha sido montada.']
+    return c ? Object.entries({ Modelo: c.modelo, Subtítulo: c.subtitulo, Sinopse: c.sinopse, Editora: c.editora, Fonte: c.fonte, Fundo: c.fundo, Degradê: (c.degrade as { cor?: string } | undefined)?.cor, Textura: (c.textura as { id?: string } | undefined)?.id, Tinta: c.tinta, Destaque: c.destaque, Formato: c.formato, 'Textos livres': Array.isArray(c.textos) ? c.textos.length : 0, Arte: c.imagemId ? 'com imagem' : 'sem imagem' }).filter(([, x]) => x !== undefined && x !== '').map(([k, x]) => `${k}: ${String(x).slice(0, 120)}`) : ['A capa ainda não tinha sido montada.']
   }
   async function restaurar(v: VersaoParte) {
     await guardarParte(livro.id, parte, fotoDe(livro, parte), resumoDe(livro, parte)) // o estado de agora também fica guardado
