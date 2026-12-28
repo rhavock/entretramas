@@ -129,6 +129,13 @@ export function senhaProvisoria() {
   return `${bloco()}-${bloco()}-${bloco()}`
 }
 
+/** consultas de palavra por dia: bem mais leves que uma análise, têm conta própria para não gastar os pedidos dela */
+export const PALAVRAS_POR_DIA = 150
+export async function contarPalavra(db: Banco, dono: string) {
+  const dia = new Date().toISOString().slice(0, 10) + ':palavra'
+  const l = await db.prepare('INSERT INTO uso (dono, dia, n) VALUES (?, ?, 1) ON CONFLICT(dono, dia) DO UPDATE SET n = n + 1 RETURNING n').bind(dono, dia).first<{ n: number }>()
+  if ((l?.n ?? 0) > PALAVRAS_POR_DIA) throw new Recusa(429, `Você chegou ao limite de ${PALAVRAS_POR_DIA} consultas à Strella por dia. Os sinônimos da biblioteca continuam disponíveis.`)
+}
 export async function contarIA(db: Banco, dono: string) {
   const dia = new Date().toISOString().slice(0, 10)
   const l = await db.prepare('INSERT INTO uso (dono, dia, n) VALUES (?, ?, 1) ON CONFLICT(dono, dia) DO UPDATE SET n = n + 1 RETURNING n').bind(dono, dia).first<{ n: number }>()

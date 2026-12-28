@@ -30,7 +30,7 @@ export function LinkPrivacidade({ children }: { children: ReactNode }) {
           </ul>
 
           <h4>Strella e geração de imagens</h4>
-          <p>A Strella só recebe texto quando você pede e autoriza. O trecho passa pelo serviço do Entretramas e é enviado ao Gemini, do Google, para produzir a resposta; o serviço do Entretramas não guarda esse texto. O tratamento feito pelo Google segue os termos dele. Você pode desligar a Strella em Minha conta. Se você usar uma chave própria para gerar imagens, ela fica apenas na aba aberta e o pedido vai direto do seu navegador ao provedor que você escolheu.</p>
+          <p>A Strella só recebe texto quando você pede e autoriza. Na consulta de uma palavra, vai apenas a frase em que ela está, e a tela mostra essa frase antes; os sinônimos, os antônimos e as definições da Biblioteca Lexical são consultados numa base do próprio site, sem enviar nada do manuscrito. O trecho passa pelo serviço do Entretramas e é enviado ao Gemini, do Google, para produzir a resposta; o serviço do Entretramas não guarda esse texto. O tratamento feito pelo Google segue os termos dele. Você pode desligar a Strella em Minha conta. Se você usar uma chave própria para gerar imagens, ela fica apenas na aba aberta e o pedido vai direto do seu navegador ao provedor que você escolheu.</p>
 
           <h4>Dados técnicos</h4>
           <p>O serviço roda na Cloudflare e o site é entregue pelo GitHub Pages. Essas empresas podem registrar dados técnicos de acesso, como o endereço IP. O Entretramas usa o endereço IP apenas no momento do pedido, para limitar o número de pedidos por minuto. Não há anúncios, rastreadores nem venda de dados.</p>

@@ -9,7 +9,7 @@ export const EXCLUSAO_DIAS = 7
 /** registros do histórico por página */
 const POR_PAGINA = 40
 /** fins da Estrela que o autor liga e desliga em cada manuscrito */
-export const FINS_IA = ['universo', 'revisao', 'imagem', 'penas'] as const
+export const FINS_IA = ['universo', 'revisao', 'imagem', 'penas', 'lexico'] as const
 export type FimIA = (typeof FINS_IA)[number]
 
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('')

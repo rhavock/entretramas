@@ -1,0 +1,3 @@
+// Gerado por scripts/montar-lexico.ts: a primeira chave de cada arquivo de public/lexico.
+export const VERSAO = '2026-12-28'
+export const FAIXAS = 'a abr aci adj age alc alm ama ana ano apa aqu aro asp ato ave bai bar bei big bod bot buc cac cal can car cas cec cha cho cir coe com con coo cos cri cur dec dem des det dir doc ecl ema enc enr equ esc esm esq est esu exp fal fec fil fof fra fun gan ger gov gue her hom igr imp inc ine ins int ion jag jun lag leb lig loi mac mal man mar mat mel met mir mon muc naq nev nul oit ori pad pap pas ped per pes pip pod por pra pre pri pro pru qua qui rap rec reg rep ret rob sab san sec seq sim sob sor sul tal tel tes tom tra tre tru uni vam ver vil vol zeb'.split(' ')

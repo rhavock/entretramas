@@ -13,6 +13,7 @@ import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
 import CorPaginaPainel from './CorPagina'
+import Lexico from './lexico/Lexico'
 import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, type CorPagina } from './coresPagina'
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
@@ -92,7 +93,8 @@ async function imagemDoTexto(f: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido, painelImg, aoPainelImg, aoImagem }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido, painelImg, aoPainelImg, aoImagem, livroId }: {
+  livroId: string
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
   /** onde o cursor pousou neste capítulo, para a retomada saber o lugar (RF05) */
   aoPousar?(pos: number): void
@@ -135,6 +137,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const refImagem = useRef<HTMLInputElement>(null)
   /** imagens da galeria do livro, para inserir no texto */
   const [galeria, setGaleria] = useState<{ id: string; nome: string }[] | null>(null)
+  /** a janela da Biblioteca Lexical está aberta: a barra de formatação sai da frente */
+  const [consulta, setConsulta] = useState(false)
   // barra flutuante da seleção: some enquanto o mouse arrasta e acompanha a rolagem
   const [arrasto, setArrasto] = useState(false)
   const [, setRolagem] = useState(0)
@@ -425,7 +429,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   }
   // ----- barra flutuante: aparece sobre o trecho selecionado, com a formatação mais usada -----
   let bolha = null
-  if (editavel && editor && !editor.isDestroyed && barra && !arrasto && !pincel && !nota && !indice && editor.isFocused && !editor.state.selection.empty) {
+  if (editavel && editor && !editor.isDestroyed && barra && !arrasto && !pincel && !nota && !indice && !consulta && editor.isFocused && !editor.state.selection.empty) {
     const { from, to } = editor.state.selection
     type Canto = { left: number; right: number; top: number; bottom: number }
     const canto = (pos: number, lado: 1 | -1): Canto | null => { try { return editor.view.coordsAtPos(pos, lado) } catch { return null } }
@@ -469,6 +473,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         </div>, document.body)
     }
   }
+  const lexico = editavel && editor && !editor.isDestroyed && barra ? <Lexico editor={editor} livroId={livroId} aoAbrir={setConsulta} livre={!arrasto && !pincel && !nota && !indice && !divisao && !galeria} /> : null
   const daGaleria = galeria && editor ? (
     <Modal titulo="Inserir imagem da galeria" onClose={() => setGaleria(null)} largo>
       {!galeria.length ? <p className="dica">A galeria deste livro ainda não tem imagens. Elas são criadas ou importadas nas fichas, na aba Universo.</p> : (
@@ -479,7 +484,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
       <p className="dica">A imagem entra no texto como uma cópia: mudar ou excluir a da galeria depois não altera o manuscrito.</p>
     </Modal>
   ) : null
-  return <>{ferramentas}{bolha}{daGaleria}<EditorContent editor={editor} className="texto" />
+  return <>{ferramentas}{bolha}{lexico}{daGaleria}<EditorContent editor={editor} className="texto" />
     {divisao && (
       <Modal titulo="Novo capítulo a partir daqui" onClose={() => setDivisao(null)}>
         <label>Título do novo capítulo<input autoFocus value={divisao.titulo} maxLength={160} onFocus={e => e.target.select()} onChange={e => setDivisao({ ...divisao, titulo: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') confirmarDivisao() }} /></label>
@@ -647,7 +652,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
           </div>
         </div>
       )}
-      <Editor key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
+      <Editor livroId={livro.id} key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
         painelImg={painelImg} aoPainelImg={aoPainelImg} aoImagem={aoImagem}
         aoCriar={e => aoEditor(cap.id, e)}
         aoMudar={html => { if (!sumario && html !== useApp.getState().livros.find(l => l.id === livro.id)?.capitulos.find(x => x.id === cap.id)?.html /* o editor às vezes devolve o mesmo texto: abrir para ler não é editar */) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}

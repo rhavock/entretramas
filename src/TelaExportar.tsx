@@ -197,6 +197,11 @@ function PreviaDocx({ blob, livro }: { blob: Blob; livro: Livro }) {
         // o número da página é um campo que só o Word calcula
         sec.querySelectorAll<HTMLElement>('header span, footer span').forEach(sp => { if (!sp.children.length && sp.textContent === '1') sp.textContent = paginaDe(livro).impar ? '' : numeroDe(i + 1, paginaDe(livro)) })
       })
+      // o leitor mede as tabulações do sumário meio segundo depois de desenhar, e a medida só sai certa sem redução
+      doc.body.style.opacity = '0'
+      await new Promise(ok => setTimeout(ok, 620))
+      if (!vivo) return
+      doc.body.style.opacity = ''
       const s = doc.querySelector<HTMLElement>('section.docx'), larg = alvo.current!.clientWidth
       if (s) (doc.body.style as CSSStyleDeclaration & { zoom: string }).zoom = String(Math.min(1, (larg - 20) / (s.offsetWidth + 24)))
       setEstado('ok')

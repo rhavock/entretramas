@@ -5,7 +5,7 @@ import { portal, ehRecusa, type Banco } from './portal'
 import { nuvem } from './nuvem'
 import { comunidade } from './comunidade'
 import { catalogo } from './catalogo'
-import { conta, contarIA, quemE, TERMOS_VERSAO } from './conta'
+import { conta, contarIA, contarPalavra, quemE, TERMOS_VERSAO } from './conta'
 import { admin, conviteLivre, ehAdmin, limparCodigo } from './admin'
 import { sinc } from './sinc'
 import { privacidade, verificarCertificado } from './privacidade'
@@ -57,8 +57,9 @@ export default {
     const noPerfil = caminho.startsWith('/perfil/') // o perfil literário: leitura do que já é público nos outros módulos
     const nosCenarios = caminho.startsWith('/cenarios/') // a busca de cenários em bancos de imagens: fala com fora, mas não gasta IA
     const nasPrefs = caminho.startsWith('/preferencias/') // a vista da biblioteca e a atmosfera da oficina: coisa de conta, não de aparelho
+    const naPalavra = caminho === '/palavra' // a consulta de uma palavra: várias por minuto é o uso normal; o limite dela é por conta e por dia
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !nosCenarios && !nasPrefs && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !nosCenarios && !nasPrefs && !naPalavra && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -186,7 +187,9 @@ export default {
         }
       }
       // a IA atende qualquer conta, mas quem não veio por convite tem um limite de pedidos por dia
-      if (!sessao.convidado) {
+      if (naPalavra) {
+        try { await contarPalavra(env.PORTAL, sessao.dono) } catch (e) { return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'Não foi possível conferir a sua conta agora. Tente de novo em instantes.' }) }
+      } else if (!sessao.convidado) {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }

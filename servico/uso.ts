@@ -5,9 +5,9 @@ import { permiteIA, registrar } from './privacidade'
 
 export const IMAGENS_PERIODO = 50
 const DIA = 86_400_000, PERIODO = 30 * DIA
-export type Fim = 'universo' | 'revisao' | 'imagem'
-const FINS: Fim[] = ['universo', 'revisao', 'imagem']
-export const fimDe = (caminho: string): Fim | null => (caminho === '/extrair' ? 'universo' : caminho === '/revisar' ? 'revisao' : caminho === '/imagem' ? 'imagem' : null)
+export type Fim = 'universo' | 'revisao' | 'imagem' | 'lexico'
+const FINS: Fim[] = ['universo', 'revisao', 'imagem', 'lexico']
+export const fimDe = (caminho: string): Fim | null => (caminho === '/extrair' ? 'universo' : caminho === '/revisar' ? 'revisao' : caminho === '/imagem' ? 'imagem' : caminho === '/palavra' ? 'lexico' : null)
 
 interface Linha { desligada: number; autorizou: string; imgInicio: number; imgUsados: number; bonusGastos: number }
 const ler = async (db: Banco, dono: string): Promise<Linha> =>
@@ -57,7 +57,7 @@ export async function antesDaIA(db: Banco, dono: string, fim: Fim, corpo: Record
     const s = await saldo(db, dono, emDia(l, Date.now()))
     if (s.saldo < 1) throw new Recusa(402, 'Você não tem créditos de imagem neste período. Nada foi gerado.')
   }
-  await registrar(db, dono, 'analise', { alvo: typeof corpo.titulo === 'string' ? corpo.titulo : '', detalhe: fim === 'universo' ? 'Montagem do universo pela Strella' : fim === 'revisao' ? 'Revisão de texto pela Strella' : 'Geração de imagem pela Strella' })
+  await registrar(db, dono, 'analise', { alvo: typeof corpo.titulo === 'string' ? corpo.titulo : '', detalhe: fim === 'universo' ? 'Montagem do universo pela Strella' : fim === 'revisao' ? 'Revisão de texto pela Strella' : fim === 'lexico' ? 'Consulta de palavras à Strella' : 'Geração de imagem pela Strella', ...(fim === 'lexico' ? { juntarMs: 6 * 3_600_000 } : {}) })
 }
 
 /** Depois de a imagem chegar: desconta um crédito (primeiro da cota do período, depois dos de recompensa) e devolve o saldo. */

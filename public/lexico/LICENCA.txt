@@ -1,0 +1,12 @@
+Biblioteca Lexical do Entretramas · base montada em 2026-12-28
+
+Definições, classes, exemplos, origens, flexões e parte dos sinônimos e antônimos:
+Wikcionário em português (https://pt.wiktionary.org), de autoria dos seus colaboradores, extraído por kaikki.org/wiktextract.
+Licença Creative Commons Atribuição-CompartilhaIgual (CC BY-SA, https://creativecommons.org/licenses/by-sa/4.0/deed.pt-br) e GFDL.
+
+Parte dos sinônimos e antônimos:
+OpenWordnet-PT (https://github.com/own-pt/openWordnet-PT), de Alexandre Rademaker, Valeria de Paiva e colaboradores.
+Licença Creative Commons Atribuição 4.0 (CC BY 4.0). Construída a partir da Princeton WordNet 3.0 (https://wordnet.princeton.edu/license-and-commercial-use).
+
+Mudanças: os verbetes foram selecionados, resumidos e reorganizados; as listas de sinônimos combinam as duas fontes.
+Os arquivos .json desta pasta são distribuídos sob a mesma licença CC BY-SA 4.0. Isso não alcança o código do Entretramas nem as obras escritas nele.

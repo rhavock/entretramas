@@ -572,6 +572,10 @@ export interface Config {
   avisosPenas?: boolean
   /** o autor já autorizou o envio de capítulos à Strella para revisão */
   revisaoAutorizada: boolean
+  /** o autor já autorizou o envio da frase à Strella ao consultar uma palavra */
+  lexicoAutorizada?: boolean
+  /** Biblioteca Lexical: gírias e palavras coloquiais também entram nas listas (o padrão é o contexto literário, sem elas) */
+  lexicoSolto?: boolean
   /** aparência: cores da oficina e papel de parede */
   skin: string
   /** cenário ilustrado da skin atrás da oficina (desligado, se não disser) — herança de antes dos ambientes */

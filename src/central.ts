@@ -7,11 +7,12 @@ import { useApp } from './store'
 import type { Livro } from './types'
 
 /** fins da Estrela que o autor liga e desliga em cada manuscrito; o serviço usa os mesmos nomes */
-export const FINS = ['universo', 'revisao', 'imagem', 'penas'] as const
+export const FINS = ['universo', 'revisao', 'lexico', 'imagem', 'penas'] as const
 export type Fim = (typeof FINS)[number]
 export const NOME_DO_FIM: Record<Fim, { titulo: string; texto: string }> = {
   universo: { titulo: 'Montar o universo', texto: 'Fichas de personagens, lugares e objetos tiradas do manuscrito' },
   revisao: { titulo: 'Revisão de texto', texto: 'A Strella aponta trechos e propõe correções' },
+  lexico: { titulo: 'Consulta de palavras', texto: 'Alternativas para uma palavra, a partir da frase em que ela está' },
   imagem: { titulo: 'Retratos e imagens', texto: 'Ilustrações de personagens, lugares, objetos e capa' },
   penas: { titulo: 'Validação de páginas', texto: 'Penas, conquistas e ranking de escritores' },
 }

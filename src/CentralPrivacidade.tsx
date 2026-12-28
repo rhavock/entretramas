@@ -310,7 +310,7 @@ export default function CentralPrivacidade() {
         <p>A Strella só recebe texto quando você pede e autoriza, pedido a pedido. Além disso, você escolhe manuscrito a manuscrito o que ela pode ler — e o serviço recusa qualquer envio que contrarie essa escolha, não apenas a tela.</p>
         <h3>Finalidades, fornecedores e retenção</h3>
         <ul className="priv-fichas">
-          <li><strong>Para que serve</strong><p>Montar o universo (fichas de personagens, lugares e objetos), revisar o texto, criar retratos e imagens, e conferir se as páginas enviadas às penas são escrita de verdade.</p></li>
+          <li><strong>Para que serve</strong><p>Montar o universo (fichas de personagens, lugares e objetos), revisar o texto, sugerir palavras (só com a frase em que a palavra está), criar retratos e imagens, e conferir se as páginas enviadas às penas são escrita de verdade.</p></li>
           <li><strong>Quem processa</strong><p>O pedido sai do seu navegador para o serviço do Entretramas, na Cloudflare, e de lá para o Gemini, do Google, que produz a resposta sob os termos dele. Nenhum outro fornecedor recebe o seu texto.</p></li>
           <li><strong>Quanto tempo fica</strong><p>O serviço do Entretramas não guarda o texto enviado: ele existe durante o pedido e some com a resposta. Do lado das penas, fica apenas uma marca de cada parágrafo já contado, da qual não se recupera o texto.</p></li>
           <li><strong>Treinamento de modelos</strong><p>Não autorizado pela plataforma. A proteção é contratual — os termos do fornecedor — e não há como o Entretramas auditá-la por fora. É a única garantia desta lista que não depende só de nós.</p></li>
