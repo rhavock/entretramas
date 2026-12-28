@@ -425,7 +425,8 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'sugerir') {
     const termo = sem(cortar(corpo.termo, 60))
     const so = corpo.filtro === 'livros' || corpo.filtro === 'autores' ? corpo.filtro : 'todos'
-    if (termo.length < 2) return { livros: [], gente: [] }
+    // o mesmo limiar que a tela usa, repetido aqui porque o serviço não confia no que o navegador manda
+    if (termo.length < 3) return { livros: [], gente: [] }
     const como = '%' + termo + '%', comeca = termo + '%'
     const livros = so === 'autores' ? { results: [] as SugestaoLivro[] } :
       await db.prepare(`SELECT id, titulo, autores, capa FROM cat_livros WHERE estado = 'publicado' AND busca LIKE ?

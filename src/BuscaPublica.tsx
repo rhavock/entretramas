@@ -27,6 +27,13 @@ import { CardLivro, type NaBusca } from './Catalogo'
 import { CartaoPessoa, type Pessoa } from './Perfil'
 import { identidade, STRELLA } from './extracao'
 
+/**
+ * A partir de quantas letras vale perguntar, e quanto esperar antes. Os dois números vêm dos requisitos não
+ * funcionais da US, e existem pelo mesmo motivo: com uma ou duas letras quase tudo casa, de modo que a consulta
+ * custaria caro para devolver uma lista que não ajuda ninguém a escolher.
+ */
+const LETRAS_PARA_SUGERIR = 3, ESPERA_MS = 300
+
 export type Filtro = 'todos' | 'livros' | 'autores'
 export const FILTROS: { id: Filtro; nome: string }[] = [{ id: 'todos', nome: 'Todos' }, { id: 'livros', nome: 'Livros' }, { id: 'autores', nome: 'Autores' }]
 
@@ -100,7 +107,7 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
   // as sugestões esperam a pessoa parar de digitar: sem esta pausa seria uma consulta por tecla, que é o que a US proíbe
   useEffect(() => {
     const t = campo.trim()
-    if (t.length < 2) { setSug(null); setIndo(false); return }
+    if (t.length < LETRAS_PARA_SUGERIR) { setSug(null); setIndo(false); return }
     const n = ++vez.current
     const tempo = setTimeout(() => {
       setIndo(true)
@@ -109,10 +116,12 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
         // a sugestão que falha não merece um alarme: quem está digitando ainda pode apertar Enter e buscar
         .catch(() => { if (n === vez.current) setSug(null) })
         .finally(() => { if (n === vez.current) setIndo(false) })
-    }, 250)
+    }, ESPERA_MS)
     return () => clearTimeout(tempo)
   }, [campo, filtro])
 
+  // O limiar de três letras é das sugestões, não da busca: procurar por “GR” é um pedido legítimo, e quem apertou
+  // Enter já disse o que quer. Negar isso seria transformar um requisito de custo numa porta trancada.
   const buscar = (t: string) => {
     const limpo = t.trim()
     if (limpo.length < 2) return
@@ -124,7 +133,9 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
   }
   const irA = (destino: string) => { setAberto(false); entrada.current?.blur(); location.hash = destino }
 
-  const mostrandoRecentes = campo.trim().length < 2
+  const mostrandoRecentes = !campo.trim()
+  /** Uma ou duas letras: não há sugestão a dar ainda, e mostrar as buscas recentes de volta pareceria um erro. */
+  const curtoDemais = !mostrandoRecentes && campo.trim().length < LETRAS_PARA_SUGERIR
   // uma lista achatada é o que o teclado percorre: a caixa desenha em grupos, mas ↑ e ↓ não sabem de grupos
   const opcoes: { chave: string; fazer(): void }[] = mostrandoRecentes
     ? [
@@ -218,7 +229,8 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
           ) : null}
           {mostrandoRecentes ? null : (
             <>
-              {indo && !sug && <p className="busca-dica">Procurando…</p>}
+              {curtoDemais && <p className="busca-dica">Escreva ao menos {LETRAS_PARA_SUGERIR} letras para ver sugestões — ou aperte Enter para buscar assim mesmo.</p>}
+              {!curtoDemais && indo && !sug && <p className="busca-dica">Procurando…</p>}
               {!!sug?.livros.length && <div className="busca-grupo"><span>Livros</span></div>}
               <ul className="busca-lista" role="presentation">
                 {(sug?.livros ?? []).map((l, i) => (

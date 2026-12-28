@@ -371,14 +371,38 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
     GROUP BY l.obra`
   const todosArgs = [...argsFiltros, ...args]
   if (notaMin) todosArgs.push(notaMin)
+  /**
+   * "Relevância" quer dizer correspondência, não popularidade (RF08). Antes esta ordem era `quantas DESC`, de modo
+   * que quem digitasse o título exato de uma obra pouco avaliada a via abaixo de outra, mais votada, que só citava
+   * a palavra na sinopse. A tabela de classificação da US é explícita: correspondências exatas primeiro, depois as
+   * semelhantes, depois as contextuais.
+   *
+   * O posto sai da coluna `busca`, que começa pelo título e segue por subtítulo, autoria, editora, coleção, gênero
+   * e ISBN — nessa ordem, montada por chaveBusca(). Então a posição em que o termo aparece nela já diz quanto a
+   * obra corresponde: no começo é o título; mais adiante é a autoria; em lugar nenhum significa que só bateram
+   * palavras soltas. É um índice que já existia, lido de outro jeito, em vez de uma coluna nova para manter.
+   *
+   * A popularidade não some: ela decide o empate dentro de cada posto, que é o lugar certo dela.
+   */
+  const posto = `CASE
+    WHEN l.busca = ? THEN 0
+    WHEN instr(l.busca, ?) = 1 THEN 1
+    WHEN instr(l.busca, ?) > 0 THEN 2
+    ELSE 3 END`
+  const argsOrdem: unknown[] = []
+  let relevancia = 'quantas DESC, media DESC, l.criadoEm DESC'
+  if (termo) { relevancia = `${posto} ASC, quantas DESC, media DESC, l.criadoEm DESC`; argsOrdem.push(termo, termo, termo) }
   const por = {
-    relevancia: 'quantas DESC, media DESC, l.criadoEm DESC', avaliados: 'quantas DESC, media DESC', melhores: 'media DESC, quantas DESC',
+    relevancia, avaliados: 'quantas DESC, media DESC', melhores: 'media DESC, quantas DESC',
     populares: 'leitores DESC, quantas DESC', lancamentos: 'l.ano DESC, l.criadoEm DESC', alfabetica: 'l.titulo COLLATE NOCASE',
   }[ordem]
   const total = (await db.prepare(`SELECT COUNT(*) AS n FROM (${sql})`).bind(...todosArgs).first<{ n: number }>())?.n ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   const pagina = Math.min(paginas, Math.max(1, Math.floor(Number(corpo.pagina)) || 1))
-  const r = await db.prepare(`${sql} ORDER BY ${por}, l.id LIMIT ${POR_PAGINA} OFFSET ?`).bind(...todosArgs, (pagina - 1) * POR_PAGINA).all<Livro & { quantas: number; media: number | null; leitores: number }>()
+  // os argumentos do ORDER BY entram depois dos do WHERE e antes do OFFSET, que é a ordem em que aparecem no SQL
+  const r = await db.prepare(`${sql} ORDER BY ${por}, l.id LIMIT ${POR_PAGINA} OFFSET ?`)
+    .bind(...todosArgs, ...(ordem === 'relevancia' ? argsOrdem : []), (pagina - 1) * POR_PAGINA)
+    .all<Livro & { quantas: number; media: number | null; leitores: number }>()
   const resenhas = await resenhasDe(db, r.results.map(l => l.obra))
   const naEstante = await minhaEstante(db, eu)
 
