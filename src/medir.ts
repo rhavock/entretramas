@@ -5,7 +5,7 @@ import type { Capitulo, Livro, Pagina, Peca } from './types'
 import { corDaPagina, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
-import { cabecaDe, chavePagina, comRotulo, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
+import { cabecaDe, chavePagina, comRotulo, comVersos, emVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { paginar, type Margem } from './paginar'
 
 // ---------- peças prontas do livro ----------
@@ -165,7 +165,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   texto.className = 'texto'
   const raiz = document.createElement('div')
   raiz.className = 'ProseMirror'
-  raiz.append(sanear(comNotas(cap.html)))
+  raiz.append(sanear(comNotas(emVersos(cap.html, pg, cap))))
   if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
   texto.append(raiz)
   folha.append(texto)
@@ -222,12 +222,12 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
     // o sumário é medido com as suas linhas de agora; os números não mudam a altura
     // o índice sai com as páginas dos termos marcados antes dele (o que vem depois ainda não tem página)
     const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.peca === 'indice' ? htmlIndice(termos, pg) : cap.html
-    const chave = [base, inicio, html].join('\u0001')
+    const chave = [base, inicio, cap.avulsa ? 1 : 0, html].join('\u0001')
     let m = memo.get(chave)
     if (!m) {
       const { raiz, desmontar } = montar({ ...cap, html }, pg)
       try {
-        const r = paginar(raiz, util, inicio, pg.viuvas), topo = raiz.getBoundingClientRect().top
+        const r = paginar(raiz, util, inicio, pg.viuvas, comVersos(pg, cap)), topo = raiz.getBoundingClientRect().top
         // em que página do capítulo (0 = a primeira) cai cada trecho marcado para o índice
         const marcas = cap.peca === 'indice' ? [] : [...raiz.querySelectorAll<HTMLElement>('span[data-indice]')].map(s => { const y = s.getBoundingClientRect().top - topo + 2; let k = 0; while (k + 1 < r.tops.length && r.tops[k + 1] <= y) k++; return { termo: s.dataset.indice ?? '', k } })
         m = { paginas: r.paginas, restoFinal: r.restoFinal, marcas }
@@ -268,7 +268,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     const cap = livro.capitulos[i], med = medida.caps[i]
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
-      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
       const r0 = raiz.getBoundingClientRect().top - folha.getBoundingClientRect().top
       const cabeca = cap.avulsa ? 0 : cabecaDe(pg, cap)
       const de = k === 0 ? -cabeca : tops[k], ate = k + 1 < tops.length ? tops[k + 1] : tops[k] + g.util
@@ -311,7 +311,7 @@ export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: Me
   const g = geoDe(pg), { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
   try {
     await Promise.all([...raiz.querySelectorAll('img')].map(im => im.decode().catch(() => {})))
-    const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+    const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
     const cy = raiz.getBoundingClientRect().top, cx = folha.getBoundingClientRect().left
     const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y + 1) k++; return k }
     return {

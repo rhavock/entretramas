@@ -3,7 +3,7 @@
 import { fonteGuardada } from './fontesLocais'
 import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
+import { comVersos, fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
 import { corDaPagina, corDoPapel, lerCor, papelDe, type PapelTexto } from './coresPagina'
 import { paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
@@ -228,7 +228,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const cap = livro.capitulos[c], med = medida.caps[c]
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
-      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas)
+      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
       /** a cor própria da k-ésima página deste capítulo, quando o autor escolheu uma */
       const corPg = (k: number) => corDaPagina(livro.cores, cap.id, k)
       /** a tinta do texto nesta página: a escolhida pelo autor, ou o preto de sempre */

@@ -1000,8 +1000,13 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .capa-ia-pedido q { display: block; font-size: 13px; color: var(--suave); border-left: 3px solid var(--ouro); padding-left: 10px; }
 
 /* poesia: cada verso é um parágrafo; o verso que não cabe dobra recolhido, e a linha vazia separa as estrofes */
+/* no livro de poesia todo parágrafo de capítulo é verso, menos o justificado à mão: a mesma regra de ehVerso, em pagina.ts */
+.em-versos .ProseMirror > p:where(:not([data-epigrafe], [data-nota-fim], [data-indice-linha], [data-pag], [data-alinha="justify"])),
 .texto p[data-verso] { text-align: left; text-indent: -1.5em; padding-left: 1.5em; white-space: pre-wrap; hyphens: manual; -webkit-hyphens: manual; min-height: 1lh; }
-.texto p[data-verso][data-alinha="center"], .texto p[data-verso][data-alinha="right"] { text-indent: 0; padding-left: 0; }
+.texto p[data-verso]:is([data-alinha="center"], [data-alinha="right"]), .em-versos .ProseMirror > p[data-alinha]:is([data-alinha="center"], [data-alinha="right"]) { text-indent: 0; padding-left: 0; }
+/* verso com recuo próprio começa onde o autor pôs; poema com quebras dentro do parágrafo não recolhe da segunda linha em diante */
+.texto p[data-verso][data-recuo], .em-versos .ProseMirror > p[data-recuo]:where(:not([data-epigrafe], [data-nota-fim], [data-alinha="justify"])) { padding-left: 0; }
+.texto p[data-verso]:has(br:not(.ProseMirror-trailingBreak)), .em-versos .ProseMirror > p:where(:not([data-epigrafe], [data-nota-fim], [data-alinha="justify"])):has(br:not(.ProseMirror-trailingBreak)) { text-indent: 0; padding-left: 0; }
 
 /* notas do autor: número no texto e lista no fim do capítulo */
 .texto { counter-reset: nota; }
@@ -1254,7 +1259,7 @@ button.ritmo-curto { width: 100%; margin: -8px 0 16px; padding: 8px 14px; border
 
 /* Diagramar nas skins escuras: os cartões de destino e de modelo seguem a skin, sem o fundo branco */
 [data-tom=escuro] .diag-opcoes button { background: color-mix(in srgb, var(--texto) 5%, transparent); }
-[data-tom=escuro] .diag-opcoes button.ativo { background: color-mix(in srgb, var(--ouro) 22%, transparent); border-color: var(--ouro); box-shadow: inset 0 0 0 1px var(--ouro); }
+[data-tom=escuro] .diag-opcoes button.ativo, [data-tom=escuro] .diag-opcoes button.ativo:hover:not(:disabled) { color: var(--texto); background: color-mix(in srgb, var(--ouro) 22%, transparent); border-color: var(--ouro); box-shadow: inset 0 0 0 1px var(--ouro); }
 
 /* Título na barra do livro: a caixa mede o próprio texto (cópia invisível, na mesma fonte) e o campo ocupa essa largura */
 .titulo-caixa { display: inline-grid; flex: 0 1 auto; min-width: 140px; max-width: 46vw; }

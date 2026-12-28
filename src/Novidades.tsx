@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'modelo-poesia', em: '2026-12-28', titulo: 'Diagramação para livros de poesia',
+    texto: 'Diagramar livro ganhou o modelo Poesia: um poema por página, cada linha como verso, o verso longo dobrado com recuo e as estrofes inteiras, sem se partir entre duas páginas. Vale para a tela, o PDF, o EPUB e o Word.' },
   { id: 'feed-comentarios', em: '2026-12-28', titulo: 'O Feed ganhou conversa', alvo: '[data-novo=feed]',
     texto: 'Agora dá para comentar as publicações do Feed e responder a quem comentou. Quando alguém curte ou comenta uma publicação sua, ou responde a você, o sino do topo avisa, e um clique leva direto à conversa. Comentários na sua publicação você pode apagar.' },
   { id: 'feed', em: '2026-12-28', titulo: 'Chegou o Feed', alvo: '[data-novo=feed]',

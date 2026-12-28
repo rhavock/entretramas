@@ -23,7 +23,7 @@ export const DO_SITE = ['manuscrito', 'finalizou', 'diagramou', 'exportou', 'cap
 export type TipoDoSite = (typeof DO_SITE)[number]
 
 /** Um modelo novo de diagramação não compila enquanto não ganhar a sua frase aqui. */
-const COMO: Record<ModeloMiolo, string> = { romance: 'como romance', contos: 'como livro de contos', naoficcao: 'como não ficção', edital: 'para um edital' }
+const COMO: Record<ModeloMiolo, string> = { romance: 'como romance', contos: 'como livro de contos', poesia: 'como poesia', naoficcao: 'como não ficção', edital: 'para um edital' }
 export const detalheValido = (tipo: TipoDoSite, detalhe: string) =>
   tipo === 'diagramou' ? Object.hasOwn(COMO, detalhe) : tipo === 'exportou' ? ['epub', 'pdf', 'docx'].includes(detalhe) : detalhe === ''
 

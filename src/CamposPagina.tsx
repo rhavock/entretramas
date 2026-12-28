@@ -124,6 +124,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       </div>
       <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
       <label className="check" title="Em livros, o primeiro parágrafo do capítulo costuma abrir sem recuo. Em trabalhos e editais, pede-se o recuo em todos."><input type="checkbox" checked={!!pg.recuoTodos} onChange={e => mudar({ recuoTodos: e.target.checked })} /> Recuar também o primeiro parágrafo do capítulo e o que vem depois de um subtítulo</label>
+      <label className="check" title="Para livros de poesia. O texto guardado não muda: desligue e os parágrafos voltam ao normal."><input type="checkbox" checked={pg.versos} onChange={e => mudar({ versos: e.target.checked })} /> Poesia: tratar cada linha dos capítulos como verso, à esquerda e sem recuo; a estrofe que cabe em uma página não se parte. Para um trecho em prosa, justifique o parágrafo</label>
       <h4>Título do capítulo</h4>
       <div className="grade">
         <label className="largo">Fonte
@@ -149,7 +150,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
           <select value={pg.abertura.altura} onChange={e => mudar({ abertura: { ...pg.abertura, altura: e.target.value as Pagina['abertura']['altura'] } })}><option value="alto">No alto da página</option><option value="terco">Mais abaixo, com respiro</option></select>
         </label>
         <label>Capitular (primeira letra grande)
-          <select value={pg.abertura.capitular} onChange={e => mudar({ abertura: { ...pg.abertura, capitular: Number(e.target.value) as Pagina['abertura']['capitular'] } })}><option value={0}>Sem capitular</option><option value={2}>2 linhas</option><option value={3}>3 linhas</option></select>
+          <select disabled={pg.versos} title={pg.versos ? 'Poemas não levam capitular' : undefined} value={pg.versos ? 0 : pg.abertura.capitular} onChange={e => mudar({ abertura: { ...pg.abertura, capitular: Number(e.target.value) as Pagina['abertura']['capitular'] } })}><option value={0}>Sem capitular</option><option value={2}>2 linhas</option><option value={3}>3 linhas</option></select>
         </label>
         <label>Separador de cena
           <select value={pg.abertura.separador === 'proprio' && pg.abertura.emblema ? 'proprio' : ORNAMENTOS[pg.abertura.separador] ? pg.abertura.separador : 'asteriscos'} onChange={e => mudar({ abertura: { ...pg.abertura, separador: e.target.value } })}><option value="asteriscos">* * *</option>{pg.abertura.emblema && <option value="proprio">Meu emblema</option>}{Object.entries(ORNAMENTOS).map(([k, o]) => <option key={k} value={k}>{o.nome}</option>)}</select>

@@ -70,7 +70,7 @@ export const CORPOS = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36, 4
 export const PAGINA_PADRAO: Pagina = {
   largura: 140, altura: 210, sup: 20, inf: 22, esq: 18, dir: 18,
   fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true,
-  espelhadas: false, impar: false, viuvas: false, hifenizar: false,
+  espelhadas: false, impar: false, viuvas: false, hifenizar: false, versos: false,
   cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
   abertura: { altura: 'alto', numero: false, capitular: 0, ornamento: 'folha', separador: 'asteriscos' },
   num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, ocultas: 1, contar: true, romanos: false },
@@ -190,4 +190,26 @@ export function estiloFolha(pg: Pagina): CSSProperties {
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos].join('|')
+
+// ---------- poesia ----------
+/** Em um livro de poesia, os parágrafos que são verso. O justificado à mão fica de fora: é a prosa no meio dos poemas. A folha de estilo repete esta regra (.em-versos). */
+const VERSO = 'p[data-verso], p:not([data-epigrafe], [data-nota-fim], [data-indice-linha], [data-pag], [data-alinha="justify"])'
+export const ehVerso = (e: Element | undefined): e is HTMLElement => !!e && e.matches(VERSO) && !e.querySelector('img:not(.ProseMirror-separator)')
+export const linhaVazia = (e: Element | undefined) => !!e && e.tagName === 'P' && !e.textContent?.trim() && !e.querySelector('img:not(.ProseMirror-separator)')
+/** Os capítulos seguem a regra dos versos; as páginas avulsas (rosto, prefácio, sobre o autor) são prosa. */
+export const comVersos = (pg: Pagina, cap: Pick<Capitulo, 'avulsa'>) => pg.versos && !cap.avulsa
+/**
+ * O HTML do capítulo com os versos marcados, para medir e exportar; o texto guardado não muda.
+ * data-junto: o verso continua a estrofe do anterior, e os dois não devem se separar.
+ */
+export function emVersos(html: string, pg: Pagina, cap: Pick<Capitulo, 'avulsa'>): string {
+  if (!comVersos(pg, cap)) return html
+  const d = new DOMParser().parseFromString(html, 'text/html'), filhos = [...d.body.children]
+  filhos.forEach((e, i) => {
+    if (!ehVerso(e)) return
+    e.setAttribute('data-verso', '1')
+    if (!linhaVazia(e) && ehVerso(filhos[i - 1]) && !linhaVazia(filhos[i - 1])) e.setAttribute('data-junto', '1')
+  })
+  return d.body.innerHTML
+}

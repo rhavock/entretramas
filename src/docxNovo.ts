@@ -22,7 +22,7 @@ import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
-import { cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { emVersos, cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
 import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
 import { EMBUTIDAS, woffParaSfnt } from './pdf'
@@ -168,7 +168,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   // ---------- os blocos de um capítulo ----------
   async function corpo(cap: Capitulo, c: number, doCap: Tintas): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
     const lg = lug[c], med = medida!.caps[c]
-    const doc = new DOMParser().parseFromString(med.html ?? cap.html, 'text/html')
+    const doc = new DOMParser().parseFromString(emVersos(med.html ?? cap.html, pg, cap), 'text/html')
     const todasImgs = [...doc.body.querySelectorAll('img')], todosSoltos = [...doc.body.querySelectorAll('[data-ancora=pagina]')], todasMarcas = [...doc.body.querySelectorAll('span[data-indice]')]
     const pecas: Peca[] = []
     /** âncoras à espera do primeiro parágrafo da página delas: correm no começo dele (r) ou logo antes (x) */
@@ -278,9 +278,9 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
       let r = await corridas(el, letra, c1, estado)
       const centro = al === 'center' || al === 'right', utilTw = twPx(cx.disp)
       const recuo = dado(el, 'recuo')
-      const primeira = i.lista ? (i.lista.abre ? -360 : 0) : recuo !== null ? recuo * 567 : titulo || centro || ep || pag !== null || cx.dentro ? 0 : i.primeiro || i.aposTitulo ? (pg.recuoTodos ? pg.recuo * 567 : 0) : i.aposEpigrafe ? 0 : pg.recuo * 567
+      const primeira = i.lista ? (i.lista.abre ? -360 : 0) : recuo !== null ? recuo * 567 : vs || titulo || centro || ep || pag !== null || cx.dentro ? 0 : i.primeiro || i.aposTitulo ? (pg.recuoTodos ? pg.recuo * 567 : 0) : i.aposEpigrafe ? 0 : pg.recuo * 567
       const esqBase = (i.lista ? 720 * (i.lista.nivel + 1) : 0) + (i.recuoFixo ?? 0), esq = dado(el, 'esq'), dir = dado(el, 'dir')
-      const pend = vs && recuo === null && !centro ? tam * 1.5 * 20 : linhaIndice ? tam * 1.4 * 20 : 0
+      const pend = vs && recuo === null && !centro && !el.querySelector('br') ? tam * 1.5 * 20 : linhaIndice ? tam * 1.4 * 20 : 0
       const entre = dado(el, 'entre') ?? (titulo ? 1.25 : pg.entre)
       const antes = dado(el, 'antes'), depois = dado(el, 'depois')
       const o: Par = {
@@ -293,6 +293,8 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
         depois: depois !== null ? depois * 20 : titulo ? tam * (tag === 'H3' ? 0.4 : 0.5) * 20 : undefined,
         linha: titulo || ep || cx.tam !== pg.tamanho || dado(el, 'entre') !== null || estado.maior > tam ? L(Math.max(tam, estado.maior), entre) : undefined,
         livre: estado.alto,
+        // a estrofe fica junta: cada verso segue com o próximo
+        keep: el.nextElementSibling?.hasAttribute('data-junto') || undefined,
       }
       if (pag !== null) {
         // linha do sumário: leva ao capítulo, e o número é um campo que o Word sabe atualizar

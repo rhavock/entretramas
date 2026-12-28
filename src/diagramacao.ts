@@ -37,6 +37,18 @@ export const MODELOS: Record<ModeloMiolo, { nome: string; para: string; resumo: 
     },
     pecas: ['rosto', 'sumario'],
   },
+  poesia: {
+    nome: 'Poesia', para: 'Poemas, haicais, cordel e prosa poética',
+    resumo: '14 × 21 cm, EB Garamond 11,5, um poema por página, com o título no alto. Cada linha é um verso: à esquerda, sem recuo e com os espaços que você digitou; o verso que não cabe dobra recolhido. A estrofe não se parte entre duas páginas. Sem cabeçalho; sumário com os poemas.',
+    pagina: {
+      largura: 140, altura: 210, sup: 22, inf: 24, esq: 24, dir: 16, espelhadas: true,
+      fonte: 'EB Garamond', tamanho: 11.5, entre: 1.5, recuo: 0, antes: 0, depois: 0, capNova: true, impar: false, viuvas: true, hifenizar: false, versos: true,
+      cabecalho: { ativo: false, par: 'titulo', impar: 'capitulo' },
+      abertura: { altura: 'alto', numero: false, capitular: 0 },
+      num: { ativa: true, onde: 'rodape', alinha: 'fora', inicio: 1, contar: true, romanos: false },
+    },
+    pecas: ['rosto', 'sumario'],
+  },
   naoficcao: {
     nome: 'Não ficção', para: 'Ensaio, biografia, guia e outros livros de texto',
     resumo: '16 × 23 cm, EB Garamond 11,5, parágrafos separados por espaço, capítulos em página ímpar, título do livro e do capítulo no cabeçalho; sumário e páginas iniciais em romanos.',
@@ -163,6 +175,23 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
       const t = folha.querySelector<HTMLElement>('.titulo-cap')
       if (t) livro.capitulos.forEach((c, i) => { if (c.avulsa) return; t.textContent = c.titulo; if (t.scrollWidth > t.clientWidth + 1) erro(`O título do capítulo ${nome(i)} não cabe na largura da página e sai cortado. Encurte-o ou reduza as margens.`) })
     } finally { desmontar() }
+    // versos que não cabem em uma linha: não é defeito, mas o poeta quer saber
+    if (pg.versos) {
+      let dobram = 0, onde = ''
+      for (const c of livro.capitulos) {
+        if (c.avulsa) continue
+        const m = montar(c, pg, 1)
+        try {
+          for (const p of m.raiz.querySelectorAll<HTMLElement>(':scope > p[data-verso]')) {
+            if (p.querySelector('br')) continue
+            const r = document.createRange(); r.selectNodeContents(p)
+            const topos = [...r.getClientRects()].filter(x => x.width > 0).map(x => x.top)
+            if (topos.length && Math.max(...topos) - Math.min(...topos) > parseFloat(getComputedStyle(p).fontSize)) { dobram++; onde ||= `“${(p.textContent ?? '').trim().slice(0, 40)}…”, em “${c.titulo || 'Sem título'}”` }
+          }
+        } finally { m.desmontar() }
+      }
+      if (dobram) info(`${dobram === 1 ? 'Um verso não cabe' : `${dobram} versos não cabem`} na largura da linha e ${dobram === 1 ? 'dobra' : 'dobram'} com recuo (${dobram === 1 ? '' : 'o primeiro: '}${onde}). Para evitar, diminua as margens ou o corpo da letra no modo avançado.`)
+    }
     // tabelas mais largas que a coluna
     docs.forEach((d, i) => { if (d.querySelector('div[data-tabela]')) info(`${nome(i)} tem tabela vinda do Word: confira na prévia se ela cabe na largura do texto.`) })
     info('O PDF sai em RGB e não é PDF/X: se a gráfica exigir esse padrão, peça a conversão a ela.')
@@ -242,6 +271,21 @@ export function soltarRecuos(html: string, recuoAntigo: number, tudo: boolean): 
   }
   if (tudo) for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-entre]')) tirar(el, 'entre', 'line-height')
   return mudou ? doc.body.innerHTML : html
+}
+
+/**
+ * Prosa que vira verso: o texto vindo do Word traz o alinhamento e o recuo zero escritos em cada parágrafo, e eles
+ * impediriam o verso longo de dobrar recolhido. Só na passagem para poesia: depois dela, justificar é dizer que é prosa.
+ */
+export function soltarParaVersos(html: string): string {
+  if (!/data-(alinha="(justify|left)"|recuo="0")/.test(html)) return html
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const el of doc.body.querySelectorAll<HTMLElement>(':scope > p:not([data-epigrafe], [data-nota-fim])')) {
+    if (/^(justify|left)$/.test(el.getAttribute('data-alinha') ?? '')) { el.removeAttribute('data-alinha'); el.style.removeProperty('text-align') }
+    if (Number(el.getAttribute('data-recuo') ?? NaN) === 0) { el.removeAttribute('data-recuo'); el.style.removeProperty('text-indent') }
+    if (!el.getAttribute('style')?.trim()) el.removeAttribute('style')
+  }
+  return doc.body.innerHTML
 }
 
 /** A capa dentro do miolo: a folha de rosto pronta ou a página avulsa que o autor pôs no começo do livro. */

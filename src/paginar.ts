@@ -3,7 +3,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { VAO, type Geo } from './pagina'
+import { ehVerso, linhaVazia, VAO, type Geo } from './pagina'
 import type { Node } from '@tiptap/pm/model'
 import { corDoPapel, type CorPagina } from './coresPagina'
 
@@ -30,9 +30,10 @@ const FORA = '.pg-quebra, .ProseMirror-gapcursor, .ProseMirror-separator, .Prose
 /**
  * Distribui os blocos de `raiz` em páginas de altura útil `util`.
  * `inicio` é o quanto da primeira página já está ocupado (título do capítulo, fim do capítulo anterior).
+ * Com `versos`, a estrofe que cabe em uma página vai inteira para ela, e a linha vazia entre estrofes não abre página.
  * Funciona tanto no editor (descontando as faixas de quebra já desenhadas) quanto em uma cópia estática.
  */
-export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = false): Resultado {
+export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = false, versos = false): Resultado {
   const caixa = raiz.getBoundingClientRect()
   const escala = raiz.offsetWidth ? caixa.width / raiz.offsetWidth : 1
   const faixas = [...raiz.querySelectorAll<HTMLElement>('.pg-quebra')].map(w => { const r = w.getBoundingClientRect(); return { top: r.top, h: r.height } }).sort((a, b) => a.top - b.top)
@@ -81,6 +82,24 @@ export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = fa
       }
       return
     }
+    if (versos && ehVerso(b)) {
+      if (linhaVazia(b)) {
+        // o branco entre estrofes morre no pé da página; no fim do capítulo, não abre uma página só para ele
+        if (filhos.slice(i + 1).some(e => !linhaVazia(e))) quebrar(b, 'depois', bottom)
+        return
+      }
+      const daEstrofe = (e: HTMLElement | undefined) => ehVerso(e) && !linhaVazia(e)
+      let a = i, z = i
+      while (daEstrofe(filhos[a - 1])) a--
+      while (daEstrofe(filhos[z + 1])) z++
+      const topo = (k: number) => nat(filhos[k].getBoundingClientRect().top), pe = nat(filhos[z].getBoundingClientRect().bottom)
+      // o subtítulo logo acima acompanha a estrofe
+      const comTitulo = /^H\d$/.test(filhos[a - 1]?.tagName ?? '') ? a - 1 : a
+      const de = [comTitulo, a].find(k => topo(k) > T + 0.5 && pe - topo(k) <= util)
+      // estrofe maior que a página: parte-se, mas sem deixar um verso sozinho de nenhum dos lados
+      const corte = de ?? (viuvas && z > a ? (i === a + 1 ? a : i === z ? i - 1 : i) : i)
+      if (topo(corte) > T + 0.5) { quebrar(filhos[corte], 'antes', topo(corte)); if (bottom <= fim()) return }
+    }
     const ls = linhas(b)
     if (ls.length < 2) { if (top > T + 0.5) quebrar(b, 'antes', top); return }
     for (let k = 0; k < ls.length; k++) {
@@ -108,6 +127,8 @@ export interface Contexto {
   /** altura já ocupada no alto da primeira página */
   inicio: number
   viuvas: boolean
+  /** o capítulo é de poesia: as quebras respeitam as estrofes */
+  versos?: boolean
   /** linhas da capitular deste capítulo (0 = sem) */
   capitular?: number
   /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */
@@ -160,7 +181,7 @@ function desenhar(f: Faixa, c: Contexto): HTMLElement {
 
 function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: number } {
   const raiz = view.dom as HTMLElement
-  const res = paginar(raiz, c.geo.util, c.inicio, c.viuvas)
+  const res = paginar(raiz, c.geo.util, c.inicio, c.viuvas, c.versos)
   const nos = new Map<Element, { pos: number; tam: number }>()
   view.state.doc.forEach((no, pos) => { const d = view.nodeDOM(pos); if (d) nos.set(d as Element, { pos, tam: no.nodeSize }) })
   const esqRaiz = raiz.getBoundingClientRect().left

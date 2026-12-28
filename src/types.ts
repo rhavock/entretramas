@@ -69,7 +69,7 @@ export type TipoSecao = 'capitulo' | 'prologo' | 'prefacio' | 'introducao' | 'in
 export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'
 /** o que vai escrito no cabeçalho corrente de uma página */
 export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
-export type ModeloMiolo = 'romance' | 'contos' | 'naoficcao' | 'edital'
+export type ModeloMiolo = 'romance' | 'contos' | 'poesia' | 'naoficcao' | 'edital'
 export type DestinoMiolo = 'impresso' | 'digital' | 'ambos'
 
 /** Uma diagramação guardada: só o layout. O texto do manuscrito não é copiado nem alterado. */
@@ -123,6 +123,8 @@ export interface Pagina {
   hifenizar: boolean
   /** evita linha sozinha no pé (órfã) ou no alto (viúva) de uma página */
   viuvas: boolean
+  /** livro de poesia: cada parágrafo dos capítulos é um verso, e a estrofe que cabe em uma página não se parte. Parágrafo justificado à mão continua prosa */
+  versos: boolean
   /** cabeçalho corrente: um texto nas páginas pares e outro nas ímpares */
   cabecalho: { ativo: boolean; par: TextoCabecalho; impar: TextoCabecalho }
   /** como cada capítulo abre */

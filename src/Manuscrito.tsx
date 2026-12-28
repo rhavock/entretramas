@@ -22,7 +22,7 @@ import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, corDoPapel, variaveisCor, ty
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
 const VAZIO: Record<string, CorPagina> = {}
-import { comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { comVersos, comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { mudarTipo, religarMetade, religarTudo, renumerar, tituloNovo, transicao, type Passo } from './capitulos'
 import { publicarTrechoDoEditor } from './Portal'
@@ -578,7 +578,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const ctx = useRef<Contexto | null>(null)
   const refPintar = useRef(() => {})
   ctx.current = {
-    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, capitular: cap.avulsa ? 0 : pg.abertura.capitular,
+    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
     cor: k => corDaPagina(cores, cap.id, k),
     // as faixas acabaram de mudar de lugar, ou de nascer (o sumário se escreve depois da folha): a cor vai atrás delas
@@ -637,7 +637,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
-    <div ref={folhaRef} className="folha paginada" data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
+    <div ref={folhaRef} className={'folha paginada' + (comVersos(pg, cap) ? ' em-versos' : '')} data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
       style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-cores" aria-hidden="true" />
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ color: cor0?.texto, padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
