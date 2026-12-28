@@ -3,11 +3,12 @@
 import { FAIXAS, VERSAO } from './faixas'
 import { analisar, CASAS, chaveDe, conjugar, flexionar, nominal, type Classe, type Excecoes, type Flexivel, type Leitura } from './morfologia'
 import { ESCALAS, type Escala } from './escalas'
+import type { Vocabulario } from '../types'
 
 export type Sentido = [texto: string, marcas?: string, exemplo?: string, fonte?: string]
 export interface Verbete extends Flexivel { r?: string; d?: Sentido[]; o?: string; s?: string[]; a?: string[] }
 interface Arquivo { v: Record<string, Verbete[]>; f: Record<string, string | string[]> }
-export interface Opcao { lema: string; /** já na flexão da palavra selecionada */ forma: string; nuance?: string; grau?: number; g?: string; informal?: boolean }
+export interface Opcao { lema: string; /** já na flexão da palavra selecionada */ forma: string; nuance?: string; grau?: number; g?: string; informal?: boolean; /** vezes em que esta forma já aparece na obra */ usos?: number; prefere?: boolean; evita?: boolean; raro?: boolean }
 export interface Achado { lema: string; c: Classe; t: string; verbete: Verbete; /** a parte presa à palavra: “-se”, “-lhe” */ cauda: string }
 
 export class SemBase extends Error { constructor() { super('Não consegui abrir a biblioteca agora. Verifique a internet e tente de novo.') } }
@@ -108,7 +109,7 @@ export async function opcoes(a: Achado, original: string): Promise<Listas> {
     ja.add(forma)
     return [{ lema, forma, g, ...mais }]
   }
-  const daBase = (l: string[] | undefined) => (l ?? []).flatMap(s => { const [w, g, r] = s.split('~'); return montar(w, g || undefined, { nuance: r ? REGISTRO[r] : undefined, informal: r === 'c' || r === 'g' }) })
+  const daBase = (l: string[] | undefined) => (l ?? []).flatMap(s => { const [w, g, r] = s.split('~'); return montar(w, g || undefined, { nuance: r ? REGISTRO[r] : undefined, informal: r === 'c' || r === 'g', raro: r === 'r' }) })
   const escala = (e?.graus ?? []).filter(x => x.p !== a.lema).flatMap(x => montar(x.p, x.g, { nuance: x.nuance, grau: x.n })).sort((x, y) => x.grau! - y.grau!)
   const sinonimos = daBase(a.verbete.s)
   const antonimos = [...(e?.opostos ?? []).flatMap(s => { const [w, g] = s.split('~'); return montar(w, g, {}) }), ...daBase(a.verbete.a)]
@@ -168,7 +169,56 @@ export async function generoDaForma(forma: string): Promise<string> {
   return x && (x.v.g === 'm' || x.v.g === 'f') ? x.v.g : ''
 }
 
+// ---------- O jeito do autor: vocabulário escolhido por ele, palavras que a obra já usa e o gênero dela ----------
+/** Obra passada em outro tempo ou outro mundo: a palavra antiga ou rara, que noutro livro destoaria, ali é tom. */
+export const generoDeEpoca = (genero: string) => /hist[óo]ric|[ée]poca|fantasia|g[óo]tic|medieval|m[íi]tic|mitolog|[ée]pic|poesia|poema|cordel|regional/i.test(genero)
+/** Quantas vezes cada forma aparece na obra. Conta feita aqui, no aparelho. */
+export function usosNaObra(textos: string[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const t of textos) for (const p of t.toLowerCase().match(/[a-zà-ÿ]+(?:-[a-zà-ÿ]+)*/g) ?? []) m.set(p, (m.get(p) ?? 0) + 1)
+  return m
+}
+/** Reordena sem inventar: primeiro o que o autor prefere, depois o que a obra já usa; o raro só sobe em obra de época. */
+export function aoJeito(l: Opcao[], v: Vocabulario | undefined, usos: Map<string, number>, epoca: boolean): Opcao[] {
+  const x = l.map((o, i) => {
+    const u = usos.get(o.forma) ?? 0, prefere = !!v?.prefere?.includes(o.lema)
+    return { o: { ...o, usos: u, prefere, evita: !!v?.evita?.includes(o.lema) }, n: i - (prefere ? 100 : 0) - (u ? 2.5 : 0) + (o.raro ? (epoca ? -3 : 6) : 0) }
+  })
+  return x.sort((a, b) => a.n - b.n).map(y => y.o)
+}
+
 // ---------- Repetição: conta, não julga ----------
+const COMUNS = new Set('ser estar ter haver ir vir fazer dizer poder dever querer ficar dar ver saber coisa vez dia ano homem mulher grande bom outro mesmo próprio todo muito pouco tudo nada algo alguém ninguém cada hora tempo parte lado casa então ainda agora depois antes sempre nunca aqui ali lá já mais menos bem mal também apenas quase talvez assim enquanto quando onde como porque'.split(' '))
+export interface Repetida { lema: string; c: Classe; total: number; /** o maior ajuntamento: quantas em cerca de uma página */ juntas: number; /** muitas abrem frase ou parágrafo: costuma ser recurso, e não descuido */ anafora: boolean; formas: string[]; onde: number[] }
+/** As palavras de conteúdo que mais voltam no texto, somadas em todas as flexões. Tudo no aparelho. */
+export async function repetidas(texto: string, ignorar: Set<string>): Promise<Repetida[]> {
+  const pos = new Map<string, number[]>(), baixo = texto.toLowerCase()
+  for (const m of baixo.matchAll(/[a-zà-ÿ]+(?:-[a-zà-ÿ]+)*/g)) {
+    const p = m[0].replace(/-(me|te|se|lhe|lhes|nos|vos|o|a|os|as)$/, '')
+    if (p.length < 4 || COMUNS.has(p) || ignorar.has(p)) continue
+    pos.set(p, [...(pos.get(p) ?? []), m.index])
+  }
+  // só as famílias que somam o bastante são procuradas na base: o resto nem baixa arquivo
+  const familias = new Map<string, number>(), fam = (p: string) => chaveDe(p)
+  for (const [p, l] of pos) familias.set(fam(p), (familias.get(fam(p)) ?? 0) + l.length)
+  const palavras = Math.max(1, baixo.split(/\s+/).length), minimo = Math.max(5, Math.round(palavras / 900))
+  const alvo = [...pos].filter(([p]) => familias.get(fam(p))! >= minimo)
+  const soma = new Map<string, Repetida>()
+  await Promise.all(alvo.map(async ([p, l]) => {
+    const x = ordenar((await leituras(p)).filter(x => x.l.c === 'n' || x.l.c === 'a' || x.l.c === 'v' || x.l.c === 'd'), p, '')[0]
+    if (!x || COMUNS.has(x.l.lema) || (await leituras(p)).some(y => y.l.c === 'o' && y.l.lema === p)) return
+    const k = x.l.lema + '|' + x.l.c, r = soma.get(k) ?? { lema: x.l.lema, c: x.l.c, total: 0, juntas: 0, anafora: false, formas: [], onde: [] }
+    r.total += l.length; r.formas.push(p); r.onde.push(...l); soma.set(k, r)
+  }))
+  const out = [...soma.values()].filter(r => r.total >= minimo && !ignorar.has(r.lema))
+  for (const r of out) {
+    r.onde.sort((a, b) => a - b)
+    for (let i = 0, j = 0; j < r.onde.length; j++) { while (r.onde[j] - r.onde[i] > 1800) i++; r.juntas = Math.max(r.juntas, j - i + 1) }
+    r.anafora = r.onde.filter(i => /(^|[.!?…\n—–])["“«\s]*$/.test(texto.slice(Math.max(0, i - 4), i))).length >= Math.max(3, r.total * 0.6)
+  }
+  return out.sort((a, b) => b.juntas - a.juntas || b.total - a.total || a.lema.localeCompare(b.lema)).slice(0, 20)
+}
+
 export function repeticoes(texto: string, a: Achado, aqui: number): { total: number; perto: number } {
   const formas = new Set<string>([a.lema]), v = a.verbete
   if (a.c === 'v') for (const c of CASAS) { const f = v.q ? null : conjugar(a.lema, c, v.x); if (f) formas.add(f) }

@@ -14,6 +14,7 @@ import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
 import CorPaginaPainel from './CorPagina'
 import Lexico from './lexico/Lexico'
+import Repeticoes from './lexico/Repeticoes'
 import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, type CorPagina } from './coresPagina'
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
@@ -972,11 +973,15 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   }
   const relogioFoto = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const noLivro = useRef(lugarInicial?.em ?? 0)
-  /** Guarda o lugar: sempre no navegador, e no livro — que viaja para os outros aparelhos — só de vez em quando ou na saída. */
+  /** Guarda o lugar: sempre no navegador, e no livro — que viaja para os outros aparelhos — só de vez em quando, quando a leitura descansa ou na saída. */
+  const relogioLivro = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const guardarLugar = (saindo = false) => {
     const f = fotografar()
     if (!f) return
     guardarLugarAqui(livro.id, f)
+    // sem este relógio, quem para de rolar logo depois de uma gravação deixaria os outros aparelhos no lugar anterior
+    clearTimeout(relogioLivro.current)
+    if (!saindo) relogioLivro.current = setTimeout(() => refGuardar.current(true), 8000)
     if (saindo || Date.now() - noLivro.current > 30_000) { noLivro.current = Date.now(); useApp.getState().anotarLugar(livro.id, f) }
   }
   const refGuardar = useRef(guardarLugar)
@@ -988,7 +993,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     const some = () => { if (document.visibilityState === 'hidden') sair() }
     window.addEventListener('pagehide', sair)
     document.addEventListener('visibilitychange', some)
-    return () => { window.removeEventListener('pagehide', sair); document.removeEventListener('visibilitychange', some); clearTimeout(relogioFoto.current); sair() }
+    return () => { window.removeEventListener('pagehide', sair); document.removeEventListener('visibilitychange', some); clearTimeout(relogioFoto.current); clearTimeout(relogioLivro.current); sair() }
   }, [])
   useEffect(() => { guardarVista(livro.id, { zoom, painel, foco }) }, [zoom, painel, foco])
   useEffect(() => { if (vistaInicial.foco) setFoco(true) }, [])
@@ -1611,6 +1616,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <p className="dica">Verificação local por regras. Aponta, mas não altera o seu texto.{cap && <> Capítulo: <strong>{cap.titulo || 'Sem título'}</strong>.</>}</p>
           {!alertas.length && <p>Nenhum apontamento.</p>}
           {alertas.map((a, i) => <div key={i} className="alerta"><strong>{a.tipo}</strong>{a.texto && <span> — {a.texto}</span>}<q>{a.trecho}</q></div>)}
+          {cap && <Repeticoes key={'rep' + cap.id} livro={livro} capId={cap.id} aoIr={() => { if (matchMedia('(max-width: 1000px)').matches) setPainel(null) }} editor={editores.current.get(cap.id) ?? null} />}
           {cap && <Revisor key={cap.id} livro={livro} cap={cap} editor={editores.current.get(cap.id) ?? null} editavel={editavel} />}
         </aside>
       )}

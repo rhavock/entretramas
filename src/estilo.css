@@ -635,7 +635,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .capitulos { width: auto; max-height: 190px; border-right: 0; border-bottom: 1px solid var(--borda); padding: 10px 14px; flex-shrink: 0; }
   .mesa { padding: 0 10px 60px; overflow: visible; flex: none; } .barra-topo { margin: 0 -10px; padding: 0 10px 6px; position: static; }
   .folha { max-width: none; } .mesa { overflow-x: auto; }
-  .lateral { position: fixed; right: 0; top: 0; bottom: 0; z-index: 30; width: min(330px, 92vw); box-shadow: -14px 0 40px rgba(30,22,18,.35); padding-top: 16px; }
+  .lateral { position: fixed; right: 0; top: 0; bottom: 0; z-index: 46; width: min(330px, 92vw); box-shadow: -14px 0 40px rgba(30,22,18,.35); padding-top: 16px; }
   .universo > .conteudo { overflow: visible; flex: none; padding: 20px 14px 60px; } .conteudo { padding: 22px 16px 60px; }
   .historico { grid-template-columns: 1fr; } .tres { grid-template-columns: 1fr; } .mapa-area { padding: 14px 12px 30px; }
 }
@@ -2820,3 +2820,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 @media (max-width: 640px) { .lex-barra button { min-width: 68px; } .lex-janela { left: 8px !important; right: 8px; width: auto; top: auto !important; bottom: 8px; max-height: 55vh; } .lex-lista button, .lex-abas button { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .lex-barra { animation: none; } .lex-gira { animation-duration: 3s; } }
 @media print { .lex-barra, .lex-janela, .lex-marca, .lex-feita { display: none; } }
+.lex-lista li { display: flex; align-items: center; margin: 0 -8px; } .lex-lista li .troca { flex: 1; min-width: 0; margin: 0; } .lex-lista .usos { display: block; font-size: 11.5px; } .lex-lista li.evitada .troca strong { text-decoration: line-through; opacity: .6; }
+.lex-janela .lex-lista .pref { flex: none; width: 30px; min-height: 36px; margin: 0; padding: 0; justify-content: center; font-size: 15px; color: var(--suave); opacity: .65; } .lex-janela .lex-lista .pref.sim { color: var(--ouro); opacity: 1; font-weight: 700; } .lex-lista .pref:hover, .lex-lista .pref:focus-visible { opacity: 1; }
+.lex-reps ul { list-style: none; margin: 8px 0; padding: 0; } .lex-reps li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borda); } .lex-reps li .link { justify-self: start; text-align: left; } .lex-reps li small { color: var(--suave); } .lex-reps li > button:last-child { font-size: 12.5px; padding: 3px 9px; }
+@media (max-width: 640px) { .lex-janela .lex-lista .pref { width: 40px; min-height: 44px; } }

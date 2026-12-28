@@ -6,9 +6,11 @@ import type { Editor } from '@tiptap/react'
 import type { Transaction } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import { useApp } from '../store'
+import { textoDe } from '../analise'
+import type { Vocabulario } from '../types'
 import { pedir, strellaPronta } from '../extracao'
 import { Palavra, type ConsultaPalavra } from '../esquema'
-import { aquecer, comCaixa, descrever, escalaDe, generoDaForma, generoDe, opcoes, procurar, repeticoes, vizinhos, type Achado, type Ajuste, type Listas, type Opcao } from './base'
+import { aoJeito, aquecer, generoDeEpoca, usosNaObra, comCaixa, descrever, escalaDe, generoDaForma, generoDe, opcoes, procurar, repeticoes, vizinhos, type Achado, type Ajuste, type Listas, type Opcao } from './base'
 
 type Aba = 'sinonimos' | 'significado' | 'antonimos' | 'estrela'
 interface Alvo { from: number; to: number; texto: string }
@@ -60,7 +62,7 @@ const ABAS: { id: Aba; nome: string; dica: string; icone: ReactNode; ouro?: bool
 function andar(e: Tecla<HTMLElement>) {
   const passo = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
   if (!passo && e.key !== 'Home' && e.key !== 'End') return
-  const b = [...e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)')], i = b.indexOf(document.activeElement as HTMLElement)
+  const so = e.currentTarget.querySelector('.troca') ? 'button.troca' : 'button:not(:disabled)', b = [...e.currentTarget.querySelectorAll<HTMLElement>(so)], i = b.indexOf(document.activeElement as HTMLElement)
   e.preventDefault()
   b[e.key === 'Home' ? 0 : e.key === 'End' ? b.length - 1 : (i + passo! + b.length) % b.length]?.focus()
 }
@@ -181,6 +183,16 @@ export default function Lexico({ editor, livroId, livre, aoAbrir }: { editor: Ed
   </>, document.body)
 }
 
+/** Liga ou desliga uma palavra no vocabulário da obra. Preferir e evitar são contrários: marcar um tira o outro. */
+export function anotarVocab(livroId: string, tipo: keyof Vocabulario, lema: string) {
+  useApp.getState().editarLivro(livroId, l => {
+    const v: Vocabulario = { ...l.vocab }, tinha = v[tipo]?.includes(lema)
+    v[tipo] = tinha ? v[tipo]!.filter(x => x !== lema) : [...(v[tipo] ?? []), lema]
+    if (!tinha && tipo !== 'proposital') { const o = tipo === 'prefere' ? 'evita' : 'prefere'; if (v[o]) v[o] = v[o]!.filter(x => x !== lema) }
+    l.vocab = v
+  })
+}
+
 /** Resposta da Estrela por frase, enquanto a página estiver aberta: abrir de novo a mesma palavra não pede outra vez. */
 const respostas = new Map<string, ConsultaPalavra>()
 
@@ -195,6 +207,10 @@ function Janela({ editor, alvo, aba, setAba, livroId, fechar, trocar }: { editor
   const janela = useRef<HTMLDivElement>(null)
   const a = achados?.[qual]
   const literario = !config.lexicoSolto
+  const livro = useApp(s => s.livros.find(l => l.id === livroId))
+  const vocab = livro?.vocab, epoca = generoDeEpoca(livro?.genero ?? '')
+  const [usos] = useState(() => usosNaObra((livro?.capitulos ?? []).map(c => textoDe(c.html))))
+  const [verEvitadas, setVerEvitadas] = useState(false)
 
   useEffect(() => {
     let vivo = true
@@ -255,12 +271,20 @@ function Janela({ editor, alvo, aba, setAba, livroId, fechar, trocar }: { editor
     trocar({ ...base, ajustes: [] })
   }
 
-  const visiveis = (l: Opcao[]) => l.filter(o => !literario || !o.informal)
+  const visiveis = (l: Opcao[]) => aoJeito(l, vocab, usos, epoca).filter(o => (o.prefere || !literario || !o.informal) && (verEvitadas || !o.evita))
   const lista = (l: Opcao[], rotulo: string) => (
     <ul className="lex-lista" aria-label={rotulo} onKeyDown={andar}>
-      {l.map(o => <li key={o.forma}><button onClick={() => void escolher(o.forma, o.g ?? (a?.c === 'n' ? '?' : undefined))} title={`Trocar “${alvo.texto}” por “${comCaixa(alvo.texto, o.forma)}”`}><strong>{o.forma}</strong>{o.nuance && <small>{o.nuance}</small>}{o.grau && <Grau n={o.grau} />}</button></li>)}
+      {l.map(o => (
+        <li key={o.forma} className={o.evita ? 'evitada' : ''}>
+          <button className="troca" onClick={() => void escolher(o.forma, o.g ?? (a?.c === 'n' ? '?' : undefined))} title={`Trocar “${alvo.texto}” por “${comCaixa(alvo.texto, o.forma)}”`}><strong>{o.forma}</strong><small>{o.nuance}{!!o.usos && <span className="usos">já usada {o.usos}×</span>}</small>{o.grau && <Grau n={o.grau} />}</button>
+          <button className={'pref' + (o.prefere ? ' sim' : '')} aria-pressed={!!o.prefere} aria-label={`Preferir “${o.lema}” nesta obra`} title={o.prefere ? 'Deixar de preferir' : 'Preferir nesta obra: aparece primeiro'} onClick={() => anotarVocab(livroId, 'prefere', o.lema)}>{o.prefere ? '♥' : '♡'}</button>
+          <button className={'pref' + (o.evita ? ' sim' : '')} aria-pressed={!!o.evita} aria-label={`Evitar “${o.lema}” nesta obra`} title={o.evita ? 'Voltar a oferecer' : 'Evitar nesta obra: não aparece mais'} onClick={() => anotarVocab(livroId, 'evita', o.lema)}>⊘</button>
+        </li>
+      ))}
     </ul>
   )
+  const evitadas = listas ? [...listas.escala, ...(aba === 'antonimos' ? listas.antonimos : listas.sinonimos)].filter(o => vocab?.evita?.includes(o.lema)).length : 0
+  const rodapeEvitadas = evitadas > 0 && <p className="lex-nota"><button className="link" onClick={() => setVerEvitadas(v => !v)}>{verEvitadas ? 'Esconder' : 'Mostrar'} {evitadas === 1 ? 'a palavra que você evita' : `as ${evitadas} palavras que você evita`}</button></p>
   const semVerbete = achados && !achados.length
   const naoAchei = <p className="lex-vazio">“{alvo.texto}” não está na biblioteca. {aba !== 'estrela' && <button className="link" onClick={() => setAba('estrela')}>Perguntar à Estrela</button>}</p>
   const rep = a ? (() => { const { inicio, i } = emVolta(editor, alvo); const doc = editor.state.doc; return repeticoes(doc.textBetween(0, doc.content.size, '\n', ' '), a, doc.textBetween(0, inicio + i, '\n', ' ').length) })() : null
@@ -283,17 +307,18 @@ function Janela({ editor, alvo, aba, setAba, livroId, fechar, trocar }: { editor
   else if (semVerbete) corpo = naoAchei
   else if (!a || !listas) corpo = <p className="lex-vazio" role="status">Consultando…</p>
   else if (aba === 'sinonimos') {
-    const s = visiveis(listas.sinonimos), ocultas = listas.sinonimos.length - s.length
+    const s = visiveis(listas.sinonimos), ocultas = listas.sinonimos.length - s.length, escala = aoJeito(listas.escala, vocab, usos, epoca).filter(o => verEvitadas || !o.evita).sort((x, y) => x.grau! - y.grau!)
     corpo = <>
       <label className="check lex-ctx"><input type="checkbox" checked={literario} onChange={e => setConfig({ lexicoSolto: !e.target.checked })} /> <span>Contexto literário<small>Deixa de fora gírias e palavras coloquiais</small></span></label>
-      {listas.escala.length > 0 && <><h4>Do mais suave ao mais intenso</h4>{lista(listas.escala, 'Escala de intensidade')}</>}
-      {s.length > 0 && <>{listas.escala.length > 0 && <h4>Outras palavras próximas</h4>}{lista(s, 'Sinônimos')}</>}
-      {!s.length && !listas.escala.length && <p className="lex-vazio">Não encontrei sinônimo adequado para “{a.lema}”{ocultas ? ' no contexto literário' : ''}. <button className="link" onClick={() => setAba('estrela')}>Perguntar à Estrela</button></p>}
-      {rep && rep.total > 4 && <p className="lex-rep">“{a.lema}” {a.c === 'v' ? 'e suas formas aparecem' : 'aparece'} {rep.total} vezes neste capítulo{rep.perto > 1 ? `, ${rep.perto} delas aqui por perto` : ''}. Se a repetição é de propósito, está tudo certo.</p>}
+      {escala.length > 0 && <><h4>Do mais suave ao mais intenso</h4>{lista(escala, 'Escala de intensidade')}</>}
+      {s.length > 0 && <>{escala.length > 0 && <h4>Outras palavras próximas</h4>}{lista(s, 'Sinônimos')}</>}
+      {!s.length && !escala.length && <p className="lex-vazio">Não encontrei sinônimo adequado para “{a.lema}”{ocultas ? ' no contexto literário' : ''}. <button className="link" onClick={() => setAba('estrela')}>Perguntar à Estrela</button></p>}
+      {rodapeEvitadas}
+      {rep && rep.total > 4 && !vocab?.proposital?.includes(a.lema) && <p className="lex-rep">“{a.lema}” {a.c === 'v' ? 'e suas formas aparecem' : 'aparece'} {rep.total} vezes neste capítulo{rep.perto > 1 ? `, ${rep.perto} delas aqui por perto` : ''}. Se a repetição é de propósito, está tudo certo.</p>}
     </>
   } else if (aba === 'antonimos') {
     const s = visiveis(listas.antonimos)
-    corpo = s.length ? lista(s, 'Antônimos') : <p className="lex-vazio">Não encontrei antônimo adequado para “{a.lema}”.</p>
+    corpo = <>{s.length ? lista(s, 'Antônimos') : <p className="lex-vazio">Não encontrei antônimo adequado para “{a.lema}”.</p>}{rodapeEvitadas}</>
   } else {
     corpo = (
       <div className="lex-def">

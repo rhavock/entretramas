@@ -433,7 +433,10 @@ export interface Lugar {
   cursor?: { cap: string; m: Marca }
 }
 
+/** O vocabulário desta obra, dito pelo autor na Biblioteca Lexical. São lemas (“gelado”, não “geladas”). */
+export interface Vocabulario { /** vêm primeiro nas listas */ prefere?: string[]; /** não são oferecidas */ evita?: string[]; /** repetidas de propósito: a análise não as aponta */ proposital?: string[] }
 export interface Livro {
+  vocab?: Vocabulario
   /** onde o autor estava, para a volta cair no mesmo ponto e não na capa (RF05, CA03) */
   onde?: Lugar
   id: string
