@@ -22,6 +22,7 @@
 // 4. Enter abre uma tela própria em vez de cair em Explorar. "Todos" mistura obra e gente, e Explorar só conhece
 //    obra. A tela nova não refaz nada: pede ao Catálogo e à busca de pessoas que já existiam, e desenha o resultado
 //    com os mesmos cartões das outras telas (RF11).
+import { flushSync } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { AlemDaLista, CardLivro, type DeFora, Paginas, type Resultado } from './Catalogo'
 import { CartaoPessoa, type Pessoa } from './Perfil'
@@ -168,6 +169,8 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
 
   return (
     <div className={'busca-topo' + (aberto ? ' aberta' : '')} ref={caixa}>
+      {/* no celular a busca é uma lupa ao lado do menu, e só toma a linha inteira quando alguém a toca */}
+      <button type="button" className="busca-abrir" aria-label="Buscar livros e autores" title="Buscar livros e autores" onClick={() => { flushSync(() => setAberto(true)); entrada.current?.focus() }}>⌕</button>
       <div className="busca-campo">
         <span className="busca-lupa" aria-hidden="true">⌕</span>
         <input ref={entrada} type="search" value={campo} maxLength={120} placeholder="Buscar livros e autores"

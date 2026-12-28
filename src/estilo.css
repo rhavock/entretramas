@@ -2879,3 +2879,118 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .feed-escolha { border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px 12px; margin: 0 0 12px; display: grid; gap: 8px; } .feed-escolha small { display: block; color: var(--suave); }
 .feed-escolha label.check { margin: 0; } .feed-escolha input { width: auto; flex: none; }
 .feed-mais { justify-self: center; }
+
+/* ---------- No celular ----------
+   Tudo o que o telefone muda e que não coube junto da regra de origem. Fica no fim do arquivo para valer sobre as
+   medidas de mesa, e nada aqui alcança janela larga com mouse. A largura (720px) é a mesma de CELULAR, em ui.tsx. */
+.so-celular, .linha-celular, .busca-abrir, .topo .busca-abrir { display: none; }
+.abas[data-corta-fim=sim] { mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }
+.abas[data-corta-inicio=sim] { mask-image: linear-gradient(to right, transparent, #000 26px); }
+.abas[data-corta-inicio=sim][data-corta-fim=sim] { mask-image: linear-gradient(to right, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+/* 100vh conta a barra de endereço do navegador, e o pé da tela ficava escondido atrás dela */
+@supports (height: 100dvh) { .app { height: 100dvh; } }
+
+/* texto corrido: o manuscrito sem a folha, com letra de leitura e a largura da tela */
+.folha.corrida { margin: 0 auto; max-width: 680px; box-shadow: none; border-radius: 0; box-sizing: border-box; padding-bottom: 28px; }
+.folha.corrida + .folha.corrida, .bloco-cap + .bloco-cap .folha.corrida { border-top: 1px solid var(--borda); }
+.folha.corrida .ProseMirror { color: var(--corrida-cor, #1d1814); }
+.folha.corrida p:not([data-alinha]) { text-align: left; }
+.folha.corrida .ProseMirror:focus-visible { outline: none; }
+.folha.corrida > .pg-cores { display: none; }
+.folha.corrida div[data-tabela] { overflow-x: auto; }
+/* o que está fixado na página volta para a fila do texto; mover e medir se faz vendo a folha */
+.folha.corrida :is(.img-caixa, .cx-caixa, img)[data-ancora=pagina] { position: static !important; transform: none !important; max-width: 100% !important; margin: 10px auto !important; }
+.folha.corrida .img-moldura { max-width: 100% !important; margin-left: auto !important; margin-right: auto !important; }
+.folha.corrida :is(.img-alcas, .cx-alcas) { display: none !important; }
+
+/* o toque pede letra de 16px nos campos: abaixo disso o iPhone aproxima a tela sozinho a cada toque */
+@media (pointer: coarse) {
+  :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea):not(.titulo-livro, .nome-ficha, .titulo-cap, .sub-cap, .folha *) { font-size: 16px !important; }
+  .barra-busca button { min-width: 44px; } .cat-estrelas.interativa button { min-width: 40px; font-size: 26px; }
+  .gaveta .mais-ficha { min-width: 40px; } .gaveta .pegador { width: 28px; }
+  .capitulos .mais { min-width: 40px; } .capitulos .desfazer-org button { min-width: 40px; min-height: 40px; }
+  .feed-frase .pessoa-link, .feed-frase a { padding-block: 6px; }
+}
+
+@media (max-width: 720px) {
+  .so-celular { display: inline-flex; align-items: center; justify-content: center; }
+  .oficina button.icone { flex: none; min-width: 44px; min-height: 44px; font-size: 20px; border-color: transparent; background: none; color: var(--texto); }
+
+  /* cabeçalho: duas linhas — a marca com os atalhos, e o menu com a lupa */
+  .topo { gap: 4px 6px; padding: 6px 10px; }
+  .topo .marca { min-width: 0; } .topo .marca img { max-width: 100%; object-fit: contain; object-position: left; }
+  .topo nav { flex: 1 1 calc(100% - 60px); }
+  .topo .selo { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; }
+  .topo .selo .selo-nome { display: none; } .topo .selo .com-avatar { width: 34px; height: 34px; margin: 0; font-size: 13px; }
+  .topo > .busca-topo { flex: none; min-width: 0; order: 6; }
+  .topo .busca-abrir { display: grid; place-items: center; min-width: 44px; padding: 0; font-size: 22px; color: var(--ouro); }
+  .topo > .busca-topo:not(.aberta) .busca-campo { display: none; }
+  .topo > .busca-topo.aberta { flex: 1 0 100%; } .busca-topo.aberta .busca-abrir { display: none; }
+
+  /* o rodapé corre com a página */
+  main > .versao { margin-top: auto; padding: 14px 16px 20px; line-height: 1.5; }
+
+  /* dentro do livro a tela é do livro: o cabeçalho do site dá lugar à seta de voltar */
+  .app:has(.oficina) > .topo { display: none; }
+  .barra-livro { margin: 6px 6px 0; padding: 2px 6px; gap: 0 4px; }
+  .barra-livro .titulo-caixa { flex: 1 1 0; min-width: 0; max-width: none; } .barra-livro .titulo-livro { max-width: none; width: 100%; font-size: 19px; text-overflow: ellipsis; }
+  .barra-livro .titulo-caixa::after { font-size: 19px; }
+  .barra-livro .abas { flex: 1 0 100%; order: 6; scrollbar-width: none; } .barra-livro .abas::-webkit-scrollbar { display: none; }
+  .barra-livro:not(.aberta) > :is(.autor-livro, .ia, .trava, .salvo, .ritmo-curto, .estado-nuvem, .botao-nuvem) { display: none; }
+  .barra-livro.aberta { row-gap: 6px; padding-bottom: 6px; } .barra-livro.aberta > .autor-livro { display: block; flex: 1 0 100%; order: 3; }
+  .barra-livro.aberta > :is(.ia, .trava, .salvo, .ritmo-curto, .estado-nuvem, .botao-nuvem) { order: 4; margin-left: 0; }
+
+  /* o manuscrito: a mesa rola por dentro, com as ferramentas presas no alto dela */
+  .manuscrito { overflow: hidden; padding: 6px; }
+  .mesa { flex: 1; min-height: 0; overflow: auto; padding: 0 0 40vh; }
+  .mesa.corrida { background: var(--papel); }
+  .barra-topo { position: sticky; top: 0; left: 0; margin: 0; padding: 0 6px 2px; background: var(--mesa); }
+  .linha-celular { display: flex; align-items: center; gap: 6px; }
+  .linha-celular .abre-gaveta { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 0 6px; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  .linha-celular .pag-celular { margin-left: auto; font-size: 12px; color: var(--suave); white-space: nowrap; }
+  .foco .linha-celular { color: #d9ccb6; } .foco .linha-celular button { color: #d9ccb6; border-color: #4a3d33; } .foco .linha-celular .pag-celular { color: #9c8c78; }
+  .status:not(.aberto) { display: none; }
+  .status.aberto { max-height: 46vh; overflow: auto; padding: 6px 2px; } .status .direita { gap: 6px; }
+  .barra-formato { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .barra-formato::-webkit-scrollbar { display: none; }
+  /* fonte e tamanho são largos e raros no telefone: vão para o fim, e negrito e itálico ficam à mão */
+  .barra-formato > :is([aria-label=Fonte], [aria-label="Tamanho da fonte"]) { order: 2; }
+  .barra-formato > * { flex: none; } .barra-formato button { white-space: nowrap; } .barra-formato select { max-width: 150px; }
+  /* a faixa rola de lado e cortaria a caixinha que abre dela: a caixa se prende à barra, não ao botão */
+  .barra-formato .popover { position: static; } .barra-formato .popover > div { position: absolute; top: 100%; left: 8px; right: 8px; min-width: 0; }
+  .barra-busca { max-height: 40vh; overflow: auto; } .barra-busca input[type=search], .barra-busca input:not([type]) { flex: 1 1 60%; width: auto; }
+
+  /* a lista de capítulos é uma gaveta, aberta pelo nome do capítulo */
+  .manuscrito > .capitulos { display: none; }
+  .manuscrito > .capitulos.aberta { display: block; position: fixed; left: 0; top: 0; bottom: 0; z-index: 48; width: min(330px, 88vw); max-height: none; padding: 16px 12px; border-radius: 0; background: var(--papel); box-shadow: 14px 0 40px rgba(30,22,18,.35); }
+  .fundo-gaveta { position: fixed; inset: 0; z-index: 47; background: rgba(20,14,10,.45); }
+
+  .manuscrito > .lateral { background: var(--papel); }
+
+  /* Universo: cada traço ocupa a linha, com o nome em cima do campo */
+  .tracos, .tracos :is(tbody, tr, th, td) { display: block; width: auto; } .tracos .origem { width: auto; padding-top: 0; }
+  .tracos tr { padding: 8px 0; } .tracos th { padding: 4px 0 2px; } .tracos td { padding: 2px 0; }
+  .ficha-topo { flex-direction: column; gap: 14px; } .ficha-topo .campos { width: 100%; max-width: none; } .nome-ficha { font-size: 28px; }
+
+  /* Norte: sete dias em sete colunas iguais, sem furar o cartão */
+  .dias-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); } .app .dias-semana button { min-width: 0; padding: 6px 0; }
+
+  /* Capa: a prévia sobe e fica à vista enquanto se mexe nos controles */
+  .capa-tela { gap: 12px; } .capa-tela .capa-previa { display: contents; } .capa-previa > * { order: 1; min-width: 0; }
+  .capa-previa > :is(.capa-img, .capa-loja) { order: -1; } .capa-previa > .capa-img, .capa-previa > .capa-img.frente { position: sticky; top: 8px; z-index: 5; max-height: 26vh; margin: 0 auto; }
+  .capa-previa > .capa-barra { order: -2; gap: 6px 12px; margin: 0; } .capa-barra .capa-modelos { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .capa-barra .capa-modelos button { white-space: nowrap; flex: none; }
+
+  /* Painel: as ferramentas numa faixa só, para o quadro aparecer */
+  .pn { padding: 6px; gap: 6px; } .pn .pn-barra, .pn.amplo .pn-barra { flex: none; flex-wrap: nowrap; overflow-x: auto; max-height: none; padding: 4px 8px; scrollbar-width: none; }
+  .pn-barra > * { flex: none; } .pn-barra .ia { margin-left: 0; } .pn-barra button { white-space: nowrap; }
+
+  /* na tabela que rola de lado, o botão da última coluna fica sempre ao alcance */
+  .admin .rolagem td:last-child { position: sticky; right: 0; background: var(--papel); }
+
+  /* Minhas Obras */
+  .biblioteca-topo .retomar { height: auto; } .retomar-dados { height: auto; }
+}
+@media (max-width: 559px) {
+  .estante { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px; } .estante .capa-livro { height: 220px; }
+}
+/* teclado aberto: sobra pouco mais de meia tela, e ela é do texto */
+@media (max-width: 720px) and (max-height: 520px) { .oficina:has(.ProseMirror:focus) .barra-livro { display: none; } }

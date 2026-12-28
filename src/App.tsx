@@ -1,5 +1,5 @@
 import { naFila, useAvisosCatalogo, useVigiaDeAvisos } from './avisosCatalogo'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { usePreferenciasDaConta } from './preferencias'
 import { useApp } from './store'
 import Admin from './Admin'
@@ -11,7 +11,7 @@ import Comunidade, { FotoDePerfil, SinoDeAvisos, useMeuPerfil } from './Comunida
 import { BotaoConvites } from './Convites'
 import { AvisosDeNovidade, LinkNovidades } from './Novidades'
 import Ambiente, { CenarioFundo } from './Ambiente'
-import { Dialogos } from './ui'
+import { CELULAR, Dialogos, useFaixaRolavel, useTela } from './ui'
 import Entrada, { PedirAceite } from './Entrada'
 import { conferirSessao } from './sessao'
 import { retomarSinc } from './sinc'
@@ -78,31 +78,12 @@ export default function App() {
   const donoLocal = useApp(s => s.donoLocal), emailConta = useApp(s => s.sub.conta?.email)
   useEffect(() => { if (pronto && emailConta && donoLocal === emailConta) void retomarSinc() }, [pronto, donoLocal, emailConta])
   const nav = useRef<HTMLElement | null>(null)
-  // O item aceso vai à vista vai à vista: em Conquistas, que nasce fora da faixa, o menu não diria onde a pessoa está.
-  // Mexe no scrollLeft do próprio menu, e não em scrollIntoView, que arrastaria a página junto. A conta é por
-  // retângulo porque o offsetLeft do botão é medido a partir do header, não do menu. E a rolagem é instantânea:
-  // isto é posicionar o menu antes de a pessoa olhar, não uma animação para ela ver.
-  useEffect(() => {
-    const el = nav.current, b = el?.querySelector<HTMLElement>('.ativo')
-    if (!el || !b) return
-    const faixa = el.getBoundingClientRect(), item = b.getBoundingClientRect()
-    el.scrollLeft += (item.left - faixa.left) - (faixa.width - item.width) / 2
-  }, [pronto, tela.nome])
-  // Depois de posicionado, o aviso de que há mais: o menu rola de lado quando não cabe, e a barra de rolagem é escondida de propósito logo acima: sem outro
-  // sinal, as áreas da direita não existem para quem olha. Num aparelho de 375px aparecem dois dos seis itens.
-  // A máscara apaga a ponta onde ainda há caminho — some sozinha quando se chega ao fim.
-  useEffect(() => {
-    const el = nav.current
-    if (!el) return
-    const ver = () => {
-      el.dataset.cortaInicio = el.scrollLeft > 4 ? 'sim' : ''
-      el.dataset.cortaFim = el.scrollLeft + el.clientWidth < el.scrollWidth - 4 ? 'sim' : ''
-    }
-    ver()
-    el.addEventListener('scroll', ver, { passive: true })
-    addEventListener('resize', ver)
-    return () => { el.removeEventListener('scroll', ver); removeEventListener('resize', ver) }
-  }, [pronto])
+  useFaixaRolavel(nav, tela.nome, pronto)
+  // Tela nova começa do alto: o <main> é um só, e guardava a rolagem da tela anterior.
+  const corpo = useRef<HTMLElement | null>(null)
+  const quem = tela.nome === 'perfil' ? tela.quem : ''
+  useLayoutEffect(() => { if (corpo.current) corpo.current.scrollTop = 0 }, [tela.nome, quem])
+  const celular = useTela(CELULAR)
   useVigiaDeAvisos()
   const filaCatalogo = useAvisosCatalogo(s => naFila(s.fila))
   if (!pronto) return <Abrindo />
@@ -116,6 +97,12 @@ export default function App() {
   // Meu Perfil e a página pública são a mesma tela por dois endereços: #/portal, do menu, e #/perfil/, de
   // quem chega por um link. Sem esta segunda metade, o segundo acendia Minhas Obras — que nem é onde se está.
   const naMinhaPagina = tela.nome === 'portal' || (tela.nome === 'perfil' && !tela.quem)
+
+  const rodape = (
+    <footer className="versao" title="Versão do Entretramas que está aberta agora">
+      Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkNovidades>Novidades</LinkNovidades> · <LinkPrivacidade>Privacidade</LinkPrivacidade> · <LinkTermos>Termos</LinkTermos>
+    </footer>
+  )
 
   return (
     <div className="app">
@@ -141,7 +128,7 @@ export default function App() {
         </button>
       </header>
       {erro && <div className="aviso erro">{erro}</div>}
-      <main>
+      <main ref={corpo}>
         {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
         {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} ir={setTela} />}
         {tela.nome === 'catalogo' && <Catalogo />}
@@ -154,13 +141,13 @@ export default function App() {
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}
         {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}
+        {/* no celular o rodapé vai para o fim da página: preso embaixo, comia uma faixa de todas as telas */}
+        {celular && tela.nome !== 'livro' && rodape}
       </main>
       <Dialogos />
       <AvisoConquista />
       <AvisosDeNovidade veterano={useApp.getState().livros.length > 0} />
-      <footer className="versao" title="Versão do Entretramas que está aberta agora">
-        Entretramas · versão 0.{__VERSAO__.numero} · {__VERSAO__.commit} · {__VERSAO__.local ? `cópia local em desenvolvimento, aberta em ${__VERSAO__.data}` : `publicada em ${__VERSAO__.data}`} · <LinkNovidades>Novidades</LinkNovidades> · <LinkPrivacidade>Privacidade</LinkPrivacidade> · <LinkTermos>Termos</LinkTermos>
-      </footer>
+      {!celular && rodape}
     </div>
   )
 }

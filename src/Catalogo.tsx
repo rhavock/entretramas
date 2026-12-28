@@ -903,7 +903,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       <div className="bloco cat-busca">
         <label className="cat-campo">
           <span className="dica">Buscar por título, autor, ISBN, editora ou palavra-chave</span>
-          <input type="search" autoFocus value={campo} maxLength={120} placeholder="O Iluminado, Mary Shelley, 9788576570000…" aria-label="Buscar no catálogo" onChange={e => setCampo(e.target.value)} />
+          <input type="search" autoFocus={!matchMedia('(pointer: coarse)').matches /* no celular, abriria o teclado por cima dos livros */} value={campo} maxLength={120} placeholder="O Iluminado, Mary Shelley, 9788576570000…" aria-label="Buscar no catálogo" onChange={e => setCampo(e.target.value)} />
         </label>
         <label>Ordenar por
           <select value={ordem || (busca ? 'relevancia' : 'populares')} onChange={e => { setOrdem(e.target.value); setPagina(1) }}>

@@ -137,6 +137,8 @@ export interface Contexto {
   cor?(k: number): CorPagina | null
   onde: 'cabecalho' | 'rodape'
   aoPaginar(paginas: number): void
+  /** texto corrido, sem folha: nenhuma quebra é desenhada (a contagem oficial vem de medir.ts, e não daqui) */
+  corrido?: boolean
 }
 
 /** Número e cabeçalho corrente de uma página. */
@@ -250,6 +252,13 @@ export function Paginacao(ctx: { current: Contexto | null }) {
         pedido = requestAnimationFrame(() => {
           const c = ctx.current
           if (!c || view.isDestroyed) return
+          if (c.corrido) {
+            c.aoPaginar(1)
+            if (ultima === 'corrido') return
+            ultima = 'corrido'; voltas = 0
+            view.dispatch(view.state.tr.setMeta(chave, DecorationSet.empty).setMeta('addToHistory', false))
+            return
+          }
           const { faixas, paginas } = calcular(view, c)
           const nova = JSON.stringify(faixas) + '|' + [c.geo.W, c.geo.sup, c.geo.inf, c.onde].join()
           c.aoPaginar(paginas)

@@ -17,7 +17,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Livro, Lugar, Marca } from './types'
 import { useApp } from './store'
 
-export interface Vista { zoom?: number; painel?: string | null; foco?: boolean }
+export interface Vista { zoom?: number; /** em tela estreita: texto corrido, sem a folha */ texto?: boolean; painel?: string | null; foco?: boolean }
 interface Guardado { dono: string; lugar?: Lugar; vista?: Vista }
 
 const CHAVE = 'entretramas:lugar:'

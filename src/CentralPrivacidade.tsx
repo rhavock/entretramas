@@ -207,7 +207,8 @@ export default function CentralPrivacidade() {
   const livros = useApp(s => s.livros)
   const conta = useApp(s => s.sub.conta)
   const estado = useCentral(s => s.estado)
-  const [aberto, setAberto] = useState(() => tomarPedida() || 'obras')
+  const [pedida] = useState(() => tomarPedida())
+  const [aberto, setAberto] = useState(pedida || 'obras')
   const [erro, setErro] = useState('')
   const [ocupado, setOcupado] = useState('')
   const [historico, setHistorico] = useState<Historico | null>(null)
@@ -217,8 +218,8 @@ export default function CentralPrivacidade() {
 
   // chegou pedindo uma seção: a Central abre nela e rola até lá, para o escritor ver onde caiu (RF09)
   useEffect(() => {
-    if (!aberto) return
-    const alvo = document.querySelector<HTMLElement>(`.priv-cartao[data-secao="${aberto}"]`)
+    if (!pedida) return // sem pedido, Minha conta abre do começo
+    const alvo = document.querySelector<HTMLElement>(`.priv-cartao[data-secao="${pedida}"]`)
     if (alvo) setTimeout(() => alvo.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60)
   }, [])
 

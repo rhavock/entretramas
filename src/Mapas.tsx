@@ -293,7 +293,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
                 })()}
               </g>
             </svg>
-            {editavel && <p className="dica">{ferr === 'terra' ? 'Arraste para contornar a terra; ao soltar, o contorno se fecha.' : ferr === 'rio' || ferr === 'estrada' ? 'Arraste para traçar; solte para terminar.' : ferr === 'simbolo' ? 'Clique no mapa para colocar o símbolo. Depois ligue-o a uma ficha no painel à esquerda.' : ferr === 'texto' ? 'Clique onde o nome deve ficar.' : 'Clique em um item para selecionar, arraste para mover, Delete para apagar, Ctrl+Z para desfazer.'}</p>}
+            {editavel && <p className="dica">{ferr === 'terra' ? 'Arraste para contornar a terra; ao soltar, o contorno se fecha.' : ferr === 'rio' || ferr === 'estrada' ? 'Arraste para traçar; solte para terminar.' : ferr === 'simbolo' ? 'Clique no mapa para colocar o símbolo. Depois ligue-o a uma ficha no painel à esquerda.' : ferr === 'texto' ? 'Clique onde o nome deve ficar.' : 'Clique em um item para selecionar, arraste para mover' + (matchMedia('(pointer: coarse)').matches ? '. Para apagar, use “Apagar o item selecionado”.' : ', Delete para apagar, Ctrl+Z para desfazer.')}</p>}
           </>
         )}
       </div>

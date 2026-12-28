@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'celular', em: '2026-12-28', titulo: 'Escrever no celular ficou confortável',
+    texto: 'No telefone, o manuscrito agora abre como texto corrido, com letra de leitura e a tela quase toda para o texto. O nome do capítulo abre a lista de capítulos, e o botão ⋯ guarda o resto: ver a página do livro, localizar, diagramar, histórico. O cabeçalho encolheu, a busca virou uma lupa e a sua conta voltou a ter botão no alto.' },
   { id: 'modelo-poesia', em: '2026-12-28', titulo: 'Diagramação para livros de poesia',
     texto: 'Diagramar livro ganhou o modelo Poesia: um poema por página, cada linha como verso, o verso longo dobrado com recuo e as estrofes inteiras, sem se partir entre duas páginas. Vale para a tela, o PDF, o EPUB e o Word.' },
   { id: 'feed-comentarios', em: '2026-12-28', titulo: 'O Feed ganhou conversa', alvo: '[data-novo=feed]',

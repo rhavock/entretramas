@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react'
 import Revisor from './Revisor'
@@ -33,7 +33,7 @@ import PropriedadesCaixa from './PropriedadesCaixa'
 import { cobrindoTexto, descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
 import { MODELOS } from './modelosPagina'
 import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoDe, trechosDe, trocarNoHtml, trocarTudo, type Trecho } from './busca'
-import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
+import { avisar, CELULAR, confirmar, Modal, Retrato, useImagem, useTela } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
 import { lugarDaSecao, SECOES, tipoDaSecao } from './secoes'
@@ -453,7 +453,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
       const menor = [...CORPOS].reverse().find(c => c < corpo), maior = CORPOS.find(c => c > corpo)
       const caixa = editor.view.dom.getBoundingClientRect()
       const meio = a.top === b.top ? (a.left + b.right) / 2 : (caixa.left + caixa.right) / 2
-      const x = Math.max(200, Math.min(window.innerWidth - 200, meio)), emCima = a.top > 120
+      const x = window.innerWidth < 640 ? window.innerWidth / 2 : Math.max(200, Math.min(window.innerWidth - 200, meio)), emCima = a.top > 120
       const layout = (attrs: Record<string, unknown>) => editor.chain().focus().updateAttributes('paragraph', attrs).updateAttributes('heading', attrs).run()
       const estilo = (v: 'p' | 'h2' | 'h3') => (v === 'p' ? editor.chain().focus().setParagraph().updateAttributes('paragraph', { epigrafe: null, verso: null }).run() : editor.chain().focus().setHeading({ level: v === 'h2' ? 2 : 3 }).run())
       bolha = createPortal(
@@ -522,6 +522,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   </>
 }
 
+/** O que a folha troca quando vira texto corrido. As medidas do livro ficam guardadas: isto é só o que se vê aqui. */
+const CORRIDA = { width: 'auto', paddingTop: 0, paddingLeft: 18, paddingRight: 18, '--pg-esq': '18px', '--pg-dir': '18px', '--pg-tam': '18px', '--pg-entre': '1.6' } as CSSProperties
+
 /** Um capítulo na sequência do livro: a sua tira de páginas, com a abertura (título) e o editor. */
 /**
  * Assinatura das cores que podem tocar um capítulo: as dele, as das suas páginas e a do livro.
@@ -533,7 +536,9 @@ function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   return meus.map(k => `${k}=${c[k].fundo ?? ''}/${(['titulo', 'subtitulo', 'texto'] as const).map(p => corDoPapel(c[k], p) ?? '').join('/')}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor, re, atualCab }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor, re, atualCab, corrido }: {
+  /** texto corrido, para tela estreita: sem folha, sem margens de livro e com letra de leitura */
+  corrido?: boolean
   /** a busca aberta, e qual das ocorrências do título e da linha abaixo dele é a atual (-1: nenhuma) */
   re: RegExp | null; atualCab: number
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
@@ -578,13 +583,13 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const ctx = useRef<Contexto | null>(null)
   const refPintar = useRef(() => {})
   ctx.current = {
-    geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
+    corrido, geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
     cor: k => corDaPagina(cores, cap.id, k),
     // as faixas acabaram de mudar de lugar, ou de nascer (o sumário se escreve depois da folha): a cor vai atrás delas
     aoPaginar: () => requestAnimationFrame(() => { refPintar.current(); aoPaginar(cap.id) }),
   }
-  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom, coresDoCap(cores, cap.id)].join('|')
+  const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom, corrido ? 'corrido' : '', coresDoCap(cores, cap.id)].join('|')
   // A folha é uma tira contínua: entre uma faixa de quebra e a seguinte não existe elemento algum que
   // seja "a página", só os parágrafos correndo. Então a cor de cada página é pintada numa camada atrás
   // do texto, medida a partir das faixas — que já sabem onde cada página termina. Nada entra no texto,
@@ -621,7 +626,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   // folha tem de parecer o livro, e livro não tem contorno tracejado.
   useLayoutEffect(() => {
     const folha = folhaRef.current
-    if (!folha) return
+    if (!folha || corrido) return // sem folha, nada está fixado em lugar nenhum
     for (const el of folha.querySelectorAll('.sobreposto')) el.classList.remove('sobreposto')
     // A conta corre sempre, mesmo com o painel fechado: é dela que sai o aviso, e sem elemento solto na
     // folha as duas funções voltam na primeira linha, de modo que o capítulo comum não paga nada por isto.
@@ -637,10 +642,10 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
   return (
-    <div ref={folhaRef} className={'folha paginada' + (comVersos(pg, cap) ? ' em-versos' : '')} data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
-      style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
+    <div ref={folhaRef} className={'folha paginada' + (corrido ? ' corrida' : '') + (comVersos(pg, cap) ? ' em-versos' : '')} data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
+      style={{ ...estiloFolha(pg), ...(corrido ? { ...CORRIDA, ...(cor0?.fundo ? { background: cor0.fundo } : {}), ...(cor0?.texto ? { '--corrida-cor': cor0.texto } : {}) } : { zoom }), minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-cores" aria-hidden="true" />
-      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ color: cor0?.texto, padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
+      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && !corrido && <span className={'pg-num ' + m0.lado} style={{ color: cor0?.texto, padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
         <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ ...variaveisCor(cor0), height: cabecaDe(pg, cap) + (comSub && !cap.sub?.trim() ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {comRotulo(pg, cap) && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
@@ -821,7 +826,16 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [aberta, setAberta] = useState<string | null>(null)
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   // a folha tem tamanho real: em tela estreita começa menor, para caber
-  const [zoom, setZoom] = useState(() => { if (vistaInicial.zoom) return vistaInicial.zoom; const w = window.innerWidth; return w < 480 ? 0.5 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
+  const [zoomFolha, setZoom] = useState(() => { if (vistaInicial.zoom) return vistaInicial.zoom; const w = window.innerWidth; return w < 480 ? 0.6 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
+  // Em tela estreita o livro abre como texto corrido: a folha inteira, encolhida para caber, dava letra de 7px.
+  // As cores e os elementos são da página, e com um desses painéis aberto a folha volta sozinha.
+  const estreita = useTela('(max-width: 1000px)'), celular = useTela(CELULAR)
+  const [texto, setTexto] = useState(vistaInicial.texto ?? window.innerWidth <= 720)
+  const corrido = texto && estreita && painel !== 'cor' && painel !== 'elementos'
+  const zoom = corrido ? 1 : zoomFolha
+  /** no celular: a lista de capítulos vira gaveta, e o que não é escrever fica atrás do ⋯ */
+  const [gaveta, setGaveta] = useState(false)
+  const [maisStatus, setMaisStatus] = useState(false)
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
@@ -868,8 +882,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const focado = useRef<string | null>(null)
   const destino = useRef<{ id: string; k: number; ate: number; lugar?: Lugar } | null>(lugarInicial && { id: lugarInicial.cap, k: 0, ate: Date.now() + 6000, lugar: lugarInicial })
   const posta = useRef(0) // onde o último salto deixou a rolagem
-  const refs = useRef({ livro, medida, zoom, geo })
-  refs.current = { livro, medida, zoom, geo }
+  const refs = useRef({ livro, medida, zoom, geo, corrido })
+  refs.current = { livro, medida, zoom, geo, corrido }
 
   // ----- o livro em sequência: o que está à vista, que capítulos montar, ir para uma página -----
   /** Quem rola: a mesa, ou a tela toda em janelas estreitas. */
@@ -887,7 +901,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const olhar = () => {
     const j = janela(), m = mesa.current
     if (!j || !m) return
-    const { livro, medida, zoom, geo } = refs.current
+    const { livro, medida, zoom, geo, corrido } = refs.current
     const folga = window.innerHeight * 1.5
     const perto = new Set<string>()
     let visto = 0, vistoEl: HTMLElement | null = null, focoVisivel = false
@@ -908,7 +922,11 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     if (el) {
       const cs = cabecasDe(el)
       const folha = el.querySelector<HTMLElement>('.folha')
-      if (cs.length || el.querySelector('.ProseMirror')) k = cs.filter(c => c.getBoundingClientRect().top <= j.meio).length
+      if (corrido) {
+        // sem folha não há quebra desenhada: a página sai de quanto do capítulo já passou
+        const r = el.getBoundingClientRect(), n = medida?.caps[visto]?.paginas ?? 1
+        k = Math.max(0, Math.min(n - 1, Math.floor((j.meio - r.top) / Math.max(1, r.height) * n)))
+      } else if (cs.length || el.querySelector('.ProseMirror')) k = cs.filter(c => c.getBoundingClientRect().top <= j.meio).length
       else if (folha) k = Math.max(0, Math.min((medida?.caps[visto]?.paginas ?? 1) - 1, Math.floor((j.meio - folha.getBoundingClientRect().top) / zoom / (geo.H + VAO))))
     }
     setNaTela(a => (a.i === visto && a.k === k ? a : { i: visto, k }))
@@ -929,8 +947,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     return () => { window.removeEventListener('resize', aoRolar); cancelAnimationFrame(pedido.current) }
   }, [])
   // a lista de capítulos, o zoom ou a página mudaram: confere de novo o que está à vista
-  useEffect(() => { alturas.current.clear() }, [zoom, chavePg, pg.capNova])
-  useEffect(() => { aoRolar() }, [livro.capitulos.length, zoom, chavePg, foco, medida])
+  useLayoutEffect(() => { alturas.current.clear() }, [zoom, corrido, chavePg, pg.capNova])
+  useEffect(() => { aoRolar() }, [livro.capitulos.length, zoom, corrido, chavePg, foco, medida])
 
   /** Leva a página k (0 = a primeira) do capítulo para o alto da tela. */
   const rolarPara = (id: string, k: number) => {
@@ -938,7 +956,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     if (!j || !b) return
     const folha = b.querySelector<HTMLElement>('.folha') ?? b
     let y = (k <= 0 && b.querySelector('.rotulo-avulsa') ? b : folha).getBoundingClientRect().top
-    if (k > 0) { const c = cabecasDe(b)[k - 1]; y = c ? c.getBoundingClientRect().top : y + k * (geo.H + VAO) * zoom }
+    if (k > 0 && corrido) y += folha.getBoundingClientRect().height * k / (medida?.caps[livro.capitulos.findIndex(c => c.id === id)]?.paginas ?? k + 1)
+    else if (k > 0) { const c = cabecasDe(b)[k - 1]; y = c ? c.getBoundingClientRect().top : y + k * (geo.H + VAO) * zoom }
     j.s.scrollTop += y - j.alto - 10
     posta.current = j.s.scrollTop
   }
@@ -1021,10 +1040,10 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     document.addEventListener('visibilitychange', some)
     return () => { window.removeEventListener('pagehide', sair); document.removeEventListener('visibilitychange', some); clearTimeout(relogioFoto.current); clearTimeout(relogioLivro.current); sair() }
   }, [])
-  useEffect(() => { guardarVista(livro.id, { zoom, painel, foco }) }, [zoom, painel, foco])
+  useEffect(() => { guardarVista(livro.id, { zoom: zoomFolha, texto, painel, foco }) }, [zoomFolha, texto, painel, foco])
   useEffect(() => { if (vistaInicial.foco) setFoco(true) }, [])
   // a volta: antes de cada pintura, enquanto as folhas tomam o tamanho delas, a passagem é mantida no lugar
-  useLayoutEffect(() => { if (destino.current?.lugar) { acertar(); aoRolar() } }, [medida, montados, nEd, zoom, foco, painel])
+  useLayoutEffect(() => { if (destino.current?.lugar) { acertar(); aoRolar() } }, [medida, montados, nEd, zoom, corrido, foco, painel])
 
   /** Vai a um ponto do livro. O capítulo de destino pode ainda não estar desenhado: rola pela estimativa e acerta quando ele paginar. */
   const ir = (id: string, k = 0) => {
@@ -1305,6 +1324,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const alturaDe = (c: Capitulo, i: number) => {
     const m = medida?.caps[i]
     const n = m?.paginas ?? 1
+    // corrido: umas 7 palavras por linha de 29px, mais o título; é só o lugar guardado, a altura certa vem ao desenhar
+    if (corrido) return alturas.current.get(c.id) ?? 170 + palavras(c.html) / 7 * 29
     const encaixe = m && !c.avulsa ? Math.max(0, m.inicio - cabecaDe(pg, c)) : 0 // o capítulo começou no meio de uma página
     return alturas.current.get(c.id) ?? n * geo.H + (n - 1) * VAO - encaixe
   }
@@ -1422,7 +1443,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   return (
     <div className="manuscrito" onScroll={aoRolar}>
       {!foco && (
-        <aside className="capitulos">
+        <aside className={'capitulos' + (gaveta ? ' aberta' : '')} aria-label="Capítulos">
           <h2>Capítulos
             {editavel && (
               <span className="desfazer-org">
@@ -1445,7 +1466,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                   ? <input className="renomear-cap" autoFocus defaultValue={c.titulo} maxLength={160} aria-label="Novo nome do capítulo" onFocus={e => e.target.select()}
                       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { (e.target as HTMLInputElement).value = c.titulo; (e.target as HTMLInputElement).blur() } }}
                       onBlur={e => { const t = e.target.value.trim(); setRenomear(null); if (t && t !== c.titulo) editarLivro(livro.id, l => { const x = l.capitulos.find(y => y.id === c.id); if (x) x.titulo = t }) }} />
-                  : <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => ir(c.id)} onDoubleClick={() => editavel && setRenomear(c.id)} title="Ir para este capítulo (dois cliques para renomear)">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : tipoDaSecao(c) !== 'capitulo' ? 'sem número · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>}
+                  : <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => { setGaveta(false); ir(c.id) }} onDoubleClick={() => editavel && setRenomear(c.id)} title="Ir para este capítulo (dois cliques para renomear)">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : tipoDaSecao(c) !== 'capitulo' ? 'sem número · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>}
                 {editavel && <button className={'mais' + (menu?.id === c.id ? ' ativo' : '')} aria-haspopup="menu" aria-expanded={menu?.id === c.id} aria-label={`Opções de “${c.titulo || 'Sem título'}”`} title="Inserir acima ou abaixo, renomear, duplicar, mover, excluir" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === c.id ? null : { id: c.id, x: r.left, y: r.bottom + 4 }) }}>···</button>}
               </li>
             ))}
@@ -1489,9 +1510,16 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <button role="menuitem" className="perigo" disabled={livro.capitulos.length === 1} onClick={() => { const c = livro.capitulos[iMenu]; setMenu(null); void excluir(c) }}><i aria-hidden="true">×</i> Excluir</button>
         </div>, document.body)}
 
-      <div className="mesa" ref={mesa} onScroll={aoRolar} onWheel={soltar} onTouchStart={soltar} onKeyDown={soltar} onMouseDown={soltar}>
+      {gaveta && celular && !foco && <div className="fundo-gaveta" onClick={() => setGaveta(false)} />}
+      <div className={'mesa' + (corrido ? ' corrida' : '')} ref={mesa} onScroll={aoRolar} onWheel={soltar} onTouchStart={soltar} onKeyDown={soltar} onMouseDown={soltar}>
         <div className="barra-topo" ref={topo}>
-          <div className="status">
+          <div className="linha-celular">
+            {!foco && <button className="abre-gaveta" aria-expanded={gaveta} title="Lista de capítulos" onClick={() => setGaveta(true)}><span aria-hidden="true">☰</span> <strong>{cap?.titulo || 'Sem título'}</strong></button>}
+            {foco && <button onClick={() => setFoco(false)}>Sair do Foco</button>}
+            <span className="pag-celular" title="Página em que este trecho sai no livro">pág. {medida ? paginaAtual : '…'}</span>
+            <button className={'icone' + (maisStatus ? ' ativo' : '')} aria-expanded={maisStatus} aria-label="Mais ferramentas do manuscrito" title="Mais ferramentas do manuscrito" onClick={() => setMaisStatus(!maisStatus)}>⋯</button>
+          </div>
+          <div className={'status' + (maisStatus ? ' aberto' : '')} onClick={e => { if (celular && (e.target as HTMLElement).closest('.direita button')) setMaisStatus(false) }}>
             <span>{palavras(cap?.html ?? '').toLocaleString('pt-BR')} palavras no capítulo · {total.toLocaleString('pt-BR')} no livro</span>
             <span className="paginas">
               <button disabled={!medida || paginaAtual <= 1} onClick={() => irPara(paginaAtual - 1)} title="Página anterior" aria-label="Página anterior">‹</button>
@@ -1503,8 +1531,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <button disabled={!medida || paginaAtual >= medida.total} onClick={() => irPara(paginaAtual + 1)} title="Próxima página" aria-label="Próxima página">›</button>
             </span>
             <span>
-              <select value={zoom} onChange={e => setZoom(Number(e.target.value))} aria-label="Zoom da página" title="Zoom da página">
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{z * 100}%</option>)}
+              <select value={corrido ? 'texto' : zoomFolha} aria-label="Modo de ver e zoom da página" title="Modo de ver e zoom da página" onChange={e => {
+                // quem troca o modo de ver continua na mesma passagem
+                const aqui = fotografar(), v = e.target.value
+                if (aqui) destino.current = { id: aqui.cap, k: 0, ate: Date.now() + 2500, lugar: aqui }
+                if (v === 'texto') { setTexto(true); if (painel === 'cor' || painel === 'elementos') setPainel(null) } else { setTexto(false); setZoom(Number(v)) }
+              }}>
+                {estreita && <option value="texto">Texto corrido</option>}
+                {[0.5, 0.6, 0.75, 1, 1.25, 1.5, 2].map(z => <option key={z} value={z}>{estreita ? 'Página a ' : ''}{z * 100}%</option>)}
               </select>
             </span>
             <span className="direita">
@@ -1564,15 +1598,15 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <input className="rotulo-avulsa" title="Página avulsa: este nome aparece só na lista ao lado, não no livro" value={c.titulo} disabled={!editavel} aria-label="Nome da página avulsa"
                 onChange={e => editarLivro(livro.id, l => { l.capitulos.find(x => x.id === c.id)!.titulo = e.target.value })} />
             )}
-            {medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
+            {!corrido && medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
-              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
+              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} corrido={corrido} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
                   livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
                   aoCor={corNoTitulo} aoEscrever={histCores.escreveu} aoVoltarCor={histCores.voltarSeRecente}
                   re={automatica(c) ? null : re} atualCab={atual?.id === c.id && atual.i < cabDe(c.id).length ? atual.i : -1} />
-              : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
+              : <div className={'folha em-branco' + (corrido ? ' corrida' : '')} aria-hidden="true" style={{ ...estiloFolha(pg), ...(corrido ? CORRIDA : { zoom }), paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
       </div>
@@ -1595,6 +1629,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       )}
       {!foco && painel === 'cor' && (
         <aside className="lateral direita">
+          <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
           <CorPaginaPainel livro={livro} cores={livro.cores ?? VAZIO} capId={cap?.id} pagina={paginaCursor} medida={medida ?? undefined}
             aoPrevia={setPreviaCores} historico={histCores} />
         </aside>

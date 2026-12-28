@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useFaixaRolavel } from './ui'
 import { useApp } from './store'
 import { EstadoNuvem } from './TelaNuvem'
 import { RitmoCurto } from './Ritmo'
@@ -37,6 +38,10 @@ export default function Oficina({ id, ir, extrair, cap }: { id: string; ir(t: Te
     return () => window.removeEventListener('hashchange', mudou)
   }, [id])
   const [foco, setFoco] = useState(false)
+  const faixa = useRef<HTMLDivElement>(null)
+  useFaixaRolavel(faixa, aba, foco)
+  /** no celular, o que não é título nem aba fica atrás do ⋯ */
+  const [mais, setMais] = useState(false)
   const [ia, setIa] = useState(!!extrair)
   const [fichaInicial, setFichaInicial] = useState<string | undefined>()
   if (!livro) return <section className="pagina"><p>Livro não encontrado.</p></section>
@@ -52,10 +57,12 @@ export default function Oficina({ id, ir, extrair, cap }: { id: string; ir(t: Te
           mostra — para o leitor de tela e para quem salta de cabeçalho em cabeçalho. Aos olhos não existe. */}
       <h1 className="so-leitores">{livro.titulo || 'Manuscrito sem título'}</h1>
       {!foco && (
-        <div className="barra-livro">
+        <div className={'barra-livro' + (mais ? ' aberta' : '')}>
+          <button className="icone so-celular voltar" aria-label="Voltar para Minhas Obras" title="Voltar para Minhas Obras" onClick={() => ir({ nome: 'biblioteca' })}>←</button>
           <span className="titulo-caixa" data-valor={livro.titulo}><input className="titulo-livro" size={1} title={livro.titulo} value={livro.titulo} disabled={!editavel} aria-label="Título do livro" onChange={e => editarLivro(id, l => { l.titulo = e.target.value })} /></span>
           <input className="autor-livro" value={livro.autor} disabled={!editavel} placeholder="Autor(a)" aria-label="Autor" onChange={e => editarLivro(id, l => { l.autor = e.target.value })} />
-          <div className="abas">
+          <button className={'icone so-celular mais-livro' + (mais ? ' ativo' : '')} aria-expanded={mais} aria-label="Mais opções do livro" title="Mais opções do livro" onClick={() => setMais(!mais)}>⋯</button>
+          <div className="abas" ref={faixa}>
             {ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-current={a === aba ? 'page' : undefined} title={DICAS[a]} onClick={() => setAba(a)}>{a}</button>)}
           </div>
           {editavel && <button className="ia" onClick={() => setIa(true)} title="Extrair personagens, lugares, objetos, vínculos e cenas do manuscrito">✦ Montar universo</button>}

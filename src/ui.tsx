@@ -1,8 +1,52 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { carregarImagem } from './store'
 
 const FOCAVEIS = 'button:not(:disabled), [href], input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
+/** A largura em que o celular ganha a sua própria arrumação. A folha de estilo usa a mesma. */
+export const CELULAR = '(max-width: 720px)'
+
+/** Acompanha uma consulta de tela: girar o aparelho ou estreitar a janela muda a resposta na hora. */
+export function useTela(consulta: string) {
+  const [sim, setSim] = useState(() => matchMedia(consulta).matches)
+  useEffect(() => {
+    const m = matchMedia(consulta), ver = () => setSim(m.matches)
+    ver()
+    m.addEventListener('change', ver)
+    return () => m.removeEventListener('change', ver)
+  }, [consulta])
+  return sim
+}
+
+/**
+ * Um menu que rola de lado: traz o item aceso à vista e avisa, apagando a ponta, que há mais para aquele lado.
+ * Mexe no scrollLeft do próprio menu, e não em scrollIntoView, que arrastaria a página junto. A conta é por
+ * retângulo porque o offsetLeft do botão é medido a partir de quem o contém, não do menu. E a rolagem é instantânea:
+ * isto é posicionar o menu antes de a pessoa olhar, não uma animação para ela ver.
+ */
+export function useFaixaRolavel(faixa: RefObject<HTMLElement | null>, aceso: unknown, pronto: unknown = true) {
+  useEffect(() => {
+    const el = faixa.current, b = el?.querySelector<HTMLElement>('.ativo')
+    if (!el || !b) return
+    const f = el.getBoundingClientRect(), item = b.getBoundingClientRect()
+    el.scrollLeft += (item.left - f.left) - (f.width - item.width) / 2
+  }, [pronto, aceso])
+  // A barra de rolagem é escondida de propósito: sem outro sinal, os itens da direita não existem para quem olha.
+  // A máscara apaga a ponta onde ainda há caminho, e some sozinha quando se chega ao fim.
+  useEffect(() => {
+    const el = faixa.current
+    if (!el) return
+    const ver = () => {
+      el.dataset.cortaInicio = el.scrollLeft > 4 ? 'sim' : ''
+      el.dataset.cortaFim = el.scrollLeft + el.clientWidth < el.scrollWidth - 4 ? 'sim' : ''
+    }
+    ver()
+    el.addEventListener('scroll', ver, { passive: true })
+    addEventListener('resize', ver)
+    return () => { el.removeEventListener('scroll', ver); removeEventListener('resize', ver) }
+  }, [pronto])
+}
 
 /** Janela do app: recebe o foco ao abrir, prende o Tab dentro dela, fecha com Esc e devolve o foco a quem a abriu. */
 export function Modal({ titulo, onClose, children, largo }: { titulo: string; onClose(): void; children: ReactNode; largo?: boolean }) {
