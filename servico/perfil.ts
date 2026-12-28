@@ -361,6 +361,67 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
    * A ordem premia quem começa com o que foi digitado (RN05): quem procura "opala" espera O Homem do Opala Preto
    * antes de um livro que só cite a palavra na sinopse.
    */
+  /**
+   * Fase 3 da Busca: o que oferecer a quem abre o campo sem nada em mente. A US pede "sugestões personalizadas e
+   * descoberta de autores conforme interesses públicos ou autorizados", e a palavra que manda é *públicos*.
+   *
+   * Os sinais que esta rota lê são todos atos públicos da própria pessoa no Catálogo e no perfil dela: os gêneros
+   * que ela declarou que lê, e os gêneros do que ela guardou na estante, favoritou ou notou bem. Nenhum manuscrito,
+   * nenhum capítulo, nenhuma ficha — RN03 e RN04 não são um detalhe desta rota, são o seu desenho.
+   *
+   * O campo `porque` existe para a tela não mentir. Quem ainda não tem estante nem gênero declarado não recebe
+   * recomendação nenhuma: recebe o que o catálogo inteiro tem de mais querido, e a tela diz isso com essas
+   * palavras. Chamar de "para você" o que foi escolhido sem saber nada sobre você é a maneira mais barata de uma
+   * recomendação perder a confiança de quem a lê.
+   *
+   * Nada aqui inventa obra nem autor (RN07): tudo sai de linha que existe, publicada e aprovada.
+   */
+  if (rota === 'descobrir') {
+    // 1. Os gêneros que a pessoa declarou ler, que são texto livre separado por vírgula no perfil público dela.
+    const dados = await db.prepare('SELECT leio FROM perfil_dados WHERE dono = ?').bind(eu).first<{ leio: string }>()
+    const declarados = (dados?.leio ?? '').split(/[,;/]/).map(g => sem(g).trim()).filter(g => g.length > 2).slice(0, 4)
+    // 2. Os gêneros do que ela já guardou, favoritou ou gostou — o interesse que ela mostrou em vez de dizer.
+    const praticados = await db.prepare(`SELECT lower(l.genero) AS genero, COUNT(*) AS n FROM cat_livros l
+      WHERE l.genero != '' AND (l.obra IN (SELECT obra FROM cat_estante WHERE dono = ?)
+        OR l.obra IN (SELECT obra FROM cat_favoritos WHERE dono = ?)
+        OR l.obra IN (SELECT obra FROM cat_notas WHERE dono = ? AND nota >= 4))
+      GROUP BY lower(l.genero) ORDER BY n DESC LIMIT 4`).bind(eu, eu, eu).all<{ genero: string; n: number }>()
+    const interesses = [...new Set([...praticados.results.map(g => g.genero), ...declarados])].slice(0, 6)
+    const porque: 'interesses' | 'catalogo' = interesses.length ? 'interesses' : 'catalogo'
+    const casa = interesses.length ? '(' + interesses.map(() => "lower(l.genero) LIKE ?").join(' OR ') + ')' : '1 = 1'
+    const comoGenero = interesses.map(g => '%' + g + '%')
+
+    // o que ela já tem na estante não é descoberta nenhuma
+    const livros = await db.prepare(`SELECT l.id AS id, l.titulo AS titulo, l.autores AS autores, l.capa AS capa
+      FROM cat_livros l WHERE l.estado = 'publicado' AND ${casa}
+        AND l.obra NOT IN (SELECT obra FROM cat_estante WHERE dono = ?)
+      GROUP BY l.obra
+      ORDER BY (SELECT COUNT(*) FROM cat_notas n WHERE n.obra = l.obra) DESC,
+        (SELECT COUNT(*) FROM cat_estante e WHERE e.obra = l.obra) DESC, l.criadoEm DESC LIMIT 4`)
+      .bind(...comoGenero, eu).all<SugestaoLivro>()
+
+    // Autores de obras do mesmo feitio, que ela ainda não segue. O endereço é exigido pelo mesmo motivo das
+    // sugestões: quem não tem @usuario nem pid não tem página, e o convite abriria o perfil de quem clicou.
+    const autores = await db.prepare(`SELECT c.dono AS dono, c.nome AS nome,
+        COALESCE(n.usuario, '') AS usuario, COALESCE(p.pseudonimo, '') AS pseudonimo, COALESCE(f.dados, '') AS foto, COALESCE(x.pid, '') AS pid
+      FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro
+      JOIN contas c ON c.dono = a.dono
+      LEFT JOIN perfis p ON p.dono = c.dono
+      LEFT JOIN perfil_nomes n ON n.dono = c.dono AND n.atual = 1
+      LEFT JOIN com_fotos f ON f.dono = c.dono
+      LEFT JOIN com_pessoas x ON x.dono = c.dono
+      WHERE a.estado = 'aceita' AND l.estado = 'publicado' AND ${casa}
+        AND c.dono != ? AND c.dono NOT IN (SELECT segue FROM com_seguidores WHERE quem = ?)
+      GROUP BY c.dono ORDER BY COUNT(*) DESC LIMIT 8`)
+      .bind(...comoGenero, eu, eu).all<{ dono: string; nome: string; usuario: string; pseudonimo: string; foto: string; pid: string }>()
+    const calados = await suspensos(db), meus = await muros(db, eu)
+    const gente = autores.results
+      .filter(a => (a.usuario || a.pid) && !calados.has(a.dono) && !meus.has(a.dono))
+      .map(a => ({ pid: a.pid, usuario: a.usuario, nome: a.pseudonimo || a.nome.trim() || 'Pessoa do Entretramas', foto: a.foto }))
+      .slice(0, 3)
+    return { livros: livros.results, gente, porque }
+  }
+
   if (rota === 'sugerir') {
     const termo = sem(cortar(corpo.termo, 60))
     const so = corpo.filtro === 'livros' || corpo.filtro === 'autores' ? corpo.filtro : 'todos'

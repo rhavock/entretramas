@@ -32,6 +32,8 @@ export const FILTROS: { id: Filtro; nome: string }[] = [{ id: 'todos', nome: 'To
 
 type SugLivro = { id: string; titulo: string; autores: string; capa: string }
 type SugPessoa = { pid: string; usuario: string; nome: string; foto: string }
+/** `porque` separa o que foi escolhido a partir do que a pessoa mostrou gostar do que é só o mais querido do acervo. */
+type Descoberta = { livros: SugLivro[]; gente: SugPessoa[]; porque: 'interesses' | 'catalogo' }
 
 const CHAVE = 'entretramas:buscas'
 const MAX_RECENTES = 8
@@ -69,9 +71,23 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
   const [indo, setIndo] = useState(false)
   const [marcado, setMarcado] = useState(-1)
   const [lista, setLista] = useState<string[]>(recentes)
+  const [achar, setAchar] = useState<Descoberta | null>(null)
   const caixa = useRef<HTMLDivElement>(null)
   const entrada = useRef<HTMLInputElement>(null)
   const vez = useRef(0)
+
+  // A descoberta é pedida uma vez por sessão de página, na primeira abertura da caixa: ela não muda a cada tecla
+  // nem a cada vez que o campo ganha foco, e pedi-la antes de alguém abrir a busca seria gastar uma consulta por
+  // visita em quem talvez nunca procure nada.
+  useEffect(() => {
+    if (!aberto || achar) return
+    let vivo = true
+    pedirBusca<Descoberta>('/perfil/descobrir', {})
+      // sem descoberta a caixa continua inteira: ela é um acréscimo, não a razão de a busca existir
+      .then(r => { if (vivo) setAchar({ livros: r.livros ?? [], gente: r.gente ?? [], porque: r.porque === 'interesses' ? 'interesses' : 'catalogo' }) })
+      .catch(() => { if (vivo) setAchar({ livros: [], gente: [], porque: 'catalogo' }) })
+    return () => { vivo = false }
+  }, [aberto, achar])
 
   // fechar ao clicar fora é o que separa uma caixa que ajuda de uma que atrapalha
   useEffect(() => {
@@ -111,7 +127,11 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
   const mostrandoRecentes = campo.trim().length < 2
   // uma lista achatada é o que o teclado percorre: a caixa desenha em grupos, mas ↑ e ↓ não sabem de grupos
   const opcoes: { chave: string; fazer(): void }[] = mostrandoRecentes
-    ? lista.map(t => ({ chave: 'r:' + t, fazer: () => { setCampo(t); buscar(t) } }))
+    ? [
+      ...lista.map(t => ({ chave: 'r:' + t, fazer: () => { setCampo(t); buscar(t) } })),
+      ...(achar?.livros ?? []).map(l => ({ chave: 'd:' + l.id, fazer: () => irA('#/catalogo/obra/' + encodeURIComponent(l.id)) })),
+      ...(achar?.gente ?? []).map(p => ({ chave: 'da:' + (p.usuario || p.pid), fazer: () => irA('#/perfil/' + encodeURIComponent(p.usuario || p.pid)) })),
+    ]
     : [
       ...(sug?.livros ?? []).map(l => ({ chave: 'l:' + l.id, fazer: () => irA('#/catalogo/obra/' + encodeURIComponent(l.id)) })),
       ...(sug?.gente ?? []).map(p => ({ chave: 'p:' + (p.usuario || p.pid), fazer: () => irA('#/perfil/' + encodeURIComponent(p.usuario || p.pid)) })),
@@ -150,8 +170,7 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
               <button key={f.id} type="button" className={'busca-chip' + (filtro === f.id ? ' marcado' : '')} aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>{f.nome}</button>
             ))}
           </div>
-          {mostrandoRecentes ? (
-            lista.length ? (
+          {mostrandoRecentes && lista.length ? (
               <>
                 <div className="busca-grupo"><span>Buscas recentes</span><button type="button" className="busca-apagar-tudo" onClick={() => { guardarRecentes([]); setLista([]) }}>Limpar</button></div>
                 <ul className="busca-lista" role="presentation">
@@ -163,8 +182,41 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
                   ))}
                 </ul>
               </>
-            ) : <p className="busca-dica">Procure um livro pelo título, pelo autor ou pelo ISBN — ou uma pessoa pelo nome, pelo pseudônimo ou pelo @usuario.</p>
-          ) : (
+          ) : null}
+          {mostrandoRecentes && !!achar && (achar.livros.length || achar.gente.length) ? (() => {
+            const base = lista.length
+            return (
+              <>
+                {/* a tela diz de onde veio a escolha: “para você” só quando houve algo seu em que se basear */}
+                <div className="busca-grupo"><span>{achar.porque === 'interesses' ? 'Para você' : 'No catálogo'}</span></div>
+                {achar.porque === 'catalogo' && <p className="busca-dica miuda">Ainda não sei o que você gosta. Guarde obras na estante ou diga os gêneros que lê em Meu Perfil, e isto aqui passa a ser seu.</p>}
+                <ul className="busca-lista" role="presentation">
+                  {achar.livros.map((l, i) => (
+                    <li key={'d' + l.id} role="presentation" className={'busca-item' + (marcado === base + i ? ' marcado' : '')}>
+                      <button type="button" role="option" aria-selected={marcado === base + i} onClick={() => irA('#/catalogo/obra/' + encodeURIComponent(l.id))}>
+                        {l.capa ? <img src={l.capa} alt="" className="busca-capa" /> : <span className="busca-capa vazia" aria-hidden="true" />}
+                        <span className="busca-texto"><strong>{l.titulo}</strong><em>{l.autores || 'autoria não informada'}</em></span>
+                      </button>
+                    </li>
+                  ))}
+                  {achar.gente.map((p, i) => {
+                    const pos = base + achar.livros.length + i
+                    return (
+                      <li key={'da' + (p.usuario || p.pid)} role="presentation" className={'busca-item' + (marcado === pos ? ' marcado' : '')}>
+                        <button type="button" role="option" aria-selected={marcado === pos} onClick={() => irA('#/perfil/' + encodeURIComponent(p.usuario || p.pid))}>
+                          {p.foto ? <img src={p.foto} alt="" className="busca-rosto" /> : <span className="busca-rosto vazia" aria-hidden="true">{(p.nome[0] ?? '?').toUpperCase()}</span>}
+                          <span className="busca-texto"><strong>{p.nome}</strong><em>{achar.porque === 'interesses' ? 'escreve o que você lê' : 'autor(a) do catálogo'}</em></span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )
+          })() : mostrandoRecentes && !lista.length ? (
+            <p className="busca-dica">Procure um livro pelo título, pelo autor ou pelo ISBN — ou uma pessoa pelo nome, pelo pseudônimo ou pelo @usuario.</p>
+          ) : null}
+          {mostrandoRecentes ? null : (
             <>
               {indo && !sug && <p className="busca-dica">Procurando…</p>}
               {!!sug?.livros.length && <div className="busca-grupo"><span>Livros</span></div>}

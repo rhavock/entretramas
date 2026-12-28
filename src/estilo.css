@@ -2751,3 +2751,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .topo > .busca-topo { flex: 1 0 100%; order: 6; }
   .busca-caixa { min-width: 0; }
 }
+
+/* A descoberta (fase 3): a linha que explica por que aquelas obras estão ali é um aviso de honestidade, não um
+   texto de ajuda — ela só aparece quando a escolha NÃO foi baseada em nada que a pessoa tenha feito. */
+.busca-dica.miuda { font-size: 12px; padding: 2px 8px 8px; font-style: italic; }
