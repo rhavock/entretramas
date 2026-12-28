@@ -2684,3 +2684,9 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .esperando-linha { display: grid; gap: 14px; }
 .esperando-linha span { height: 96px; border-radius: var(--raio-p, 9px); }
 @media (prefers-reduced-motion: reduce) { .esperando span { animation: none; } }
+
+/* A fila da Comunidade: a publicação marcada para sair depois se anuncia, para não ser confundida com uma já no ar. */
+.com-fila { color: var(--vinho); font-weight: 600; }
+.com-post:has(.com-fila) { border-left: 3px solid var(--ouro); }
+.com-hora { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--tinta-fraca, inherit); white-space: nowrap; }
+.com-hora input { font: inherit; padding: 4px 6px; }

@@ -9,6 +9,7 @@ const MAX_TEXTO = 5000, MAX_COMENTARIO = 1000, MAX_IMAGEM = 700_000 // caractere
 const MAX_MARCADOS = 10 // pessoas marcadas por texto
 const MAX_FOTO = 60_000 // foto de perfil: 160 px de lado
 const POR_DIA = 40, COMENTARIOS_POR_DIA = 300
+const NA_FILA = 60, ADIANTE = 90 * 86_400_000 // publicações marcadas para sair depois, e o quanto se pode marcar à frente
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 /** sem acentos e em minúsculas: é assim que o texto é guardado para a busca e que o termo é comparado */
@@ -70,7 +71,7 @@ async function marcadosDe(db: Banco, onde: string, args: unknown[]) {
 }
 
 async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, unknown>) {
-  const perfis = await nomes(db)
+  const perfis = await nomes(db), agora = Date.now()
   const nome = (dono: string) => perfis.get(dono)?.pseudonimo || SEM_NOME
   const termo = sem(cortar(corpo.busca, 80)), autorDe = cortar(corpo.pessoa, 60), umPost = cortar(corpo.post, 60)
   let onde = '1 = 1', args: unknown[] = [], filtro: { autor: string } | undefined
@@ -85,6 +86,9 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
     onde = `(p.busca LIKE ? ESCAPE '\\'${donos.length ? ` OR p.dono IN (${donos.map(() => '?').join(',')})` : ''})`
     args = ['%' + escaparLike(termo) + '%', ...donos]
   }
+  // a publicação marcada para sair depois só aparece para quem a escreveu: a fila é dela, e de mais ninguém
+  onde = `(${onde}) AND (p.criadoEm <= ? OR p.dono = ?)`
+  args = [...args, agora, eu]
   const total = (await db.prepare(`SELECT COUNT(*) AS n FROM com_posts p WHERE ${onde}`).bind(...args).first<{ n: number }>())?.n ?? 0
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA))
   const pagina = Math.min(paginas, Math.max(1, Math.floor(Number(corpo.pagina)) || 1))
@@ -97,7 +101,7 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
   const denuncias = adm ? (await db.prepare('SELECT COUNT(*) AS n FROM com_denuncias').first<{ n: number }>())?.n ?? 0 : 0
   const { fotos, fotoDe } = await fotosDe(db, [eu, ...posts.results.map(p => p.dono)])
   const marcados = posts.results.length ? await marcadosDe(db, `m.comentario = '' AND m.post IN (${posts.results.map(() => '?').join(',')})`, posts.results.map(p => p.id)) : () => []
-  const avisos = (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0').bind(eu).first<{ n: number }>())?.n ?? 0
+  const avisos = (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(eu, agora).first<{ n: number }>())?.n ?? 0
   return {
     eu: { nome: perfis.get(eu)?.pseudonimo ?? '', bio: perfis.get(eu)?.bio ?? '', foto: fotoDe(eu), admin: adm, denuncias, avisos },
     total, pagina, paginas, porPagina: POR_PAGINA, filtro, fotos,
@@ -132,11 +136,24 @@ function imagemValida(v: unknown, max = MAX_IMAGEM): string {
   return d
 }
 
+/**
+ * A hora marcada para uma publicação sair, ou zero, que quer dizer agora. Precisa estar à frente e não tão longe:
+ * marcar para trás faria a publicação nascer já vencida, e marcar para daqui a anos é esquecer, não agendar.
+ */
+function horaMarcada(v: unknown, agora: number): number {
+  if (v == null || v === '' || v === 0) return 0
+  const q = Math.floor(Number(v))
+  if (!Number.isFinite(q) || q <= 0) throw new Recusa(400, 'A hora marcada para esta publicação não faz sentido.')
+  if (q <= agora + 60_000) throw new Recusa(400, 'A hora marcada já passou. Escolha um momento pelo menos um minuto à frente.')
+  if (q > agora + ADIANTE) throw new Recusa(400, 'A hora marcada está longe demais: dá para marcar até noventa dias à frente.')
+  return q
+}
+
 /** Trata um pedido da Comunidade. `eu` é a conta de quem pede (já conferida) e `adm` diz se ela administra o serviço. */
 export async function comunidade(db: Banco, rota: string, eu: string, adm: boolean, corpo: Record<string, unknown>) {
   const agora = Date.now(), ontem = agora - 86_400_000
   const postDe = async (alvo: string) => {
-    const p = await db.prepare('SELECT id, dono FROM com_posts WHERE id = ?').bind(alvo).first<{ id: string; dono: string }>()
+    const p = await db.prepare('SELECT id, dono, criadoEm FROM com_posts WHERE id = ?').bind(alvo).first<{ id: string; dono: string; criadoEm: number }>()
     if (!p) throw new Recusa(404, 'Esta publicação não existe mais.')
     return p
   }
@@ -162,25 +179,32 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'publicar') {
     const texto = cortar(corpo.texto, MAX_TEXTO), imagem = imagemValida(corpo.imagem)
     if (!texto && !imagem) throw new Recusa(400, 'A publicação está vazia: escreva algo ou escolha uma imagem.')
-    const hoje = await db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ? AND criadoEm > ?').bind(eu, ontem).first<{ n: number }>()
-    if ((hoje?.n ?? 0) >= POR_DIA) throw new Recusa(429, `Você já fez ${POR_DIA} publicações nas últimas 24 horas. Volte a publicar amanhã.`)
+    const quando = horaMarcada(corpo.quando, agora)
+    const hoje = await db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ? AND criadoEm > ? AND criadoEm <= ?').bind(eu, ontem, agora).first<{ n: number }>()
+    if (!quando && (hoje?.n ?? 0) >= POR_DIA) throw new Recusa(429, `Você já fez ${POR_DIA} publicações nas últimas 24 horas. Volte a publicar amanhã.`)
+    if (quando) {
+      const fila = await db.prepare('SELECT COUNT(*) AS n FROM com_posts WHERE dono = ? AND criadoEm > ?').bind(eu, agora).first<{ n: number }>()
+      if ((fila?.n ?? 0) >= NA_FILA) throw new Recusa(429, `A sua fila já tem ${NA_FILA} publicações marcadas. Deixe algumas saírem antes de marcar outra.`)
+    }
     const novo = id()
     await db.batch([
-      db.prepare('INSERT INTO com_posts (id, dono, texto, busca, imagem, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(novo, eu, texto, sem(texto), imagem ? 1 : 0, agora),
+      db.prepare('INSERT INTO com_posts (id, dono, texto, busca, imagem, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(novo, eu, texto, sem(texto), imagem ? 1 : 0, quando || agora),
       ...(imagem ? [db.prepare('INSERT INTO com_imagens (post, dados) VALUES (?, ?)').bind(novo, imagem)] : []),
     ])
-    await marcar(db, await nomes(db), eu, novo, '', texto, corpo.marcados, agora)
-    return { ok: true, id: novo }
+    // o aviso da marcação nasce com a hora da publicação: quem foi marcado é avisado quando o texto sai, não antes
+    await marcar(db, await nomes(db), eu, novo, '', texto, corpo.marcados, quando || agora)
+    return { ok: true, id: novo, quando }
   }
 
   if (rota === 'editar') {
     const p = await postDe(cortar(corpo.id, 60))
     if (p.dono !== eu) throw new Recusa(403, 'Só quem publicou pode editar a publicação.')
     const texto = cortar(corpo.texto, MAX_TEXTO), tirar = corpo.tirarImagem === true
+    const naFila = p.criadoEm > agora, remarcada = naFila ? horaMarcada(corpo.quando, agora) : 0
     const tem = !tirar && !!(await db.prepare('SELECT 1 AS x FROM com_imagens WHERE post = ?').bind(p.id).first())
     if (!texto && !tem) throw new Recusa(400, 'A publicação não pode ficar vazia.')
     await db.batch([
-      db.prepare('UPDATE com_posts SET texto = ?, busca = ?, imagem = ?, editadoEm = ? WHERE id = ?').bind(texto, sem(texto), tem ? 1 : 0, agora, p.id),
+      db.prepare(`UPDATE com_posts SET texto = ?, busca = ?, imagem = ?, editadoEm = ?${remarcada ? ', criadoEm = ?' : ''} WHERE id = ?`).bind(texto, sem(texto), tem ? 1 : 0, naFila ? 0 : agora, ...(remarcada ? [remarcada] : []), p.id),
       ...(tirar ? [db.prepare('DELETE FROM com_imagens WHERE post = ?').bind(p.id)] : []),
     ])
     await marcar(db, await nomes(db), eu, p.id, '', texto, corpo.marcados, agora)
@@ -300,15 +324,15 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   }
 
   // os avisos de quem pede: curtidas, comentários, respostas e marcações. `lidos` marca tudo como visto depois de listar.
-  if (rota === 'avisos-n') return { n: (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0').bind(eu).first<{ n: number }>())?.n ?? 0 }
+  if (rota === 'avisos-n') return { n: (await db.prepare('SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(eu, agora).first<{ n: number }>())?.n ?? 0 }
   if (rota === 'avisos') {
     const perfis = await nomes(db)
     const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, m.texto AS textoComentario
-      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND (a.post = '' OR p.id IS NOT NULL) ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu)
+      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL) ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora)
       .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null }>()
     const { fotos, fotoDe } = await fotosDe(db, r.results.map(a => a.de))
     await db.batch([
-      ...(corpo.lidos === true ? [db.prepare('UPDATE com_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0').bind(agora, eu)] : []),
+      ...(corpo.lidos === true ? [db.prepare('UPDATE com_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(agora, eu, agora)] : []),
       db.prepare('DELETE FROM com_avisos WHERE dono = ? AND criadoEm < ?').bind(eu, agora - 90 * 86_400_000), // avisos antigos saem sozinhos
     ])
     const pids = new Map((await db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>()).results.map(x => [x.dono, x.pid]))

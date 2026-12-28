@@ -28,6 +28,12 @@ async function pedir<T>(rota: string, corpo: Record<string, unknown> = {}): Prom
 }
 
 /** "Há 15 minutos", "Há 3 horas", "Ontem" ou a data */
+/** Uma publicação marcada para sair depois: enquanto a hora não chega, ela só existe para quem a escreveu. */
+export const naFila = (em: number) => em > Date.now()
+const quandoSai = (em: number) => new Date(em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+/** O momento mais próximo que o campo de data aceita, escrito na hora local, que é como ele lê e escreve. */
+const horaNoCampo = (adiante = 60_000) => new Date(Date.now() + adiante - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
 export function haQuanto(em: number, agora = Date.now()) {
   const min = Math.floor((agora - em) / 60000)
   if (min < 1) return 'Agora há pouco'
@@ -266,7 +272,7 @@ function Cartao({ p, foto, admin, buscar, verAutor, recarregar, mudar, destaque 
         <Avatar nome={p.autor} foto={foto} />
         <div className="com-quem">
           <button className="com-autor" onClick={() => verAutor({ post: p.id })} title="Ver o perfil de quem publicou">{p.autor}</button>
-          <span className="dica">{haQuanto(p.criadoEm)}{p.editadoEm ? ' · editado' : ''}</span>
+          <span className="dica">{naFila(p.criadoEm) ? <span className="com-fila">Na fila · sai {quandoSai(p.criadoEm)}</span> : <>{haQuanto(p.criadoEm)}{p.editadoEm ? ' · editado' : ''}</>}</span>
         </div>
         <div className="com-mini">
           {p.meu && !edicao && <button className="link" onClick={() => setEdicao({ texto: p.texto, tirarImagem: false, marcados: p.marcados })}>Editar</button>}
@@ -480,6 +486,8 @@ export default function Comunidade() {
   const [marc, setMarc] = useState<Marcado[]>([])
   const [imagem, setImagem] = useState('')
   const [publicando, setPublicando] = useState(false)
+  /** a hora marcada para a publicação sair; vazia quer dizer agora */
+  const [quando, setQuando] = useState('')
   const [autor, setAutor] = useState<Autor | null>(null)
   const [perfil, setPerfil] = useState<{ pseudonimo: string; bio: string; foto: string } | null>(null)
   const [moderando, setModerando] = useState(false)
@@ -520,8 +528,8 @@ export default function Comunidade() {
     if (!texto.trim() && !imagem) return
     setPublicando(true)
     try {
-      await pedir('publicar', { texto, imagem, marcados: marcadosEm(texto, marc) })
-      setTexto(''); setImagem(''); setCampo(''); setMarc([])
+      await pedir('publicar', { texto, imagem, marcados: marcadosEm(texto, marc), quando: quando ? new Date(quando).getTime() : 0 })
+      setTexto(''); setImagem(''); setCampo(''); setMarc([]); setQuando('')
       if (filtro.busca || filtro.pessoa || filtro.post || filtro.pagina !== 1) setFiltro(TUDO); else await carregar()
     } catch (e) { void avisar((e as Error).message) } finally { setPublicando(false) }
   }
@@ -568,10 +576,13 @@ export default function Comunidade() {
               Você aparece como <strong>{v.eu.nome || 'Autor(a) convidado(a)'}</strong>. <button className="link" onClick={() => setPerfil({ pseudonimo: v.eu.nome, bio: v.eu.bio, foto: v.fotos[v.eu.foto] ?? '' })}>{v.eu.nome ? 'Mudar nome ou foto' : 'Escolher um nome de autor(a) e uma foto'}</button>
               {texto.length > MAX_TEXTO - 300 && <> · {MAX_TEXTO - texto.length} caracteres restantes</>}
             </span>
+            <label className="com-hora">Sair em <input type="datetime-local" value={quando} min={horaNoCampo()} onChange={e => setQuando(e.target.value)} aria-label="Hora marcada para esta publicação sair" /></label>
+            {quando && <button className="link" onClick={() => setQuando('')}>Publicar agora</button>}
             <button onClick={() => arquivo.current?.click()}>{imagem ? 'Trocar a imagem' : 'Imagem'}</button>
             <input ref={arquivo} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={async e => { const a = e.target.files?.[0]; e.target.value = ''; if (!a) return; try { setImagem(await reduzir(a)) } catch (er) { void avisar((er as Error).message) } }} />
-            <button className="primario" disabled={publicando || (!texto.trim() && !imagem)} onClick={publicar}>Publicar</button>
+            <button className="primario" disabled={publicando || (!texto.trim() && !imagem)} onClick={publicar}>{quando ? 'Pôr na fila' : 'Publicar'}</button>
           </div>
+          {quando && <p className="dica">Esta publicação fica na sua fila e sai sozinha na hora marcada. Até lá, só você a vê — e quem você marcar só é avisado quando ela sair.</p>}
         </section>
       )}
 
