@@ -1599,6 +1599,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cat-edicoes small, .cat-externos small, .cat-moderacao small { color: var(--suave); font-size: 12px; }
 .cat-edicoes li.atual { background: rgba(168,132,63,.07); }
 /* a obra que o catálogo já tem: a marca diz isso de longe, e a linha inteira recua um passo do convite a importar */
+.cat-adicionar { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; } .cat-adicionar > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; } .cat-adicionar small { color: var(--suave); }
 .cat-externos .cat-ja-tem { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid color-mix(in srgb, var(--ouro) 55%, transparent); border-radius: 999px;
   color: var(--ouro); font-size: 11px; font-style: normal; font-weight: 600; letter-spacing: .02em; vertical-align: 1px; }
 .cat-moderacao li .acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

@@ -53,7 +53,7 @@ const significativas = (termo: string) => picar(termo).filter(p => p.length > 2 
  *
  * Se nada passa, a lista volta vazia de propósito. Antes ela voltava inteira, e era pior do que não achar
  * nada: "a tormenta das espadas" devolvia sete devocionais de um autor independente. Quem cuida desse caso
- * agora é a segunda pergunta em `openLibrary`, com a busca reescrita.
+ * é a pergunta reescrita que vai junto em `openLibrary`.
  */
 function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
   const chaves = significativas(termo)
@@ -71,7 +71,11 @@ function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
  * openlibrary.org responde 521 e a busca voltava vazia. O que o serviço ainda alcança (a BrasilAPI,
  * pelo ISBN) continua vindo de lá, e as duas listas se juntam sem repetir a mesma obra.
  */
-async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]> {
+const JA_PERGUNTADO = new Map<string, Externo[]>()
+async function openLibrary(termo: string, sinal: AbortSignal, aoChegar: (itens: Externo[]) => Promise<void>): Promise<void> {
+  // voltar a uma busca já feita não espera de novo: a resposta fica guardada enquanto a aba estiver aberta
+  const memoria = picar(termo).join(' '), pronto = JA_PERGUNTADO.get(memoria)
+  if (pronto) return aoChegar(pronto)
   const so = termo.replace(/[^0-9Xx]/g, '')
   const isbn = so.length === 10 || so.length === 13 ? so : ''
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
@@ -115,21 +119,24 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
     return achados
   }
 
-  // o ISBN é pedido exato: ali não há ruído a tirar, e a peneira de palavras não faria sentido
-  if (isbn) return perguntar(termo)
-
-  const primeira = semOsSemNada(termo, await perguntar(termo))
-  if (primeira.length) return primeira
-
-  // Nada sobreviveu à peneira: a lista inteira era ruído. Antes de desistir, vale perguntar outra vez sem os
-  // artigos e preposições, porque a Open Library trata a frase inteira e as palavras vazias chegam a afundar
-  // o livro certo. Medido: "a tormenta das espadas" devolve sete devocionais de um autor independente, e
-  // "tormenta espadas" devolve as edições de George R. R. Martin. Nas outras buscas medidas a reescrita não
-  // chega a acontecer, porque a primeira pergunta já trouxe algo que passa — é por isso que ela vem primeiro,
-  // e não como a única: reescrever sempre piorava a ordenação de "o pequeno principe".
-  const enxuto = significativas(termo).join(' ')
-  if (!enxuto || enxuto === termo.trim().toLowerCase()) return []
-  return semOsSemNada(termo, await perguntar(enxuto))
+  // Quando a busca tem artigos ou preposições, vão duas perguntas: a frase como foi escrita e ela sem essas palavras,
+  // porque a Open Library trata a frase inteira e as palavras vazias chegam a afundar o livro certo. Medido: "a tormenta
+  // das espadas" devolve sete devocionais de um autor independente, e "tormenta espadas" as edições de George R. R.
+  // Martin. A segunda só saía depois de a primeira voltar vazia, e eram 7 s mais 3 s; agora saem juntas, e o que chega
+  // primeiro já aparece. O que vier depois entra no fim da lista, para nada mudar de lugar debaixo do dedo.
+  // O ISBN é pedido exato: ali não há ruído a tirar, e a peneira de palavras não faria sentido.
+  const enxuto = isbn ? '' : significativas(termo).join(' ')
+  const juntos: Externo[] = []
+  const voltas = await Promise.allSettled([termo, ...(enxuto && enxuto !== memoria ? [enxuto] : [])].map(async p => {
+    const achados = await perguntar(p)
+    const novos = (isbn ? achados : semOsSemNada(termo, achados)).filter(e => !juntos.some(x => x.chave === e.chave))
+    if (!novos.length) return
+    juntos.push(...novos)
+    await aoChegar([...juntos])
+  }))
+  const falhas = voltas.filter(v => v.status === 'rejected')
+  if (!falhas.length) JA_PERGUNTADO.set(memoria, juntos)
+  else if (!juntos.length) throw falhas[0].reason
 }
 
 /** O nome da coleção sem o número do volume: é por ele que os livros de uma mesma série se reconhecem. */
@@ -172,7 +179,7 @@ async function sinopseDaOl(chave: string): Promise<string> {
 }
 
 interface PeloSentido { livro: FichaLivro; perto: number; porque: 'ficha' | 'enredo' }
-export interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[]; sentido?: PeloSentido[] }
+export interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[] }
 interface Comentario { id: string; autor: string; pid?: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
@@ -659,68 +666,75 @@ export function Paginas({ r, carregando, ir }: { r: Resultado; carregando: boole
   )
 }
 
+/** O que há além do catálogo: bases bibliográficas, só obras parecidas pelo sentido, ou nada. */
+export type DeFora = 'procurando' | 'achou' | 'sentido' | 'nada'
 /**
  * O que a busca traz além da lista: o que se parece pelo sentido, o que talvez a pessoa quisesse ter digitado e o que
  * existe nas bases bibliográficas. É a mesma peça em Explorar e nos resultados da busca do cabeçalho. Quando só
  * Explorar a tinha, a mesma pergunta feita no cabeçalho respondia "nada encontrado" com a resposta na mão.
  */
-export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro, aoFora }: { busca: string; r: Resultado | null; pagina: number; carregando: boolean; abrir(id: string): void; aoErro(erro: string): void; /** quem desenha a página precisa saber disto antes de dizer que nada foi encontrado */ aoFora?(estado: 'procurando' | 'achou' | 'nada'): void }) {
+export function AlemDaLista({ busca, r, filtros = '{}', pagina, carregando, abrir, aoErro, aoFora }: { busca: string; r: Resultado | null; /** os filtros da tela, como texto: a busca pelo sentido respeita os mesmos */ filtros?: string; pagina: number; carregando: boolean; abrir(id: string): void; aoErro(erro: string): void; /** quem desenha a página precisa saber disto antes de dizer que nada foi encontrado */ aoFora?(estado: DeFora): void }) {
   /** o que a Open Library devolveu para esta busca, e o aviso de quando ela não respondeu */
   const [daOl, setDaOl] = useState<{ chave: string; itens: Externo[]; falhou: boolean }>({ chave: '', itens: [], falhou: false })
+  /** o que só o serviço alcança: a BrasilAPI pelo ISBN e, com a chave ligada, o Google Books */
+  const [doServico, setDoServico] = useState<Externo[]>([])
   const [buscandoFora, setBuscandoFora] = useState(false)
-  const [importando, setImportando] = useState('')
+  const [sentido, setSentido] = useState<{ chave: string; itens: PeloSentido[] }>({ chave: '', itens: [] })
+  /** o livro que está sendo adicionado, e os que já foram nesta busca */
+  const [adicionando, setAdicionando] = useState<Externo | null>(null)
+  const [feitos, setFeitos] = useState<Record<string, { livro: string; prateleira: string }>>({})
 
-  // o navegador pergunta à Open Library, que o serviço nem sempre alcança — a toda busca, e não só quando o
-  // catálogo falha: achar a obra que já está aqui não quer dizer que não haja outras lá fora
+  // As bases de fora são perguntadas assim que há o que buscar, sem esperar o catálogo: uma não depende da outra, e em
+  // fila a pessoa pagava a soma das esperas. O navegador fala com a Open Library, que o serviço nem sempre alcança.
   useEffect(() => {
-    if (!busca || !r || pagina > 1) { setDaOl({ chave: '', itens: [], falhou: false }); setBuscandoFora(false); return }
+    setDoServico([])
+    if (busca.length < 3 || pagina > 1) { setDaOl({ chave: busca, itens: [], falhou: false }); setBuscandoFora(false); return }
     const corta = new AbortController()
-    setBuscandoFora(true)
-    openLibrary(busca, corta.signal)
-      .then(async itens => {
-        // o serviço enxerga o catálogo inteiro; esta tela só enxerga a busca — por isso a pergunta vai até lá
-        const marcas = await pedir<{ conhecidos: Record<string, string> }>('conhecidos', { achados: itens.map(e => ({ chave: e.chave, titulo: e.titulo, autores: e.autores, isbn: e.isbn })) })
-          .then(v => v.conhecidos).catch(() => ({} as Record<string, string>))
-        return itens.map(e => (marcas[e.chave] ? { ...e, jaNoCatalogo: marcas[e.chave] } : e))
-      })
-      .then(itens => { setDaOl({ chave: busca, itens, falhou: false }); setBuscandoFora(false) })
-      .catch(e => { if ((e as Error).name !== 'AbortError') { setDaOl({ chave: busca, itens: [], falhou: true }); setBuscandoFora(false) } })
-    return () => corta.abort()
-  }, [busca, r, pagina])
+    let vivo = true
+    setDaOl({ chave: busca, itens: [], falhou: false }); setBuscandoFora(true)
+    // sem este limite, uma Open Library engasgada deixava "Procurando…" na tela para sempre
+    const limite = setTimeout(() => corta.abort(), 15_000)
+    const daOpenLibrary = openLibrary(busca, corta.signal, async itens => {
+      // o serviço enxerga o catálogo inteiro; esta tela só enxerga a busca — por isso a pergunta vai até lá
+      const marcas = await pedir<{ conhecidos: Record<string, string> }>('conhecidos', { achados: itens.map(e => ({ chave: e.chave, titulo: e.titulo, autores: e.autores, isbn: e.isbn })) })
+        .then(v => v.conhecidos).catch(() => ({} as Record<string, string>))
+      // a resposta de uma leva menor pode chegar depois da maior: ela não apaga o que já está na tela
+      if (vivo) setDaOl(d => (d.itens.length > itens.length ? d : { chave: busca, itens: itens.map(e => (marcas[e.chave] ? { ...e, jaNoCatalogo: marcas[e.chave] } : e)), falhou: false }))
+    }).catch(() => { if (vivo) setDaOl(d => ({ ...d, falhou: true })) }).finally(() => clearTimeout(limite))
+    const daqui = pedir<{ externos?: Externo[] }>('explorar', { busca, parte: 'externas' }).then(v => { if (vivo) setDoServico(v.externos ?? []) }).catch(() => { /* a Open Library continua valendo */ })
+    void Promise.all([daOpenLibrary, daqui]).then(() => { if (vivo) setBuscandoFora(false) })
+    return () => { vivo = false; clearTimeout(limite); corta.abort() }
+  }, [busca, pagina])
+
+  const perguntaSentido = busca && pagina === 1 ? busca + filtros : ''
+  useEffect(() => {
+    if (!perguntaSentido) { setSentido({ chave: '', itens: [] }); return }
+    let vivo = true
+    pedir<{ sentido?: PeloSentido[] }>('explorar', { busca, filtros: JSON.parse(filtros), parte: 'sentido' })
+      .then(v => v.sentido ?? [], () => [] as PeloSentido[]).then(itens => { if (vivo) setSentido({ chave: perguntaSentido, itens }) })
+    return () => { vivo = false }
+  }, [perguntaSentido]) // eslint-disable-line react-hooks/exhaustive-deps
+  const parecidas = sentido.chave === perguntaSentido ? sentido.itens : []
 
   // as duas bases juntas, sem repetir a mesma obra. Nada é escondido: o que o catálogo já tem vem marcado, de
   // um lado e do outro, porque um resultado que some sem dizer por quê confunde mais do que ajuda.
   const externos = (() => {
     const meus = daOl.chave === busca ? daOl.itens : [], vistos = new Set(meus.map(e => e.chave))
     // a mesma obra vinda dos dois lados fica com a versão do navegador, que conhece a edição traduzida
-    return [...(r?.externos ?? []).filter(e => !vistos.has(e.chave)), ...meus]
+    return [...doServico.filter(e => !vistos.has(e.chave)), ...meus].map(e => (feitos[e.chave] ? { ...e, jaNoCatalogo: feitos[e.chave].livro } : e))
   })()
 
-  const fora = externos.length ? 'achou' : pagina === 1 && (carregando || buscandoFora || daOl.chave !== busca) ? 'procurando' : 'nada'
+  const fora: DeFora = externos.length ? 'achou' : parecidas.length ? 'sentido' : pagina === 1 && (carregando || buscandoFora || daOl.chave !== busca || sentido.chave !== perguntaSentido) ? 'procurando' : 'nada'
   useEffect(() => { aoFora?.(fora) }, [fora]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function importar(e: Externo) {
-    setImportando(e.chave); aoErro('')
-    try {
-      const daOl = e.chave.startsWith('ol:/')
-      const [sinopse, colecao] = await Promise.all([
-        e.sinopse || (daOl ? sinopseDaOl(e.chave) : ''),
-        e.colecao || (daOl ? colecaoDaOl(e.chave, e.isbn, e.idioma) : ''),
-      ])
-      const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse, colecao } })
-      if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
-      abrir(livro.id)
-    } catch (err) { aoErro((err as Error).message) } finally { setImportando('') }
-  }
 
   return (
     <>
-      {!!r?.sentido?.length && (
+      {!!parecidas.length && (
         <div className="bloco cat-sentido">
           <h3>Pelo sentido do que você pediu</h3>
           {/* a RN05 manda a correspondência exata vir antes: por isso este bloco fica depois da lista, e nunca se mistura a ela */}
           <p className="dica">Estas não trazem as palavras que você digitou. Vieram por se parecerem com o que você descreveu — pela ficha ou pelo enredo, conforme marcado em cada uma.</p>
-          <div className="cat-grade">{r.sentido.map(x => (
+          <div className="cat-grade">{parecidas.map(x => (
             <div key={x.livro.id} className="cat-por-sentido">
               <CardLivro livro={{ ...x.livro, media: 0, quantas: 0, resenhas: 0, naEstante: '' }} abrir={() => abrir(x.livro.id)} />
               <small className="dica">{x.porque === 'enredo' ? 'pelo enredo' : 'pela ficha'} · {x.perto >= 0.75 ? 'bem perto' : 'perto'} do que você pediu</small>
@@ -745,7 +759,7 @@ export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro, aoFor
       {!!externos.length && (
         <div className="bloco cat-externos">
           <h3>Encontradas em bases bibliográficas</h3>
-          <p className="dica">Importar traz os dados permitidos pela fonte e cria a página da obra, com as avaliações e resenhas daqui. As que já estão no Entretramas vêm marcadas, com o caminho para a página delas.</p>
+          <p className="dica">Importar cria a página da obra com os dados permitidos pela fonte e, no mesmo passo, põe o livro na sua lista com nota, resenha e ano da leitura. As que já estão no Entretramas vêm marcadas, com o caminho para a página delas.</p>
           <ul>{externos.map(e => (
             <li key={e.chave}>
               <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={96} />
@@ -754,15 +768,106 @@ export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro, aoFor
                 {!!e.original && <small>título original: {e.original}</small>}
                 {!!e.tambem && <small>também publicada como: {e.tambem}</small>}
                 <small>{[e.autores, e.editora, e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null].filter(Boolean).join(' · ')}</small>
-                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : e.fonte === 'google' ? 'Google Books' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">já está no catálogo</em>}</small>
+                <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : e.fonte === 'google' ? 'Google Books' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">{PRATELEIRAS.find(p => p.id === feitos[e.chave]?.prateleira)?.nome ?? 'já está no catálogo'}</em>}</small>
               </div>
               {e.jaNoCatalogo
                 ? <button onClick={() => abrir(e.jaNoCatalogo!)}>Ver no catálogo</button>
-                : <button className="primario" disabled={!!importando} onClick={() => importar(e)}>{importando === e.chave ? 'Importando…' : 'Importar'}</button>}
+                : <button className="primario" onClick={() => { aoErro(''); setAdicionando(e) }}>Importar</button>}
             </li>))}</ul>
+          {buscandoFora && <p className="dica" role="status">Procurando mais…</p>}
         </div>
       )}
+      {adicionando && <AdicionarLivro externo={adicionando} fechar={() => setAdicionando(null)} abrir={abrir}
+        feito={(livro, prateleira) => { setFeitos(f => ({ ...f, [adicionando.chave]: { livro, prateleira } })); setAdicionando(null) }} />}
     </>
+  )
+}
+
+/**
+ * O quadro que o "Importar" abre: a prateleira, a nota, o ano da leitura e a resenha, de uma vez. A sinopse e a coleção,
+ * que a Open Library demora a dar, são buscadas enquanto a pessoa preenche.
+ */
+function AdicionarLivro({ externo: e, fechar, feito, abrir }: { externo: Externo; fechar(): void; feito(livro: string, prateleira: string): void; abrir(id: string): void }) {
+  const [prateleira, setPrateleira] = useState('')
+  const [nota, setNota] = useState(0)
+  const [quando, setQuando] = useState(String(new Date().getFullYear()))
+  const [resenha, setResenha] = useState({ texto: '', spoiler: false })
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+  /** o que já foi gravado: se um passo falhar, tentar de novo não repete os outros */
+  const gravado = useRef<{ livro: string; passos: Set<string> }>({ livro: '', passos: new Set() })
+  const complemento = useRef<Promise<[string, string]> | null>(null)
+  useEffect(() => {
+    const daOl = e.chave.startsWith('ol:/')
+    complemento.current ??= Promise.all([e.sinopse || (daOl ? sinopseDaOl(e.chave) : ''), e.colecao || (daOl ? colecaoDaOl(e.chave, e.isbn, e.idioma) : '')])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const texto = resenha.texto.trim(), curta = !!texto && texto.length < 10
+  /** Cria a página da obra, se ainda não foi criada; diz se ela já existia. */
+  async function importar() {
+    if (gravado.current.livro) return false
+    const [sinopse, colecao] = await (complemento.current ?? ['', ''])
+    const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse, colecao } })
+    gravado.current.livro = livro.id
+    return repetido
+  }
+  async function guardar() {
+    setOcupado(true); setErro('')
+    try {
+      // a obra pode já estar aqui, com uma resenha desta mesma pessoa: ninguém perde o próprio texto sem ser perguntado
+      if (await importar() && texto) {
+        const o = await pedir<Obra>('obra', { id: gravado.current.livro })
+        if (o.resenhas.some(x => x.meu) && !(await confirmar('Você já escreveu uma resenha desta obra. Trocar pela nova?', 'Trocar'))) { gravado.current.passos.add('resenhar') }
+      }
+      const { livro, passos } = gravado.current
+      const passo = async (rota: string, corpo: Record<string, unknown>) => { if (!passos.has(rota)) { await pedir(rota, { livro, ...corpo }); passos.add(rota) } }
+      const voltas = await Promise.allSettled([
+        passo('guardar', { estado: prateleira, lidoEm: prateleira === 'li' ? quando : '' }),
+        ...(nota ? [passo('avaliar', { nota })] : []),
+        ...(texto ? [passo('resenhar', { texto, spoiler: resenha.spoiler })] : []),
+      ])
+      const falhas = voltas.flatMap(v => (v.status === 'rejected' ? [(v.reason as Error).message] : []))
+      if (falhas.length) { setErro([...new Set(falhas)].join(' ') + (passos.size ? ' O restante já foi guardado.' : '')); return }
+      feito(livro, prateleira)
+    } catch (x) { setErro((x as Error).message) } finally { setOcupado(false) }
+  }
+  async function soImportar() {
+    setOcupado(true); setErro('')
+    try { await importar(); abrir(gravado.current.livro) } catch (x) { setErro((x as Error).message); setOcupado(false) }
+  }
+  // o que foi escrito não some com um Esc ou um clique fora
+  const sair = async () => { if (!ocupado && (!texto || await confirmar('Fechar sem guardar a resenha que você escreveu?', 'Fechar'))) fechar() }
+
+  return (
+    <Modal titulo="Adicionar à minha lista" onClose={() => void sair()}>
+      <div className="cat-adicionar">
+        <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={120} />
+        <div><strong>{e.titulo}</strong><small>{[e.autores, e.editora, e.ano || null].filter(Boolean).join(' · ')}</small></div>
+      </div>
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      <p className="rotulo" id="cat-ad-lista">Em qual lista?</p>
+      <div className="busca-filtros" role="group" aria-labelledby="cat-ad-lista">
+        {PRATELEIRAS.map(p => <button key={p.id} type="button" className={'busca-chip' + (prateleira === p.id ? ' marcado' : '')} aria-pressed={prateleira === p.id} title={p.dica} onClick={() => setPrateleira(p.id)}>{p.nome}</button>)}
+      </div>
+      {prateleira === 'li' && (
+        <label>Terminei de ler em
+          <select value={quando} onChange={x => setQuando(x.target.value)}><option value="">não informado</option>{ANOS.map(a => <option key={a} value={a}>{a}</option>)}</select>
+        </label>
+      )}
+      <p className="rotulo">Sua nota <small className="dica">(opcional)</small></p>
+      <Estrelas nota={nota} tam="grande" avaliar={setNota} />
+      <label>Sua resenha (opcional)
+        <textarea rows={5} maxLength={6000} value={resenha.texto} placeholder="O que você achou da leitura?" onChange={x => setResenha({ ...resenha, texto: x.target.value })} />
+      </label>
+      {!!texto && <label className="caixa"><input type="checkbox" checked={resenha.spoiler} onChange={x => setResenha({ ...resenha, spoiler: x.target.checked })} /> Contém spoilers (o texto fica escondido até o leitor escolher ver)</label>}
+      {curta && <p className="dica">Escreva um pouco mais na resenha, ou deixe em branco.</p>}
+      <p className="dica">A nota e a resenha aparecem na página pública da obra.</p>
+      <div className="rodape">
+        <button className="link" disabled={ocupado} onClick={() => void soImportar()} title="Cria a página da obra no catálogo, sem pôr o livro em nenhuma lista">Só importar</button>
+        <button disabled={ocupado} onClick={() => void sair()}>Cancelar</button>
+        <button className="primario" disabled={ocupado || !prateleira || curta} title={prateleira ? '' : 'Escolha uma lista'} onClick={() => void guardar()}>{ocupado ? 'Guardando…' : 'Adicionar'}</button>
+      </div>
+    </Modal>
   )
 }
 
@@ -781,10 +886,11 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
   // a busca espera a pessoa parar de digitar
   useEffect(() => { const t = setTimeout(() => { setBusca(campo.trim()); setPagina(1) }, 350); return () => clearTimeout(t) }, [campo])
   const chave = JSON.stringify([busca, filtros, ordem, pagina])
+  const paraServico = { ...filtros, nota: Number(filtros.nota) || 0, anoDe: Number(filtros.anoDe) || 0, anoAte: Number(filtros.anoAte) || 0, paginasDe: Number(filtros.paginasDe) || 0, paginasAte: Number(filtros.paginasAte) || 0 }
   useEffect(() => {
     const n = ++vez.current
     setCarregando(true)
-    pedir<Resultado>('explorar', { busca, filtros: { ...filtros, nota: Number(filtros.nota) || 0, anoDe: Number(filtros.anoDe) || 0, anoAte: Number(filtros.anoAte) || 0, paginasDe: Number(filtros.paginasDe) || 0, paginasAte: Number(filtros.paginasAte) || 0 }, ordem, pagina })
+    pedir<Resultado>('explorar', { busca, filtros: paraServico, ordem, pagina, parte: 'catalogo' })
       .then(v => { if (n === vez.current) { setR(v); setErro('') } })
       .catch(e => { if (n === vez.current) setErro((e as Error).message) })
       .finally(() => { if (n === vez.current) setCarregando(false) })
@@ -833,7 +939,7 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       {carregando && !r && <Esperando rotulo="Procurando no catálogo…" quantos={12} />}
       {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
 
-      <AlemDaLista busca={busca} r={r} pagina={pagina} carregando={carregando} abrir={abrir} aoErro={setErro} />
+      <AlemDaLista busca={busca} r={r} filtros={JSON.stringify(paraServico)} pagina={pagina} carregando={carregando} abrir={abrir} aoErro={setErro} />
 
       {!!r && <Paginas r={r} carregando={carregando} ir={setPagina} />}
     </>

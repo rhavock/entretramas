@@ -23,7 +23,7 @@
 //    obra. A tela nova não refaz nada: pede ao Catálogo e à busca de pessoas que já existiam, e desenha o resultado
 //    com os mesmos cartões das outras telas (RF11).
 import { useEffect, useRef, useState } from 'react'
-import { AlemDaLista, CardLivro, Paginas, type Resultado } from './Catalogo'
+import { AlemDaLista, CardLivro, type DeFora, Paginas, type Resultado } from './Catalogo'
 import { CartaoPessoa, type Pessoa } from './Perfil'
 import { identidade, STRELLA } from './extracao'
 import { CapaPequena } from './CapaDoCatalogo'
@@ -283,10 +283,10 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
   const busca = termo.trim(), curta = busca.length < 2
   const querLivros = filtro !== 'autores' && !curta, querGente = filtro !== 'livros' && !curta
   const [pagina, setPagina] = useState(1)
-  const livros = usePedido<Resultado>(querLivros, '/catalogo/explorar', { busca, filtros: {}, ordem: 'relevancia', pagina })
+  const livros = usePedido<Resultado>(querLivros, '/catalogo/explorar', { busca, filtros: {}, ordem: 'relevancia', pagina, parte: 'catalogo' })
   const gente = usePedido<{ gente: Pessoa[] }>(querGente, '/perfil/buscar', { termo: busca })
   const [erroImportar, setErroImportar] = useState('')
-  const [fora, setFora] = useState<'procurando' | 'achou' | 'nada'>('procurando')
+  const [fora, setFora] = useState<DeFora>('procurando')
   const topo = useRef<HTMLHeadingElement>(null)
 
   const r = querLivros ? livros.dados : null, pessoas = (querGente && gente.dados?.gente) || []
@@ -294,7 +294,7 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
   const indo = livros.indo || gente.indo
   // só se diz que não há nada quando tudo o que foi perguntado respondeu: uma falha não é uma resposta vazia
   const nada = !indo && (!querLivros || !!r) && (!querGente || !!gente.dados) && !livros.erro && !gente.erro
-    && !r?.total && !r?.sugestoes.length && !r?.sentido?.length && !pessoas.length
+    && !r?.total && !r?.sugestoes.length && !pessoas.length
   // as bases de fora demoram alguns segundos: dizer "nada encontrado" antes delas manda embora quem ia achar
   const beco = nada && !curta && (!querLivros || fora === 'nada')
   return (

@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'importar-na-lista', em: '2026-12-28', titulo: 'Importar já põe o livro na sua lista', alvo: '[data-novo=catalogo]',
+    texto: 'Ao importar um livro de fora, um quadro pergunta em qual lista ele entra, a sua nota, o ano da leitura e a resenha, tudo de uma vez. E a busca ficou mais rápida: o que já está no catálogo aparece na hora, e o que vem das outras bases entra assim que chega.' },
   { id: 'catalogo-avisos', em: '2026-12-28', titulo: 'O catálogo passou a responder a quem publica', alvo: '[data-novo=catalogo]',
     texto: 'Com a obra já publicada, o autor pode pedir correção dos dados e, com a autoria confirmada, atualizar os links de venda na hora. As decisões da moderação chegam no sino do topo, com o motivo quando algo é recusado. As resenhas ganharam ordem por relevância, curtidas ou data, e os comentários também podem ser denunciados.' },
   { id: 'busca-manuscrito', em: '2026-12-28', titulo: 'A busca do manuscrito enxerga mais', alvo: '.barra-topo .direita',

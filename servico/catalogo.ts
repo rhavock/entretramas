@@ -165,12 +165,14 @@ export interface Externo { fonte: string; chave: string; titulo: string; subtitu
 
 const buscarJson = async (url: string) => { const r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(6000) }); return r.ok ? await r.json() : null }
 
-/** Consulta as bases externas. Qualquer falha devolve lista vazia: a busca interna continua respondendo (CA08). */
+/**
+ * Consulta as bases externas que só o serviço alcança. A Open Library não está aqui: quem pergunta a ela é o navegador
+ * (ver `openLibrary` no Catálogo), e repetir a mesma pergunta daqui, de onde ela costuma recusar, só somava espera. Qualquer falha devolve lista vazia: a busca interna continua respondendo (CA08).
+ */
 async function externas(termo: string, googleBooks?: string): Promise<Externo[]> {
   const isbn = soIsbn(termo)
   const fontes: Promise<Externo[]>[] = []
   if (isbn.length === 10 || isbn.length === 13) fontes.push(porIsbn(isbn))
-  fontes.push(porTermo(termo, isbn))
   // sem a chave guardada, esta fonte não entra: o resto da busca continua igual, sem erro e sem aviso
   if (googleBooks) fontes.push(porGoogle(termo, isbn, googleBooks))
   const listas = await Promise.all(fontes.map(p => p.catch(() => [] as Externo[])))
@@ -216,65 +218,6 @@ async function porGoogle(termo: string, isbn: string, chave: string): Promise<Ex
       capa: capa.startsWith('https://') ? capa : '', sinopse: texto(v.description, 4000), colecao: '', // o Google Books não devolve a série nesta busca
     }
   }).filter(e => !!e.titulo)
-}
-
-/**
- * A mesma peneira que o navegador aplica (ver `semOsSemNada` no Catálogo), para o caso de esta consulta de
- * reserva voltar a funcionar: sem ela o ruído da Open Library entraria por aqui. A regra e o porquê de cada
- * trava estão explicados lá, junto com as buscas em que foi medida.
- */
-const PAREM = new Set(['a', 'o', 'os', 'as', 'de', 'do', 'da', 'dos', 'das', 'e', 'em', 'um', 'uma', 'no', 'na', 'the', 'of', 'and', 'for', 'to', 'in'])
-const picar = (t: string) => sem(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean)
-const significativas = (termo: string) => picar(termo).filter(p => p.length > 2 && !PAREM.has(p))
-
-function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
-  const chaves = significativas(termo)
-  if (chaves.length < 2) return achados
-  const forte = (e: Externo) => { const p = new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`)); return chaves.every(c => p.has(c)) }
-  const comoAutor = (e: Externo) => e.autores.split(/\s*,\s*/).map(a => picar(a).join(' ')).filter(Boolean)
-  const autores = new Set(achados.filter(forte).flatMap(comoAutor))
-  return achados.filter(e => forte(e) || comoAutor(e).some(a => autores.has(a)))
-}
-
-/**
- * Busca por título, autor ou ISBN na Open Library. De dentro da rede da Cloudflare o openlibrary.org
- * responde 521, então na prática quem traz esses resultados é o navegador (ver `openLibrary` no
- * Catálogo); esta consulta fica como reserva, para o dia em que o caminho de cá voltar a funcionar.
- */
-async function porTermo(termo: string, isbn: string): Promise<Externo[]> {
-  const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
-  const perguntar = async (busca: string) => {
-  const consulta = isbn.length >= 10 ? `isbn=${isbn}` : `q=${encodeURIComponent(busca)}`
-  const j = (await buscarJson(`https://openlibrary.org/search.json?${consulta}&limit=10&fields=${campos}`)) as { docs?: Record<string, unknown>[] } | null
-  const achados = (j?.docs ?? []).map(d => {
-    const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
-    return {
-      fonte: 'openlibrary', chave: 'ol:' + cortar(d.key, 80), titulo: cortar(d.title, 220), subtitulo: cortar(d.subtitle, 220),
-      autores: lista('author_name').map(a => cortar(a, 80)).join(', ').slice(0, 300), editora: cortar(lista('publisher')[0], 120),
-      isbn: soIsbn(lista('isbn').find(x => soIsbn(x).length === 13) ?? lista('isbn')[0]), idioma: cortar(lista('language')[0], 8),
-      paginas: inteiro(d.number_of_pages_median, 9999), ano: inteiro(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${inteiro(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '', // a série vem das edições, que o navegador consulta ao importar
-    }
-  }).filter(e => !!e.titulo)
-    return achados
-  }
-
-  if (isbn) return perguntar(termo)
-  // a mesma segunda pergunta do navegador, com a busca sem artigos nem preposições (ver `openLibrary` no Catálogo)
-  const primeira = semOsSemNada(termo, await perguntar(termo))
-  if (primeira.length) return primeira
-  const enxuto = significativas(termo).join(' ')
-  if (!enxuto || enxuto === sem(termo).trim()) return []
-  return semOsSemNada(termo, await perguntar(enxuto))
-}
-
-/** A sinopse de uma obra da Open Library, buscada só na hora de importar. */
-async function sinopseOl(chave: string): Promise<string> {
-  try {
-    const j = (await buscarJson(`https://openlibrary.org${chave}.json`)) as { description?: unknown } | null
-    const d = j?.description
-    return texto(typeof d === 'string' ? d : (d as { value?: string } | undefined)?.value, 4000)
-  } catch { return '' }
 }
 
 // ---------- Cadastro e prevenção de duplicidades (RF11) ----------
@@ -366,9 +309,16 @@ async function marcarOsQueJaTemos(db: Banco, achados: Externo[]): Promise<Extern
   })
 }
 
-/** Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03). */
+/**
+ * Explorar o catálogo: busca, filtros, ordenação e paginação (RF02 e RF03).
+ *
+ * A tela pede em partes: o catálogo responde em milésimos, e as bases de fora e a IA levam segundos. Numa resposta só,
+ * a obra que já estava aqui esperava pela mais lenta delas. Sem `parte`, vem tudo junto, como as abas antigas pedem.
+ */
 async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, googleBooks?: string, gemini?: string) {
   const termo = sem(cortar(corpo.busca, 120))
+  const parte = corpo.parte === 'catalogo' || corpo.parte === 'externas' || corpo.parte === 'sentido' ? corpo.parte : ''
+  if (parte === 'externas') return { externos: termo ? await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120), googleBooks)) : [] }
   const f = (corpo.filtros ?? {}) as Record<string, unknown>
   const ordem = (ORDENS as readonly string[]).includes(String(corpo.ordem)) ? String(corpo.ordem) as typeof ORDENS[number] : (termo ? 'relevancia' : 'populares')
   // os filtros vêm separados do termo: a busca pelo sentido, mais abaixo, usa os mesmos filtros e outra pergunta,
@@ -444,12 +394,11 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
   const r = await db.prepare(`${sql} ORDER BY ${por}, l.id LIMIT ${POR_PAGINA} OFFSET ?`)
     .bind(...todosArgs, ...(ordem === 'relevancia' ? argsOrdem : []), (pagina - 1) * POR_PAGINA)
     .all<Livro & { quantas: number; media: number | null; leitores: number }>()
-  const resenhas = await resenhasDe(db, r.results.map(l => l.obra))
-  const naEstante = await minhaEstante(db, eu)
+  const [resenhas, naEstante] = parte === 'sentido' ? [() => 0, new Map<string, string>()] : await Promise.all([resenhasDe(db, r.results.map(l => l.obra)), minhaEstante(db, eu)])
 
   // nada encontrado: sugere obras parecidas (CA02)
   let sugestoes: ReturnType<typeof fichaDe>[] = [], achados: Externo[] = []
-  if (termo && !total) {
+  if (termo && !total && parte !== 'sentido') {
     const candidatos = await db.prepare("SELECT id, titulo, autores, busca FROM cat_livros WHERE estado = 'publicado' ORDER BY criadoEm DESC LIMIT 400").all<{ id: string; titulo: string; autores: string; busca: string }>()
     const perto = candidatos.results
       .map(c => ({ c, p: Math.max(parecido(termo, sem(c.titulo)), parecido(termo, sem(c.autores))) }))
@@ -467,14 +416,16 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
   // título ou um ISBN) ou quando as palavras não acharam nada. Sem chave de IA, nada disto existe e a busca é a de sempre.
   let sentido: { livro: ReturnType<typeof fichaDe>; perto: number; porque: 'ficha' | 'enredo' }[] = []
   const frase = termo.split(/\s+/).filter(p => p.length > 2 && !VAZIAS.has(p)).length >= 3
-  if (gemini && termo && pagina === 1 && !soIsbn(corpo.busca) && (frase || !total)) {
+  if (parte !== 'catalogo' && gemini && termo && pagina === 1 && !soIsbn(corpo.busca) && (frase || !total)) {
     sentido = await porSentido(db, gemini, cortar(corpo.busca, 200), filtros, argsFiltros, new Set(r.results.map(l => l.obra)))
   }
+
+  if (parte === 'sentido') return { sentido }
 
   // as bases externas respondem a toda busca, e não só quando o catálogo falha (RF04): o catálogo nasce pequeno,
   // e quem procura "guerra" quer ver também o que ainda não foi importado — não só a única obra que já entrou.
   // O que já está no catálogo não some da lista: aparece marcado, porque sumir sem explicação confunde mais.
-  if (termo && pagina === 1) achados = await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120), googleBooks))
+  if (!parte && termo && pagina === 1) achados = await marcarOsQueJaTemos(db, await externas(cortar(corpo.busca, 120), googleBooks))
   if (termo && pagina === 1) await db.prepare('INSERT INTO cat_buscas (dia, achou, n) VALUES (?, ?, 1) ON CONFLICT(dia, achou) DO UPDATE SET n = n + 1').bind(new Date().toISOString().slice(0, 10), total ? 1 : 0).run().catch(() => {})
 
   return {
@@ -498,6 +449,8 @@ const POR_RODADA = 12
  * dos seus dois vetores, e o que ganhou vira o motivo que a tela mostra: pela ficha ou pelo enredo.
  */
 async function porSentido(db: Banco, gemini: string, pergunta: string, filtros: string[], argsFiltros: unknown[], jaVistas: Set<string>) {
+  // com o índice vazio não há com o que comparar: perguntar à IA assim mesmo era espera e cota gastas à toa
+  if (!(await db.prepare('SELECT 1 AS x FROM cat_vetores LIMIT 1').first())) return []
   const q = await vetorDe(gemini, pergunta, 'pergunta')
   if (!q) return [] // a IA não respondeu: a busca por palavras já foi entregue, e ninguém fica esperando por ela
   const linhas = (await db.prepare(`SELECT v.livro, v.obra, v.ficha, v.enredo FROM cat_vetores v JOIN cat_livros l ON l.id = v.livro WHERE ${filtros.join(' AND ')} LIMIT ${TETO_VETORES}`)
@@ -757,7 +710,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const chave = cortar(e.chave, 80)
     const repetido = await jaExiste(db, { isbn: soIsbn(e.isbn), externo: chave, titulo, autores: cortar(e.autores, 300) }, eu)
     if (repetido) return { livro: fichaDe(repetido), repetido: true }
-    const sinopse = texto(e.sinopse, 4000) || (chave.startsWith('ol:/works/') || chave.startsWith('ol:/books/') ? await sinopseOl(chave.slice(3)) : '')
+    const sinopse = texto(e.sinopse, 4000)
     const novo = await gravarLivro(db, {
       titulo, subtitulo: cortar(e.subtitulo, 220), autores: cortar(e.autores, 300), editora: cortar(e.editora, 120), colecao: cortar(e.colecao, 120),
       isbn: soIsbn(e.isbn), sinopse, idioma: cortar(e.idioma, 8), paginas: inteiro(e.paginas, 9999), ano: inteiro(e.ano, 2100),
