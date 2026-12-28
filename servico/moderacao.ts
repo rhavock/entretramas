@@ -12,7 +12,7 @@ const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '')
 const id = () => crypto.randomUUID()
 
 /** O que se pode denunciar aqui. O Catálogo cuida das resenhas dele, com fila própria. */
-export const TIPOS = ['trecho', 'comentario', 'perfil', 'feed'] as const
+export const TIPOS = ['trecho', 'comentario', 'perfil', 'feed', 'feed-comentario'] as const
 export type Tipo = (typeof TIPOS)[number]
 
 /** Os conteúdos ocultados, por tipo: o chamador filtra as próprias listas com estes conjuntos. */
@@ -75,7 +75,7 @@ export async function denunciar(db: Banco, eu: string, corpo: Record<string, unk
 
 /** De quem é o conteúdo denunciado: o histórico da medida pertence a quem publicou. */
 async function donoDo(db: Banco, tipo: Tipo, alvo: string) {
-  const t = tipo === 'trecho' ? 'SELECT dono FROM trechos WHERE id = ?' : tipo === 'comentario' ? 'SELECT dono FROM comentarios WHERE id = ?' : tipo === 'feed' ? 'SELECT dono FROM feed_eventos WHERE id = ?' : 'SELECT dono FROM com_pessoas WHERE pid = ?'
+  const t = tipo === 'trecho' ? 'SELECT dono FROM trechos WHERE id = ?' : tipo === 'comentario' ? 'SELECT dono FROM comentarios WHERE id = ?' : tipo === 'feed' ? 'SELECT dono FROM feed_eventos WHERE id = ?' : tipo === 'feed-comentario' ? 'SELECT dono FROM feed_comentarios WHERE id = ?' : 'SELECT dono FROM com_pessoas WHERE pid = ?'
   return (await db.prepare(t).bind(alvo).first<{ dono: string }>())?.dono ?? ''
 }
 
@@ -88,8 +88,8 @@ export async function fila(db: Banco) {
         (SELECT t.titulo FROM trechos t WHERE t.id = d.alvo) AS titulo,
         (SELECT t.texto FROM trechos t WHERE t.id = d.alvo) AS trecho,
         (SELECT t.dono FROM trechos t WHERE t.id = d.alvo) AS donoTrecho,
-        (SELECT c.texto FROM comentarios c WHERE c.id = d.alvo) AS comentario,
-        (SELECT c.dono FROM comentarios c WHERE c.id = d.alvo) AS donoComentario,
+        COALESCE((SELECT c.texto FROM comentarios c WHERE c.id = d.alvo), (SELECT c.texto FROM feed_comentarios c WHERE d.tipo = 'feed-comentario' AND c.id = d.alvo)) AS comentario,
+        COALESCE((SELECT c.dono FROM comentarios c WHERE c.id = d.alvo), (SELECT c.dono FROM feed_comentarios c WHERE d.tipo = 'feed-comentario' AND c.id = d.alvo)) AS donoComentario,
         (SELECT p.dono FROM com_pessoas p WHERE p.pid = d.alvo) AS donoPerfil,
         (SELECT n.usuario FROM perfil_nomes n WHERE n.dono = (SELECT p.dono FROM com_pessoas p WHERE p.pid = d.alvo) AND n.atual = 1) AS usuario,
         f.dono AS donoFeed, f.tipo AS feedTipo, f.detalhe AS feedDetalhe, f.titulo AS feedTitulo, f.imagem AS imagem,

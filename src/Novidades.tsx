@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'feed-comentarios', em: '2026-12-28', titulo: 'O Feed ganhou conversa', alvo: '[data-novo=feed]',
+    texto: 'Agora dá para comentar as publicações do Feed e responder a quem comentou. Quando alguém curte ou comenta uma publicação sua, ou responde a você, o sino do topo avisa, e um clique leva direto à conversa. Comentários na sua publicação você pode apagar.' },
   { id: 'feed', em: '2026-12-28', titulo: 'Chegou o Feed', alvo: '[data-novo=feed]',
     texto: 'As grandes ações de quem escreve e lê aqui viram publicações: o primeiro manuscrito, a diagramação, o EPUB pronto, a resenha, a conquista. O seu começa desligado: ao ligar, você escolhe quem vê, o que entra e se o título e a capa dos manuscritos aparecem. O texto da obra nunca vai para lá.' },
   { id: 'importar-na-lista', em: '2026-12-28', titulo: 'Importar já põe o livro na sua lista', alvo: '[data-novo=catalogo]',

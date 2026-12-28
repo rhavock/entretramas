@@ -289,7 +289,7 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
   )
 }
 
-const TIPO_ROTULO: Record<string, string> = { trecho: 'Trecho do Portal', comentario: 'Comentário do Portal', perfil: 'Perfil literário', feed: 'Publicação do Feed' }
+const TIPO_ROTULO: Record<string, string> = { trecho: 'Trecho do Portal', comentario: 'Comentário do Portal', perfil: 'Perfil literário', feed: 'Publicação do Feed', 'feed-comentario': 'Comentário do Feed' }
 
 /** Moderação da área social: ocultar uma publicação, suspender um perfil ou arquivar o relato sem medida.
     Nenhuma destas ações muda o texto ou a autoria do que foi publicado, e nenhuma abre a biblioteca privada de
@@ -316,7 +316,7 @@ function ModeracaoSocial({ m, ocupado, fazer }: { m: Moderacao | undefined; ocup
           {d.tipo !== 'perfil' && <div className="mod-conteudo">{d.titulo && <strong>{d.titulo}</strong>}<p>{d.texto.slice(0, 1200) || '(conteúdo já retirado por quem publicou)'}</p>{d.imagem && <img className="feed-imagem" src={d.imagem} alt="Imagem da publicação denunciada" />}</div>}
           <label>Motivo da medida, para o registro<input value={motivo[d.id] ?? ''} maxLength={600} placeholder="Fica no histórico de quem publicou" onChange={e => setMotivo({ ...motivo, [d.id]: e.target.value })} /></label>
           <div className="mod-acoes">
-            {d.tipo !== 'perfil' && !d.oculto && <button disabled={ocupado} onClick={async () => { if (await confirmar(`Ocultar ${d.tipo === 'feed' ? 'esta publicação do Feed' : 'este ' + d.tipo}? O conteúdo some de todos os lugares em que aparecia; o texto e a autoria não mudam.`)) void fazer('ocultar', { tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Ocultar</button>}
+            {d.tipo !== 'perfil' && !d.oculto && <button disabled={ocupado} onClick={async () => { if (await confirmar(`Ocultar ${d.tipo === 'feed' ? 'esta publicação do Feed' : d.tipo === 'feed-comentario' ? 'este comentário do Feed' : 'este ' + d.tipo}? O conteúdo some de todos os lugares em que aparecia; o texto e a autoria não mudam.`)) void fazer('ocultar', { tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Ocultar</button>}
             {d.tipo !== 'perfil' && d.oculto && <button disabled={ocupado} onClick={() => void fazer('mostrar', { tipo: d.tipo, alvo: d.alvo })}>Devolver à vista</button>}
             <button className="perigo" disabled={ocupado || !d.dono} onClick={async () => { if (await confirmar('Suspender este perfil da área social? A biblioteca privada da pessoa continua inteira e intocada.')) void fazer('suspender', { dono: d.dono, tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Suspender o perfil</button>
             <button disabled={ocupado} onClick={() => void fazer('arquivar', { tipo: d.tipo, alvo: d.alvo })}>Arquivar sem medida</button>

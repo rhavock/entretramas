@@ -3,12 +3,13 @@
 // decide quem vê, que tipos de ação entram e se o título e a capa dos manuscritos podem aparecer. O texto do manuscrito
 // nunca vem para cá. O que já é público em outro lugar (trecho, resenha, leitura, obra do catálogo) não é copiado: a
 // publicação aponta para ele e é lida na hora, de modo que editar, esconder ou apagar lá vale aqui no mesmo instante.
-import { fotosDe, nomes, pidDe } from './comunidade'
+import { aviso, fotosDe, nomes, pidDe } from './comunidade'
 import { aVista, denunciar, exigirLaco, estaSuspenso } from './moderacao'
 import { Recusa, type Banco } from './portal'
 import { detalheValido, DO_SITE, GRUPO_DE, GRUPOS_FEED, type GrupoFeed, type TipoDoSite, type TipoFeed } from '../src/feedRegras'
 
 const POR_PAGINA = 15, POR_DIA = 40, LEITURAS_POR_DIA = 5, MAX_IMAGEM = 200_000, TRECHO = 280
+const MAX_COMENTARIO = 1000, COMENTARIOS_POR_DIA = 300, POR_PUBLICACAO = 300
 const SEM_NOME = 'Autor(a) convidado(a)'
 const ID = /^[a-z0-9]{6,40}$/
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, n)
@@ -73,18 +74,36 @@ function visiveis(eu: string, adm: boolean, meus = false) {
   }
 }
 
+/** Os comentários à vista de `eu`: sem os ocultados e os de quem está suspenso ou bloqueado; as respostas a eles vão junto. */
+function falas(eu: string, adm: boolean) {
+  const v = aVista('m.dono', eu, adm), mae = aVista('q.dono', eu, adm), oculto = "IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'feed-comentario')"
+  return {
+    sql: `(${v.sql} AND m.id NOT ${oculto} AND NOT EXISTS (SELECT 1 FROM feed_comentarios q WHERE q.id = m.pai AND (q.id ${oculto} OR NOT ${mae.sql})))`,
+    args: [...v.args, ...mae.args],
+  }
+}
+/** Curtidas, comentários e avisos de um conjunto de publicações: saem com elas. `quais` é a condição sobre feed_eventos. */
+const apagarConversa = (db: Banco, quais: string, args: string[]) => [
+  db.prepare(`DELETE FROM feed_curtidas WHERE evento IN (SELECT id FROM feed_eventos WHERE ${quais})`).bind(...args),
+  db.prepare(`DELETE FROM feed_comentarios WHERE evento IN (SELECT id FROM feed_eventos WHERE ${quais})`).bind(...args),
+  db.prepare(`DELETE FROM com_avisos WHERE tipo LIKE 'feed-%' AND post IN (SELECT id FROM feed_eventos WHERE ${quais})`).bind(...args),
+]
+
 interface Linha {
-  id: string; dono: string; tipo: TipoFeed; detalhe: string; titulo: string; imagem: number; em: number; curtidas: number; curti: number; pid: string | null
+  id: string; dono: string; tipo: TipoFeed; detalhe: string; titulo: string; imagem: number; em: number; curtidas: number; curti: number; comentarios: number; pid: string | null
   tTitulo: string | null; tTexto: string | null; tSpoiler: number | null; tImagem: number | null; rTexto: string | null; rSpoiler: number | null
   lId: string | null; lTitulo: string | null; lAutores: string | null; lCapa: string | null; nota: number | null; lidoEm: number | null
 }
 
 async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, unknown>) {
+  // uma publicação só: é para onde um aviso leva, e a própria pessoa a abre mesmo com o Feed dela desligado
+  const post = cortar(corpo.post, 60), minha = !!post && !!(await db.prepare('SELECT 1 AS x FROM feed_eventos WHERE id = ? AND dono = ?').bind(post, eu).first())
   const quem = corpo.quem === 'sigo' || corpo.quem === 'eu' ? corpo.quem : 'todos'
-  const v = visiveis(eu, adm, quem === 'eu')
+  const v = visiveis(eu, adm, quem === 'eu' || minha), f = falas(eu, adm)
   let onde = v.sql
   const args: unknown[] = [...v.args]
-  if (quem === 'sigo') { onde += ' AND e.dono IN (SELECT segue FROM com_seguidores WHERE quem = ?)'; args.push(eu) }
+  if (post) { onde += ' AND e.id = ?'; args.push(post) }
+  else if (quem === 'sigo') { onde += ' AND e.dono IN (SELECT segue FROM com_seguidores WHERE quem = ?)'; args.push(eu) }
   // a página seguinte parte da última publicação lida, e não de um número: o que chega nesse meio-tempo não repete nada
   const em = Math.floor(Number(corpo.antes)) || 0
   if (em > 0) { onde += ' AND (e.em < ? OR (e.em = ? AND e.id < ?))'; args.push(em, em, cortar(corpo.id, 60)) }
@@ -93,13 +112,14 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
     db.prepare(`SELECT e.id, e.dono, e.tipo, e.detalhe, e.titulo, e.imagem != '' AS imagem, e.em,
         (SELECT COUNT(*) FROM feed_curtidas c WHERE c.evento = e.id) AS curtidas,
         (SELECT COUNT(*) FROM feed_curtidas c WHERE c.evento = e.id AND c.dono = ?) AS curti,
+        (SELECT COUNT(*) FROM feed_comentarios m WHERE m.evento = e.id AND ${f.sql}) AS comentarios,
         (SELECT pid FROM com_pessoas p WHERE p.dono = e.dono) AS pid,
         t.titulo AS tTitulo, substr(t.texto, 1, 400) AS tTexto, t.spoiler AS tSpoiler, t.imagem != '' AS tImagem,
         substr(r.texto, 1, 400) AS rTexto, r.spoiler AS rSpoiler,
         l.id AS lId, l.titulo AS lTitulo, l.autores AS lAutores, l.capa AS lCapa,
         (SELECT nota FROM cat_notas n WHERE n.obra = l.obra AND n.dono = e.dono) AS nota,
         (SELECT em FROM cat_lidos d WHERE e.tipo = 'leu' AND d.dono = e.dono AND d.livro = e.chave) AS lidoEm
-      ${JUNTAS} WHERE ${onde} ORDER BY e.em DESC, e.id DESC LIMIT ${POR_PAGINA + 1}`).bind(eu, ...args).all<Linha>(),
+      ${JUNTAS} WHERE ${onde} ORDER BY e.em DESC, e.id DESC LIMIT ${POR_PAGINA + 1}`).bind(eu, ...f.args, ...args).all<Linha>(),
     ajustesDe(db, eu),
   ])
   const pagina = linhas.results.slice(0, POR_PAGINA)
@@ -115,7 +135,7 @@ async function ler(db: Banco, eu: string, adm: boolean, corpo: Record<string, un
         titulo: l.tTitulo ?? l.lTitulo ?? l.titulo, spoiler,
         texto: spoiler ? '' : resumo(l.tTexto ?? l.rTexto ?? ''), imagem: !!l.imagem || (!!l.tImagem && !spoiler),
         livro: l.lId ? { id: l.lId, autores: l.lAutores ?? '', capa: l.lCapa ?? '' } : null,
-        nota: l.tipo === 'leu' || l.tipo === 'resenha' ? l.nota ?? 0 : 0, curtidas: l.curtidas, curti: !!l.curti,
+        nota: l.tipo === 'leu' || l.tipo === 'resenha' ? l.nota ?? 0 : 0, curtidas: l.curtidas, curti: !!l.curti, comentarios: l.comentarios,
       }
     }),
   }
@@ -133,6 +153,19 @@ export async function feed(db: Banco, rota: string, eu: string, adm: boolean, co
       if (e) return e
     }
     throw new Recusa(404, 'Esta publicação não está mais no Feed.')
+  }
+
+  const comentarios = async (evento: string, donoDoEvento: string) => {
+    const f = falas(eu, adm)
+    const [perfis, r] = await Promise.all([nomes(db), db.prepare(`SELECT m.id, m.pai, m.dono, m.texto, m.criadoEm, (SELECT pid FROM com_pessoas p WHERE p.dono = m.dono) AS pid
+      FROM feed_comentarios m WHERE m.evento = ? AND ${f.sql} ORDER BY m.criadoEm, m.id LIMIT 500`).bind(evento, ...f.args).all<{ id: string; pai: string; dono: string; texto: string; criadoEm: number; pid: string | null }>()])
+    const { fotos, fotoDe } = await fotosDe(db, r.results.map(c => c.dono))
+    return {
+      fotos, comentarios: r.results.map(c => ({
+        id: c.id, pai: c.pai, autor: perfis.get(c.dono)?.pseudonimo || SEM_NOME, pid: c.pid ?? '', foto: fotoDe(c.dono), texto: c.texto, criadoEm: c.criadoEm,
+        meu: c.dono === eu, podeTirar: c.dono === eu || donoDoEvento === eu || adm,
+      })),
+    }
   }
 
   if (rota === 'ler') return ler(db, eu, adm, corpo)
@@ -176,8 +209,44 @@ export async function feed(db: Banco, rota: string, eu: string, adm: boolean, co
     await exigirLaco(db, eu, e.dono)
     const ja = await db.prepare('SELECT 1 AS x FROM feed_curtidas WHERE evento = ? AND dono = ?').bind(e.id, eu).first()
     await db.prepare(ja ? 'DELETE FROM feed_curtidas WHERE evento = ? AND dono = ?' : 'INSERT OR IGNORE INTO feed_curtidas (evento, dono, em) VALUES (?, ?, ?)').bind(...(ja ? [e.id, eu] : [e.id, eu, agora])).run()
+    const avisos = ja ? [] : aviso(db, e.dono, 'feed-curtiu', eu, e.id, '', agora)
+    if (avisos.length) await db.batch(avisos).catch(() => {})
     const n = await db.prepare('SELECT COUNT(*) AS n FROM feed_curtidas WHERE evento = ?').bind(e.id).first<{ n: number }>()
     return { curti: !ja, curtidas: n?.n ?? 0 }
+  }
+
+  if (rota === 'comentarios') { const e = await aberta(); return comentarios(e.id, e.dono) }
+  if (rota === 'comentar') {
+    const e = await aberta(), t = String(corpo.texto ?? '').replace(/\u0000/g, '').trim().slice(0, MAX_COMENTARIO), alvo = cortar(corpo.pai, 60)
+    if (!t) throw new Recusa(400, 'O comentário está vazio.')
+    await exigirLaco(db, eu, e.dono)
+    // só se responde ao que se pode ler; a resposta de uma resposta fica no mesmo fio
+    const f = falas(eu, adm)
+    const pai = alvo ? await db.prepare(`SELECT m.id, m.pai, m.dono FROM feed_comentarios m WHERE m.id = ? AND m.evento = ? AND ${f.sql}`).bind(alvo, e.id, ...f.args).first<{ id: string; pai: string; dono: string }>() : null
+    if (alvo && !pai) throw new Recusa(404, 'O comentário que você ia responder não está mais aqui.')
+    const [hoje, aqui] = await Promise.all([
+      db.prepare('SELECT COUNT(*) AS n FROM feed_comentarios WHERE dono = ? AND criadoEm > ?').bind(eu, agora - 86_400_000).first<{ n: number }>(),
+      db.prepare('SELECT COUNT(*) AS n FROM feed_comentarios WHERE evento = ?').bind(e.id).first<{ n: number }>(),
+    ])
+    if ((hoje?.n ?? 0) >= COMENTARIOS_POR_DIA) throw new Recusa(429, 'Você chegou ao limite de comentários de hoje. Volte amanhã.')
+    if ((aqui?.n ?? 0) >= POR_PUBLICACAO) throw new Recusa(409, 'Esta publicação já chegou ao limite de comentários.')
+    await pidDe(db, eu)
+    const novo = crypto.randomUUID()
+    await db.prepare('INSERT INTO feed_comentarios (id, evento, pai, dono, texto, criadoEm) VALUES (?, ?, ?, ?, ?, ?)').bind(novo, e.id, pai ? pai.pai || pai.id : '', eu, t, agora).run()
+    // quem foi respondido recebe o aviso da resposta; o dono da publicação, o do comentário, e nunca os dois pela mesma fala
+    const avisos = [...(pai ? aviso(db, pai.dono, 'feed-respondeu', eu, e.id, novo, agora) : []), ...(pai?.dono === e.dono ? [] : aviso(db, e.dono, 'feed-comentou', eu, e.id, novo, agora))]
+    if (avisos.length) await db.batch(avisos).catch(() => {})
+    return comentarios(e.id, e.dono)
+  }
+  if (rota === 'apagar-comentario') {
+    const e = await aberta(), alvo = cortar(corpo.comentario, 60)
+    const c = await db.prepare('SELECT dono FROM feed_comentarios WHERE id = ? AND evento = ?').bind(alvo, e.id).first<{ dono: string }>()
+    if (c && c.dono !== eu && e.dono !== eu && !adm) throw new Recusa(403, 'Só quem comentou, ou o dono da publicação, pode apagar o comentário.')
+    if (c) await db.batch([
+      db.prepare("DELETE FROM com_avisos WHERE tipo LIKE 'feed-%' AND comentario IN (SELECT id FROM feed_comentarios WHERE id = ? OR pai = ?)").bind(alvo, alvo),
+      db.prepare('DELETE FROM feed_comentarios WHERE id = ? OR pai = ?').bind(alvo, alvo),
+    ])
+    return comentarios(e.id, e.dono)
   }
 
   // apagar deixa só a marca, vazia: repetir a mesma ação depois não traz de volta o que a pessoa tirou
@@ -185,14 +254,20 @@ export async function feed(db: Banco, rota: string, eu: string, adm: boolean, co
     const tudo = corpo.tudo === true, alvo = cortar(corpo.id, 60)
     const quais = tudo ? 'dono = ?' : 'dono = ? AND id = ?', args = tudo ? [eu] : [eu, alvo]
     await db.batch([
-      db.prepare(`DELETE FROM feed_curtidas WHERE evento IN (SELECT id FROM feed_eventos WHERE ${quais})`).bind(...args),
+      ...apagarConversa(db, quais, args),
       db.prepare(`UPDATE feed_eventos SET apagado = 1, titulo = '', imagem = '' WHERE ${quais}`).bind(...args),
     ])
     return { ok: true }
   }
 
   if (rota === 'denunciar') {
-    const e = await aberta()
+    const e = await aberta(), alvo = cortar(corpo.comentario, 60)
+    if (alvo) {
+      const c = (await comentarios(e.id, e.dono)).comentarios.find(x => x.id === alvo)
+      if (!c) throw new Recusa(404, 'Este comentário não está mais aqui.')
+      if (c.meu) throw new Recusa(400, 'Este comentário é seu: você mesmo pode apagá-lo.')
+      return denunciar(db, eu, { tipo: 'feed-comentario', alvo, motivo: corpo.motivo })
+    }
     if (e.dono === eu) throw new Recusa(400, 'Esta publicação é sua: você mesmo pode apagá-la.')
     return denunciar(db, eu, { tipo: 'feed', alvo: e.id, motivo: corpo.motivo })
   }
@@ -201,7 +276,10 @@ export async function feed(db: Banco, rota: string, eu: string, adm: boolean, co
 
 /** Tudo o que a conta tem no Feed sai junto com ela. */
 export const apagarFeed = (db: Banco, dono: string) => [
-  db.prepare('DELETE FROM feed_curtidas WHERE dono = ? OR evento IN (SELECT id FROM feed_eventos WHERE dono = ?)').bind(dono, dono),
+  ...apagarConversa(db, 'dono = ?', [dono]),
+  db.prepare('DELETE FROM feed_curtidas WHERE dono = ?').bind(dono),
+  db.prepare('DELETE FROM feed_comentarios WHERE pai IN (SELECT id FROM feed_comentarios WHERE dono = ?)').bind(dono),
+  db.prepare('DELETE FROM feed_comentarios WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM feed_eventos WHERE dono = ?').bind(dono),
   db.prepare('DELETE FROM feed_ajustes WHERE dono = ?').bind(dono),
 ]

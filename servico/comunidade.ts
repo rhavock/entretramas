@@ -4,6 +4,7 @@
 // Curtir, comentar e publicar não rendem penas.
 import { escaparLike, sem } from './busca'
 import { Recusa, type Banco } from './portal'
+import { fraseCorrida, type TipoFeed } from '../src/feedRegras'
 import { aVista, estaAVista, exigirLaco, exigirVoz } from './moderacao'
 
 export const POR_PAGINA = 20
@@ -44,7 +45,7 @@ export async function pidDe(db: Banco, dono: string) {
 const donoDoPid = async (db: Banco, pid: string) => (pid ? await db.prepare('SELECT dono FROM com_pessoas WHERE pid = ?').bind(pid).first<{ dono: string }>() : null)?.dono ?? ''
 
 /** Um aviso para alguém (nunca para a própria pessoa). O mesmo aviso não se repete: curtir, tirar e curtir de novo avisa uma vez só. */
-const aviso = (db: Banco, para: string, tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou', de: string, post: string, comentario: string, agora: number) =>
+export const aviso = (db: Banco, para: string, tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou' | 'feed-curtiu' | 'feed-comentou' | 'feed-respondeu', de: string, post: string, comentario: string, agora: number) =>
   para && para !== de ? [db.prepare('INSERT OR IGNORE INTO com_avisos (id, dono, tipo, de, post, comentario, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id(), para, tipo, de, post, comentario, agora)] : []
 
 type Perfis = Awaited<ReturnType<typeof nomes>>
@@ -69,10 +70,13 @@ const falasAVista = (eu: string, adm: boolean) => {
   const fala = aVista('m.dono', eu, adm), mae = aVista('q.dono', eu, adm)
   return { sql: `(${fala.sql} AND NOT EXISTS (SELECT 1 FROM com_comentarios q WHERE q.id = m.pai AND NOT ${mae.sql}))`, args: [...fala.args, ...mae.args] }
 }
+/** Um aviso do Feed vale enquanto a publicação e o comentário dele estiverem de pé e à vista. */
+const feedDePe = (a: string) => `(${a}.tipo NOT LIKE 'feed-%' OR (EXISTS (SELECT 1 FROM feed_eventos fe WHERE fe.id = ${a}.post AND fe.apagado = 0 AND fe.id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'feed'))
+  AND (${a}.comentario = '' OR EXISTS (SELECT 1 FROM feed_comentarios fc WHERE fc.id = ${a}.comentario AND fc.id NOT IN (SELECT alvo FROM mod_ocultos WHERE tipo = 'feed-comentario')))))`
 /** Quantos avisos novos há, sem contar os de quem não está mais à vista. */
 async function avisosNovos(db: Banco, eu: string, adm: boolean, agora: number) {
   const v = aVista('de', eu, adm)
-  return (await db.prepare(`SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ? AND ${v.sql}`).bind(eu, agora, ...v.args).first<{ n: number }>())?.n ?? 0
+  return (await db.prepare(`SELECT COUNT(*) AS n FROM com_avisos WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ? AND ${v.sql} AND ${feedDePe('com_avisos')}`).bind(eu, agora, ...v.args).first<{ n: number }>())?.n ?? 0
 }
 /** As marcações de um grupo de textos: para cada um, os nomes marcados e o código público de cada pessoa. */
 async function marcadosDe(db: Banco, onde: string, args: unknown[]) {
@@ -357,16 +361,21 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'avisos-n') return { n: await avisosNovos(db, eu, adm, agora) }
   if (rota === 'avisos') {
     const perfis = await nomes(db), v = aVista('a.de', eu, adm)
-    const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, m.texto AS textoComentario
-      FROM com_avisos a LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL) AND ${v.sql} ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora, ...v.args)
-      .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null }>()
+    const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, COALESCE(m.texto, f.texto) AS textoComentario,
+        e.tipo AS feedTipo, e.detalhe AS feedDetalhe,
+        COALESCE(CASE e.tipo WHEN 'trecho' THEN (SELECT titulo FROM trechos WHERE id = e.chave)
+          WHEN 'resenha' THEN (SELECT titulo FROM cat_livros WHERE id = e.detalhe) WHEN 'leu' THEN (SELECT titulo FROM cat_livros WHERE id = e.chave)
+          WHEN 'obra' THEN (SELECT titulo FROM cat_livros WHERE id = e.chave) END, e.titulo) AS feedTitulo
+      FROM com_avisos a LEFT JOIN feed_eventos e ON a.tipo LIKE 'feed-%' AND e.id = a.post LEFT JOIN feed_comentarios f ON a.tipo LIKE 'feed-%' AND f.id = a.comentario
+      LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL OR a.tipo LIKE 'feed-%') AND ${v.sql} AND ${feedDePe('a')} ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora, ...v.args)
+      .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null; feedTipo: TipoFeed | null; feedDetalhe: string; feedTitulo: string }>()
     const { fotos, fotoDe } = await fotosDe(db, r.results.map(a => a.de))
     await db.batch([
       ...(corpo.lidos === true ? [db.prepare('UPDATE com_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(agora, eu, agora)] : []),
       db.prepare('DELETE FROM com_avisos WHERE dono = ? AND criadoEm < ?').bind(eu, agora - 90 * 86_400_000), // avisos antigos saem sozinhos
     ])
     const pids = new Map((await db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>()).results.map(x => [x.dono, x.pid]))
-    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: perfis.get(a.de)?.pseudonimo || SEM_NOME, foto: fotoDe(a.de), pid: pids.get(a.de) ?? '', post: a.post, comentario: a.comentario, trecho: ((a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) || '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
+    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: perfis.get(a.de)?.pseudonimo || SEM_NOME, foto: fotoDe(a.de), pid: pids.get(a.de) ?? '', post: a.post, comentario: a.comentario, trecho: ((a.tipo === 'feed-curtiu' && a.feedTipo ? fraseCorrida(a.feedTipo, a.feedDetalhe, a.feedTitulo).replace(/[“”]/g, '') : a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) || '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
   }
 
   // ----- moderação: só para quem administra o serviço -----

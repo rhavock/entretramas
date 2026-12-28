@@ -239,3 +239,8 @@ CREATE TABLE IF NOT EXISTS feed_eventos (id TEXT PRIMARY KEY, dono TEXT NOT NULL
 CREATE UNIQUE INDEX IF NOT EXISTS feed_eventos_unico ON feed_eventos (dono, tipo, chave);
 CREATE INDEX IF NOT EXISTS feed_eventos_recentes ON feed_eventos (em DESC, id DESC);
 CREATE TABLE IF NOT EXISTS feed_curtidas (evento TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (evento, dono));
+-- Comentários do Feed (pai = comentário respondido). As curtidas e os comentários avisam pelo mesmo sino da Comunidade:
+-- em com_avisos, os tipos que começam por "feed-" trazem a publicação do Feed no campo post.
+CREATE TABLE IF NOT EXISTS feed_comentarios (id TEXT PRIMARY KEY, evento TEXT NOT NULL, pai TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS feed_comentarios_evento ON feed_comentarios (evento, criadoEm);
+CREATE INDEX IF NOT EXISTS feed_comentarios_dono ON feed_comentarios (dono, criadoEm);

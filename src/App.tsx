@@ -25,7 +25,7 @@ import Perfil from './Perfil'
 import { BuscaNoTopo, Resultados, type Filtro } from './BuscaPublica'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed'; /** publicação que o aviso do sino abre */ post?: string; comentario?: string } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -35,7 +35,7 @@ function telaDoEndereco(): Tela {
   const [, a, b, c] = location.hash.split('/')
   // a busca leva o termo e o filtro no endereço: recarregar a página e voltar do navegador devolvem o mesmo resultado
   if (a === 'busca' && b) return { nome: 'busca', termo: trecho(b), filtro: (c === 'livros' || c === 'autores' ? c : 'todos') }
-  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'feed' ? { nome: 'feed' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
+  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'feed' ? { nome: 'feed', post: trecho(b), comentario: trecho(c) } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
 /**
@@ -149,7 +149,7 @@ export default function App() {
         {tela.nome === 'conta' && <Conta ir={setTela} />}
         {/* Meu Perfil é a página pública vista por dentro: a mesma de #/perfil/, sem segunda tela que repita o perfil */}
         {tela.nome === 'portal' && <Perfil key="eu" quem="" ir={setTela} />}
-        {tela.nome === 'feed' && <Feed />}
+        {tela.nome === 'feed' && <Feed post={tela.post} comentario={tela.comentario} />}
         {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}

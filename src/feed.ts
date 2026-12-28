@@ -9,8 +9,9 @@ import type { Livro } from './types'
 export interface AjustesFeed { ligado: boolean; publico: 'todos' | 'seguidores'; titulos: boolean; grupos: GrupoFeed[]; respondeu: boolean }
 export interface ItemFeed {
   id: string; tipo: TipoFeed; em: number; meu: boolean; autor: string; pid: string; foto: number; detalhe: string; titulo: string; spoiler: boolean
-  texto: string; imagem: boolean; livro: { id: string; autores: string; capa: string } | null; nota: number; curtidas: number; curti: boolean
+  texto: string; imagem: boolean; livro: { id: string; autores: string; capa: string } | null; nota: number; curtidas: number; curti: boolean; comentarios: number
 }
+export interface ComentarioFeed { id: string; pai: string; autor: string; pid: string; foto: number; texto: string; criadoEm: number; meu: boolean; podeTirar: boolean }
 export interface PaginaFeed { ajustes: AjustesFeed; fotos: string[]; mais: boolean; itens: ItemFeed[] }
 
 const sessao = () => useApp.getState().sub.conta?.sessao ?? ''
