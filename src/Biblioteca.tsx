@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DIAS_LIXEIRA, palavrasLivro, salvarDocx, useApp } from './store'
 import { data } from './planos'
+import { lugarDe } from './posicao'
 import { PAGINA_PADRAO } from './pagina'
 import { abrirBackupTotal, gerarBackupTotal, lerBackup } from './exportar'
 import { registrarEvento } from './central'
@@ -109,8 +110,7 @@ function ordenar(livros: Livro[], ordem: Ordem, invertida: boolean) {
  * é o editor, que é quem sabe onde o cursor cabe.
  */
 const ultimoCapitulo = (livro: Livro) => {
-  const onde = livro.onde
-  if (onde && livro.capitulos.some(c => c.id === onde.cap)) return onde.cap
+  if (lugarDe(livro)) return undefined // há memória do lugar: o manuscrito abre nele, e apontar o capítulo o levaria ao começo
   return [...livro.capitulos].sort((a, b) => (b.em ?? 0) - (a.em ?? 0))[0]?.id
 }
 

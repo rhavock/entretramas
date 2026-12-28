@@ -418,9 +418,24 @@ export interface Lingua {
   alfabeto: { letra: string; simbolo: string }[]
 }
 
+/** Um ponto do texto reconhecível depois que o texto muda: qual parágrafo, qual letra dele e um resumo das pontas do parágrafo. */
+export interface Marca { b: number; d: number; ini: string; fim: string }
+/**
+ * Onde o autor estava: a passagem no alto da tela (`cap`, `m`, a `folga` até o alto, em px sem zoom) e o cursor.
+ * `cap` e `pos` sozinhos são a anotação de antes, e continuam valendo.
+ */
+export interface Lugar {
+  cap: string; pos: number; em: number
+  /** o lugar do capítulo na lista, para o caso de ele ser excluído */
+  n?: number
+  /** sem marca, a passagem é a abertura do capítulo */
+  m?: Marca; folga?: number
+  cursor?: { cap: string; m: Marca }
+}
+
 export interface Livro {
-  /** onde a escrita parou: o capítulo e o ponto dentro dele, para a retomada voltar ao lugar e não ao começo (RF05, CA03) */
-  onde?: { cap: string; pos: number; em: number }
+  /** onde o autor estava, para a volta cair no mesmo ponto e não na capa (RF05, CA03) */
+  onde?: Lugar
   id: string
   titulo: string
   autor: string

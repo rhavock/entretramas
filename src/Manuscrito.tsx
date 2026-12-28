@@ -6,7 +6,8 @@ import Historico from './TelaHistorico'
 import { Extension, getHTMLFromFragment } from '@tiptap/core'
 import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Capitulo, Ficha, Livro, Pagina, Peca } from './types'
+import type { Capitulo, Ficha, Livro, Lugar, Pagina, Peca } from './types'
+import { achar as acharMarca, guardarLugarAqui, guardarVista, lerVista, lugarDe, marcar } from './posicao'
 import { carregarImagem, palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
@@ -649,7 +650,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
       <Editor key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
         painelImg={painelImg} aoPainelImg={aoPainelImg} aoImagem={aoImagem}
         aoCriar={e => aoEditor(cap.id, e)}
-        aoMudar={html => { if (!sumario) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
+        aoMudar={html => { if (!sumario && html !== useApp.getState().livros.find(l => l.id === livro.id)?.capitulos.find(x => x.id === cap.id)?.html /* o editor às vezes devolve o mesmo texto: abrir para ler não é editar */) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
         aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)}
         aoPousar={sumario ? undefined : pos => aoPousar(cap.id, pos)}
         aoDividir={sumario ? undefined : (a, d, t) => aoDividir(cap.id, a, d, t)} tituloSugerido={(livro.numeracaoCaps ?? 'auto') === 'auto' ? `Capítulo ${numeroCap(livro, cap.id) + 1}` : 'Novo capítulo'} />
@@ -657,12 +658,21 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   )
 }
 
+/** a última medição do livro aberto: ao voltar de outra aba, as folhas já nascem do tamanho certo e nada se mexe na tela */
+let ultimaMedida: { caps: Capitulo[]; pg: string; medida: Medida } | null = null
+
 export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha, capInicial, trechoInicial }: { livro: Livro; editavel: boolean; foco: boolean; setFoco(v: boolean): void; abrirFicha(id: string): void; capInicial?: string; trechoInicial?: string }) {
   const editarLivro = useApp(s => s.editarLivro)
   const links = useApp(s => s.config.links)
   const setConfig = useApp(s => s.setConfig)
+  /**
+   * Onde o autor estava da última vez (US da posição): o manuscrito já nasce ali, sem passar pela capa. Quem chega
+   * com um capítulo apontado — a evidência de um vínculo, por exemplo — pediu outro destino, e o pedido manda mais.
+   */
+  const [lugarInicial] = useState<Lugar | null>(() => (capInicial && livro.capitulos.some(c => c.id === capInicial) ? null : lugarDe(livro)))
+  const [vistaInicial] = useState(() => lerVista(livro.id))
   /** capítulo ativo: o que tem o cursor (enquanto está à vista) ou, sem isso, o que está na tela */
-  const [capId, setCapId] = useState<string | undefined>(livro.capitulos[0]?.id)
+  const [capId, setCapId] = useState<string | undefined>(lugarInicial?.cap ?? livro.capitulos[0]?.id)
   // o editor que tem uma imagem selecionada agora, e o tamanho de origem dela: o painel precisa dos dois,
   // o segundo para saber se a resolução dá para imprimir no tamanho que a pessoa escolheu
   const [imgEditor, setImgEditor] = useState<TEditor | null>(null)
@@ -680,7 +690,10 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     i.src = imgSrc
     return () => { vivo = false }
   }, [imgSrc])
-  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'elementos' | 'cor' | null>(() => (window.innerWidth > 1000 ? 'fichas' : null))
+  const [painel, setPainel] = useState<'fichas' | 'revisao' | 'elementos' | 'cor' | null>(() => {
+    const p = vistaInicial.painel
+    return p === null || p === 'fichas' || p === 'revisao' || p === 'elementos' || p === 'cor' ? p : window.innerWidth > 1000 ? 'fichas' : null
+  })
   /** capítulo → quantos elementos dele estão em conflito. Precisa ser estável: a folha o tem como dependência. */
   const [conflitos, setConflitos] = useState<Record<string, number>>({})
   const anotarConflito = useCallback((capitulo: string, quantos: number) => setConflitos(c => {
@@ -776,20 +789,20 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [aberta, setAberta] = useState<string | null>(null)
   const [fichaAberta, setFichaAberta] = useState<string | null>(null)
   // a folha tem tamanho real: em tela estreita começa menor, para caber
-  const [zoom, setZoom] = useState(() => { const w = window.innerWidth; return w < 480 ? 0.5 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
+  const [zoom, setZoom] = useState(() => { if (vistaInicial.zoom) return vistaInicial.zoom; const w = window.innerWidth; return w < 480 ? 0.5 : w < 760 ? 0.75 : w < 1100 ? 1 : 1.25 })
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
   const externo = useApp(s => s.externo)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
-  const [medida, setMedida] = useState<Medida | null>(null)
+  const [medida, setMedida] = useState<Medida | null>(() => (ultimaMedida?.caps === livro.capitulos && ultimaMedida.pg === chavePagina(paginaDe(livro)) ? ultimaMedida.medida : null))
   const [diagramar, setDiagramar] = useState(false)
   /** página que está à vista: capítulo (índice) e página dentro dele (0 = a primeira) */
   const [naTela, setNaTela] = useState({ i: 0, k: 0 })
   const [campoPagina, setCampoPagina] = useState<string | null>(null)
   /** capítulos com o editor montado: os que estão perto da tela. Os demais ficam como folhas em branco do tamanho certo, para o livro inteiro rolar sem pesar. */
-  const [montados, setMontados] = useState<Set<string>>(() => new Set(livro.capitulos.slice(0, 2).map(c => c.id)))
+  const [montados, setMontados] = useState<Set<string>>(() => new Set(lugarInicial ? [lugarInicial.cap] : livro.capitulos.slice(0, 2).map(c => c.id)))
   const editores = useRef(new Map<string, TEditor>())
   const [nEd, redesenhar] = useState(0)
   const cap = livro.capitulos.find(c => c.id === capId) ?? livro.capitulos[0]
@@ -800,7 +813,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // páginas do livro inteiro: recalculadas sempre que o texto ou o layout mudam
   useEffect(() => {
     let vivo = true
-    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 500)
+    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) { ultimaMedida = { caps: livro.capitulos, pg: chavePg, medida: r }; setMedida(r) } }).catch(() => {}) }, 500)
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chavePg, pg.capNova, pg.num.ocultas, pg.num.inicio, pg.num.contar, pg.num.romanos, pg.num.ativa, pg.num.semNumero])
 
@@ -821,7 +834,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const topo = useRef<HTMLDivElement>(null)
   const alturas = useRef(new Map<string, number>()) // altura real de cada capítulo já desenhado, para a folha em branco que o substitui
   const focado = useRef<string | null>(null)
-  const destino = useRef<{ id: string; k: number; ate: number } | null>(null)
+  const destino = useRef<{ id: string; k: number; ate: number; lugar?: Lugar } | null>(lugarInicial && { id: lugarInicial.cap, k: 0, ate: Date.now() + 6000, lugar: lugarInicial })
   const posta = useRef(0) // onde o último salto deixou a rolagem
   const refs = useRef({ livro, medida, zoom, geo })
   refs.current = { livro, medida, zoom, geo }
@@ -874,7 +887,9 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const aoRolar = () => {
     // a rolagem saiu de onde o salto a deixou: foi o autor; não puxa a tela de volta
     const s = rolador()
-    if (destino.current && s && Math.abs(s.scrollTop - posta.current) > 3) destino.current = null
+    // (na volta ao lugar, só o gesto do autor solta: as folhas ainda estão tomando o tamanho delas e a rolagem se mexe sozinha)
+    if (destino.current && !destino.current.lugar && s && Math.abs(s.scrollTop - posta.current) > 3) destino.current = null
+    fotografarLogo()
     cancelAnimationFrame(pedido.current); pedido.current = requestAnimationFrame(() => refOlhar.current())
   }
   useEffect(() => {
@@ -895,6 +910,86 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     j.s.scrollTop += y - j.alto - 10
     posta.current = j.s.scrollTop
   }
+  /** Devolve a passagem ao ponto da tela em que ela estava. Só vale com o capítulo desenhado; antes disso, vai pela estimativa. */
+  const rolarParaLugar = (l: Lugar) => {
+    const j = janela(), e = editores.current.get(l.cap)
+    if (!j) return
+    if (!e || e.isDestroyed || !e.view.dom.isConnected) return rolarPara(l.cap, 0)
+    let y: number, folga: number
+    if (!l.m && l.pos <= 1) { y = (bloco(l.cap) ?? e.view.dom).getBoundingClientRect().top; folga = (l.folga ?? 10) * zoom }
+    else {
+      const pos = l.m ? acharMarca(e.state.doc, l.m) : Math.min(Math.max(1, l.pos), Math.max(1, e.state.doc.content.size - 1))
+      try { y = e.view.coordsAtPos(pos).top } catch { return }
+      folga = l.folga != null ? l.folga * zoom : j.meio - j.alto // a anotação antiga só sabia do cursor: ele volta à altura dos olhos
+    }
+    // o que se via na tela maior pode não caber na menor: a passagem nunca nasce fora da vista
+    folga = Math.min(folga, (j.baixo - j.alto) * 0.6)
+    j.s.scrollTop += y - j.alto - folga
+    posta.current = j.s.scrollTop
+  }
+  const acertar = () => {
+    const d = destino.current
+    if (!d || Date.now() > d.ate) return
+    if (d.lugar) rolarParaLugar(d.lugar); else rolarPara(d.id, d.k)
+  }
+
+  // ----- a memória do lugar: fotografa o que está à vista enquanto o autor lê e escreve, e na saída -----
+  const cursorDe = useRef<Lugar['cursor']>(lugarInicial?.cursor)
+  /** O lugar de agora, ou nada enquanto a volta ao lugar anterior ainda está em curso: fotografar no meio do caminho gravaria a capa. */
+  const fotografar = (): Lugar | null => {
+    if (destino.current?.lugar && Date.now() <= destino.current.ate) return null
+    const j = janela(), m = mesa.current
+    if (!j || !m) return null
+    const { livro, zoom } = refs.current
+    const linha = j.alto + 12
+    for (const b of m.querySelectorAll<HTMLElement>('[data-cap]')) {
+      const r = b.getBoundingClientRect()
+      if (r.bottom <= linha) continue
+      const id = b.dataset.cap!, e = editores.current.get(id)
+      if (!e || e.isDestroyed) return null
+      const base = { cap: id, n: livro.capitulos.findIndex(c => c.id === id), em: Date.now(), ...(cursorDe.current ? { cursor: cursorDe.current } : {}) }
+      const abertura: Lugar = { ...base, pos: 1, folga: Math.round((r.top - j.alto) / zoom) }
+      if (r.top > linha || e.view.dom.getBoundingClientRect().top > linha) return abertura
+      let pos = -1
+      e.state.doc.forEach((n, off) => {
+        if (pos >= 0 || !n.textContent) return
+        const el = e.view.nodeDOM(off) as HTMLElement | null, q = el?.getBoundingClientRect?.()
+        if (!q || q.bottom <= linha + 4) return
+        const dentro = e.view.posAtCoords({ left: q.left + 6, top: Math.max(q.top + 4, linha + 6) })?.pos
+        pos = dentro != null && dentro > off && dentro < off + n.nodeSize ? dentro : off + 1
+      })
+      if (pos < 0) return abertura
+      const marca = marcar(e.state.doc, pos)
+      if (!marca) return abertura
+      try { return { ...base, pos, m: marca, folga: Math.round((e.view.coordsAtPos(pos).top - j.alto) / zoom) } } catch { return abertura }
+    }
+    return null
+  }
+  const relogioFoto = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const noLivro = useRef(lugarInicial?.em ?? 0)
+  /** Guarda o lugar: sempre no navegador, e no livro — que viaja para os outros aparelhos — só de vez em quando ou na saída. */
+  const guardarLugar = (saindo = false) => {
+    const f = fotografar()
+    if (!f) return
+    guardarLugarAqui(livro.id, f)
+    if (saindo || Date.now() - noLivro.current > 30_000) { noLivro.current = Date.now(); useApp.getState().anotarLugar(livro.id, f) }
+  }
+  const refGuardar = useRef(guardarLugar)
+  refGuardar.current = guardarLugar
+  const fotografarLogo = () => { clearTimeout(relogioFoto.current); relogioFoto.current = setTimeout(() => refGuardar.current(), 500) }
+  // antes de a tela sair (outra aba, outra janela, recarga): o último lugar vai para os dois lados
+  useLayoutEffect(() => {
+    const sair = () => refGuardar.current(true)
+    const some = () => { if (document.visibilityState === 'hidden') sair() }
+    window.addEventListener('pagehide', sair)
+    document.addEventListener('visibilitychange', some)
+    return () => { window.removeEventListener('pagehide', sair); document.removeEventListener('visibilitychange', some); clearTimeout(relogioFoto.current); sair() }
+  }, [])
+  useEffect(() => { guardarVista(livro.id, { zoom, painel, foco }) }, [zoom, painel, foco])
+  useEffect(() => { if (vistaInicial.foco) setFoco(true) }, [])
+  // a volta: antes de cada pintura, enquanto as folhas tomam o tamanho delas, a passagem é mantida no lugar
+  useLayoutEffect(() => { if (destino.current?.lugar) { acertar(); aoRolar() } }, [medida, montados, nEd, zoom, foco, painel])
+
   /** Vai a um ponto do livro. O capítulo de destino pode ainda não estar desenhado: rola pela estimativa e acerta quando ele paginar. */
   const ir = (id: string, k = 0) => {
     focado.current = null
@@ -916,48 +1011,45 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // chegou de outra aba apontando um capítulo (a evidência de um vínculo do Painel, por exemplo)
   useEffect(() => { if (capInicial && livro.capitulos.some(c => c.id === capInicial)) irDepois(capInicial) }, [capInicial])
 
-  /**
-   * Onde a escrita parou (RF05, CA03). Guardado no livro, e não no navegador, porque atravessa com ele: quem
-   * continua de outro computador volta ao mesmo ponto. Só anota quando o lugar muda de verdade, para não
-   * reescrever o livro a cada piscada do cursor.
-   */
+  /** O cursor pousou: o ponto dele entra na próxima fotografia do lugar. */
   function anotarOnde(cap: string, pos: number) {
-    if (!editavel) return
-    const atual = refs.current.livro.onde
-    if (atual && atual.cap === cap && atual.pos === pos) return
-    editarLivro(livro.id, l => { l.onde = { cap, pos, em: Date.now() } })
-  }
-
-  /**
-   * A retomada: o editor reabre no capítulo em que a escrita parou e põe o cursor no ponto, não no começo da
-   * folha. Vale uma vez, ao abrir o livro — depois quem manda é o autor. Se o texto encolheu desde então, o
-   * ponto é limitado ao que existe, e o pior caso é o fim do capítulo.
-   */
-  const voltou = useRef(false)
-  useEffect(() => {
-    if (voltou.current || !editavel) return
-    const onde = livro.onde
-    if (!onde || !livro.capitulos.some(c => c.id === onde.cap)) return
-    // quem chegou apontando outro capítulo mandou mais que a memória: a retomada não atropela um destino pedido
-    if (capInicial && capInicial !== onde.cap) return
-    const e = editores.current.get(onde.cap)
+    const e = editores.current.get(cap)
     if (!e || e.isDestroyed) return
-    voltou.current = true
-    const pos = Math.min(Math.max(1, onde.pos), e.state.doc.content.size - 1)
-    setCapId(onde.cap)
-    // o editor precisa estar desenhado para o salto acertar a altura; por isso o respiro antes de rolar
+    if (e.isFocused) cursorSolto.current = true // o autor pôs o cursor em outro ponto antes de o antigo voltar: vale o dele
+    if (!cursorSolto.current) return
+    const m = marcar(e.state.doc, pos)
+    if (m) cursorDe.current = { cap, m }
+    fotografarLogo()
+  }
+  /**
+   * O cursor volta ao ponto em que estava, sem puxar a tela: quem manda na rolagem é a passagem que se lia. Ele só
+   * volta aceso se estiver à vista, e nunca no celular, onde acender o cursor abriria o teclado sozinho.
+   */
+  const cursorSolto = useRef(!lugarInicial?.cursor && !(lugarInicial && !lugarInicial.m && lugarInicial.pos > 1))
+  useEffect(() => {
+    if (cursorSolto.current || !lugarInicial) return
+    const c = lugarInicial.cursor, id = c?.cap ?? lugarInicial.cap
+    const e = editores.current.get(id)
+    if (!e || e.isDestroyed) return
+    cursorSolto.current = true
+    const pos = c ? acharMarca(e.state.doc, c.m) : Math.min(Math.max(1, lugarInicial.pos), Math.max(1, e.state.doc.content.size - 1))
     setTimeout(() => {
-      if (e.isDestroyed) return
-      e.commands.focus(pos)
-      e.commands.scrollIntoView()
-    }, 120)
-  }, [nEd, livro.onde?.cap, editavel])
+      if (e.isDestroyed || e.isFocused || !e.state.selection.empty) return
+      e.commands.setTextSelection(pos)
+      const j = janela()
+      if (!j || !editavel || matchMedia('(pointer: coarse)').matches) return
+      if (document.activeElement && document.activeElement !== document.body) return
+      let y: number
+      try { y = e.view.coordsAtPos(pos).top } catch { return }
+      if (y > j.alto && y < j.baixo) e.commands.focus(undefined, { scrollIntoView: false })
+    }, 150)
+  }, [nEd])
 
   const aoPaginar = (id: string) => {
     const f = bloco(id)?.querySelector<HTMLElement>('.folha.paginada')
     if (f) alturas.current.set(id, f.getBoundingClientRect().height / zoom)
     const d = destino.current
-    if (d && d.id === id && Date.now() <= d.ate) rolarPara(id, d.k)
+    if (d && (d.lugar || d.id === id)) acertar()
     olhar()
   }
   // Qual página do capítulo o cursor ocupa. A paginação é desenhada, não armazenada: a resposta está

@@ -34,6 +34,8 @@ interface Estado {
   /** apaga de vez um livro da lixeira, com imagens, arquivo original e histórico */
   apagarDaLixeira(id: string): void
   editarLivro(id: string, fn: (l: Livro) => void): void
+  /** guarda onde o autor estava: não é edição, então não mexe na data do livro, no histórico nem no diário */
+  anotarLugar(id: string, onde: NonNullable<Livro['onde']>): void
   setSub(fn: (s: Assinatura) => Assinatura): void
   setConfig(c: Partial<Config>): void
   setPortal(fn: (p: Portal) => void): void
@@ -52,6 +54,7 @@ export interface NaLixeira { livro: Livro; em: number; dono?: string }
 export const DIAS_LIXEIRA = 30
 /** tira de vez o que um livro guardava fora do estado: imagens, arquivo original e histórico de versões */
 function limparRestos(livro: Livro) {
+  try { localStorage.removeItem('entretramas:lugar:' + livro.id) } catch { /* sem permissão de guarda: não havia o que apagar */ }
   livro.imagens.forEach(i => apagarImagem(i.id))
   for (const id of artesDoLivro(livro)) void apagarImagem(id)
   void apagarDocx(livro.id)
@@ -164,6 +167,10 @@ export const useApp = create<Estado>((setState, getState) => ({
         return copia
       }),
     }))
+    agendar()
+  },
+  anotarLugar(id, onde) {
+    setState(s => ({ livros: s.livros.map(l => (l.id === id ? { ...l, onde } : l)) }))
     agendar()
   },
   setSub(fn) {

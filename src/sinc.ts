@@ -115,6 +115,8 @@ export function juntar(L: Livro, R: Livro, base?: Base): Livro {
     if (FORA.has(k)) continue
     const hl = eL[k] === undefined ? undefined : resumo(eL[k]), hr = eR[k] === undefined ? undefined : resumo(eR[k]), hb = base.campos[k]
     if (hl === hr) continue
+    // a posição do autor vai por conta própria: vale a mais recente, e não a do livro editado por último
+    if (k === 'onde' && L.onde && R.onde) { res.onde = R.onde.em > L.onde.em ? R.onde : L.onde; continue }
     const v = hl === hb ? eR[k] : hr === hb ? eL[k] : (A as unknown as Record<string, unknown>)[k]
     if (v === undefined) delete res[k]; else res[k] = v
   }
@@ -318,7 +320,7 @@ async function rodada(esperarArquivos = false) {
       }
       // 2. este aparelho tem algo que a nuvem não tem: envia por cima da revisão conhecida
       const L = local()
-      if (L && (!base || base.em !== L.atualizadoEm)) {
+      if (L && (!base || base.em !== L.atualizadoEm || base.campos.onde !== (L.onde && resumo(L.onde)))) {
         // a data mudou mas o conteúdo é o mesmo da nuvem (o editor regravou o mesmo texto): não há o que enviar
         if (base && r && base.em !== -1 && igualBase(L, base)) { base.em = L.atualizadoEm; await gravar(); continue }
         const rev = await subir(g.chave, L, r ? base?.rev ?? 0 : 0)
