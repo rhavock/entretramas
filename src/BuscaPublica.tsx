@@ -1,0 +1,277 @@
+// A busca pública do Entretramas — do catálogo e das pessoas. O nome do arquivo a separa de `busca.ts`, que é
+// outra coisa inteira: aquela procura uma palavra dentro do manuscrito aberto.
+//
+// A busca do cabeçalho: a porta de entrada da descoberta, aberta em qualquer tela (RF01). Até aqui, procurar um
+// livro exigia ir a Explorar e procurar gente exigia abrir Meu Perfil → Procurar pessoas; eram duas buscas em dois
+// lugares, e nenhuma delas estava onde a pessoa olha primeiro.
+//
+// Quatro decisões sustentam este arquivo.
+//
+// 1. As sugestões não chamam a IA. A US é explícita — "não invocar IA generativa a cada caractere" —, e a rota
+//    `perfil/sugerir` que as alimenta é só texto: um LIKE por obra, um por pessoa, teto de seis cada. O sentido
+//    entra depois, quando se aperta Enter e a busca inteira acontece, com a fase semântica do Catálogo (RF11).
+//    Sugerir é adivinhar o que já se está escrevendo; buscar é entender o que se quis dizer. São coisas diferentes.
+//
+// 2. As buscas recentes ficam neste navegador, não na conta (RF10). Uma lista do que alguém procurou é um retrato
+//    do que anda lendo e de quem anda olhando — o tipo de rastro que a US de privacidade do Entretramas evita
+//    guardar no servidor. Aqui elas servem para repetir uma busca, somem com um clique, e não acompanham ninguém.
+//
+// 3. O filtro Todos/Livros/Autores (RF03) fica junto do campo, e não só na tela de resultados, porque ele já muda
+//    o que se sugere: quem marcou "Autores" e digita "opala" não quer ver o livro aparecer e sumir ao apertar Enter.
+//
+// 4. Enter abre uma tela própria em vez de cair em Explorar. "Todos" mistura obra e gente, e Explorar só conhece
+//    obra. A tela nova não refaz nada: pede ao Catálogo e à busca de pessoas que já existiam, e desenha o resultado
+//    com os mesmos cartões das outras telas (RF11).
+import { useEffect, useRef, useState } from 'react'
+import { CardLivro, type NaBusca } from './Catalogo'
+import { CartaoPessoa, type Pessoa } from './Perfil'
+import { identidade, STRELLA } from './extracao'
+
+export type Filtro = 'todos' | 'livros' | 'autores'
+export const FILTROS: { id: Filtro; nome: string }[] = [{ id: 'todos', nome: 'Todos' }, { id: 'livros', nome: 'Livros' }, { id: 'autores', nome: 'Autores' }]
+
+type SugLivro = { id: string; titulo: string; autores: string; capa: string }
+type SugPessoa = { pid: string; usuario: string; nome: string; foto: string }
+
+const CHAVE = 'entretramas:buscas'
+const MAX_RECENTES = 8
+
+/** O que já se procurou neste navegador, do mais recente ao mais antigo. */
+export function recentes(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(CHAVE) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, MAX_RECENTES) : [] }
+  catch { return [] }
+}
+const guardarRecentes = (lista: string[]) => { try { localStorage.setItem(CHAVE, JSON.stringify(lista.slice(0, MAX_RECENTES))) } catch { /* navegador sem espaço: a busca funciona igual, só não lembra */ } }
+/** Entra na frente e sem repetir, comparando sem acento e sem caixa: "Opala" e "opala" são a mesma busca. */
+const lembrar = (t: string) => {
+  const limpo = t.trim()
+  if (limpo.length < 2) return
+  const chave = sem(limpo)
+  guardarRecentes([limpo, ...recentes().filter(x => sem(x) !== chave)])
+}
+const sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+const pedirBusca = async <T,>(caminho: string, corpo: Record<string, unknown>): Promise<T> => {
+  let resp: Response
+  try { resp = await fetch(`${STRELLA}${caminho}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...identidade() }, body: JSON.stringify(corpo) }) }
+  catch { throw new Error('Não foi possível falar com a busca. Verifique a internet e tente de novo.') }
+  const j = await resp.json().catch(() => null)
+  if (!resp.ok || !j) throw new Error(j?.erro || 'A busca não respondeu agora. Tente de novo em instantes.')
+  return j as T
+}
+
+/** A barra no cabeçalho. `ir` leva à tela de resultados; a abertura de uma sugestão vai direto ao destino (RF09). */
+export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string, filtro: Filtro): void }) {
+  const [campo, setCampo] = useState('')
+  const [filtro, setFiltro] = useState<Filtro>('todos')
+  const [aberto, setAberto] = useState(false)
+  const [sug, setSug] = useState<{ livros: SugLivro[]; gente: SugPessoa[] } | null>(null)
+  const [indo, setIndo] = useState(false)
+  const [marcado, setMarcado] = useState(-1)
+  const [lista, setLista] = useState<string[]>(recentes)
+  const caixa = useRef<HTMLDivElement>(null)
+  const entrada = useRef<HTMLInputElement>(null)
+  const vez = useRef(0)
+
+  // fechar ao clicar fora é o que separa uma caixa que ajuda de uma que atrapalha
+  useEffect(() => {
+    if (!aberto) return
+    const fora = (e: MouseEvent) => { if (!caixa.current?.contains(e.target as Node)) setAberto(false) }
+    document.addEventListener('mousedown', fora)
+    return () => document.removeEventListener('mousedown', fora)
+  }, [aberto])
+
+  // as sugestões esperam a pessoa parar de digitar: sem esta pausa seria uma consulta por tecla, que é o que a US proíbe
+  useEffect(() => {
+    const t = campo.trim()
+    if (t.length < 2) { setSug(null); setIndo(false); return }
+    const n = ++vez.current
+    const tempo = setTimeout(() => {
+      setIndo(true)
+      pedirBusca<{ livros: SugLivro[]; gente: SugPessoa[] }>('/perfil/sugerir', { termo: t, filtro })
+        .then(r => { if (n === vez.current) setSug({ livros: r.livros ?? [], gente: r.gente ?? [] }) })
+        // a sugestão que falha não merece um alarme: quem está digitando ainda pode apertar Enter e buscar
+        .catch(() => { if (n === vez.current) setSug(null) })
+        .finally(() => { if (n === vez.current) setIndo(false) })
+    }, 250)
+    return () => clearTimeout(tempo)
+  }, [campo, filtro])
+
+  const buscar = (t: string) => {
+    const limpo = t.trim()
+    if (limpo.length < 2) return
+    lembrar(limpo)
+    setLista(recentes())
+    setAberto(false)
+    entrada.current?.blur()
+    abrirResultados(limpo, filtro)
+  }
+  const irA = (destino: string) => { setAberto(false); entrada.current?.blur(); location.hash = destino }
+
+  const mostrandoRecentes = campo.trim().length < 2
+  // uma lista achatada é o que o teclado percorre: a caixa desenha em grupos, mas ↑ e ↓ não sabem de grupos
+  const opcoes: { chave: string; fazer(): void }[] = mostrandoRecentes
+    ? lista.map(t => ({ chave: 'r:' + t, fazer: () => { setCampo(t); buscar(t) } }))
+    : [
+      ...(sug?.livros ?? []).map(l => ({ chave: 'l:' + l.id, fazer: () => irA('#/catalogo/obra/' + encodeURIComponent(l.id)) })),
+      ...(sug?.gente ?? []).map(p => ({ chave: 'p:' + (p.usuario || p.pid), fazer: () => irA('#/perfil/' + encodeURIComponent(p.usuario || p.pid)) })),
+      { chave: 'tudo', fazer: () => buscar(campo) },
+    ]
+  useEffect(() => { setMarcado(-1) }, [campo, filtro, aberto])
+
+  const tecla = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') { setAberto(false); return }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!aberto) { setAberto(true); return }
+      e.preventDefault()
+      const d = e.key === 'ArrowDown' ? 1 : -1
+      setMarcado(i => opcoes.length ? (i + d + opcoes.length + (i < 0 && d < 0 ? 1 : 0)) % opcoes.length : -1)
+      return
+    }
+    if (e.key === 'Enter') { e.preventDefault(); if (marcado >= 0 && opcoes[marcado]) opcoes[marcado].fazer(); else buscar(campo) }
+  }
+
+  const apagarRecente = (t: string) => { const nova = recentes().filter(x => x !== t); guardarRecentes(nova); setLista(nova) }
+  const vazio = !indo && !mostrandoRecentes && sug && !sug.livros.length && !sug.gente.length
+
+  return (
+    <div className={'busca-topo' + (aberto ? ' aberta' : '')} ref={caixa}>
+      <div className="busca-campo">
+        <span className="busca-lupa" aria-hidden="true">⌕</span>
+        <input ref={entrada} type="search" value={campo} maxLength={120} placeholder="Buscar livros e autores"
+          aria-label="Buscar livros e autores" role="combobox" aria-expanded={aberto} aria-controls="busca-caixa" autoComplete="off"
+          onChange={e => { setCampo(e.target.value); setAberto(true) }} onFocus={() => { setLista(recentes()); setAberto(true) }} onKeyDown={tecla} />
+        {!!campo && <button type="button" className="busca-limpar" title="Limpar a busca" aria-label="Limpar a busca" onClick={() => { setCampo(''); setSug(null); entrada.current?.focus() }}>×</button>}
+      </div>
+      {aberto && (
+        <div className="busca-caixa" id="busca-caixa" role="listbox">
+          <div className="busca-filtros" role="group" aria-label="O que procurar">
+            {FILTROS.map(f => (
+              <button key={f.id} type="button" className={'busca-chip' + (filtro === f.id ? ' marcado' : '')} aria-pressed={filtro === f.id} onClick={() => setFiltro(f.id)}>{f.nome}</button>
+            ))}
+          </div>
+          {mostrandoRecentes ? (
+            lista.length ? (
+              <>
+                <div className="busca-grupo"><span>Buscas recentes</span><button type="button" className="busca-apagar-tudo" onClick={() => { guardarRecentes([]); setLista([]) }}>Limpar</button></div>
+                <ul className="busca-lista" role="presentation">
+                  {lista.map((t, i) => (
+                    <li key={t} role="presentation" className={'busca-item busca-recente' + (marcado === i ? ' marcado' : '')}>
+                      <button type="button" role="option" aria-selected={marcado === i} onClick={() => { setCampo(t); buscar(t) }}><span className="busca-relogio" aria-hidden="true">↺</span>{t}</button>
+                      <button type="button" className="busca-x" title={`Esquecer “${t}”`} aria-label={`Esquecer ${t}`} onClick={() => apagarRecente(t)}>×</button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : <p className="busca-dica">Procure um livro pelo título, pelo autor ou pelo ISBN — ou uma pessoa pelo nome, pelo pseudônimo ou pelo @usuario.</p>
+          ) : (
+            <>
+              {indo && !sug && <p className="busca-dica">Procurando…</p>}
+              {!!sug?.livros.length && <div className="busca-grupo"><span>Livros</span></div>}
+              <ul className="busca-lista" role="presentation">
+                {(sug?.livros ?? []).map((l, i) => (
+                  <li key={l.id} role="presentation" className={'busca-item' + (marcado === i ? ' marcado' : '')}>
+                    <button type="button" role="option" aria-selected={marcado === i} onClick={() => irA('#/catalogo/obra/' + encodeURIComponent(l.id))}>
+                      {l.capa ? <img src={l.capa} alt="" className="busca-capa" /> : <span className="busca-capa vazia" aria-hidden="true" />}
+                      <span className="busca-texto"><strong>{l.titulo}</strong><em>{l.autores || 'autoria não informada'}</em></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {!!sug?.gente.length && <div className="busca-grupo"><span>Autores e leitores</span></div>}
+              <ul className="busca-lista" role="presentation">
+                {(sug?.gente ?? []).map((p, i) => {
+                  const pos = (sug?.livros.length ?? 0) + i
+                  return (
+                    // a chave é o endereço da pessoa, que o serviço garante existir: chaves repetidas (o pid pode
+                    // faltar) faziam a lista reaproveitar a linha anterior e mostrar gente que não foi achada
+                    <li key={p.usuario || p.pid} role="presentation" className={'busca-item' + (marcado === pos ? ' marcado' : '')}>
+                      <button type="button" role="option" aria-selected={marcado === pos} onClick={() => irA('#/perfil/' + encodeURIComponent(p.usuario || p.pid))}>
+                        {p.foto ? <img src={p.foto} alt="" className="busca-rosto" /> : <span className="busca-rosto vazia" aria-hidden="true">{(p.nome[0] ?? '?').toUpperCase()}</span>}
+                        <span className="busca-texto"><strong>{p.nome}</strong>{!!p.usuario && <em>@{p.usuario}</em>}</span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              {vazio && <p className="busca-dica">Nada com esse nome nas sugestões. Aperte Enter para procurar pelo sentido.</p>}
+              <button type="button" className={'busca-tudo' + (marcado === opcoes.length - 1 ? ' marcado' : '')} role="option" aria-selected={marcado === opcoes.length - 1} onClick={() => buscar(campo)}>
+                Ver todos os resultados de <strong>{campo.trim()}</strong>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * A tela de resultados. Não tem busca própria: pede ao Catálogo (que já sabe ordenar por relevância e procurar pelo
+ * sentido) e à busca de pessoas, e desenha com os cartões que as outras telas usam. É o que a RF11 pede — integrar,
+ * não duplicar.
+ */
+export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro: Filtro; aoFiltro(f: Filtro): void }) {
+  const [livros, setLivros] = useState<NaBusca[] | null>(null)
+  const [gente, setGente] = useState<Pessoa[] | null>(null)
+  const [indo, setIndo] = useState(false)
+  const [erro, setErro] = useState('')
+  const [tentativa, setTentativa] = useState(0)
+  const vez = useRef(0)
+
+  useEffect(() => {
+    if (termo.trim().length < 2) return
+    const n = ++vez.current
+    setIndo(true); setErro('')
+    const querLivros = filtro !== 'autores', querGente = filtro !== 'livros'
+    Promise.all([
+      querLivros ? pedirBusca<{ livros: NaBusca[] }>('/catalogo/explorar', { busca: termo, filtros: {}, ordem: 'relevancia', pagina: 1 }) : Promise.resolve({ livros: [] }),
+      querGente ? pedirBusca<{ gente: Pessoa[] }>('/perfil/buscar', { termo }) : Promise.resolve({ gente: [] }),
+    ])
+      .then(([a, b]) => { if (n === vez.current) { setLivros(a.livros ?? []); setGente(b.gente ?? []) } })
+      .catch(e => { if (n === vez.current) setErro((e as Error).message) })
+      .finally(() => { if (n === vez.current) setIndo(false) })
+  }, [termo, filtro, tentativa])
+
+  const nada = !indo && !erro && !livros?.length && !gente?.length
+  return (
+    <section className="pagina larga busca-pagina">
+      <div className="cabecalho">
+        <div>
+          <h1>Resultados para “{termo}”</h1>
+          <p className="sub">Obras publicadas no catálogo e pessoas do Entretramas.</p>
+        </div>
+      </div>
+      <div className="busca-filtros grandes" role="group" aria-label="O que procurar">
+        {FILTROS.map(f => (
+          <button key={f.id} type="button" className={'busca-chip' + (filtro === f.id ? ' marcado' : '')} aria-pressed={filtro === f.id} onClick={() => aoFiltro(f.id)}>{f.nome}</button>
+        ))}
+      </div>
+      {/* a busca que falha não some em silêncio: diz o que houve e oferece a mesma pergunta de novo */}
+      {erro && <div className="aviso erro" role="alert">{erro} <button type="button" className="ligacao" onClick={() => setTentativa(t => t + 1)}>Tentar de novo</button></div>}
+      {indo && <p className="dica">Procurando…</p>}
+      {!!livros?.length && (
+        <>
+          <h2 className="busca-secao">Livros</h2>
+          <div className="cat-grade">{livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => { location.hash = '#/catalogo/obra/' + encodeURIComponent(l.id) }} />)}</div>
+        </>
+      )}
+      {!!gente?.length && (
+        <>
+          <h2 className="busca-secao">Autores e leitores</h2>
+          <ul className="pessoa-lista">
+            {gente.map(p => <CartaoPessoa key={p.pid} p={p} aoIr={() => { location.hash = '#/perfil/' + encodeURIComponent(p.usuario || p.pid) }} />)}
+          </ul>
+        </>
+      )}
+      {nada && (
+        // sem resultado, a US pede caminho e não beco: outro termo, ou cadastrar a obra que falta (RN10)
+        <div className="bloco busca-vazio">
+          <p><strong>Nada encontrado para “{termo}”.</strong></p>
+          <p className="dica">Tente escrever menos — parte do título ou do nome já basta, e acento não faz diferença. Se o livro que você procura ainda não está no catálogo, você pode cadastrá-lo.</p>
+          <p><button type="button" className="botao" onClick={() => { location.hash = '#/catalogo/cadastrar' }}>Cadastrar uma obra</button></p>
+        </div>
+      )}
+    </section>
+  )
+}

@@ -1087,7 +1087,11 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .resumo-penas .rumo-curto { display: flex; gap: 10px; align-items: center; margin-left: auto; color: var(--suave); font-size: 13px; } .resumo-penas .trilho { display: block; width: 120px; height: 7px; border-radius: 5px; background: rgba(0,0,0,.1); overflow: hidden; } .resumo-penas .trilho i { display: block; height: 100%; }
 .penas-universo { display: flex; gap: 10px; align-items: center; margin: 10px 0; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 8px; font-size: 13px; } .penas-universo > :last-child { flex: 1; }
 .topo nav button { white-space: nowrap; }
-@media (max-width: 1400px) and (min-width: 721px) { .topo { flex-wrap: wrap; row-gap: 6px; } .topo nav { order: 5; flex: 1 0 100%; justify-content: center; } .topo > .ambiente { margin-left: auto; } }
+/* A barra de busca entrou nesta faixa e passou a disputar espaço com o menu, que precisa de 904px para mostrar
+   os seis itens — medido. Até 1800px não cabem os dois lado a lado, e um menu que rola escondendo "Administração"
+   é pior que um menu numa linha só para ele. Por isso a dobra, que já existia, começa mais cedo: acima disso há
+   espaço para tudo na mesma faixa. */
+@media (max-width: 1800px) and (min-width: 721px) { .topo { flex-wrap: wrap; row-gap: 6px; } .topo nav { order: 5; flex: 1 0 100%; justify-content: center; } .topo > .ambiente { margin-left: auto; } }
 .tabela-podio, .minhas-recompensas { list-style: none; margin: 0 0 8px; padding: 0; } .tabela-podio li { display: flex; gap: 14px; padding: 8px 12px; margin-bottom: 6px; border-radius: 8px; background: var(--papel); border: 1px solid var(--borda); } .tabela-podio strong { min-width: 70px; }
 .minhas-recompensas li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--borda); } .minhas-recompensas li > div { flex: 1 1 240px; display: flex; flex-direction: column; } .minhas-recompensas small, .minhas-recompensas .resgatada { color: var(--suave); font-size: 13px; }
 .desconto-podio { padding: 8px 12px; border: 1px solid var(--ouro); border-radius: 8px; background: rgba(217, 165, 32, .1); }
@@ -2690,3 +2694,60 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .com-post:has(.com-fila) { border-left: 3px solid var(--ouro); }
 .com-hora { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--tinta-fraca, inherit); white-space: nowrap; }
 .com-hora input { font: inherit; padding: 4px 6px; }
+
+/* A busca pública no cabeçalho (RF01). Ela divide a faixa com o menu, que já rola sozinho quando falta espaço:
+   por isso a barra tem largura própria e encolhe antes dele, e não o contrário — perder o menu de vista é pior
+   que digitar num campo estreito. Abaixo de 900px ela ganha a linha inteira, que é onde a US pede adaptação a
+   telas pequenas (RF12). */
+/* `.topo > :not(nav)` fixa flex:none em tudo o que não é o menu, e vence uma regra de uma classe só: por isso
+   esta precisa do filho direto para valer. Sem ela a barra nunca encolheria nem tomaria a linha. */
+.topo > .busca-topo { position: relative; flex: 0 1 300px; min-width: 150px; }
+.busca-campo { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.07); border: 1px solid rgba(217,191,138,.28); border-radius: 3px; padding: 0 8px; }
+.busca-topo.aberta .busca-campo, .busca-campo:focus-within { border-color: var(--ouro); background: rgba(255,255,255,.12); }
+.busca-lupa { color: var(--ouro-claro); font-size: 17px; line-height: 1; }
+.busca-campo input { flex: 1; min-width: 0; background: none; border: 0; color: #f3e9d6; font: 14px var(--ui); padding: 7px 0; }
+.busca-campo input::placeholder { color: #9d8f79; }
+.busca-campo input:focus { outline: none; }
+.busca-campo input::-webkit-search-cancel-button { display: none; }
+.topo .busca-limpar { font-size: 18px; line-height: 1; padding: 0 2px; color: #c9bba3; }
+
+/* A caixa de sugestões é um painel claro sobre o cabeçalho escuro: ela pertence à página, não à faixa. */
+.busca-caixa { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 300px; z-index: 60;
+  background: var(--papel, #fff); color: var(--tinta); border: 1px solid var(--borda-forte); border-radius: var(--raio-p, 9px);
+  box-shadow: 0 18px 40px rgba(0,0,0,.28); padding: 8px; max-height: min(70vh, 520px); overflow: auto; }
+.busca-filtros { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 8px; }
+.busca-chip { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; padding: 5px 12px; border: 1px solid var(--borda); border-radius: 999px; background: none; color: var(--suave); }
+.busca-chip.marcado { background: var(--vinho); border-color: var(--vinho); color: #fff; }
+.busca-filtros.grandes { padding: 0 0 18px; }
+.busca-filtros.grandes .busca-chip { font-size: 13px; padding: 7px 18px; }
+.busca-grupo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 8px 4px; border-top: 1px solid var(--borda); margin-top: 4px; }
+.busca-grupo:first-of-type { border-top: 0; margin-top: 0; }
+.busca-grupo span { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--suave); }
+.busca-apagar-tudo, .topo .busca-apagar-tudo { font-size: 12px; color: var(--vinho); background: none; border: 0; padding: 2px 4px; text-decoration: underline; }
+.busca-lista { list-style: none; margin: 0; padding: 0; }
+.busca-item { display: flex; align-items: center; }
+.busca-item > button:first-child { flex: 1; display: flex; align-items: center; gap: 10px; text-align: left; background: none; border: 0; color: inherit; padding: 7px 8px; border-radius: var(--raio-p, 9px); min-width: 0; }
+.busca-item > button:first-child:hover, .busca-item.marcado > button:first-child { background: var(--realce, rgba(0,0,0,.05)); }
+.busca-texto { display: flex; flex-direction: column; min-width: 0; }
+.busca-texto strong { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.busca-texto em { font-style: normal; font-size: 12px; color: var(--suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.busca-capa { width: 30px; height: 44px; object-fit: cover; border-radius: 2px; flex: none; background: var(--borda); }
+.busca-capa.vazia { display: block; }
+.busca-rosto { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; background: var(--vinho); color: #fff; display: grid; place-items: center; font-weight: 600; }
+.busca-relogio { color: var(--suave); font-size: 15px; }
+.busca-x { background: none; border: 0; color: var(--suave); font-size: 17px; line-height: 1; padding: 4px 8px; border-radius: 999px; }
+.busca-x:hover { color: var(--vinho); }
+.busca-dica { color: var(--suave); font-size: 13px; padding: 10px 8px; margin: 0; }
+.busca-tudo { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--borda); margin-top: 4px; padding: 10px 8px; color: var(--vinho); font-size: 13px; border-radius: 0 0 var(--raio-p, 9px) var(--raio-p, 9px); }
+.busca-tudo:hover, .busca-tudo.marcado { background: var(--realce, rgba(0,0,0,.05)); }
+.busca-tudo strong { font-weight: 600; }
+.busca-secao { font: 500 22px var(--titulo); margin: 28px 0 12px; }
+.busca-vazio { text-align: center; }
+.busca-vazio .dica { max-width: 460px; margin: 8px auto 16px; }
+
+/* Na faixa estreita a barra toma a linha inteira: espremida entre o menu e o selo da conta, ela não caberia
+   nem como campo nem como caixa. */
+@media (max-width: 900px) {
+  .topo > .busca-topo { flex: 1 0 100%; order: 6; }
+  .busca-caixa { min-width: 0; }
+}

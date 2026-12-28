@@ -22,7 +22,7 @@ interface Historia { acao: string; de: string; para: string; motivo: string; cam
 /** Os estados do cadastro, como o autor os lê (RF06). */
 const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
 const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
-interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
+export interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
 interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
 /**
  * Tira do resultado da Open Library o que não tem nada a ver com a busca. Ela casa por campos que não vemos, e
@@ -242,7 +242,7 @@ function Capa({ livro, altura = 190, versao = 0 }: { livro: { id?: string; capa:
 }
 
 /** Um livro no resultado da busca. */
-function CardLivro({ livro, abrir, semColecao }: { livro: NaBusca; abrir(): void; /** no grupo da própria coleção, repeti-la em cada card seria eco */ semColecao?: boolean }) {
+export function CardLivro({ livro, abrir, semColecao }: { livro: NaBusca; abrir(): void; /** no grupo da própria coleção, repeti-la em cada card seria eco */ semColecao?: boolean }) {
   const prateleira = PRATELEIRAS.find(p => p.id === livro.naEstante)
   return (
     <button className="cat-card" onClick={abrir} title={`${livro.titulo}${livro.autores ? ', de ' + livro.autores : ''}${livro.colecao ? ' · ' + livro.colecao : ''}`}>

@@ -11,6 +11,9 @@ import { paginasDe, penasAte } from '../src/penasRegras'
 /** Eu sigo esta pessoa? */
 const sigo = async (db: Banco, eu: string, alvo: string) => !!(await db.prepare('SELECT 1 AS x FROM com_seguidores WHERE quem = ? AND segue = ?').bind(eu, alvo).first())
 
+type SugestaoLivro = { id: string; titulo: string; autores: string; capa: string }
+type SugestaoPessoa = { pid: string; usuario: string; nome: string; foto: string }
+
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 /** Sem acentos e em minúsculas: é assim que o @usuario é guardado e comparado. */
@@ -344,6 +347,57 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   }
 
   // Busca de pessoas (RF06): nome, pseudônimo, @usuario e quem assina obra no Catálogo, com ou sem acento.
+  /**
+   * As sugestões que aparecem enquanto se digita (RF04). Moram aqui, e não no Catálogo, por dois motivos: quem
+   * decide se uma pessoa pode ser vista é este módulo, com as suas listas de suspensos e de muros, e uma sugestão
+   * que misturasse obra e gente em duas chamadas custaria duas viagens por tecla.
+   *
+   * O que esta rota NÃO faz é a razão de ela existir: nada de IA. A US é explícita — "não invocar IA generativa a
+   * cada caractere" —, e o sentido entra depois, na busca inteira, quando a pessoa aperta Enter. Aqui é só texto:
+   * um LIKE por obra, um por pessoa, teto baixo, e nenhuma consulta por linha devolvida. A busca de pessoas que já
+   * existia faz um cartão por achado; a cada tecla isso seria caro demais, então esta devolve o mínimo de que a
+   * lista precisa para se desenhar.
+   *
+   * A ordem premia quem começa com o que foi digitado (RN05): quem procura "opala" espera O Homem do Opala Preto
+   * antes de um livro que só cite a palavra na sinopse.
+   */
+  if (rota === 'sugerir') {
+    const termo = sem(cortar(corpo.termo, 60))
+    const so = corpo.filtro === 'livros' || corpo.filtro === 'autores' ? corpo.filtro : 'todos'
+    if (termo.length < 2) return { livros: [], gente: [] }
+    const como = '%' + termo + '%', comeca = termo + '%'
+    const livros = so === 'autores' ? { results: [] as SugestaoLivro[] } :
+      await db.prepare(`SELECT id, titulo, autores, capa FROM cat_livros WHERE estado = 'publicado' AND busca LIKE ?
+        GROUP BY obra ORDER BY (CASE WHEN lower(titulo) LIKE ? THEN 0 ELSE 1 END), titulo LIMIT 6`)
+        .bind(como, comeca).all<SugestaoLivro>()
+    let gente: SugestaoPessoa[] = []
+    if (so !== 'livros') {
+      // uma consulta só, com tudo o que a lista precisa desenhar: a busca inteira faz um cartão por achado, e a
+      // cada tecla isso seria caro demais
+      const achados = await db.prepare(`SELECT c.dono AS dono, c.nome AS nome,
+          COALESCE(n.usuario, '') AS usuario, COALESCE(p.pseudonimo, '') AS pseudonimo, COALESCE(f.dados, '') AS foto, COALESCE(x.pid, '') AS pid
+        FROM contas c
+        LEFT JOIN perfis p ON p.dono = c.dono
+        LEFT JOIN perfil_nomes n ON n.dono = c.dono AND n.atual = 1
+        LEFT JOIN com_fotos f ON f.dono = c.dono
+        LEFT JOIN com_pessoas x ON x.dono = c.dono
+        WHERE n.usuario LIKE ? OR lower(p.pseudonimo) LIKE ? OR lower(c.nome) LIKE ?
+        ORDER BY (CASE WHEN n.usuario LIKE ? OR lower(p.pseudonimo) LIKE ? THEN 0 ELSE 1 END), c.nome LIMIT 12`)
+        .bind(como, como, como, comeca, comeca).all<{ dono: string; nome: string; usuario: string; pseudonimo: string; foto: string; pid: string }>()
+      const calados = await suspensos(db), meus = await muros(db, eu)
+      gente = achados.results
+        // Quem não tem @usuario nem pid não tem página para onde a sugestão levar: o pid nasce na primeira vez
+        // que a pessoa aparece em algum lugar do Entretramas, e quem nunca apareceu ainda não tem endereço.
+        // Sugeri-la seria oferecer um link que abre o perfil de quem clicou. A busca inteira ainda a encontra,
+        // porque lá cada achado vira um cartão e o cartão cria o pid que falta — o que é caro demais por tecla.
+        .filter(a => (a.usuario || a.pid) && !calados.has(a.dono) && !meus.has(a.dono))
+        // o nome que sai é o mesmo que o resto do Entretramas mostra: o pseudônimo quando existe, e nunca o e-mail
+        .map(a => ({ pid: a.pid, usuario: a.usuario, nome: a.pseudonimo || a.nome.trim() || 'Pessoa do Entretramas', foto: a.foto }))
+        .slice(0, 6)
+    }
+    return { livros: livros.results, gente }
+  }
+
   if (rota === 'buscar') {
     const termo = sem(cortar(corpo.termo, 60))
     if (termo.length < 2) return { gente: [] }
