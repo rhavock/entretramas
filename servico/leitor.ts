@@ -2,6 +2,7 @@
 // o ranking de leitores e o ranking de livros do catálogo. Os pontos somam ao mesmo PenScore da escrita; as penas,
 // essas continuam sendo só da produção literária validada pela Strella.
 import { Recusa, type Banco } from './portal'
+import { anotarConquistas } from './feed'
 import { CONQUISTAS_LEITOR, conquistasDeLeitura, META_MAXIMA, MINIMO_MELHORES, PONTOS, type AcaoLeitura } from '../src/leituraRegras'
 
 const NO_RANKING = 20
@@ -68,6 +69,7 @@ async function conceder(db: Banco, dono: string, l: Awaited<ReturnType<typeof le
   if (!novas.length) return novas
   const agora = Date.now()
   await db.batch(novas.map(id => db.prepare('INSERT OR IGNORE INTO penas_conquistas (dono, id, em) VALUES (?, ?, ?)').bind(dono, id, agora)))
+  await anotarConquistas(db, dono, novas)
   // a conquista também vale pontos; como qualquer alvo, paga uma vez só
   for (const id of novas) {
     const c = CONQUISTAS_LEITOR.find(x => x.id === id)

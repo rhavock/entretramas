@@ -11,6 +11,7 @@ import { EstadoNuvem, Nuvem } from './TelaNuvem'
 import { nuvemLigada } from './nuvem'
 import { diaDe } from './store'
 import { capaMiniatura } from './capa'
+import { contarNoFeed, livroAgora } from './feed'
 import type { Inspiracao, Livro } from './types'
 import type { Tela } from './App'
 import { ResumoPenas } from './Conquistas'
@@ -327,6 +328,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
       const { capitulos, pagina, original } = await importarDocx(f, f.name)
       const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos, pagina: { ...PAGINA_PADRAO, ...pagina }, docx: f.name })
       await salvarDocx(id, original)
+      void contarNoFeed('manuscrito', livroAgora(id))
       setMsg('')
       ir({ nome: 'livro', id, extrair: true })
     } catch (e) { setMsg('Não foi possível importar: ' + (e as Error).message) }
@@ -512,7 +514,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
 
       {novo && (
         <Modal titulo="Novo manuscrito" onClose={() => setNovo(false)}>
-          <form onSubmit={e => { e.preventDefault(); const id = criarLivro({ ...form, titulo: form.titulo.trim() || 'Livro sem título' }); setNovo(false); setForm({ titulo: '', autor: '', genero: '' }); ir({ nome: 'livro', id }) }}>
+          <form onSubmit={e => { e.preventDefault(); const id = criarLivro({ ...form, titulo: form.titulo.trim() || 'Livro sem título' }); void contarNoFeed('manuscrito', livroAgora(id)); setNovo(false); setForm({ titulo: '', autor: '', genero: '' }); ir({ nome: 'livro', id }) }}>
             <label>Título<input autoFocus value={form.titulo} onChange={e => setForm({ ...form, titulo: e.target.value })} /></label>
             <label>Autor(a)<input value={form.autor} onChange={e => setForm({ ...form, autor: e.target.value })} /></label>
             <label>Gênero<input value={form.genero} onChange={e => setForm({ ...form, genero: e.target.value })} placeholder="Fantasia, romance, suspense…" /></label>

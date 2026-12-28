@@ -12,7 +12,7 @@ interface Antigo { rotulo: string; nome: string | null; email: string | null; us
 interface ContaAdm { autor: string | null; publicacoes: number; comentarios: number; trechos: number; aceite: number | null; strellaDesligada: number | null; voce?: boolean; nome: string; email: string; dono: string; origem: string; criadoEm: number; entrada: number | null; livros: number; nuvem: number | null; palavras: number | null }
 interface Dados { convites: Convite[]; antigos: Antigo[]; contas: ContaAdm[]; moderacao?: Moderacao }
 /** Fila da moderação social (US do perfil literário, seção 9): trechos, comentários do Portal e perfis denunciados. */
-interface Denuncia { id: string; tipo: string; alvo: string; motivo: string; criadoEm: number; quantas: number; oculto: boolean; titulo: string; texto: string; usuario: string; dono: string }
+interface Denuncia { id: string; tipo: string; alvo: string; motivo: string; criadoEm: number; quantas: number; oculto: boolean; titulo: string; texto: string; /** a capa que a publicação do Feed mostra */ imagem?: string; usuario: string; dono: string }
 interface Moderacao { denuncias: Denuncia[]; decididas: number; ocultos: { tipo: string; alvo: string; motivo: string; em: number }[]; suspensos: { dono: string; motivo: string; em: number; nome: string | null; pid: string | null }[] }
 /** RF06: pedido de acesso técnico a uma obra, que só o dono dela autoriza, com justificativa e prazo. */
 interface PedidoAcesso { id: string; titulo: string; admin: string; justificativa: string; horas: number; estado: string; criadoEm: number; decididoEm: number; expiraEm: number; revogadoEm: number; email: string | null; nome: string | null }
@@ -289,7 +289,7 @@ function Usuarios({ dados, ocupado, atualizar }: { dados: Dados | null; ocupado:
   )
 }
 
-const TIPO_ROTULO: Record<string, string> = { trecho: 'Trecho do Portal', comentario: 'Comentário do Portal', perfil: 'Perfil literário' }
+const TIPO_ROTULO: Record<string, string> = { trecho: 'Trecho do Portal', comentario: 'Comentário do Portal', perfil: 'Perfil literário', feed: 'Publicação do Feed' }
 
 /** Moderação da área social: ocultar uma publicação, suspender um perfil ou arquivar o relato sem medida.
     Nenhuma destas ações muda o texto ou a autoria do que foi publicado, e nenhuma abre a biblioteca privada de
@@ -301,7 +301,7 @@ function ModeracaoSocial({ m, ocupado, fazer }: { m: Moderacao | undefined; ocup
   return (
     <div className="mod-social">
       <p className="dica">
-        A fila reúne o que foi denunciado nos trechos publicados e nos perfis literários. As resenhas do Catálogo têm fila própria, na aba ao lado.
+        A fila reúne o que foi denunciado nos trechos publicados, no Feed e nos perfis literários. As resenhas do Catálogo têm fila própria, na aba ao lado.
         Ocultar tira o conteúdo de todos os pontos de exibição sem apagá-lo: o texto e a autoria continuam no banco, e a medida pode ser desfeita.
         {m.decididas > 0 && ` Já decididos: ${m.decididas}.`}
       </p>
@@ -313,10 +313,10 @@ function ModeracaoSocial({ m, ocupado, fazer }: { m: Moderacao | undefined; ocup
             <small>{dia(d.criadoEm)}{d.quantas > 1 && ` · ${d.quantas} denúncias sobre o mesmo alvo`}{d.oculto && ' · já oculto'}{d.usuario && ` · @${d.usuario}`}</small>
           </header>
           <p className="mod-motivo">“{d.motivo}”</p>
-          {d.tipo !== 'perfil' && <div className="mod-conteudo">{d.titulo && <strong>{d.titulo}</strong>}<p>{d.texto.slice(0, 1200) || '(conteúdo já retirado por quem publicou)'}</p></div>}
+          {d.tipo !== 'perfil' && <div className="mod-conteudo">{d.titulo && <strong>{d.titulo}</strong>}<p>{d.texto.slice(0, 1200) || '(conteúdo já retirado por quem publicou)'}</p>{d.imagem && <img className="feed-imagem" src={d.imagem} alt="Imagem da publicação denunciada" />}</div>}
           <label>Motivo da medida, para o registro<input value={motivo[d.id] ?? ''} maxLength={600} placeholder="Fica no histórico de quem publicou" onChange={e => setMotivo({ ...motivo, [d.id]: e.target.value })} /></label>
           <div className="mod-acoes">
-            {d.tipo !== 'perfil' && !d.oculto && <button disabled={ocupado} onClick={async () => { if (await confirmar(`Ocultar este ${d.tipo}? Ele some de todos os lugares em que aparecia; o texto e a autoria não mudam.`)) void fazer('ocultar', { tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Ocultar</button>}
+            {d.tipo !== 'perfil' && !d.oculto && <button disabled={ocupado} onClick={async () => { if (await confirmar(`Ocultar ${d.tipo === 'feed' ? 'esta publicação do Feed' : 'este ' + d.tipo}? O conteúdo some de todos os lugares em que aparecia; o texto e a autoria não mudam.`)) void fazer('ocultar', { tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Ocultar</button>}
             {d.tipo !== 'perfil' && d.oculto && <button disabled={ocupado} onClick={() => void fazer('mostrar', { tipo: d.tipo, alvo: d.alvo })}>Devolver à vista</button>}
             <button className="perigo" disabled={ocupado || !d.dono} onClick={async () => { if (await confirmar('Suspender este perfil da área social? A biblioteca privada da pessoa continua inteira e intocada.')) void fazer('suspender', { dono: d.dono, tipo: d.tipo, alvo: d.alvo, motivo: porQue(d) }) }}>Suspender o perfil</button>
             <button disabled={ocupado} onClick={() => void fazer('arquivar', { tipo: d.tipo, alvo: d.alvo })}>Arquivar sem medida</button>

@@ -229,3 +229,13 @@ CREATE TABLE IF NOT EXISTS perfil_dados (dono TEXT PRIMARY KEY, tipo TEXT NOT NU
 -- obra é corrigida, a marca deixa de bater e a linha é refeita. Nada aqui vem de manuscrito (RN04).
 CREATE TABLE IF NOT EXISTS cat_vetores (livro TEXT PRIMARY KEY, obra TEXT NOT NULL, ficha TEXT NOT NULL DEFAULT '', enredo TEXT NOT NULL DEFAULT '', assina TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS cat_vetores_obra ON cat_vetores (obra);
+
+-- ---------- Feed ----------
+-- As grandes ações de cada pessoa, como publicações. `feed_ajustes` é o consentimento: sem linha ali, ou com ligado = 0,
+-- nada é gravado. `titulos` diz se o título e a capa dos manuscritos podem aparecer. Em `feed_eventos`, a mesma ação no
+-- mesmo alvo existe uma vez só; a que a pessoa apagou fica como marca vazia (apagado = 1), para não voltar sozinha.
+CREATE TABLE IF NOT EXISTS feed_ajustes (dono TEXT PRIMARY KEY, ligado INTEGER NOT NULL DEFAULT 0, publico TEXT NOT NULL DEFAULT 'todos', titulos INTEGER NOT NULL DEFAULT 0, grupos TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS feed_eventos (id TEXT PRIMARY KEY, dono TEXT NOT NULL, tipo TEXT NOT NULL, chave TEXT NOT NULL DEFAULT '', detalhe TEXT NOT NULL DEFAULT '', titulo TEXT NOT NULL DEFAULT '', imagem TEXT NOT NULL DEFAULT '', apagado INTEGER NOT NULL DEFAULT 0, em INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS feed_eventos_unico ON feed_eventos (dono, tipo, chave);
+CREATE INDEX IF NOT EXISTS feed_eventos_recentes ON feed_eventos (em DESC, id DESC);
+CREATE TABLE IF NOT EXISTS feed_curtidas (evento TEXT NOT NULL, dono TEXT NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (evento, dono));

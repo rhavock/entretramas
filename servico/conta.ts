@@ -4,6 +4,7 @@
 // livre herda o rótulo do convite como dono (e, com ele, o que já tinha publicado ou guardado).
 import { apagarSinc } from './sinc'
 import { apagarPenas } from './penas'
+import { apagarFeed } from './feed'
 import { apagarCatalogo } from './catalogo'
 import { apagarComunidade } from './comunidade'
 import { Recusa, type Banco } from './portal'
@@ -84,6 +85,7 @@ export const apagarConta = (db: Banco, conta: string, dono: string) => [
   db.prepare('DELETE FROM uso_ia WHERE dono = ?').bind(dono),
   ...apagarSinc(db, dono),
   ...apagarPenas(db, dono),
+  ...apagarFeed(db, dono),
   ...apagarComunidade(db, dono),
   ...apagarCatalogo(db, dono),
   ...apagarPrivacidade(db, dono, conta),

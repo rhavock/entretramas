@@ -5,6 +5,7 @@
 import { Recusa, type Banco } from './portal'
 import { permiteIA, registrar } from './privacidade'
 import { julgar } from './gemini'
+import { anotarConquistas } from './feed'
 import { ESPECIAIS, paginasDe, PALAVRAS_PAGINA, penasAte, RECOMPENSAS } from '../src/penasRegras'
 import { pontosDe } from './leitor'
 
@@ -133,6 +134,7 @@ async function conceder(db: Banco, dono: string) {
   if (!novas.length) return { estado: e, novas }
   const agora = Date.now()
   await db.batch(novas.map(id => db.prepare('INSERT OR IGNORE INTO penas_conquistas (dono, id, em) VALUES (?, ?, ?)').bind(dono, id, agora)))
+  await anotarConquistas(db, dono, novas)
   return { estado: await estado(db, dono), novas }
 }
 

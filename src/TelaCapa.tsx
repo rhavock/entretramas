@@ -1,3 +1,4 @@
+import { contarNoFeed, livroAgora } from './feed'
 import { useEffect, useRef, useState } from 'react'
 import type { ArteExtra, Capa as TCapa, Enquadre, Livro, TextoCapa, VersaoCapa } from './types'
 import { artesDaCapa } from './artes'
@@ -239,6 +240,7 @@ export default function Capa({ livro, editavel }: { livro: Livro; editavel: bool
     // a versão guarda o número de páginas com que foi salva: a lombada dela não muda mais sozinha
     const v: VersaoCapa = { id, nome: rotulo.trim() || `Versão ${versoes.length + 1}`, criadaEm: Date.now(), capa: { ...c, paginas: paginas + (paginas % 2) }, paginas: paginas + (paginas % 2), lombada: m.lombada }
     editarLivro(livro.id, l => { l.capaVersoes = [v, ...(l.capaVersoes ?? [])]; if (marcar) l.capaOficial = { ...l.capaOficial, [marcar]: id } })
+    void contarNoFeed('capa', livroAgora(livro.id))
     setNomeVersao('')
   }
   async function abrirVersao(v: VersaoCapa, comMioloAtual = false) {

@@ -20,13 +20,13 @@ const SEM_NOME = 'Autor(a) convidado(a)'
 
 interface Post { id: string; dono: string; texto: string; imagem: number; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: number }
 
-async function nomes(db: Banco) {
+export async function nomes(db: Banco) {
   const r = await db.prepare('SELECT dono, pseudonimo, bio FROM perfis').all<{ dono: string; pseudonimo: string; bio: string }>()
   return new Map(r.results.map(p => [p.dono, p]))
 }
 
 /** As fotos de perfil de um grupo de pessoas, sem repetição: cada item da resposta aponta para a posição da foto na lista (-1 = sem foto). */
-async function fotosDe(db: Banco, donos: string[]) {
+export async function fotosDe(db: Banco, donos: string[]) {
   const unicos = [...new Set(donos)].slice(0, 90)
   const r = unicos.length ? await db.prepare(`SELECT dono, dados FROM com_fotos WHERE dono IN (${unicos.map(() => '?').join(',')})`).bind(...unicos).all<{ dono: string; dados: string }>() : { results: [] }
   const onde = new Map(r.results.map((f, i) => [f.dono, i]))
@@ -34,7 +34,7 @@ async function fotosDe(db: Banco, donos: string[]) {
 }
 
 /** O código público de uma pessoa na Comunidade: é ele que vai ao navegador nas marcações e no perfil, nunca a conta. */
-async function pidDe(db: Banco, dono: string) {
+export async function pidDe(db: Banco, dono: string) {
   const ler = () => db.prepare('SELECT pid FROM com_pessoas WHERE dono = ?').bind(dono).first<{ pid: string }>()
   const r = await ler()
   if (r) return r.pid

@@ -1,3 +1,4 @@
+import { contarNoFeed } from './feed'
 import { useEffect, useRef, useState } from 'react'
 import type React from 'react'
 import { useApp } from './store'
@@ -107,7 +108,7 @@ export default function Conquistas({ irConta }: { irConta(): void }) {
   async function finalizar(l: Livro) {
     if (!(await confirmar(`Marcar "${l.titulo}" como manuscrito finalizado? A marca vale para as conquistas e não pode ser desfeita. O livro continua editável.`, 'Marcar como finalizado', false))) return
     setFalha('')
-    try { await finalizarLivro(l) } catch (e) { setFalha((e as Error).message) }
+    try { await finalizarLivro(l); void contarNoFeed('finalizou', l) } catch (e) { setFalha((e as Error).message) }
   }
 
   const paginas = estado?.paginas ?? 0

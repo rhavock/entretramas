@@ -19,12 +19,13 @@ import { LinkPrivacidade } from './Privacidade'
 import Verificar from './Verificar'
 import { LinkTermos } from './Termos'
 import { EXIGE_CONVITE } from './extracao'
+import Feed from './TelaFeed'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import Perfil from './Perfil'
 import { BuscaNoTopo, Resultados, type Filtro } from './BuscaPublica'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed' } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -34,7 +35,7 @@ function telaDoEndereco(): Tela {
   const [, a, b, c] = location.hash.split('/')
   // a busca leva o termo e o filtro no endereço: recarregar a página e voltar do navegador devolvem o mesmo resultado
   if (a === 'busca' && b) return { nome: 'busca', termo: trecho(b), filtro: (c === 'livros' || c === 'autores' ? c : 'todos') }
-  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
+  return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'feed' ? { nome: 'feed' } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
 /**
@@ -111,7 +112,7 @@ export default function App() {
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
   if (sub.conta?.aceite === false) return <PedirAceite />
 
-  const fora = tela.nome === 'busca' || tela.nome === 'conta' || tela.nome === 'catalogo' || tela.nome === 'portal' || tela.nome === 'perfil' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
+  const fora = tela.nome === 'busca' || tela.nome === 'conta' || tela.nome === 'catalogo' || tela.nome === 'portal' || tela.nome === 'perfil' || tela.nome === 'feed' || tela.nome === 'comunidade' || tela.nome === 'conquistas' || tela.nome === 'admin'
   // Meu Perfil e a página pública são a mesma tela por dois endereços: #/portal, do menu, e #/perfil/, de
   // quem chega por um link. Sem esta segunda metade, o segundo acendia Minhas Obras — que nem é onde se está.
   const naMinhaPagina = tela.nome === 'portal' || (tela.nome === 'perfil' && !tela.quem)
@@ -125,6 +126,7 @@ export default function App() {
           <button className={!fora ? 'ativo' : ''} aria-current={!fora ? 'page' : undefined} onClick={() => setTela({ nome: 'biblioteca' })}>Minhas Obras</button>
           <button data-novo="catalogo" className={tela.nome === 'catalogo' ? 'ativo' : ''} aria-current={tela.nome === 'catalogo' ? 'page' : undefined} onClick={() => setTela({ nome: 'catalogo' })}>Explorar</button>
           <button className={naMinhaPagina ? 'ativo' : ''} aria-current={naMinhaPagina ? 'page' : undefined} onClick={() => setTela({ nome: 'portal' })}>Meu Perfil</button>
+          <button data-novo="feed" className={tela.nome === 'feed' ? 'ativo' : ''} aria-current={tela.nome === 'feed' ? 'page' : undefined} onClick={() => setTela({ nome: 'feed' })}>Feed</button>
           <button data-novo="comunidade" className={tela.nome === 'comunidade' ? 'ativo' : ''} aria-current={tela.nome === 'comunidade' ? 'page' : undefined} onClick={() => setTela({ nome: 'comunidade' })}>Comunidade</button>
           <button className={tela.nome === 'conquistas' ? 'ativo' : ''} aria-current={tela.nome === 'conquistas' ? 'page' : undefined} onClick={() => setTela({ nome: 'conquistas' })}>Conquistas</button>
           {sub.conta?.admin && <button className={tela.nome === 'admin' ? 'ativo' : ''} aria-current={tela.nome === 'admin' ? 'page' : undefined} onClick={() => setTela({ nome: 'admin' })}>Administração{!!filaCatalogo && <span className="nav-conta" title="Itens do catálogo à espera da moderação">{filaCatalogo}<span className="so-leitores"> itens do catálogo à espera</span></span>}</button>}
@@ -147,6 +149,7 @@ export default function App() {
         {tela.nome === 'conta' && <Conta ir={setTela} />}
         {/* Meu Perfil é a página pública vista por dentro: a mesma de #/perfil/, sem segunda tela que repita o perfil */}
         {tela.nome === 'portal' && <Perfil key="eu" quem="" ir={setTela} />}
+        {tela.nome === 'feed' && <Feed />}
         {tela.nome === 'comunidade' && <Comunidade />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}

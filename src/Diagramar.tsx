@@ -1,5 +1,6 @@
 // Diagramar livro: destino, modelo editorial, modo automático ou avançado, prévia página a página,
 // versões guardadas, conferência e exportação. Só o layout muda aqui: o texto do manuscrito fica como está.
+import { contarNoFeed, livroAgora } from './feed'
 import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
@@ -103,6 +104,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
         editarLivro(livro.id, l => { const q = paginaDe(l); l.pagina = { ...q, num: { ...q.num, ocultas: antes } } })
         setP(m.caps[primeiro].pagina)
       }
+      void contarNoFeed('diagramou', livroAgora(livro.id), modelo)
       const sobra = modelo === 'edital' && novo.capitulos.some(c => c.peca === 'rosto' || (c.avulsa && !c.peca))
       setMsg(`Livro diagramado no modelo “${MODELOS[modelo].nome}”. Folheie a prévia ao lado; para ajustar qualquer detalhe, use o modo avançado.${modelo === 'edital' ? ' Para o envio, exporte sem sangria e sem o padrão para gráfica; no DOCX, desmarque a folha de rosto.' : ''}${sobra ? ' Atenção: o livro tem folha de rosto ou página avulsa; se o edital pede o texto sem capa nem identificação, exclua-a na lista de capítulos.' : ''}`)
     } catch (e) { setMsg('Não foi possível diagramar: ' + (e as Error).message) } finally { setOcupado('') }

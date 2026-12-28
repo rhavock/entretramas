@@ -3,6 +3,7 @@
 // cada pessoa é identificada pelo rótulo do convite (ex.: "Acesso 1"), e os outros veem apenas o nome de autor.
 import { registrar } from './privacidade'
 import { denunciar, estaAVista, estaOculto, estaSuspenso, exigirVoz, ocultos, suspensos } from './moderacao'
+import { anotarFeed } from './feed'
 import { muros, queSigo } from './social'
 
 interface Linha { [k: string]: unknown }
@@ -95,10 +96,11 @@ export async function portal(db: Banco, rota: string, eu: string, corpo: Record<
     if (texto.split(/\s+/).filter(Boolean).length > MAX_PALAVRAS) throw new Recusa(413, `O trecho passa de ${MAX_PALAVRAS} palavras.`)
     const tenho = await db.prepare('SELECT COUNT(*) AS n FROM trechos WHERE dono = ?').bind(eu).first<{ n: number }>()
     if ((tenho?.n ?? 0) >= MAX_TRECHOS) throw new Recusa(409, `Você já tem ${MAX_TRECHOS} trechos no Portal. Retire algum para publicar outro.`)
-    const o = opcoesDe(corpo)
+    const o = opcoesDe(corpo), novo = id()
     await db.prepare('INSERT INTO trechos (id, dono, titulo, texto, livro, capitulo, criadoEm, imagem, visibilidade, comentar, spoiler, palavras) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id(), eu, cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), agora, o.imagem, o.visibilidade, o.comentar, o.spoiler, contarPalavras(texto)).run()
+      .bind(novo, eu, cortar(corpo.titulo, 120) || 'Sem título', texto, cortar(corpo.livro, 160), cortar(corpo.capitulo, 160), agora, o.imagem, o.visibilidade, o.comentar, o.spoiler, contarPalavras(texto)).run()
     await registrar(db, eu, 'publicacao', { alvo: cortar(corpo.titulo, 80) || 'Sem título', detalhe: 'Trecho publicado no Portal do Escritor' })
+    await anotarFeed(db, eu, 'trecho', novo)
   } else if (rota === 'editar') {
     // o trecho publicado é uma cópia parada no tempo: editar aqui não toca no manuscrito, e mudar o manuscrito não toca aqui (6.5)
     const alvo = cortar(corpo.id, 60)

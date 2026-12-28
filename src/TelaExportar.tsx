@@ -11,6 +11,7 @@ import { SANGRIA_MM } from './pdf'
 import { geoDe, numeroDe, paginaDe } from './pagina'
 import { arquivoSeguro, baixar } from './ui'
 import { registrarEvento } from './central'
+import { contarNoFeed } from './feed'
 
 const FORMATOS: { id: Formato; nome: string; para: string }[] = [
   { id: 'docx', nome: 'DOCX', para: 'Para editar no Word ou no Google Docs, e para enviar a editoras e revisores. Sempre disponível, mesmo em modo leitura: o seu texto é seu.' },
@@ -50,6 +51,7 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
     setMsg({ t: `${nome} exportado. ${r.resumo}` })
     // a exportação entra no histórico de segurança da conta: o que saiu e quando, nunca o conteúdo
     void registrarEvento('exportacao', livro.titulo, `Exportação em ${nome}, feita pelo proprietário`)
+    void contarNoFeed('exportou', livro, f)
   }
   const exportar = async () => {
     const jaVisto = !!pronto, r = await gerar()

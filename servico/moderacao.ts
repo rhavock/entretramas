@@ -6,12 +6,13 @@
 import { Recusa, type Banco } from './portal'
 import { registrar } from './privacidade'
 import { haMuro } from './social'
+import { fraseCorrida, type TipoFeed } from '../src/feedRegras'
 
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 
 /** O que se pode denunciar aqui. O Catálogo cuida das resenhas dele, com fila própria. */
-export const TIPOS = ['trecho', 'comentario', 'perfil'] as const
+export const TIPOS = ['trecho', 'comentario', 'perfil', 'feed'] as const
 export type Tipo = (typeof TIPOS)[number]
 
 /** Os conteúdos ocultados, por tipo: o chamador filtra as próprias listas com estes conjuntos. */
@@ -74,7 +75,7 @@ export async function denunciar(db: Banco, eu: string, corpo: Record<string, unk
 
 /** De quem é o conteúdo denunciado: o histórico da medida pertence a quem publicou. */
 async function donoDo(db: Banco, tipo: Tipo, alvo: string) {
-  const t = tipo === 'trecho' ? 'SELECT dono FROM trechos WHERE id = ?' : tipo === 'comentario' ? 'SELECT dono FROM comentarios WHERE id = ?' : 'SELECT dono FROM com_pessoas WHERE pid = ?'
+  const t = tipo === 'trecho' ? 'SELECT dono FROM trechos WHERE id = ?' : tipo === 'comentario' ? 'SELECT dono FROM comentarios WHERE id = ?' : tipo === 'feed' ? 'SELECT dono FROM feed_eventos WHERE id = ?' : 'SELECT dono FROM com_pessoas WHERE pid = ?'
   return (await db.prepare(t).bind(alvo).first<{ dono: string }>())?.dono ?? ''
 }
 
@@ -90,8 +91,10 @@ export async function fila(db: Banco) {
         (SELECT c.texto FROM comentarios c WHERE c.id = d.alvo) AS comentario,
         (SELECT c.dono FROM comentarios c WHERE c.id = d.alvo) AS donoComentario,
         (SELECT p.dono FROM com_pessoas p WHERE p.pid = d.alvo) AS donoPerfil,
-        (SELECT n.usuario FROM perfil_nomes n WHERE n.dono = (SELECT p.dono FROM com_pessoas p WHERE p.pid = d.alvo) AND n.atual = 1) AS usuario
-      FROM mod_denuncias d WHERE d.decididoEm = 0 ORDER BY d.criadoEm`).all<Record<string, unknown>>(),
+        (SELECT n.usuario FROM perfil_nomes n WHERE n.dono = (SELECT p.dono FROM com_pessoas p WHERE p.pid = d.alvo) AND n.atual = 1) AS usuario,
+        f.dono AS donoFeed, f.tipo AS feedTipo, f.detalhe AS feedDetalhe, f.titulo AS feedTitulo, f.imagem AS imagem,
+        COALESCE((SELECT t.texto FROM trechos t WHERE f.tipo = 'trecho' AND t.id = f.chave), (SELECT r.texto FROM cat_resenhas r WHERE f.tipo = 'resenha' AND r.id = f.chave), '') AS feedTexto
+      FROM mod_denuncias d LEFT JOIN feed_eventos f ON d.tipo = 'feed' AND f.id = d.alvo AND f.apagado = 0 WHERE d.decididoEm = 0 ORDER BY d.criadoEm`).all<Record<string, unknown>>(),
     db.prepare('SELECT COUNT(*) AS n FROM mod_denuncias WHERE decididoEm > 0').first<{ n: number }>(),
     db.prepare('SELECT tipo, alvo, motivo, em FROM mod_ocultos ORDER BY em DESC LIMIT 100').all<Record<string, unknown>>(),
     db.prepare(`SELECT s.dono, s.motivo, s.em, (SELECT c.nome FROM contas c WHERE c.dono = s.dono) AS nome,
@@ -102,8 +105,9 @@ export async function fila(db: Banco) {
   const denuncias = abertas.results.filter(d => { const k = `${d.tipo}:${d.alvo}`; if (vistos.has(k)) return false; vistos.add(k); return true })
     .map(d => ({
       id: d.id, tipo: d.tipo, alvo: d.alvo, motivo: d.motivo, criadoEm: d.criadoEm, quantas: d.quantas, oculto: !!d.oculto,
-      titulo: d.titulo ?? '', texto: String(d.trecho ?? d.comentario ?? ''), usuario: d.usuario ?? '',
-      dono: d.donoTrecho ?? d.donoComentario ?? d.donoPerfil ?? '',
+      titulo: d.titulo ?? '', imagem: d.imagem ?? '', usuario: d.usuario ?? '',
+      texto: d.feedTipo ? [fraseCorrida(d.feedTipo as TipoFeed, String(d.feedDetalhe), String(d.feedTitulo)), String(d.feedTexto)].filter(Boolean).join('\n\n') : String(d.trecho ?? d.comentario ?? ''),
+      dono: d.donoTrecho ?? d.donoComentario ?? d.donoFeed ?? d.donoPerfil ?? '',
     }))
   return { denuncias, decididas: decididas?.n ?? 0, ocultos: ocultados.results, suspensos: suspensas.results }
 }

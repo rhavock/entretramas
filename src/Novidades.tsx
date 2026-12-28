@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'feed', em: '2026-12-28', titulo: 'Chegou o Feed', alvo: '[data-novo=feed]',
+    texto: 'As grandes ações de quem escreve e lê aqui viram publicações: o primeiro manuscrito, a diagramação, o EPUB pronto, a resenha, a conquista. O seu começa desligado: ao ligar, você escolhe quem vê, o que entra e se o título e a capa dos manuscritos aparecem. O texto da obra nunca vai para lá.' },
   { id: 'importar-na-lista', em: '2026-12-28', titulo: 'Importar já põe o livro na sua lista', alvo: '[data-novo=catalogo]',
     texto: 'Ao importar um livro de fora, um quadro pergunta em qual lista ele entra, a sua nota, o ano da leitura e a resenha, tudo de uma vez. E a busca ficou mais rápida: o que já está no catálogo aparece na hora, e o que vem das outras bases entra assim que chega.' },
   { id: 'catalogo-avisos', em: '2026-12-28', titulo: 'O catálogo passou a responder a quem publica', alvo: '[data-novo=catalogo]',

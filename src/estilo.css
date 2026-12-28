@@ -2861,3 +2861,16 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .lex-janela .lex-lista .pref { flex: none; width: 30px; min-height: 36px; margin: 0; padding: 0; justify-content: center; font-size: 15px; color: var(--suave); opacity: .65; } .lex-janela .lex-lista .pref.sim { color: var(--ouro); opacity: 1; font-weight: 700; } .lex-lista .pref:hover, .lex-lista .pref:focus-visible { opacity: 1; }
 .lex-reps ul { list-style: none; margin: 8px 0; padding: 0; } .lex-reps li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--borda); } .lex-reps li .link { justify-self: start; text-align: left; } .lex-reps li small { color: var(--suave); } .lex-reps li > button:last-child { font-size: 12.5px; padding: 3px 9px; }
 @media (max-width: 640px) { .lex-janela .lex-lista .pref { width: 40px; min-height: 44px; } }
+
+/* ---------- Feed ---------- */
+.feed-frase { margin: 0; line-height: 1.45; overflow-wrap: anywhere; } .feed-frase a { color: var(--ouro); font-weight: 600; } .feed-frase .pessoa-link { display: inline; min-height: 0; }
+.feed-sinal { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 17px; color: var(--ouro); border: 1px solid color-mix(in srgb, var(--ouro) 45%, transparent); }
+.feed-corpo { min-width: 0; } .feed-corpo.com-capa { display: flex; gap: 16px; align-items: flex-start; } .feed-corpo > div:last-child { min-width: 0; flex: 1; display: grid; gap: 6px; justify-items: start; } .feed-corpo p { margin: 0; }
+.feed-capa { flex: none; width: 92px; } .feed-capa img, .feed-sem-capa { display: block; width: 92px; border-radius: 6px; border: 1px solid var(--borda); }
+.feed-sem-capa { min-height: 134px; padding: 10px 8px; font: 600 13px/1.3 var(--titulo); color: #fff8ec; background: var(--vinho); overflow: hidden; }
+.feed-imagem { flex: none; display: block; max-width: min(200px, 50%); max-height: 280px; border-radius: 8px; border: 1px solid var(--borda); } .feed-imagem.vazia { width: 150px; height: 214px; border-style: dashed; }
+.feed-nota { color: var(--ouro); letter-spacing: 2px; } .feed-nota span { opacity: .28; }
+.feed-convite { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--ouro) 55%, transparent); background: color-mix(in srgb, var(--ouro) 10%, var(--cartao)); } .feed-convite > div { flex: 1 1 260px; } .feed-convite p { margin: 4px 0 0; }
+.feed-escolha { border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px 12px; margin: 0 0 12px; display: grid; gap: 8px; } .feed-escolha small { display: block; color: var(--suave); }
+.feed-escolha label.check { margin: 0; } .feed-escolha input { width: auto; flex: none; }
+.feed-mais { justify-self: center; }

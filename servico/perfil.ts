@@ -19,7 +19,7 @@ const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '')
 const id = () => crypto.randomUUID()
 
 /** Apelidos que a plataforma guarda para si: nenhum perfil pode tomá-los. */
-const RESERVADOS = ['admin', 'administrador', 'entretramas', 'estrela', 'strella', 'portal', 'catalogo', 'comunidade', 'conquistas', 'biblioteca', 'perfil', 'conta', 'contas', 'ajuda', 'suporte', 'privacidade', 'termos', 'sobre', 'novo', 'eu', 'api', 'www']
+const RESERVADOS = ['admin', 'administrador', 'entretramas', 'estrela', 'strella', 'portal', 'catalogo', 'comunidade', 'feed', 'conquistas', 'biblioteca', 'perfil', 'conta', 'contas', 'ajuda', 'suporte', 'privacidade', 'termos', 'sobre', 'novo', 'eu', 'api', 'www']
 
 /** O @usuario aceito: letras sem acento, números, ponto e traço-baixo, de 3 a 24, começando por letra. */
 function limparUsuario(v: unknown) {

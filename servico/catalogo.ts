@@ -6,6 +6,7 @@ import { Recusa, type Banco } from './portal'
 import { registrar } from './privacidade'
 import { sem } from './comunidade'
 import { aVista, exigirLaco, exigirVoz } from './moderacao'
+import { anotarFeed } from './feed'
 import { apagarLeitor, leitor, pontuar } from './leitor'
 import { escaparLike, palavrasDe } from './busca'
 import { assinatura, desempacotar, empacotar, MARGEM, MINIMO_PARA_MEDIA, PERTO, type ParaVetorizar, proximidade, textoDaFicha, textoDoEnredo, vetorDe } from './semantica'
@@ -893,12 +894,13 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     const l = await obraDoLivro(cortar(corpo.livro, 60))
     const t = texto(corpo.texto, MAX_RESENHA)
     if (t.length < 10) throw new Recusa(400, 'Escreva um pouco mais na resenha.')
-    const spoiler = corpo.spoiler ? 1 : 0
+    const spoiler = corpo.spoiler ? 1 : 0, nova = id()
     const minha = await db.prepare('SELECT id FROM cat_resenhas WHERE obra = ? AND dono = ?').bind(l.obra, eu).first<{ id: string }>()
     await db.prepare(minha
       ? 'UPDATE cat_resenhas SET texto = ?, spoiler = ?, editadoEm = ? WHERE id = ?'
       : 'INSERT INTO cat_resenhas (id, obra, dono, texto, spoiler, criadoEm) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(...(minha ? [t, spoiler, agora, minha.id] : [id(), l.obra, eu, t, spoiler, agora])).run()
+      .bind(...(minha ? [t, spoiler, agora, minha.id] : [nova, l.obra, eu, t, spoiler, agora])).run()
+    if (!minha) await anotarFeed(db, eu, 'resenha', nova, { detalhe: l.id })
     await pontuar(db, eu, 'resenha', l.obra, agora)
     return obra(db, eu, adm, l.id, ordem)
   }
@@ -968,6 +970,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
     await (quando
       ? db.prepare('INSERT INTO cat_lidos (dono, livro, em) VALUES (?, ?, ?) ON CONFLICT(dono, livro) DO UPDATE SET em = excluded.em').bind(eu, l.id, quando)
       : db.prepare('DELETE FROM cat_lidos WHERE dono = ? AND livro = ?').bind(eu, l.id)).run()
+    if (estado === 'li') await anotarFeed(db, eu, 'leu', l.id)
     // a leitura concluída rende pontos de leitor; o mesmo livro paga uma vez só
     const ganhou = estado === 'li' ? await pontuar(db, eu, 'lido', l.id, quando || agora) : 0
     return { ok: true, naEstante: estado, lidoEm: quando, ganhou }
@@ -1017,6 +1020,7 @@ export async function catalogo(db: Banco, rota: string, eu: string, adm: boolean
           anotar(db, alvo, eu, 'moderacao', ok ? 'aprovacao' : 'recusa', l.estado, ok ? 'publicado' : 'recusado', ok ? '' : motivo, '', agora),
           ...avisarPessoa(db, l.dono, alvo, ok ? 'aprovacao' : 'recusa', ok ? '' : motivo, agora),
         ])
+        if (ok) await anotarFeed(db, l.dono, 'obra', alvo)
         // a obra aprovada entra no índice do sentido agora, e não na próxima rodada: quem acabou de publicar quer
         // achá-la já. Se a IA não responder, a linha fica pendente e a rodada da moderação a pega depois.
         if (ok && gemini) await indexar(db, gemini, [alvo]).catch(() => {})

@@ -278,6 +278,7 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
       catalogo: { estante: await uma('SELECT livro, obra, estado, em FROM cat_estante WHERE dono = ?', eu), correcoesPedidas: await uma('SELECT livro, campos, nota, estado, motivo, criadoEm FROM cat_correcoes WHERE dono = ?', eu), avisos: await uma('SELECT livro, tipo, texto, em, lidoEm FROM cat_avisos WHERE dono = ?', eu), notas: await uma('SELECT obra, nota, em FROM cat_notas WHERE dono = ?', eu), resenhas: await uma('SELECT id, obra, texto, criadoEm FROM cat_resenhas WHERE dono = ?', eu) },
       penas: await db.prepare('SELECT palavras, analises, atualizadoEm FROM penas_resumo WHERE dono = ?').bind(eu).first().catch(() => null),
       conquistas: await uma('SELECT id, em FROM penas_conquistas WHERE dono = ?', eu),
+      feed: { ajustes: await db.prepare('SELECT ligado, publico, titulos, grupos, em FROM feed_ajustes WHERE dono = ?').bind(eu).first().catch(() => null), publicacoes: await uma('SELECT tipo, detalhe, titulo, em FROM feed_eventos WHERE dono = ? AND apagado = 0 ORDER BY em DESC', eu), curtidas: await uma('SELECT evento, em FROM feed_curtidas WHERE dono = ?', eu) },
       certificados: await certificados(),
       permissoesDaEstrela: await obras(),
       aparelhos: await aparelhos(),
