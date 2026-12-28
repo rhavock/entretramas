@@ -18,16 +18,19 @@ const lidas: Map<string, Faixas> = (() => {
 })()
 const pedidas = new Map<string, Promise<Faixas | null>>()
 
+/** O cinza (0 a 255) que tem a mesma luz da cor: é nele que os véus por cima da foto se misturam. */
+function cinzaDe(cor: [number, number, number]) {
+  const l = luz(cor)
+  return 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055)
+}
+
 function medir(chave: string, url: string) {
   const ja = pedidas.get(chave)
   if (ja) return ja
   const p = pixelsDaImagem(url).then(d => {
     const f: Faixas = Array(16).fill(0)
     for (let i = 0; i < d.length; i += 4) {
-      const l = luz([d[i], d[i + 1], d[i + 2]])
-      // de volta ao cinza que tem essa mesma luz: é nele que o véu por cima da foto se mistura
-      const cinza = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055
-      f[Math.min(15, Math.floor(cinza * 16))]++
+      f[Math.min(15, Math.floor(cinzaDe([d[i], d[i + 1], d[i + 2]]) / 16))]++
     }
     const faixas = f.map(n => Math.round(n / (d.length / 4) * 1000) / 1000)
     lidas.set(chave, faixas)
@@ -54,15 +57,23 @@ export function useLuzDaFoto(amb: Ambiente | null): Faixas | null {
   return lidas.get(chave) ?? null
 }
 
-/** A parte da foto em que se lê o texto corrido (4,5:1) e o secundário (3:1), já com o véu que acompanha o tom. */
-function legivel(f: Faixas, escura: boolean, texto: string, suave: string) {
-  const t = deHex(texto), s = deHex(suave)
+/** Os controles de Aparência que mudam a foto na tela, os dois de 0 a 1. */
+export interface Ajustes { luz: number; escurecer: number }
+/** As cores de uma paleta que decidem a leitura: o texto, o secundário e o fundo que aparece quando a foto perde luz. */
+type Cores = readonly [texto: string, suave: string, fundo: string]
+
+/**
+ * A parte da foto em que se lê o texto corrido (4,5:1) e o secundário (3:1). A conta refaz as camadas da folha de
+ * estilo, na mesma ordem: a foto perde luz sobre o fundo da paleta, recebe o escurecimento e, por fim, o véu do tom.
+ */
+function legivel(f: Faixas, escura: boolean, [texto, suave, fundo]: Cores, a: Ajustes) {
+  const t = deHex(texto), s = deHex(suave), base = cinzaDe(deHex(fundo))
   return f.reduce((soma, parte, i) => {
-    const g = i * 16 + 8, v = escura ? g * 0.58 : g * 0.72 + 255 * 0.28
+    const g = ((i * 16 + 8) * a.luz + base * (1 - a.luz)) * (1 - a.escurecer), v = escura ? g * 0.58 : g * 0.72 + 255 * 0.28
     return contraste(t, [v, v, v]) >= 4.5 && contraste(s, [v, v, v]) >= 3 ? soma + parte : soma
   }, 0)
 }
-const CLARA = ['#2a211c', '#675a4c'] as const, ESCURA = ['#dfe3f2', '#a3abc6'] as const
+const CLARA: Cores = ['#2a211c', '#675a4c', '#f0ebe0'], ESCURA: Cores = ['#dfe3f2', '#a3abc6', '#0c1424']
 
 /** O par de cada paleta no outro tom, o mais parecido em cor. Só paletas abertas a todos. */
 const PAR: Record<string, string> = {
@@ -73,15 +84,14 @@ const PAR: Record<string, string> = {
 
 export interface PaletaEmUso { skin: string; propria: PaletaPropria | null; escura: boolean; /** a foto pediu outra paleta que não a escolhida */ ajustada: boolean; /** falso quando não há foto lida, e nada foi decidido */ medida: boolean }
 
-export function paletaSobreFoto(f: Faixas | null, skin: string, skinEscura: boolean, propria: PaletaPropria | null): PaletaEmUso {
+export function paletaSobreFoto(f: Faixas | null, skin: string, skinEscura: boolean, propria: PaletaPropria | null, ajustes: Ajustes): PaletaEmUso {
   const escura = propria ? propria.escura : skinEscura
   const fica: PaletaEmUso = { skin, propria, escura, ajustada: false, medida: !!f }
   if (!f) return fica
-  const minhas: readonly [string, string] = propria ? [propria.vars['--texto'], propria.vars['--suave']] : escura ? ESCURA : CLARA
-  const outra = escura ? CLARA : ESCURA
-  const agora = legivel(f, escura, ...minhas)
+  const minhas: Cores = propria ? [propria.vars['--texto'], propria.vars['--suave'], propria.vars['--fundo']] : escura ? ESCURA : CLARA
+  const agora = legivel(f, escura, minhas, ajustes)
   // só troca quando o texto se perde mesmo, e quando o outro tom de fato resolve melhor
-  if (agora >= 0.85 || legivel(f, !escura, outra[0], outra[1]) <= agora) return fica
+  if (agora >= 0.85 || legivel(f, !escura, escura ? CLARA : ESCURA, ajustes) <= agora) return fica
   // a paleta própria pode ter tom diferente da pronta que está por baixo: aí a pronta já serve
   return { skin: skinEscura === escura ? PAR[skin] ?? (escura ? 'pergaminho' : 'esmeralda') : skin, propria: null, escura: !escura, ajustada: true, medida: true }
 }

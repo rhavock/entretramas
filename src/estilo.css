@@ -2458,7 +2458,9 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .amb-prova-cores i { width: 26px; height: 14px; border-radius: 4px; }
 
 /* ---------- Explorar: cenários de fotografia (ambientes, fase 2) ---------- */
-.cenario-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cenario-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: var(--luz-cenario, 1); }
+/* a foto cobria o escurecimento, que é desenhado antes dela: os dois véus sobem, um sobre o outro */
+.cenario-fundo.fotografia::before, .cenario-fundo.fotografia::after { z-index: 1; }
 .amb-foto { width: 100%; height: 100%; object-fit: cover; display: block; }
 .amb-card .amb-origem, .amb-card .amb-tenho { position: absolute; left: 6px; top: 6px; font-size: .72rem; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,.55); color: #f0e6d2; text-decoration: none; }
 .amb-card .amb-tenho { left: auto; right: 34px; background: color-mix(in srgb, var(--ouro) 80%, #000); color: #19140a; }

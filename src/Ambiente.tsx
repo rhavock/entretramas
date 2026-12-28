@@ -8,7 +8,7 @@ import { Modal, avisar, confirmar } from './ui'
 import { carregarPenas, usePenas } from './penas'
 import { identidade, STRELLA } from './extracao'
 import { Enquadrar } from './CenarioProprio'
-import type { CenarioProprio, FotoCenario, MisturaSalva } from './types'
+import type { CenarioProprio, Config, FotoCenario, MisturaSalva } from './types'
 
 /** O que a conta guarda do rádio: a mistura em cartaz, o volume e as combinações com nome. */
 interface RadioGuardado { sons?: Record<string, number>; volumeSom?: number; misturas?: MisturaSalva[] }
@@ -83,11 +83,15 @@ const assinarPrevia = (f: () => void) => { ouvintes.add(f); return () => { ouvin
 const verPrevia = (id: string | null) => { emPrevia = id; ouvintes.forEach(f => f()) }
 const usarPrevia = () => useSyncExternalStore(assinarPrevia, () => emPrevia)
 
+/** A luz e o escurecimento do cenário, já dentro dos limites dos controles. */
+const luzEscolhida = (config: Config) => Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO))
+const escuroEscolhido = (config: Config) => Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
+
 /** A paleta que a oficina veste com este fundo: a escolhida, ou o par dela quando a foto esconderia o texto. */
 function usePaletaEmUso(amb: Amb | null) {
   const config = useApp(s => s.config), sub = useApp(s => s.sub)
   const luz = useLuzDaFoto(amb), skin = skinAtual(config.skin, completo(sub))
-  return paletaSobreFoto(luz, skin.id, !!skin.escura, config.paletaPropria ?? null)
+  return paletaSobreFoto(luz, skin.id, !!skin.escura, config.paletaPropria ?? null, { luz: luzEscolhida(config) / 100, escurecer: escuroEscolhido(config) / 100 })
 }
 
 /** O cenário do ambiente de escrita, atrás de toda a oficina. O do manuscrito aberto vence o geral. */
@@ -98,10 +102,10 @@ export function CenarioFundo({ livroId }: { livroId?: string }) {
   const amb = previa ? ambientePorId(previa, config.fotos ?? [], config.proprios ?? []) : ambienteAtual(config, livro)
   const emUso = usePaletaEmUso(amb)
   if (!amb || (!amb.cena && !amb.foto && !amb.proprio)) return null
-  const luz = Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO)), escuro = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
+  const luz = luzEscolhida(config), escuro = escuroEscolhido(config)
   const cores = SKINS.find(s => s.id === amb.paleta)?.cores ?? SKINS[0].cores
   return (
-    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + ((emUso.medida ? emUso.escura : amb.escura) ? ' escura' : '') + (amb.foto || amb.proprio || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
+    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.foto || amb.proprio ? ' fotografia' : '') + ((emUso.medida ? emUso.escura : amb.escura) ? ' escura' : '') + (amb.foto || amb.proprio || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
       {amb.foto || amb.proprio ? <img className="cenario-foto" src={amb.foto?.url ?? amb.proprio!.dados} alt="" /> : <Cenario cena={amb.cena as Cena} cores={cores} />}
     </div>
   )
@@ -151,8 +155,8 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const ancora = useRef<Ancora>(null)
 
   const transp = Math.min(90, Math.max(0, config.transparencia ?? TRANSP_PADRAO))
-  const escurecer = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
-  const luzCenario = Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO))
+  const escurecer = escuroEscolhido(config)
+  const luzCenario = luzEscolhida(config)
   const favoritos = config.favoritos ?? []
   const valendo = ambienteAtual(config, livro)
   const geral = ambientePorId(config.ambiente ?? (config.cenario ? undefined : 'pagina-limpa'))
