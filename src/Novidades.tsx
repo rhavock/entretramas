@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'cores-titulos', em: '2026-12-28', titulo: 'Títulos e subtítulos com cor própria', alvo: '.barra-formato',
+    texto: 'Selecione o título de um capítulo, ou só uma palavra dele, e use a mesma ferramenta de cor do texto. Em “Cores da página”, fundo, títulos, subtítulos e corpo têm cada um a sua cor, na página, no capítulo, em um intervalo ou no livro inteiro. O que você coloriu à mão fica como está, a menos que peça para substituir.' },
   { id: 'secoes-sem-numero', em: '2026-12-28', titulo: 'Prólogo não é capítulo 1', alvo: '.capitulos',
     texto: 'Prólogo, interlúdio, epílogo e outras partes ficam sem número, e a contagem dos capítulos passa por elas, na página e nos arquivos exportados. O Entretramas reconhece pelo título; para mudar, use “Tipo” no menu do capítulo.' },
   { id: 'biblioteca-lexical', em: '2026-12-28', titulo: 'A palavra que você procura, sem sair da frase', alvo: '.barra-formato',

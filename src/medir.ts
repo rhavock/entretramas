@@ -2,7 +2,9 @@
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
-import { corDaPagina } from './coresPagina'
+import { corDaPagina, variaveisCor } from './coresPagina'
+import { COM_COR } from './coresManuais'
+import { pedacos } from './faixasCor'
 import { cabecaDe, chavePagina, comRotulo, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { paginar, type Margem } from './paginar'
 
@@ -127,6 +129,12 @@ function porCapitular(raiz: HTMLElement) {
   void resto
 }
 
+/** Escreve o título, ou a linha abaixo dele, com os trechos que o autor coloriu à mão. */
+function porLinha(el: HTMLElement, texto: string, cores: Capitulo['coresTit'], aparar = false) {
+  if (!cores?.length) { el.textContent = aparar ? texto.trim() : texto; return }
+  for (const p of pedacos(texto, cores, aparar)) { if (!p.cor) { el.append(p.t); continue } const s = document.createElement('span'); s.style.color = p.cor; s.textContent = p.t; el.append(s) }
+}
+
 export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const host = document.createElement('div')
   host.className = 'medicao'
@@ -144,13 +152,13 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
     if (comRotulo(pg, cap)) { const r = document.createElement('div'); r.className = 'rotulo-cap'; r.textContent = rotuloCap(numero); cabeca.append(r) }
     const t = document.createElement('div')
     t.className = 'titulo-cap'
-    t.textContent = cap.titulo
+    porLinha(t, cap.titulo, cap.coresTit)
     Object.assign(t.style, estiloTitulo(cap.tit))
     const o = document.createElement('div')
     o.className = 'ornamento'
     if (emblemaProprio(pg)) { o.className = 'ornamento proprio'; const im = document.createElement('img'); im.src = emblemaProprio(pg); im.alt = ''; im.dataset.emblema = '1'; o.append(im) }
     else if (ORNAMENTOS[pg.abertura.ornamento]) o.append(ornamentoSvg(pg.abertura.ornamento))
-    if (cap.sub?.trim()) { const s = document.createElement('div'); s.className = 'sub-cap'; s.textContent = cap.sub.trim(); cabeca.append(t, s, o) } else cabeca.append(t, o)
+    if (cap.sub?.trim()) { const s = document.createElement('div'); s.className = 'sub-cap'; porLinha(s, cap.sub, cap.coresSub, true); cabeca.append(t, s, o) } else cabeca.append(t, o)
     folha.append(cabeca)
   }
   const texto = document.createElement('div')
@@ -276,6 +284,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     // a cor escolhida para a página: o papel e a tinta, como na folha do Manuscrito e no PDF
     const cor = corDaPagina(livro.cores, cap.id, k)
     if (cor?.fundo && !folhaP.style.backgroundColor) folhaP.style.backgroundColor = cor.fundo
+    for (const [v, x] of Object.entries(variaveisCor(cor))) folha.style.setProperty(v, x)
     if (cor?.texto) { folhaP.style.color = cor.texto; for (const v of ['--texto', '--tinta', '--suave']) folhaP.style.setProperty(v, cor.texto) }
   }
   const texto = (t: string, cls: string, alto: boolean) => {
@@ -297,7 +306,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
 }
 
 /** O que a medição sabe de um capítulo e o HTML não diz: em que página dele cai cada bloco, o tamanho de cada figura e onde fica o que está fixado na folha. */
-export interface Lugar { blocos: number[]; imgs: { w: number; h: number }[]; soltos: { k: number; x: number; y: number; w: number; h: number }[]; indice: number[]; paginas: number }
+export interface Lugar { blocos: number[]; imgs: { w: number; h: number }[]; soltos: { k: number; x: number; y: number; w: number; h: number }[]; indice: number[]; /** a página de cada trecho com cor aplicada à mão, na ordem do texto */ cores: number[]; paginas: number }
 export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: MedidaCap): Promise<Lugar> {
   const g = geoDe(pg), { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
   try {
@@ -313,6 +322,7 @@ export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: Me
         const r = e.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2, k = qual(my - cy), w = e.offsetWidth, h = e.offsetHeight
         return { k, w, h, x: mx - w / 2 - cx, y: g.sup + (my - h / 2 - cy - tops[k]) }
       }),
+      cores: [...raiz.querySelectorAll(COM_COR)].map(s => qual((s.getClientRects()[0] ?? s.getBoundingClientRect()).top - cy + 2)),
       indice: [...raiz.querySelectorAll('span[data-indice]')].map(s => qual(s.getBoundingClientRect().top - cy + 2)),
     }
   } finally { desmontar() }

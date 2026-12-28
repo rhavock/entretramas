@@ -4,7 +4,7 @@ import { fonteGuardada } from './fontesLocais'
 import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
-import { corDaPagina, lerCor } from './coresPagina'
+import { corDaPagina, corDoPapel, lerCor, papelDe, type PapelTexto } from './coresPagina'
 import { paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { prontaPara } from './imagemArquivo'
@@ -108,7 +108,7 @@ export async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 // As ligaduras (fi, fl, ff…) ficam desligadas: o PDF só guarda a largura das letras que têm código próprio, e a letra
 // ligada saía com uma largura errada, abrindo um vão no meio da palavra ("fi m", "crucifi cado"). A folha na tela faz o mesmo.
 const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
-interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; s: boolean; css: string; cor: Color }
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; s: boolean; css: string; cor: Color; /** título, subtítulo ou corpo: diz qual cor da página o trecho segue */ papel: PapelTexto }
 
 /** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
 export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.length ? '' : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} numa fonte livre do mesmo feitio, embutida no arquivo. Para a fonte ir de verdade no PDF, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
@@ -232,7 +232,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       /** a cor própria da k-ésima página deste capítulo, quando o autor escolheu uma */
       const corPg = (k: number) => corDaPagina(livro.cores, cap.id, k)
       /** a tinta do texto nesta página: a escolhida pelo autor, ou o preto de sempre */
-      const tinta = (k: number) => { const t = corPg(k)?.texto; return t ? corDe(t) : preto }
+      const tinta = (k: number, papel: PapelTexto = 'texto') => { const t = corDoPapel(corPg(k), papel); return t ? corDe(t) : preto }
       const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
       /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
       const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
@@ -245,7 +245,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         let e = estilos.get(el)
         if (!e) {
           const cs = getComputedStyle(el)
-          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u, a[href]'), s: !!el.closest('s, del, strike'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
+          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u, a[href]'), s: !!el.closest('s, del, strike'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, papel: papelDe(el), css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
           estilos.set(el, e)
         }
         return e
@@ -287,10 +287,10 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const ajuste = larg > 0.1 && medida > 0.1 ? Math.min(2, Math.max(0.5, medida / larg)) : 1
         const encaixar = Math.abs(ajuste - 1) > 0.002
         if (encaixar) d.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(ajuste, 0, 0, 1, d.x * (1 - ajuste), 0))
-        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
+        d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
         if (encaixar) d.p.pushOperators(popGraphicsState())
-        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(qual((r.top + r.bottom) / 2 - cy)) : e.cor })
-        if (e.s) d.p.drawLine({ start: { x: d.x, y: d.y + size * 0.24 }, end: { x: d.x + medida, y: d.y + size * 0.24 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k) : e.cor })
+        if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
+        if (e.s) d.p.drawLine({ start: { x: d.x, y: d.y + size * 0.24 }, end: { x: d.x + medida, y: d.y + size * 0.24 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
       }
 
       /**
@@ -386,11 +386,11 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       }
       // separadores de cena, imagens e bordas de tabela
       // ornamento da abertura: o mesmo desenho da tela, em vetor
-      const ornamento = (id: string, r: { left: number; top: number; width: number }, yMeio: number) => {
+      const ornamento = (id: string, r: { left: number; top: number; width: number }, yMeio: number, papel: PapelTexto = 'texto') => {
         const d = ponto(r.left, r.top, qual(yMeio - cy))
-        d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: tinta(qual(yMeio - cy)), borderWidth: 0 })
+        d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: tinta(qual(yMeio - cy), papel), borderWidth: 0 })
       }
-      for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2) }
+      for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2, 'titulo') }
       for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
         try { await im.decode() } catch { /* desenha com o tamanho que tiver */ }
         const r = im.getBoundingClientRect(), fig = r.width ? await imagem(im.src) : null

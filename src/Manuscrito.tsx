@@ -13,9 +13,12 @@ import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
 import CorPaginaPainel from './CorPagina'
+import CampoTitulo, { COR_DO_TRECHO } from './CampoTitulo'
+import { pintarFaixa } from './faixasCor'
+import { useHistoricoCores } from './historicoCores'
 import Lexico from './lexico/Lexico'
 import Repeticoes from './lexico/Repeticoes'
-import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, type CorPagina } from './coresPagina'
+import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, corDoPapel, variaveisCor, type CorPagina } from './coresPagina'
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
 const VAZIO: Record<string, CorPagina> = {}
@@ -95,7 +98,7 @@ async function imagemDoTexto(f: File): Promise<string> {
   } finally { URL.revokeObjectURL(url) }
 }
 
-function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido, painelImg, aoPainelImg, aoImagem, livroId }: {
+function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoClicarNome, aoCriar, aoSair, aoDividir, aoPousar, tituloSugerido, painelImg, aoPainelImg, aoImagem, livroId, aoEscrever, aoVoltarCor }: {
   livroId: string
   cap: Capitulo; editavel: boolean; nomes: Nomes | null; pg: Pagina; ctx: { current: Contexto | null }; chaveCtx: string; barra: HTMLElement | null
   /** onde o cursor pousou neste capítulo, para a retomada saber o lugar (RF05) */
@@ -110,6 +113,10 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   /** o autor pediu um capítulo novo a partir de um ponto do texto: o que fica neste e o que vai para o novo */
   aoDividir?(antes: string, depois: string, titulo: string): void
   tituloSugerido?: string
+  /** o autor mexeu no texto: o próximo Ctrl+Z é dele, e não da última cor aplicada */
+  aoEscrever?(): void
+  /** desfaz ou refaz a última cor, quando foi ela a última mudança; devolve se fez */
+  aoVoltarCor?(refazer: boolean): boolean
 }) {
   const refNomes = useRef(nomes)
   refNomes.current = nomes
@@ -117,6 +124,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   refClique.current = aoClicarNome
   const refSair = useRef(aoSair)
   refSair.current = aoSair
+  const refEscrever = useRef(aoEscrever)
+  refEscrever.current = aoEscrever
   const refMudar = useRef(aoMudar)
   refMudar.current = aoMudar
   const pendente = useRef<{ t: ReturnType<typeof setTimeout>; html: string } | null>(null)
@@ -181,6 +190,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
       },
     },
     onUpdate({ editor }) {
+      refEscrever.current?.()
       if (pendente.current) clearTimeout(pendente.current.t)
       pendente.current = { html: editor.getHTML(), t: setTimeout(descarregar, 350) }
     },
@@ -311,8 +321,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     const fontes = fonte && !FONTES.includes(fonte) ? [...FONTES, fonte] : FONTES
     ferramentas = createPortal(
       <>
-        <button onClick={() => editor.chain().focus().undo().run()} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
-        <button onClick={() => editor.chain().focus().redo().run()} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+        <button onClick={() => { if (!aoVoltarCor?.(false)) editor.chain().focus().undo().run() }} title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
+        <button onClick={() => { if (!aoVoltarCor?.(true)) editor.chain().focus().redo().run() }} title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
         <span className="sep" />
         <select aria-label="Fonte" title="Fonte do texto selecionado" value={fonte} onChange={e => (e.target.value ? editor.chain().focus().setFontFamily(familia(e.target.value)).run() : editor.chain().focus().unsetFontFamily().run())}>
           <option value="">Fonte padrão ({pg.fonte})</option>
@@ -520,10 +530,10 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
 function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   if (!c) return ''
   const meus = Object.keys(c).filter(k => k === CHAVE_LIVRO || k === chaveDoCapitulo(capId) || k.startsWith(`p:${capId}:`)).sort()
-  return meus.map(k => `${k}=${c[k].fundo ?? ''}/${c[k].texto ?? ''}`).join('|')
+  return meus.map(k => `${k}=${c[k].fundo ?? ''}/${(['titulo', 'subtitulo', 'texto'] as const).map(p => corDoPapel(c[k], p) ?? '').join('/')}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor }: {
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -542,13 +552,16 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   /** quantos elementos deste capítulo estão em conflito agora: o contorno tracejado é discreto demais para
    *  quem está escrevendo em outro capítulo, e é lá que o estrago costuma nascer (RF08) */
   aoConflito?(capitulo: string, quantos: number): void
+  /** pinta um trecho do título ou da linha abaixo dele (nulo devolve à cor padrão) */
+  aoCor(id: string, campo: 'coresTit' | 'coresSub', de: number, ate: number, cor: string | null): void
+  aoEscrever(): void; aoVoltarCor(refazer: boolean): boolean
 }) {
   const editarLivro = useApp(s => s.editarLivro)
   const geo = geoDe(pg)
   const [solta, setSolta] = useState(false) // o autor entrou no capítulo: a folha passa a ter só a altura do texto
   const primeira = med?.pagina ?? 1
   const [subAberta, setSubAberta] = useState(false)
-  const [fmtTit, setFmtTit] = useState(false)
+  const [fmtTit, setFmtTit] = useState<false | 'titulo' | 'sub'>(false)
   /** muda a formatação do título deste capítulo; sem nenhum valor, volta a seguir a página */
   const formatarTitulo = (p: NonNullable<Capitulo['tit']> | null) => editarLivro(livro.id, l => {
     const c = l.capitulos.find(c => c.id === cap.id)!
@@ -560,11 +573,13 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const comSub = subAberta || !!cap.sub?.trim()
   const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg, cap))
   const ctx = useRef<Contexto | null>(null)
+  const refPintar = useRef(() => {})
   ctx.current = {
     geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, capitular: cap.avulsa ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
     cor: k => corDaPagina(cores, cap.id, k),
-    aoPaginar: () => requestAnimationFrame(() => aoPaginar(cap.id)),
+    // as faixas acabaram de mudar de lugar, ou de nascer (o sumário se escreve depois da folha): a cor vai atrás delas
+    aoPaginar: () => requestAnimationFrame(() => { refPintar.current(); aoPaginar(cap.id) }),
   }
   const chaveCtx = [chavePagina(pg), inicio, primeira, JSON.stringify(pg.num), JSON.stringify(pg.cabecalho), pg.cabecalho.ativo ? [livro.titulo, livro.autor, cap.titulo].join('\u0001') : '', zoom, coresDoCap(cores, cap.id)].join('|')
   // A folha é uma tira contínua: entre uma faixa de quebra e a seguinte não existe elemento algum que
@@ -573,7 +588,8 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   // nada muda de tamanho e nenhuma página nova nasce por causa de uma cor (RN03, RF04).
   const folhaRef = useRef<HTMLDivElement | null>(null)
   const coresCap = coresDoCap(cores, cap.id)
-  useLayoutEffect(() => {
+  const cor0 = corDaPagina(cores, cap.id, 0)
+  refPintar.current = () => {
     const folha = folhaRef.current, camada = folha?.querySelector<HTMLElement>(':scope > .pg-cores')
     if (!folha || !camada) return
     camada.textContent = ''
@@ -590,12 +606,13 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         const faixa = document.createElement('div')
         faixa.className = 'pg-cor'
         faixa.style.top = topo + 'px'
-        faixa.style.height = base - topo + 'px'
+        faixa.style.height = base - topo + 1 + 'px' // 1 px por baixo do pé, que é opaco: sem ele, o arredondamento deixa um fio claro
         faixa.style.background = cor.fundo
         camada.append(faixa)
       }
     }
-  }, [coresCap, cores, cap.id, rev, zoom, chaveCtx, med?.paginas])
+  }
+  useLayoutEffect(() => refPintar.current(), [coresCap, cores, cap.id, rev, zoom, chaveCtx, med?.paginas])
   // Dois elementos soltos que se atropelam é coisa que a RF08 manda avisar — e avisar é tudo o que se
   // deve fazer: pode ser exatamente o que a pessoa quis. Só com o painel aberto, porque fora dele a
   // folha tem de parecer o livro, e livro não tem contorno tracejado.
@@ -620,12 +637,14 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
     <div ref={folhaRef} className="folha paginada" data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
       style={{ ...estiloFolha(pg), zoom, minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-cores" aria-hidden="true" />
-      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
+      <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && <span className={'pg-num ' + m0.lado} style={{ color: cor0?.texto, padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
-        <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ height: cabecaDe(pg, cap) + (comSub && !cap.sub?.trim() ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
+        <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ ...variaveisCor(cor0), height: cabecaDe(pg, cap) + (comSub && !cap.sub?.trim() ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
           {comRotulo(pg, cap) && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
           {fmtTit && editavel && (
-            <div className="barra-titulo" role="toolbar" aria-label="Formatação do título do capítulo" onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'SELECT') e.preventDefault() }}>
+            <div className="barra-titulo" role="toolbar" aria-label={fmtTit === 'sub' ? 'Cor da linha abaixo do título' : 'Formatação do título do capítulo'} onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'SELECT') e.preventDefault() }}>
+              <CorTexto atual="" aoEscolher={() => {}} />
+              {fmtTit === 'titulo' && <>
               <select aria-label="Fonte do título" title="Fonte do título deste capítulo" value={tit.fonte ?? ''} onChange={e => formatarTitulo({ fonte: e.target.value || undefined })}>
                 <option value="">Fonte padrão ({fonteTitulo(pg) || 'Cormorant Garamond'})</option>
                 {FONTES.map(f => <option key={f} value={f}>{f}</option>)}
@@ -639,11 +658,14 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
               {(['left', 'center', 'right'] as const).map(a => <button key={a} className={alinhaTit === a ? 'ativo' : ''} aria-pressed={alinhaTit === a} title={a === 'left' ? 'Alinhar à esquerda' : a === 'center' ? 'Centralizar' : 'Alinhar à direita'} onClick={() => formatarTitulo({ alinha: a === 'center' ? undefined : a })}>{a === 'left' ? 'Esq.' : a === 'center' ? 'Centro' : 'Dir.'}</button>)}
               <button title="Usa esta formatação no título de todos os capítulos do livro" onClick={() => editarLivro(livro.id, l => { for (const c of l.capitulos) if (!c.avulsa) { if (cap.tit) c.tit = { ...cap.tit }; else delete c.tit } })}>Aplicar a todos</button>
               {cap.tit && <button title="Volta ao título padrão da página" onClick={() => formatarTitulo(null)}>Limpar</button>}
+              </>}
             </div>
           )}
-          <input className="titulo-cap" value={cap.titulo} disabled={!editavel} aria-label="Título do capítulo" style={estiloTitulo(cap.tit)} onFocus={() => setFmtTit(true)} onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
+          <CampoTitulo classe="titulo-cap" valor={cap.titulo} cores={cap.coresTit} estilo={estiloTitulo(cap.tit)} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresTit', de, ate, cor)}
+            disabled={!editavel} aria-label="Título do capítulo" onFocus={() => setFmtTit('titulo')} onInput={aoEscrever} onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
           {comSub
-            ? <input className="sub-cap" value={cap.sub ?? ''} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
+            ? <CampoTitulo classe="sub-cap" valor={cap.sub ?? ''} cores={cap.coresSub} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresSub', de, ate, cor)}
+                onFocus={() => setFmtTit('sub')} onInput={aoEscrever} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
                 onChange={e => editarLivro(livro.id, l => { const c = l.capitulos.find(c => c.id === cap.id)!; if (e.target.value) c.sub = e.target.value; else delete c.sub })}
                 onBlur={() => setSubAberta(false)} />
             : editavel && <button className="mais-sub" onClick={() => setSubAberta(true)} title="Escrever uma linha abaixo do título: o autor do conto ou um subtítulo">+ subtítulo</button>}
@@ -655,7 +677,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
         </div>
       )}
       <Editor livroId={livro.id} key={cap.id + ':' + rev + (sumario ? assinar(texto) : '')} cap={sumario ? { ...cap, html: texto } : cap} editavel={editavel && !sumario} nomes={sumario ? null : nomes} pg={pg} ctx={ctx} chaveCtx={chaveCtx} barra={barra}
-        painelImg={painelImg} aoPainelImg={aoPainelImg} aoImagem={aoImagem}
+        painelImg={painelImg} aoPainelImg={aoPainelImg} aoImagem={aoImagem} aoEscrever={aoEscrever} aoVoltarCor={aoVoltarCor}
         aoCriar={e => aoEditor(cap.id, e)}
         aoMudar={html => { if (!sumario && html !== useApp.getState().livros.find(l => l.id === livro.id)?.capitulos.find(x => x.id === cap.id)?.html /* o editor às vezes devolve o mesmo texto: abrir para ler não é editar */) editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === cap.id); if (c) c.html = html }) }}
         aoClicarNome={id => aoNome(id)} aoSair={d => aoSair(cap.id, d)}
@@ -1083,6 +1105,14 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     return () => clearInterval(t)
   }, [painel, cap?.id, rev])
 
+  const histCores = useHistoricoCores(livro.id, () => setRev(r => r + 1))
+  /** A cor de um trecho do título é do capítulo, e não do texto dele: o título continua igual no sumário. */
+  const corNoTitulo = (id: string, campo: 'coresTit' | 'coresSub', de: number, ate: number, cor: string | null) => histCores.fazer(l => {
+    const c = l.capitulos.find(x => x.id === id)
+    if (!c) return
+    const fs = pintarFaixa(c[campo], de, ate, cor)
+    if (fs.length) c[campo] = fs; else delete c[campo]
+  }, [id, campo, de, ate].join())
   const aoEditor = (id: string, e: TEditor | null) => {
     if (e) editores.current.set(id, e); else editores.current.delete(id)
     redesenhar(n => n + 1)
@@ -1443,7 +1473,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               {/* O painel da imagem precisa de porta própria: a da barra contextual só existe com uma
                   imagem selecionada, e uma imagem posta atrás do texto não recebe mais clique. */}
               {!foco && <button className={painel === 'elementos' ? 'ativo' : ''} aria-pressed={painel === 'elementos'} onClick={() => setPainel(painel === 'elementos' ? null : 'elementos')} title="Elementos da página: imagens e caixas de texto, com as medidas, as camadas, o agrupamento e os modelos de página ilustrada">Elementos</button>}
-              {!foco && <button className={painel === 'cor' ? 'ativo' : ''} aria-pressed={painel === 'cor'} onClick={() => setPainel(painel === 'cor' ? null : 'cor')} title="Cor da página: o fundo e a cor do texto desta página, deste capítulo ou do livro">Cor da página</button>}
+              {!foco && <button className={painel === 'cor' ? 'ativo' : ''} aria-pressed={painel === 'cor'} onClick={() => setPainel(painel === 'cor' ? null : 'cor')} title="Cores da página: o fundo, os títulos, os subtítulos e o corpo do texto desta página, deste capítulo ou do livro">Cores da página</button>}
               <button className={busca ? 'ativo' : ''} aria-pressed={!!busca} onClick={() => (busca ? fecharBusca() : abrirBusca(false))} title="Localizar e substituir no livro inteiro (Ctrl+F · Ctrl+H)">Localizar</button>
               {!foco && <button onClick={() => setHistorico(true)} title="Versões anteriores deste capítulo e capítulos excluídos">Histórico</button>}
               <button className={foco ? 'ativo' : ''} aria-pressed={foco} onClick={() => setFoco(!foco)} title="Esc para sair">{foco ? 'Sair do Foco' : 'Modo Foco'}</button>
@@ -1494,7 +1524,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} editavel={editavel} nomes={nomes} rev={rev + externo}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
-                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor} />
+                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
+                  aoCor={corNoTitulo} aoEscrever={histCores.escreveu} aoVoltarCor={histCores.voltarSeRecente} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
@@ -1512,8 +1543,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       {!foco && painel === 'cor' && (
         <aside className="lateral direita">
           <CorPaginaPainel livro={livro} cores={livro.cores ?? VAZIO} capId={cap?.id} pagina={paginaCursor} medida={medida ?? undefined}
-            aoPrevia={setPreviaCores}
-            aoAplicar={mapa => editarLivro(livro.id, l => { if (Object.keys(mapa).length) l.cores = mapa; else delete l.cores })} />
+            aoPrevia={setPreviaCores} historico={histCores} />
         </aside>
       )}
       {!foco && painel === 'elementos' && (
@@ -1683,16 +1713,26 @@ function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string
     document.addEventListener('mousedown', fora); document.addEventListener('keydown', tecla)
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
   }, [aberto])
-  const escolher = (c: string | null) => { aoEscolher(c); setAberto(false) }
-  const hex = corHex(atual) ? '#' + corHex(atual).toLowerCase() : ''
+  // A ferramenta é uma só para todo texto da página (US04, RF01). O título do capítulo e a linha abaixo dele são campos
+  // fora do editor: quando o cursor está em um deles ao abrir, é o trecho selecionado ali que recebe a cor.
+  const campo = useRef<HTMLInputElement | null>(null)
+  const abrir = () => {
+    const el = document.activeElement
+    campo.current = el instanceof HTMLInputElement && el.matches('.cabeca-cap input.titulo-cap, .cabeca-cap input.sub-cap') ? el : null
+    setAberto(a => !a)
+  }
+  const pintar = (c: string | null) => { if (campo.current?.isConnected) campo.current.dispatchEvent(new CustomEvent(COR_DO_TRECHO, { detail: c })); else aoEscolher(c) }
+  const escolher = (c: string | null) => { pintar(c); setAberto(false) }
+  const vale = aberto && campo.current ? campo.current.dataset.cor ?? '' : atual
+  const hex = corHex(vale) ? '#' + corHex(vale).toLowerCase() : ''
   return (
     <span className="cor-texto" ref={caixa}>
-      <button aria-label="Cor do texto" aria-haspopup="true" aria-expanded={aberto} title="Cor do texto selecionado" onMouseDown={e => e.preventDefault()} onClick={() => setAberto(a => !a)}><span style={{ borderBottomColor: atual || 'currentColor' }}>A</span></button>
+      <button aria-label="Cor do texto" aria-haspopup="true" aria-expanded={aberto} title="Cor do trecho selecionado: texto, título ou subtítulo" onMouseDown={e => e.preventDefault()} onClick={abrir}><span style={{ borderBottomColor: atual || 'currentColor' }}>A</span></button>
       {aberto && (
         <span className="cor-texto-menu" role="group" aria-label="Cores do texto" onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'INPUT') e.preventDefault() }}>
           <button className="padrao" onClick={() => escolher(null)}>Cor padrão</button>
           {CORES_TEXTO.map(([n, c]) => <button key={c} className={'amostra' + (hex === c ? ' ativo' : '')} style={{ background: c }} title={n} aria-label={n} aria-pressed={hex === c} onClick={() => escolher(c)} />)}
-          <label title="Escolher outra cor">Outra<input type="color" value={hex || '#b23a2e'} onChange={e => aoEscolher(e.target.value)} /></label>
+          <label title="Escolher outra cor">Outra<input type="color" value={hex || '#b23a2e'} onChange={e => pintar(e.target.value)} /></label>
         </span>
       )}
     </span>

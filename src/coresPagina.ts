@@ -20,9 +20,19 @@ import type { Livro } from './types'
 export interface CorPagina {
   /** cor do fundo, em #rrggbb */
   fundo?: string
-  /** cor do texto, em #rrggbb; sem valor, o texto segue o preto de sempre */
+  /** cor do corpo do texto, em #rrggbb; sem valor, o texto segue o preto de sempre */
   texto?: string
+  /** cor dos títulos (o do capítulo, o número e o ornamento dele, e os títulos dentro do texto). Sem valor,
+   *  acompanha o corpo, como nos livros de antes da US04; vazia ('') quer dizer a tinta de sempre */
+  titulo?: string
+  /** cor dos subtítulos (a linha abaixo do título e os subtítulos dentro do texto); mesma regra dos títulos */
+  subtitulo?: string
 }
+
+/** O que o painel deixa colorir, cada um por si (US04, RF02). */
+export type PapelCor = 'fundo' | 'titulo' | 'subtitulo' | 'texto'
+/** O papel de um texto na página: é ele que diz qual das três cores o trecho recebe. */
+export type PapelTexto = Exclude<PapelCor, 'fundo'>
 
 export type Abrangencia = 'pagina' | 'capitulo' | 'intervalo' | 'livro'
 
@@ -38,12 +48,51 @@ export const CHAVE_LIVRO = 'l'
  * Devolve nulo quando o autor não escolheu nada: aí a folha segue o papel do tema, como sempre.
  */
 export function corDaPagina(cores: Record<string, CorPagina> | undefined, capId: string, k: number): CorPagina | null {
-  if (!cores) return null
-  for (const ch of [chaveDaPagina(capId, k), chaveDoCapitulo(capId), CHAVE_LIVRO]) {
-    const c = cores[ch]
-    if (c && (c.fundo || c.texto)) return c
+  // um registro vazio também vale: é a página que voltou ao padrão dentro de um capítulo colorido
+  return cores?.[chaveDaPagina(capId, k)] ?? cores?.[chaveDoCapitulo(capId)] ?? cores?.[CHAVE_LIVRO] ?? null
+}
+
+/** A cor de um papel do texto numa página; nada quando ele sai na tinta de sempre. */
+export const corDoPapel = (c: CorPagina | null | undefined, papel: PapelTexto): string | undefined =>
+  (papel === 'texto' ? c?.texto : c?.[papel] ?? c?.texto) || undefined
+
+/** O papel de um elemento do texto: título, subtítulo ou corpo. A classificação não muda por causa da cor. */
+export function papelDe(el: Element): PapelTexto {
+  const t = el.closest('.titulo-cap, .rotulo-cap, .ornamento, .sub-cap, h1, h2, h3, h4, h5, h6')
+  return !t ? 'texto' : t.matches('.sub-cap, h3, h4, h5, h6') ? 'subtitulo' : 'titulo'
+}
+
+/** O que mudou em cada papel; nulo devolve o papel à cor padrão do documento (RF08). */
+export type MudancaCor = Partial<Record<PapelCor, string | null>>
+
+/**
+ * Muda só os papéis pedidos e deixa os outros como estavam (RN06): quem só pintou o corpo não vê o título mudar
+ * junto, ainda que até ali ele acompanhasse o corpo.
+ */
+export function mudarCor(c: CorPagina | null | undefined, m: MudancaCor): CorPagina {
+  const v = (p: PapelCor) => (m[p] !== undefined ? m[p] || undefined : p === 'fundo' ? c?.fundo : corDoPapel(c, p))
+  const fundo = v('fundo'), texto = v('texto'), titulo = v('titulo'), subtitulo = v('subtitulo')
+  return {
+    ...(fundo ? { fundo } : {}), ...(texto ? { texto } : {}),
+    ...(titulo !== texto ? { titulo: titulo ?? '' } : {}), ...(subtitulo !== texto ? { subtitulo: subtitulo ?? '' } : {}),
   }
-  return null
+}
+const mesmaCor = (a: CorPagina | null | undefined, b: CorPagina | null | undefined) => a?.fundo === b?.fundo && (['titulo', 'subtitulo', 'texto'] as const).every(p => corDoPapel(a, p) === corDoPapel(b, p))
+
+/**
+ * Aplica a mudança às chaves pedidas. As de dentro delas (as páginas de um capítulo, os capítulos do livro) recebem a
+ * mesma mudança por cima da cor que já tinham, e o que ficou igual ao que herdaria sai do mapa, para um capítulo que
+ * cresce continuar levando a cor junto.
+ */
+export function aplicarCor(cores: Record<string, CorPagina>, chaves: string[], m: MudancaCor): Record<string, CorPagina> {
+  const novo = { ...cores }
+  const capDe = (ch: string) => (ch.startsWith('p:') ? ch.slice(2, ch.lastIndexOf(':')) : ch.slice(2))
+  const herda = (mapa: Record<string, CorPagina>, ch: string) => (ch === CHAVE_LIVRO ? null : (ch.startsWith('p:') ? mapa[chaveDoCapitulo(capDe(ch))] : undefined) ?? mapa[CHAVE_LIVRO] ?? null)
+  const alvo = new Set(chaves)
+  for (const ch of Object.keys(cores)) if (alvo.has(CHAVE_LIVRO) || (ch.startsWith('p:') && alvo.has(chaveDoCapitulo(capDe(ch))))) alvo.add(ch)
+  for (const ch of alvo) novo[ch] = mudarCor(cores[ch] ?? herda(cores, ch), m)
+  for (const pre of ['p:', 'c:', CHAVE_LIVRO]) for (const ch of alvo) if (ch.startsWith(pre) && novo[ch] && mesmaCor(novo[ch], herda(novo, ch))) delete novo[ch]
+  return novo
 }
 
 /** Se o livro tem alguma cor escolhida — serve para não fazer trabalho à toa em manuscritos que não usam o recurso. */
@@ -100,6 +149,25 @@ export const TINTA_PADRAO = '#1d1814'
 /** O mínimo que a WCAG pede para texto corrido. Abaixo disso o painel avisa, sem impedir nada (RN06). */
 export const CONTRASTE_MINIMO = 4.5
 
+/** O papel branco: é contra ele que se lê uma página sem fundo escolhido, na tela clara e na impressão. */
+export const PAPEL = '#ffffff'
+
+/** A cor mais próxima da escolhida que se lê bem sobre o fundo: clareia ou escurece só o que falta (RF06). */
+export function corLegivel(cor: string, fundo: string): string {
+  const c = lerCor(cor)
+  if (!c) return textoSugerido(fundo)
+  let melhor: string | null = null, passos = Infinity
+  for (const alvo of [0, 255]) for (let i = 1; i <= 50 && i < passos; i++) {
+    const v = emHex(c.map(n => n + (alvo - n) * i / 50) as [number, number, number])
+    if ((contraste(v, fundo) ?? 0) >= CONTRASTE_MINIMO) { melhor = v; passos = i; break }
+  }
+  return melhor ?? textoSugerido(fundo)
+}
+
+/** As cores de título e subtítulo de uma página, para a folha se desenhar; nada quando ela não tem cor escolhida. */
+export const variaveisCor = (c: CorPagina | null): Record<string, string> =>
+  (c && Object.keys(c).length ? { '--cor-tit': corDoPapel(c, 'titulo') ?? TINTA_PADRAO, '--cor-sub': corDoPapel(c, 'subtitulo') ?? TINTA_PADRAO } : {})
+
 /** Paleta de partida: papéis, tintas e os tons escuros que as aberturas de capítulo costumam pedir. */
 export const PALETA_FUNDO = [
   { v: '#ffffff', nome: 'Branco' },
@@ -117,10 +185,13 @@ export const PALETA_FUNDO = [
 export const PALETA_TEXTO = [
   { v: '#1d1814', nome: 'Preto' },
   { v: '#ffffff', nome: 'Branco' },
-  { v: '#f4ece0', nome: 'Bege claro' },
-  { v: '#5a4632', nome: 'Marrom-escuro' },
-  { v: '#c9a86a', nome: 'Dourado' },
+  { v: '#191919', nome: 'Preto suave' },
+  { v: '#eae4d9', nome: 'Bege' },
+  { v: '#d2b67b', nome: 'Dourado' },
   { v: '#7a1f24', nome: 'Vermelho-escuro' },
+  { v: '#1b3148', nome: 'Azul-escuro' },
+  { v: '#1f3a2e', nome: 'Verde-escuro' },
+  { v: '#5a4632', nome: 'Marrom-escuro' },
 ]
 
 /** As últimas cores que o autor usou neste aparelho, para a mão não ter de reencontrá-las. */

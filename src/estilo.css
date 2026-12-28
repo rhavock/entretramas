@@ -266,9 +266,9 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .folha { font-variant-ligatures: none; position: relative; margin: 12px auto 0; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 12px 30px -10px rgba(42,33,28,.28); }
 .medicao { position: absolute; left: -30000px; top: 0; visibility: hidden; pointer-events: none; }
 .pg-topo { position: absolute; left: 0; right: 0; top: 0; }
-.cabeca-cap { height: 118px; overflow: hidden; text-align: center; box-sizing: border-box; } .rotulo-cap { height: 26px; padding-top: 10px; box-sizing: border-box; font: 500 12px/16px var(--titulo); color: var(--tinta); white-space: nowrap; }
-.cabeca-cap .titulo-cap { display: block; width: 100%; height: 56px; margin: 0; padding: 18px 0 0; border: 0; background: none; font: 600 26px/1.2 var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cabeca-cap .ornamento { margin: 4px 0 0; height: 18px; text-align: center; color: var(--tinta); line-height: 1; } .cabeca-cap .ornamento svg { display: inline-block; vertical-align: top; }
+.cabeca-cap { height: 118px; overflow: hidden; text-align: center; box-sizing: border-box; } .rotulo-cap { height: 26px; padding-top: 10px; box-sizing: border-box; font: 500 12px/16px var(--titulo); color: var(--cor-tit, var(--tinta)); white-space: nowrap; }
+.cabeca-cap .titulo-cap { display: block; width: 100%; height: 56px; margin: 0; padding: 18px 0 0; border: 0; background: none; font: 600 26px/1.2 var(--titulo); text-align: center; color: var(--cor-tit, var(--tinta)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cabeca-cap .ornamento { margin: 4px 0 0; height: 18px; text-align: center; color: var(--cor-tit, var(--tinta)); line-height: 1; } .cabeca-cap .ornamento svg { display: inline-block; vertical-align: top; }
 .texto .ProseMirror { outline: none; font-family: var(--pg-fonte); font-size: var(--pg-tam); line-height: var(--pg-entre); font-weight: 400; color: #1d1814; white-space: break-spaces; overflow-wrap: break-word; tab-size: var(--pg-tab, 1.27cm); -moz-tab-size: var(--pg-tab, 1.27cm); font-variant-ligatures: none; }
 .texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: var(--pg-hifen, manual); -webkit-hyphens: var(--pg-hifen, manual); }
 .texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child { text-indent: var(--pg-recuo1, 0); } .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
@@ -733,7 +733,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pagina-previa.vazia { background: none; box-shadow: none; }
 .previa-janela { position: absolute; left: 0; overflow: hidden; }
 .previa-janela .folha { position: absolute; margin: 0; background: none; box-shadow: none; }
-.previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; } .pagina-previa[style*='--tinta'] :is(.previa-margem, .texto, .cabeca-cap *) { color: inherit; }
+.previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; } .pagina-previa[style*='--tinta'] :is(.previa-margem, .texto, .ProseMirror) { color: inherit; }
 .previa-margem.esq { justify-content: flex-start; } .previa-margem.dir { justify-content: flex-end; } .previa-margem.corrente { font-style: italic; font-size: 8.5pt; white-space: nowrap; overflow: hidden; }
 .previa-guia { position: absolute; outline: 1px dashed rgba(163,38,47,.7); pointer-events: none; }
 .com-guias .pagina-previa.impar::before, .com-guias .pagina-previa.par::before { content: 'lombada'; position: absolute; top: 4px; font: 8px var(--ui); letter-spacing: .1em; text-transform: uppercase; color: rgba(163,38,47,.8); z-index: 1; }
@@ -1012,7 +1012,7 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 
 /* linha abaixo do título do capítulo (autor do conto, subtítulo) */
 .cabeca-cap { position: relative; }
-.cabeca-cap .sub-cap { display: block; width: 100%; height: 26px; margin: 0; padding: 2px 0 0; border: 0; background: none; box-sizing: border-box; font: italic 400 15px/22px var(--titulo); text-align: center; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cabeca-cap .sub-cap { display: block; width: 100%; height: 26px; margin: 0; padding: 2px 0 0; border: 0; background: none; box-sizing: border-box; font: italic 400 15px/22px var(--titulo); text-align: center; color: var(--cor-sub, var(--tinta)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cabeca-cap .mais-sub { position: absolute; right: 0; margin-top: -4px; padding: 0 4px; border: 0; border-radius: 4px; background: var(--papel); font: 11px var(--ui); color: var(--suave); opacity: 0; cursor: pointer; z-index: 1; }
 .cabeca-cap:hover .mais-sub, .cabeca-cap .mais-sub:focus-visible { opacity: 1; }
 
@@ -1054,6 +1054,12 @@ input:focus, select:focus, textarea:focus { background: rgba(255,255,255,.9); }
 .fontes-pdf { margin: .4em 0; } .fontes-pdf button.link { border: 0; background: none; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
 /* formatação do título de cada capítulo: a barrinha aparece acima do título enquanto ele está em edição */
 .cabeca-cap.formatando { overflow: visible; }
+/* As cores próprias de título e subtítulo (US04). Sem elas, tudo segue o corpo do texto, como antes. */
+.texto :is(h1, h2) { color: var(--cor-tit, inherit); } .texto :is(h3, h4, h5, h6) { color: var(--cor-sub, inherit); }
+.campo-titulo { position: relative; }
+.cabeca-cap .espelho { position: absolute; inset: 0; box-sizing: border-box; display: grid; align-content: center; pointer-events: none; }
+.cabeca-cap .espelho > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; } .campo-titulo:focus-within .espelho > span { text-overflow: clip; }
+.cabeca-cap input.pintado { position: relative; -webkit-text-fill-color: transparent; } .cabeca-cap input.pintado::selection { background: rgba(90, 130, 200, .35); }
 .barra-titulo { position: absolute; left: 50%; top: 0; transform: translate(-50%, -100%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; width: max-content; max-width: calc(100% - 12px); gap: 3px; align-items: center; padding: 4px 6px; background: var(--papel); border: 1px solid var(--borda-forte); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.18); font: 12px var(--ui); }
 .barra-titulo button { padding: 2px 8px; font-size: 12px; border-color: transparent; color: var(--texto); } .barra-titulo button:hover { border-color: var(--borda-forte); } .barra-titulo button.ativo { background: var(--destaque, #7a4b12); color: #fbf4e4; }
 .barra-titulo select { width: auto; padding: 2px 4px; font-size: 12px; color: var(--texto); background: var(--papel); border: 1px solid var(--borda); border-radius: 3px; }
@@ -1321,7 +1327,7 @@ label.aceite input { width: 18px; height: 18px; margin: 2px 0 0; flex: none; acc
 /* Os rótulos das laterais eram h4 pela aparência — miúdos, em versalete. Com o h1 da oficina acima
    deles, passam a h2, que é o nível certo; aqui a cara do antigo h4 é devolvida, para que o esquema
    da página mude sem que a tela mude. */
-.oficina h2 { font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); margin: 0 0 .8em; }
+.oficina h2:where(:not(.texto *)) { font: 600 11px/1.4 var(--ui); text-transform: uppercase; letter-spacing: .14em; color: var(--suave); margin: 0 0 .8em; }
 .capitulos h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .capitulos .desfazer-org { display: inline-flex; gap: 4px; }
 .capitulos .desfazer-org button { padding: 0 7px; min-height: 26px; font-size: 15px; line-height: 1; }
@@ -2602,6 +2608,11 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cor-previa { border: 1px solid var(--borda); border-radius: 6px; padding: 18px 16px; text-align: center; margin: 0 0 1em; }
 .cor-previa .rotulo { font-size: 10px; letter-spacing: .18em; text-transform: uppercase; opacity: .75; }
 .cor-previa .tit { font: 600 19px/1.25 var(--titulo, var(--ui)); margin: .5em 0 .6em; }
+.cor-previa .sub { font: italic 14px/1.3 var(--titulo, var(--ui)); margin: -.2em 0 .5em; } .cor-previa .orn { line-height: 1; margin: 0 0 .7em; } .cor-previa .orn hr { width: 46px; margin: 0 auto; border: 0; border-top: 1px solid currentColor; }
+.prop-imagem label.check input { min-height: 0; }
+.cor-voltar { float: right; padding: 1px 8px; font: 11px var(--ui); letter-spacing: 0; text-transform: none; }
+.aviso-contraste button { display: flex; align-items: center; gap: 8px; margin-top: .6em; } .cor-amostra { padding: 2px 7px; border-radius: 3px; border: 1px solid var(--borda); font-weight: 600; }
+.cor-manuais { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.4; margin: 0 0 1em; } .cor-manuais input { width: auto; flex: none; margin: 2px 0 0; }
 .cor-previa .corpo { font-size: 12.5px; line-height: 1.5; opacity: .92; }
 .cor-intervalo { display: flex; align-items: center; gap: 6px; margin: .2em 0 .8em 24px; font-size: 13px; }
 .cor-intervalo input { width: 62px; text-align: center; padding: 5px 4px; }

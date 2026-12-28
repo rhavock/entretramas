@@ -6,7 +6,8 @@
 import JSZip from 'jszip'
 import type { Livro } from './types'
 import { capaJpeg } from './capa'
-import { CHAVE_LIVRO, chaveDaPagina, chaveDoCapitulo, type CorPagina } from './coresPagina'
+import { CHAVE_LIVRO, chaveDaPagina, corDaPagina, corDoPapel, type CorPagina, type PapelTexto } from './coresPagina'
+import { pedacos } from './faixasCor'
 import { xmlSeguro as xml } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
@@ -15,7 +16,14 @@ import { comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, 
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 
-const corCss = (c?: CorPagina) => [c?.fundo && `background-color:${c.fundo}`, c?.texto && `color:${c.texto}`].filter(Boolean).join(';')
+/** As cores de uma página ou de um capítulo; o que ele deixou no padrão precisa ser dito quando a cor de fora é outra. */
+const corCss = (c?: CorPagina | null, fora?: CorPagina | null) => [
+  c?.fundo ? `background-color:${c.fundo}` : fora?.fundo && 'background-color:#ffffff', c?.texto ? `color:${c.texto}` : fora?.texto && 'color:#000000',
+].filter(Boolean).join(';')
+/** A cor de um título ou subtítulo, só quando ela não é a do corpo, que já vale para tudo em volta. */
+const corTit = (c: CorPagina | null, papel: PapelTexto) => { const v = corDoPapel(c, papel); return v === (c?.texto || undefined) ? '' : `color:${v ?? '#000000'}` }
+/** Uma linha de título com os trechos coloridos à mão. */
+const linhaHtml = (t: string, cores?: { de: number; ate: number; cor: string }[]) => pedacos(t, cores, true).map(p => (p.cor ? `<span style="color:${p.cor}">${xml(p.t)}</span>` : xml(p.t))).join('')
 
 /** Gira os pixels de uma figura: muitos leitores ignoram a rotação escrita no estilo. */
 async function girar(src: string, graus: number, w: number, h: number): Promise<{ src: string; w: number }> {
@@ -58,7 +66,8 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   const emPt = (v: string) => { const n = parseFloat(v); return v.endsWith('px') ? n * 0.75 : v.endsWith('pt') ? n : NaN }
 
   for (const [i, c] of livro.capitulos.entries()) {
-    const corCap = livro.cores?.[chaveDoCapitulo(c.id)], tinta = (k: number) => (livro.cores?.[chaveDaPagina(c.id, k)] ?? corCap ?? livro.cores?.[CHAVE_LIVRO])?.texto ?? '#000000'
+    const corLiv = livro.cores?.[CHAVE_LIVRO], corCap = corDaPagina(livro.cores, c.id, -1), corEm = (k: number) => corDaPagina(livro.cores, c.id, k)
+    const tinta = (k: number, papel: PapelTexto = 'texto') => corDoPapel(corEm(k), papel) ?? '#000000'
     const temCorPg = Object.keys(livro.cores ?? {}).some(k => k.startsWith(`p:${c.id}:`))
     const lg = temCorPg || c.html.includes('<img') ? await lugaresDe(livro, pg, c, medida.caps[i]) : null
     // caractere de controle, colado de outro programa, deixaria a página inteira ilegível para o leitor
@@ -106,20 +115,26 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
       const k = lg ? lg.blocos[filhos.indexOf(hr)] ?? 0 : 0, s = await desenho(pg.abertura.separador, separadorProprio(pg), SEP_H, tinta(k))
       if (s) { const div = d.createElement('div'); div.className = 'sep'; div.innerHTML = s; hr.replaceWith(div); const n = filhos.indexOf(hr); if (n >= 0) filhos[n] = div }
     }
+    // títulos e subtítulos de dentro do texto, na cor deles; o trecho pintado à mão traz a sua por dentro e a mantém
+    for (const h of d.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) {
+      const no = filhos.findIndex(e => e.contains(h)), cor = corTit(corEm(lg ? lg.blocos[no] ?? 0 : 0), /^H[12]$/.test(h.tagName) ? 'titulo' : 'subtitulo')
+      if (cor) h.setAttribute('style', [h.getAttribute('style'), cor].filter(Boolean).join(';'))
+    }
     for (const q of d.querySelectorAll('hr[data-quebra]')) q.setAttribute('data-quebra', 'pagina')
 
     // a abertura do capítulo
     let abertura = ''
     if (!c.avulsa) {
-      const t = c.tit, st = [t?.fonte && `font-family:"${t.fonte}",serif`, t?.tam && `font-size:${Math.round(t.tam / pg.tamanho * 100) / 100}em`, t?.b !== undefined && `font-weight:${t.b ? 'bold' : 'normal'}`, t?.i && 'font-style:italic', t?.alinha && `text-align:${t.alinha}`].filter(Boolean).join(';')
-      const sub = c.sub?.trim(), emb = await desenho(pg.abertura.ornamento, emblemaProprio(pg), EMB_H, tinta(0))
-      abertura = `${comRotulo(pg, c) ? `<p class="rotulo">Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${xml(c.titulo.trim()) || '…'}</h1>${sub ? `<p class="sub-cap">${xml(sub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
+      const t = c.tit, st = [t?.fonte && `font-family:"${t.fonte}",serif`, t?.tam && `font-size:${Math.round(t.tam / pg.tamanho * 100) / 100}em`, t?.b !== undefined && `font-weight:${t.b ? 'bold' : 'normal'}`, t?.i && 'font-style:italic', t?.alinha && `text-align:${t.alinha}`, corTit(corEm(0), 'titulo')].filter(Boolean).join(';')
+      const sub = c.sub?.trim(), emb = await desenho(pg.abertura.ornamento, emblemaProprio(pg), EMB_H, tinta(0, 'titulo'))
+      const cr = corTit(corEm(0), 'titulo'), cs = corTit(corEm(0), 'subtitulo')
+      abertura = `${comRotulo(pg, c) ? `<p class="rotulo"${cr ? ` style="${cr}"` : ''}>Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${linhaHtml(c.titulo, c.coresTit) || '…'}</h1>${sub ? `<p class="sub-cap"${cs ? ` style="${cs}"` : ''}>${linhaHtml(c.sub!, c.coresSub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
     }
     // a cor de uma página só acompanha a passagem que estava nela
     if (lg && temCorPg) {
       let faixa: HTMLElement | null = null, atual = -1
       filhos.forEach((el, n) => {
-        const k = lg.blocos[n] ?? 0, cor = corCss(livro.cores?.[chaveDaPagina(c.id, k)])
+        const k = lg.blocos[n] ?? 0, cor = livro.cores?.[chaveDaPagina(c.id, k)] ? corCss(corEm(k), corCap) : ''
         if (k !== atual) { atual = k; faixa = null; if (cor) { faixa = d.createElement('div'); faixa.className = 'folha-cor'; faixa.setAttribute('style', cor); el.before(faixa); if (k === 0 && abertura) { faixa.innerHTML = abertura; abertura = '' } } }
         if (faixa && el.parentNode) faixa.append(el)
       })
@@ -128,12 +143,13 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     // o sumário do e-book não tem números de página: cada entrada é um link para o seu capítulo
     // no e-book não há página fixa: cada termo do índice leva aos capítulos em que foi marcado
     const termos = c.peca === 'indice' ? agrupar(livro.capitulos.flatMap((x, k) => (x.peca === 'indice' ? [] : [...new DOMParser().parseFromString(x.html, 'text/html').querySelectorAll('span[data-indice]')].map(s => ({ termo: s.getAttribute('data-indice') ?? '', onde: k }))))) : []
+    const ct = corTit(corEm(0), 'titulo'), h2 = (t: string) => `<h2${ct ? ` style="${ct}"` : ''}>${t}</h2>`
     const corpo = c.peca === 'indice'
-      ? '<h2>Índice remissivo</h2>' + termos.map(t => `<p class="sum">${xml(t.termo)}: ${[...new Set(t.onde)].map(k => `<a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(livro.capitulos[k]))}</a>`).join(', ')}</p>`).join('')
+      ? h2('Índice remissivo') + termos.map(t => `<p class="sum">${xml(t.termo)}: ${[...new Set(t.onde)].map(k => `<a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(livro.capitulos[k]))}</a>`).join(', ')}</p>`).join('')
       : c.peca === 'sumario'
-      ? '<h2>Sumário</h2>' + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
+      ? h2('Sumário') + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
       : (() => { const f = new DOMParser().parseFromString(comNotas(d.body.innerHTML, true), 'text/html'); return [...f.body.childNodes].map(nd => ser.serializeToString(nd)).join('') })()
-    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (abertura + corpo) || '<p></p>', corCss(corCap)))
+    zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (abertura + corpo) || '<p></p>', corCap && corCap !== corLiv ? corCss(corCap, corLiv) : ''))
   }
 
   // as fontes livres que o Entretramas traz vão junto; as da Microsoft vão na substituta de mesmas medidas, sob o nome pedido

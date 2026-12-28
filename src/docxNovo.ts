@@ -16,7 +16,8 @@
 // página saía mais frouxa ou mais apertada conforme a letra escolhida.
 import JSZip from 'jszip'
 import type { Capitulo, Livro, Pagina, TextoCabecalho } from './types'
-import { CHAVE_LIVRO, chaveDaPagina, chaveDoCapitulo, corDaPagina } from './coresPagina'
+import { CHAVE_LIVRO, chaveDaPagina, chaveDoCapitulo, corDaPagina, corDoPapel, type CorPagina } from './coresPagina'
+import { pedacos } from './faixasCor'
 import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
@@ -41,13 +42,22 @@ const dado = (el: Element, a: string) => n0(el.getAttribute('data-' + a))
 interface Letra { b?: boolean; i?: boolean; u?: boolean; s?: boolean; fonte?: string; tam?: number; cor?: string; mono?: boolean }
 /** um parágrafo ainda aberto (a seção se escreve dentro dele), ou um pedaço já pronto */
 type Peca = { p: string; r: string } | { x: string }
-interface Contexto { disp: number; dentro: boolean; tam: number; cor?: string; b?: boolean; i?: boolean }
+/** As cores que uma página pede às letras. `cor`, `corT` e `corS` só existem quando diferem do estilo do documento; as `real` são as do desenho. */
+interface Tintas { cor?: string; corT?: string; corS?: string; real?: string }
+interface Contexto extends Tintas { disp: number; dentro: boolean; tam: number; b?: boolean; i?: boolean }
 
 export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   const pg = paginaDe(livro), g = geoDe(pg)
   const medida = await medirLivro(livro)
   if (!medida) throw new Error('A medição das páginas foi interrompida. Tente de novo.')
   const util = g.W - g.esq - g.dir
+  // A cor do livro inteiro mora nos estilos do documento, e cada trecho só escreve a sua quando ela é outra. O que voltou
+  // ao padrão dentro de um livro colorido precisa dizer preto, ou herdaria a cor do livro.
+  const doLivro = livro.cores?.[CHAVE_LIVRO]
+  const tintaLivro = corHex(doLivro?.texto) || undefined, titLivro = corHex(corDoPapel(doLivro, 'titulo')) || (tintaLivro && '000000'), subLivro = corHex(corDoPapel(doLivro, 'subtitulo')) || (tintaLivro && '000000')
+  const pedir = (v: string | undefined, base: string | undefined) => (v === base ? undefined : v ?? '000000')
+  const papelHex = (c: CorPagina | null, p: 'titulo' | 'subtitulo' | 'texto') => corHex(corDoPapel(c, p)) || undefined
+  const tintas = (c: CorPagina | null): Tintas => ({ cor: pedir(papelHex(c, 'texto'), tintaLivro), corT: pedir(papelHex(c, 'titulo'), titLivro), corS: pedir(papelHex(c, 'subtitulo'), subLivro), real: papelHex(c, 'texto') })
   const L = (tam: number, entre = pg.entre) => Math.round(tam * entre * 20) // entrelinha em twips
 
   // ---------- o que se junta pelo caminho: figuras, ligações, notas, listas, cabeçalhos ----------
@@ -152,8 +162,11 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     ;[...new DOMParser().parseFromString(cap.html, 'text/html').querySelectorAll('span[data-indice]')].forEach((s, i) => termos.push({ termo: s.getAttribute('data-indice') ?? '', onde: { marca: nomeIndice(c, i), n: numeroDe(medida.caps[c].pagina + (lug[c]?.indice[i] ?? 0), pg) } }))
   }
 
+  /** o fundo do capítulo; branco dito com todas as letras quando ele voltou ao padrão num livro colorido */
+  const fundoCap = (cap: Capitulo) => { const c = livro.cores?.[chaveDoCapitulo(cap.id)]; return c ? c.fundo ?? (doLivro?.fundo && '#ffffff') : undefined }
+
   // ---------- os blocos de um capítulo ----------
-  async function corpo(cap: Capitulo, c: number, tintaCap: string | undefined): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
+  async function corpo(cap: Capitulo, c: number, doCap: Tintas): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
     const lg = lug[c], med = medida!.caps[c]
     const doc = new DOMParser().parseFromString(med.html ?? cap.html, 'text/html')
     const todasImgs = [...doc.body.querySelectorAll('img')], todosSoltos = [...doc.body.querySelectorAll('[data-ancora=pagina]')], todasMarcas = [...doc.body.querySelectorAll('span[data-indice]')]
@@ -244,7 +257,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     const paragrafo = async (destino: Peca[], el: Element, cx: Contexto, i: { primeiro: boolean; aposTitulo: boolean; aposEpigrafe: boolean; lista?: { id: number; nivel: number; abre: boolean }; recuoFixo?: number; capitular?: boolean }) => {
       const tag = el.tagName, titulo = /^H\d$/.test(tag), ep = el.hasAttribute('data-epigrafe'), vs = el.hasAttribute('data-verso'), pag = el.getAttribute('data-pag'), linhaIndice = el.hasAttribute('data-indice-linha')
       const tam = titulo ? cx.tam * (tag === 'H3' ? 1.2 : tag === 'H1' ? 1.7 : /^H[456]$/.test(tag) ? 1.05 : 1.45) : ep ? cx.tam * 0.92 : cx.tam
-      const c1: Contexto = { ...cx, tam }
+      const c1: Contexto = { ...cx, tam, ...(titulo ? { cor: /^H[12]$/.test(tag) ? cx.corT : cx.corS } : {}) }
       const estado = { alto: false, maior: tam, soImg: !(el.textContent ?? '').trim() }
       const al = el.getAttribute('data-alinha')
       // só figura, sem texto: o parágrafo toma o alinhamento dela
@@ -322,14 +335,13 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
           // virou a página: o que era dela entra aqui, antes do primeiro bloco que ela tem
           const kb = lg.blocos[i] ?? k
           for (; k < kb; k++) abrirPagina(k + 1)
-          const cp = corDaPagina(livro.cores, cap.id, kb)?.texto
-          c1 = { ...cx, cor: corHex(cp) || cx.cor }
+          c1 = { ...cx, ...tintas(corDaPagina(livro.cores, cap.id, kb)) }
         }
         const tag = el.tagName
         if (tag === 'HR') {
           if (el.hasAttribute('data-quebra')) quebrar = destino.length > 0 || !cap.avulsa
           else {
-            const s = await separador('#' + (c1.cor ?? '000000'))
+            const s = await separador('#' + (c1.real ?? '000000'))
             por(destino, pPr({ estilo: 'EntreSeparador' }), s?.im ? desenho(ridNoTexto(s.im), s.w, s.h, MARCA_SEPARADOR) : texto('* * *', rPr({ cor: c1.cor })))
           }
         } else if (tag === 'DIV' && el.hasAttribute('data-caixa')) await caixa(destino, el as HTMLElement, c1)
@@ -420,11 +432,12 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     // o que é de página inteira é preparado antes: uma figura fixada na página 1 pode estar escrita no fim do capítulo
     for (const el of todosSoltos) {
       if (el.tagName === 'IMG') { await figura(el, { disp: util, dentro: false, tam: pg.tamanho }); const p = el.parentElement; el.remove(); if (p?.tagName === 'P' && !p.childNodes.length) p.setAttribute('data-vazio-solto', '') }
-      else { await caixa(pecas, el as HTMLElement, { disp: util, dentro: false, tam: pg.tamanho, cor: tintaCap }); el.setAttribute('data-ja', '') }
+      else { await caixa(pecas, el as HTMLElement, { disp: util, dentro: false, tam: pg.tamanho, ...doCap }); el.setAttribute('data-ja', '') }
     }
     if (lg) for (let k = 0; k < lg.paginas; k++) {
       const propria = livro.cores?.[chaveDaPagina(cap.id, k)]
-      const cor = propria?.fundo ?? (!pg.capNova && !cap.avulsa && (k > 0 || !med.inicio || med.inicio <= cabecaDe(pg, cap)) ? livro.cores?.[chaveDoCapitulo(cap.id)]?.fundo : undefined)
+      const embaixo = livro.cores?.[chaveDoCapitulo(cap.id)] ?? doLivro
+      const cor = propria ? propria.fundo ?? (embaixo?.fundo && '#ffffff') : (!pg.capNova && !cap.avulsa && (k > 0 || !med.inicio || med.inicio <= cabecaDe(pg, cap)) ? fundoCap(cap) : undefined)
       const im = cor ? await folhaDeCor(cor) : null
       if (im) daPagina(k).r.unshift(desenho(ridNoTexto(im), g.W, g.H, MARCA_FUNDO, { pos: { solta: { x: 0, y: 0, atras: true, ordem: -9 } } }))
     }
@@ -434,9 +447,9 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     const filhos = [...doc.body.children]
     const restam = filhos.map((e, i) => ({ e, i })).filter(({ e }) => !e.hasAttribute('data-ja') && !e.hasAttribute('data-vazio-solto'))
     if (lg) lg.blocos = restam.map(({ i }) => lg.blocos[i] ?? 0)
-    await blocos(pecas, restam.map(x => x.e), { disp: util, dentro: false, tam: pg.tamanho, cor: tintaCap }, { topo: true })
+    await blocos(pecas, restam.map(x => x.e), { disp: util, dentro: false, tam: pg.tamanho, ...doCap }, { topo: true })
     if (cap.peca === 'indice') {
-      const props = rPr({ cor: tintaCap })
+      const props = rPr({ cor: doCap.cor })
       for (const t of agrupar(termos)) {
         const vistos = new Set<string>()
         const ns = t.onde.filter(o => o.n && !vistos.has(o.n) && vistos.add(o.n))
@@ -478,14 +491,14 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   const secao = async (c: number, primeiraDoLivro: boolean, corrida: boolean) => {
     const cap = livro.capitulos[c], med = medida.caps[c], p0 = med.pagina
     const cor = livro.cores?.[chaveDoCapitulo(cap.id)] && !corrida ? corDaPagina({ [chaveDoCapitulo(cap.id)]: livro.cores[chaveDoCapitulo(cap.id)] }, cap.id, 0) : livro.cores?.[CHAVE_LIVRO]
-    const fundo = corrida ? undefined : livro.cores?.[chaveDoCapitulo(cap.id)]?.fundo
+    const fundo = corrida ? undefined : fundoCap(cap)
     /** o que a página p do capítulo traz nas margens; procura uma página comum, sem as exceções marcadas à mão */
     const tipica = (par: boolean) => { for (let k = Math.max(1, pg.num.ocultas + 1 - p0), n = 0; n < 40; k++, n++) if (((p0 + k) % 2 === 0) === par) { const m = margemDe(livro, pg, cap, p0, k); if (m.numero || m.cabeca || n > 20) return m } return margemDe(livro, pg, cap, p0, 1) }
     const abre = margemDe(livro, pg, cap, p0, 0)
     const dizer = (m: { numero: string; lado: 'esq' | 'centro' | 'dir'; cabeca: string }, qual: TextoCabecalho) => ({ cabeca: m.cabeca ? { t: m.cabeca, campo: corrida && qual === 'capitulo' } : undefined, num: m.numero ? m.lado : undefined })
     const refs: string[] = []
     const usar = async (quando: 'default' | 'even' | 'first', d: ReturnType<typeof dizer>) => {
-      const comum = { cor: cor?.texto }
+      const comum = { cor: cor?.texto ?? (tintaLivro && '#000000') }
       const h = pg.num.onde === 'cabecalho' ? d.num : undefined, f = pg.num.onde === 'rodape' ? d.num : undefined
       refs.push(`<w:headerReference w:type="${quando}" r:id="${await parteMargem('header', { ...comum, cabeca: d.cabeca, lado: h, fundo })}"/>`, `<w:footerReference w:type="${quando}" r:id="${await parteMargem('footer', { ...comum, lado: f })}"/>`)
     }
@@ -513,7 +526,6 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   }
   const escrever = (ps: Peca[]) => { for (const p of ps) tudo.push('x' in p ? p.x : `<w:p>${p.p ? `<w:pPr>${p.p}</w:pPr>` : ''}${p.r}</w:p>`) }
   const pgTam = `<w:pgSz w:w="${twMm(pg.largura)}" w:h="${twMm(pg.altura)}"/><w:pgMar w:top="${twMm(pg.sup)}" w:right="${twMm(pg.dir)}" w:bottom="${twMm(pg.inf)}" w:left="${twMm(pg.esq)}" w:header="400" w:footer="400" w:gutter="0"/>`
-  const tintaLivro = corHex(livro.cores?.[CHAVE_LIVRO]?.texto) || undefined
   let aberta: Peca[] = [], sect = ''
   const comRosto = rosto && !livro.capitulos[0]?.avulsa
   if (comRosto) { aberta = [{ p: '<w:pStyle w:val="Title"/>', r: texto(livro.titulo, '') }, { p: '<w:ind w:firstLine="0"/><w:jc w:val="center"/>', r: texto(livro.autor, '') }]; sect = `<w:sectPr>${pgTam}</w:sectPr>` }
@@ -525,22 +537,23 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
       if (sect) { fechar(aberta, sect); escrever(aberta); aberta = [] }
       sect = await secao(c, c === 0 && !comRosto, corrida)
     }
-    const tinta = corHex(livro.cores?.[chaveDoCapitulo(cap.id)]?.texto) || undefined
-    const { pecas, k0, antes0 } = await corpo(cap, c, tinta)
-    const tintaTopo = corHex(corDaPagina(livro.cores, cap.id, 0)?.texto) || undefined
+    const { pecas, k0, antes0 } = await corpo(cap, c, tintas(corDaPagina(livro.cores, cap.id, -1)))
+    const corTopo = corDaPagina(livro.cores, cap.id, 0), tTopo = papelHex(corTopo, 'titulo'), sTopo = papelHex(corTopo, 'subtitulo')
+    /** uma linha da abertura, com os trechos que o autor coloriu à mão */
+    const linha = (t: string, cores: Capitulo['coresTit'], m: Letra, tam?: number, aparar = false) => pedacos(t, cores, aparar).map(p => texto(p.t, rPr({ ...m, cor: corHex(p.cor) || m.cor }, tam))).join('')
     const topo: Peca[] = antes0.map(x => ({ x }))
     const marca = marcar(`cap_${c + 1}`), ancoras = k0.join('')
     if (!cap.avulsa) {
       const t = cap.tit ?? {}, ft = t.fonte || fonteTitulo(pg) || 'Cormorant Garamond', tam = t.tam ?? pg.tituloTamanho ?? TITULO_PT
       const desce = cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }), jc = t.alinha ?? 'center'
       const fsub = fonteTitulo(pg) || 'Cormorant Garamond', tsub = fonteTitulo(pg) || pg.tituloTamanho ? Math.min(pg.tamanho, 14) : 11.25
-      const emb = await emblema('#' + (tintaTopo ?? '000000')), sub = cap.sub?.trim()
+      const emb = await emblema('#' + (tTopo ?? '000000')), sub = cap.sub?.trim()
       const sobra = 40 - (emb ? 0 : -22) // px entre o fim da abertura e o texto
       const rotulo = comRotulo(pg, cap)
-      if (rotulo) topo.push({ p: `<w:pStyle w:val="${MARCA_ROTULO}"/><w:spacing w:before="${twPx(desce + 10)}" w:after="0"/>`, r: ancoras + marca + texto(rotuloCap(numeroCap(livro, cap.id)), rPr({ fonte: fsub, cor: tintaTopo })) })
+      if (rotulo) topo.push({ p: `<w:pStyle w:val="${MARCA_ROTULO}"/><w:spacing w:before="${twPx(desce + 10)}" w:after="0"/>`, r: ancoras + marca + texto(rotuloCap(numeroCap(livro, cap.id)), rPr({ fonte: fsub, cor: pedir(tTopo, tintaLivro) })) })
       const espaco = rotulo ? twPx(18) : twPx(desce + 18)
-      topo.push({ p: `<w:pStyle w:val="Heading1"/><w:spacing w:before="${espaco}" w:after="${twPx(sub || emb ? 8 : sobra)}"/><w:jc w:val="${jc}"/>`, r: (rotulo ? '' : ancoras + marca) + texto(cap.titulo, rPr({ ...(t.fonte ? { fonte: ft } : {}), ...(t.b !== undefined ? { b: t.b } : {}), ...(t.i ? { i: true } : {}), cor: tintaTopo }, t.tam ? tam : undefined)) })
-      if (sub) topo.push({ p: `<w:spacing w:before="0" w:after="${twPx(emb ? 4 : sobra)}" w:line="${twPx(24)}" w:lineRule="atLeast"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, r: texto(sub, rPr({ i: true, fonte: fsub, tam: tsub, cor: tintaTopo })) })
+      topo.push({ p: `<w:pStyle w:val="Heading1"/><w:spacing w:before="${espaco}" w:after="${twPx(sub || emb ? 8 : sobra)}"/><w:jc w:val="${jc}"/>`, r: (rotulo ? '' : ancoras + marca) + linha(cap.titulo, cap.coresTit, { ...(t.fonte ? { fonte: ft } : {}), ...(t.b !== undefined ? { b: t.b } : {}), ...(t.i ? { i: true } : {}), cor: pedir(tTopo, titLivro) }, t.tam ? tam : undefined) })
+      if (sub) topo.push({ p: `<w:spacing w:before="0" w:after="${twPx(emb ? 4 : sobra)}" w:line="${twPx(24)}" w:lineRule="atLeast"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, r: linha(cap.sub!, cap.coresSub, { i: true, fonte: fsub, tam: tsub, cor: pedir(sTopo, tintaLivro) }, undefined, true) })
       if (emb?.im) topo.push({ p: `<w:spacing w:before="0" w:after="${twPx(sobra)}" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, r: desenho(ridNoTexto(emb.im), emb.w, emb.h, MARCA_EMBLEMA) })
     } else {
       const u = pecas.find((x): x is { p: string; r: string } => 'p' in x)
@@ -563,13 +576,13 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   const rf = (f: string) => `<w:rFonts w:ascii="${xmlSeguro(f)}" w:hAnsi="${xmlSeguro(f)}" w:eastAsia="${xmlSeguro(f)}" w:cs="${xmlSeguro(f)}"/>`
   const sz = (t: number) => `<w:sz w:val="${Math.round(t * 2)}"/><w:szCs w:val="${Math.round(t * 2)}"/>`
   const estilo = (id: string, nome: string, p: string, r: string, extra = '') => `<w:style w:type="paragraph"${extra ? '' : ' w:customStyle="1"'} w:styleId="${id}"><w:name w:val="${nome}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>${extra}<w:pPr>${p}</w:pPr><w:rPr>${r}</w:rPr></w:style>`
-  const q = '<w:uiPriority w:val="9"/><w:qFormat/>', corTexto = tintaLivro ? `<w:color w:val="${tintaLivro}"/>` : ''
+  const q = '<w:uiPriority w:val="9"/><w:qFormat/>', corEstilo = (v?: string) => (v ? `<w:color w:val="${v}"/>` : ''), corTexto = corEstilo(tintaLivro)
   zip.file('word/styles.xml', `${CAB}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr>${rf(fbase)}${corTexto}${sz(pg.tamanho)}<w:lang w:val="pt-BR" w:eastAsia="pt-BR" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>${pg.viuvas ? '' : '<w:widowControl w:val="0"/>'}<w:spacing w:before="${Math.round(pg.antes * 20)}" w:after="${Math.round(pg.depois * 20)}" w:line="${L(pg.tamanho)}" w:lineRule="exact"/><w:jc w:val="both"/></w:pPr></w:pPrDefault></w:docDefaults>`
     + `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/></w:style>`
-    + estilo('Title', 'Title', '<w:spacing w:before="1200" w:after="240" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>', `${rf(ftit)}<w:b/><w:bCs/>${sz(28)}`, q)
-    + estilo('Heading1', 'heading 1', `<w:keepNext/><w:suppressAutoHyphens/><w:spacing w:before="0" w:after="${twPx(40)}" w:line="288" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/>`, `${rf(ftit)}${pg.tituloNegrito === false ? '' : '<w:b/><w:bCs/>'}${sz(tamTit)}`, q)
-    + estilo('Heading2', 'heading 2', `<w:keepNext/><w:suppressAutoHyphens/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="1"/>`, `<w:b/><w:bCs/>${sz(pg.tamanho * 1.45)}`, q)
-    + estilo('Heading3', 'heading 3', `<w:keepNext/><w:suppressAutoHyphens/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="2"/>`, `<w:b/><w:bCs/>${sz(pg.tamanho * 1.2)}`, q)
+    + estilo('Title', 'Title', '<w:spacing w:before="1200" w:after="240" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>', `${rf(ftit)}<w:b/><w:bCs/>${corEstilo(titLivro)}${sz(28)}`, q)
+    + estilo('Heading1', 'heading 1', `<w:keepNext/><w:suppressAutoHyphens/><w:spacing w:before="0" w:after="${twPx(40)}" w:line="288" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="0"/>`, `${rf(ftit)}${pg.tituloNegrito === false ? '' : '<w:b/><w:bCs/>'}${corEstilo(titLivro)}${sz(tamTit)}`, q)
+    + estilo('Heading2', 'heading 2', `<w:keepNext/><w:suppressAutoHyphens/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="1"/>`, `<w:b/><w:bCs/>${corEstilo(titLivro)}${sz(pg.tamanho * 1.45)}`, q)
+    + estilo('Heading3', 'heading 3', `<w:keepNext/><w:suppressAutoHyphens/><w:ind w:firstLine="0"/><w:jc w:val="center"/><w:outlineLvl w:val="2"/>`, `<w:b/><w:bCs/>${corEstilo(subLivro)}${sz(pg.tamanho * 1.2)}`, q)
     + estilo(MARCA_ROTULO, 'Entretramas Rótulo do capítulo', '<w:keepNext/><w:spacing w:before="0" w:after="0" w:line="320" w:lineRule="exact"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>', sz(9))
     + estilo('EntreSeparador', 'Entretramas Separador de cena', `<w:spacing w:before="${Math.round(pg.tamanho * 18)}" w:after="${Math.round(pg.tamanho * 18)}" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '')
     + estilo('EntreCapitular', 'Entretramas Capitular', '<w:keepNext/><w:ind w:firstLine="0"/><w:jc w:val="left"/>', '')

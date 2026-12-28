@@ -4,6 +4,7 @@ import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 import { apagarVersoes, guardarVersao, vigiarPartes } from './historico'
 import { artesDoLivro } from './artes'
+import { acompanhar } from './faixasCor'
 
 const CHAVE = 'entretramas:estado'
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -165,8 +166,17 @@ export const useApp = create<Estado>((setState, getState) => ({
         fn(copia)
         copia.atualizadoEm = Date.now()
         ultimaEdicao.id = id; ultimaEdicao.t = copia.atualizadoEm
+        // o título mudou, por qualquer caminho: as cores aplicadas a um trecho dele vão junto com as letras
+        for (const n of copia.capitulos) {
+          const c = n.coresTit || n.coresSub ? l.capitulos.find(x => x.id === n.id) : undefined
+          if (c) for (const [campo, linha] of [['coresTit', 'titulo'], ['coresSub', 'sub']] as const) {
+            if (!n[campo] || c[linha] === n[linha] || JSON.stringify(c[campo]) !== JSON.stringify(n[campo])) continue
+            const fs = acompanhar(n[campo], c[linha] ?? '', n[linha] ?? '')
+            if (fs.length) n[campo] = fs; else delete n[campo]
+          }
+        }
         // cada capítulo mexido leva a hora da mudança
-        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao) n.em = copia.atualizadoEm }
+        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao || JSON.stringify([c.tit, c.coresTit, c.coresSub]) !== JSON.stringify([n.tit, n.coresTit, n.coresSub])) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
         for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
         // e o mesmo para o Universo, o Enredo e a Capa

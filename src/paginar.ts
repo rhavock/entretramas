@@ -4,7 +4,8 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { VAO, type Geo } from './pagina'
-import type { CorPagina } from './coresPagina'
+import type { Node } from '@tiptap/pm/model'
+import { corDoPapel, type CorPagina } from './coresPagina'
 
 export interface Quebra {
   el: HTMLElement
@@ -188,6 +189,35 @@ function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: nu
   return { faixas, paginas: res.paginas }
 }
 
+/**
+ * A cor de cada papel (título, subtítulo, corpo) no trecho de uma página. O que tem cor aplicada à mão fica de fora:
+ * a decoração é desenhada por dentro das marcas do texto, e cobriria a cor que o autor escolheu ali (US04, RF05).
+ */
+function pintar(doc: Node, de: number, ate: number, c: CorPagina): Decoration[] {
+  const r: Decoration[] = []
+  let a = -1, b = -1, cor = ''
+  const fechar = () => { if (cor && b > a) r.push(Decoration.inline(a, b, { style: `color:${cor}` })); a = b = -1; cor = '' }
+  doc.nodesBetween(de, ate, (no, pos) => {
+    // a pausa de cena e o marcador de lista não são letra: a cor vai no próprio elemento
+    if ((no.type.name === 'horizontalRule' || no.type.name === 'listItem') && pos >= de && c.texto) r.push(Decoration.node(pos, pos + no.nodeSize, { style: `color:${c.texto}` }))
+    // o número de uma linha do sumário é desenhado pela folha de estilo, a partir do parágrafo
+    if (no.attrs.pag != null && c.texto) r.push(Decoration.node(pos, pos + no.nodeSize, { style: `color:${c.texto}` }))
+    if (!no.isTextblock) return true
+    const nivel = no.type.name === 'heading' ? Number(no.attrs.level) : 0
+    const sua = corDoPapel(c, !nivel ? 'texto' : nivel < 3 ? 'titulo' : 'subtitulo') ?? ''
+    no.forEach((f, desloc) => {
+      const ini = Math.max(de, pos + 1 + desloc), fim = Math.min(ate, pos + 1 + desloc + f.nodeSize)
+      if (fim <= ini) return
+      if (!sua || f.marks.some(m => m.attrs.color)) return fechar()
+      if (cor !== sua) { fechar(); a = ini; cor = sua }
+      b = fim
+    })
+    return false
+  })
+  fechar()
+  return r
+}
+
 /** Extensão do editor que mantém as faixas de quebra de página em dia com o texto e com a configuração. */
 export function Paginacao(ctx: { current: Contexto | null }) {
   return Extension.create({
@@ -213,8 +243,8 @@ export function Paginacao(ctx: { current: Contexto | null }) {
           // discordam sobre onde a página começa.
           let de = 0
           faixas.forEach((f, k) => {
-            const cor = c.cor?.(k)?.texto
-            if (cor && f.pos > de) decos.push(Decoration.inline(de, f.pos, { style: `color:${cor}` }))
+            const cor = c.cor?.(k)
+            if (cor && f.pos > de) decos.push(...pintar(view.state.doc, de, f.pos, cor))
             de = f.pos
           })
           view.dispatch(view.state.tr.setMeta(chave, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false))

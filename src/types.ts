@@ -36,6 +36,9 @@ export interface Imagem {
   criadaEm: number
 }
 
+/** Um trecho colorido de uma linha: da letra `de` até antes da letra `ate`, em #rrggbb. */
+export interface FaixaCor { de: number; ate: number; cor: string }
+
 export interface Capitulo {
   id: string
   titulo: string
@@ -43,6 +46,10 @@ export interface Capitulo {
   tit?: { fonte?: string; tam?: number; b?: boolean; i?: boolean; alinha?: 'left' | 'center' | 'right' }
   /** linha abaixo do título, na abertura do capítulo: o autor do conto, um subtítulo */
   sub?: string
+  /** trechos do título e da linha abaixo dele com cor aplicada à mão; o texto deles continua sendo só texto,
+   *  e por isso o sumário, a numeração e a hierarquia não percebem a cor (US04, RF03) */
+  coresTit?: FaixaCor[]
+  coresSub?: FaixaCor[]
   html: string
   /** página avulsa (capa, dedicatória, epígrafe…): sem título de capítulo na folha nem nas exportações */
   avulsa?: boolean

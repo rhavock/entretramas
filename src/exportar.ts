@@ -21,9 +21,10 @@ export type ModoDocx = 'original' | 'novo'
 export async function modoDocx(livro: Livro): Promise<ModoDocx> {
   const orig = await carregarDocx<Original>(livro.id)
   if (!orig) return 'novo'
-  if (assinaturaLivro(livro) === orig.assinatura && !temCores(livro)) return mudouPagina(livro, orig) ? 'novo' : 'original'
+  const colorido = temCores(livro) || livro.capitulos.some(c => c.coresTit || c.coresSub)
+  if (assinaturaLivro(livro) === orig.assinatura && !colorido) return mudouPagina(livro, orig) ? 'novo' : 'original'
   const elementos = livro.capitulos.some(c => /data-caixa|data-ancora="pagina"|data-fluxo="contorno"|data-camada|data-recorte|data-rotacao|data-ajuste|<(ul|ol|blockquote)\b/.test(c.html))
-  return temCores(livro) || elementos || mudouPagina(livro, orig) ? 'novo' : 'original'
+  return colorido || elementos || mudouPagina(livro, orig) ? 'novo' : 'original'
 }
 /** O que o autor mudou na página e o arquivo original não tem como receber (o tamanho e as margens ele recebe). */
 function mudouPagina(livro: Livro, orig: Original): boolean {
