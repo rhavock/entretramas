@@ -15,6 +15,7 @@ import { agrupar, comNotas } from './notas'
 import { emVersos, comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
+import { assentarLetras } from './textoCurvo'
 
 /** As cores de uma página ou de um capítulo; o que ele deixou no padrão precisa ser dito quando a cor de fora é outra. */
 const corCss = (c?: CorPagina | null, fora?: CorPagina | null) => [
@@ -65,13 +66,17 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   }
   const emPt = (v: string) => { const n = parseFloat(v); return v.endsWith('px') ? n * 0.75 : v.endsWith('pt') ? n : NaN }
 
+  /** capítulos com desenho vetorial no texto: o e-book pede que isso seja declarado */
+  const comSvg = new Set<number>()
   for (const [i, c] of livro.capitulos.entries()) {
     const corLiv = livro.cores?.[CHAVE_LIVRO], corCap = corDaPagina(livro.cores, c.id, -1), corEm = (k: number) => corDaPagina(livro.cores, c.id, k)
     const tinta = (k: number, papel: PapelTexto = 'texto') => corDoPapel(corEm(k), papel) ?? '#000000'
     const temCorPg = Object.keys(livro.cores ?? {}).some(k => k.startsWith(`p:${c.id}:`))
-    const lg = temCorPg || c.html.includes('<img') ? await lugaresDe(livro, pg, c, medida.caps[i]) : null
+    const lg = temCorPg || c.html.includes('<img') || /data-(curva|giro)=/.test(c.html) ? await lugaresDe(livro, pg, c, medida.caps[i]) : null
     // caractere de controle, colado de outro programa, deixaria a página inteira ilegível para o leitor
     const d = new DOMParser().parseFromString(emVersos(c.html, pg, c).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''), 'text/html')
+    assentarLetras(d)
+    const caixas = [...d.querySelectorAll<HTMLElement>('div[data-caixa]')]
     for (const [n, img] of [...d.querySelectorAll('img')].entries()) {
       const m = lg?.imgs[n], aj = img.getAttribute('data-ajuste'), foco = focoDe(img), giro = rotacaoDe(img)
       const cheia = aj === 'inteira' || aj === 'sangria', w0 = m?.w || 0, h0 = m?.h || 0
@@ -93,7 +98,20 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     for (const el of d.querySelectorAll<HTMLElement>('[style*="font-size"]')) { const pt = emPt(el.style.fontSize); if (pt) el.style.fontSize = Math.round(pt / pg.tamanho * 100) / 100 + 'em' }
     for (const cx of d.querySelectorAll<HTMLElement>('div[data-caixa]')) {
       const solta = cx.getAttribute('data-ancora') === 'pagina'
-      for (const p of ['position', 'left', 'top', 'right', 'bottom', 'min-height', 'z-index', 'transform']) cx.style.removeProperty(p)
+      for (const p of ['position', 'left', 'top', 'right', 'bottom', 'min-height', 'z-index', 'transform', 'text-transform']) cx.style.removeProperty(p)
+      for (const a of ['data-origem', 'data-letras']) cx.removeAttribute(a)
+      const esp = Number(cx.getAttribute('data-espaco'))
+      if (esp) cx.style.letterSpacing = Math.round(esp / pg.tamanho * 100) / 100 + 'em'
+      const ef = lg?.efeitos[caixas.indexOf(cx)]
+      // a curva vai como desenho vetorial, com as mesmas letras; o texto dela segue legível para quem ouve o livro
+      if (ef?.svg) cx.innerHTML = ef.svg
+      if (ef?.giro && !ef.noDesenho) {
+        cx.style.transform = `rotate(${ef.giro}deg)`
+        // girado, o texto sai do lugar que a fila lhe reservou: a folga em volta impede que ele pise nos vizinhos
+        const rad = ef.giro * Math.PI / 180, alto = Math.abs(ef.w * Math.sin(rad)) + Math.abs(ef.h * Math.cos(rad)), folga = Math.max(0, alto - ef.h) / 2 / (pg.tamanho / 0.75)
+        cx.style.marginTop = cx.style.marginBottom = Math.round((folga + 1) * 100) / 100 + 'em'
+        cx.classList.add('girada')
+      }
       if (solta) { cx.style.marginLeft = cx.style.marginRight = 'auto' }
       if (!cx.getAttribute('data-recheio') && (cx.getAttribute('data-fundo') || cx.getAttribute('data-borda'))) cx.style.padding = '.6em'
     }
@@ -150,6 +168,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
       : c.peca === 'sumario'
       ? h2('Sumário') + livro.capitulos.map((x, k) => (noSumario(x) ? `<p class="sum"><a href="cap${k + 1}.xhtml">${xml(tituloNoSumario(x))}</a></p>` : '')).join('')
       : (() => { const f = new DOMParser().parseFromString(comNotas(d.body.innerHTML, true), 'text/html'); return [...f.body.childNodes].map(nd => ser.serializeToString(nd)).join('') })()
+    if (corpo.includes('<svg')) comSvg.add(i)
     zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, (abertura + corpo) || '<p></p>', corCap && corCap !== corLiv ? corCss(corCap, corLiv) : ''))
   }
 
@@ -200,7 +219,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="pt-BR">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:entretramas:${livro.id}</dc:identifier><dc:title>${xml(livro.titulo.trim()) || 'Sem título'}</dc:title><dc:creator>${xml(livro.autor.trim()) || 'Autor'}</dc:creator><dc:language>pt-BR</dc:language>${vitrine}${isbn ? `<dc:source>urn:isbn:${isbn}</dc:source>` : ''}${capa ? '<meta name="cover" content="capa-img"/>' : ''}<meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata>
-<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="estilo.css" media-type="text/css"/>${fontes.map((f, i) => `<item id="fonte${i + 1}" href="${f.nome}" media-type="font/woff"/>`).join('')}${figs.map((f, i) => `<item id="fig${i + 1}" href="${f.nome}" media-type="${f.tipo}"/>`).join('')}${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="css" href="estilo.css" media-type="text/css"/>${fontes.map((f, i) => `<item id="fonte${i + 1}" href="${f.nome}" media-type="font/woff"/>`).join('')}${figs.map((f, i) => `<item id="fig${i + 1}" href="${f.nome}" media-type="${f.tipo}"/>`).join('')}${capa ? '<item id="capa-img" href="capa.jpg" media-type="image/jpeg" properties="cover-image"/><item id="capa" href="capa.xhtml" media-type="application/xhtml+xml"/>' : ''}${livro.capitulos.map((_, i) => `<item id="c${i + 1}" href="cap${i + 1}.xhtml" media-type="application/xhtml+xml"${comSvg.has(i) ? ' properties="svg"' : ''}/>`).join('')}</manifest>
 <spine toc="ncx">${capa ? '<itemref idref="capa"/>' : ''}${livro.capitulos.map((_, i) => `<itemref idref="c${i + 1}"/>`).join('')}</spine>
 </package>`)
   return zip.generateAsync({ type: 'blob', mimeType: 'application/epub+zip', compression: 'DEFLATE' })

@@ -10,10 +10,9 @@
 // Fosse a caixa um atributo com texto dentro, o PDF teria de quebrar linha sozinho — e quebraria
 // diferente da tela, que é o único jeito de uma diagramação mentir.
 //
-// A caixa não gira. Girar texto seria fácil de desenhar na tela e impossível de levar ao PDF pelo
-// mesmo caminho: os retângulos das palavras giradas chegam como caixas envolventes, e o texto sairia
-// reto, no lugar errado. Entre oferecer e cumprir pela metade, não se oferece. A imagem gira, porque
-// nela o gerador refaz o giro na hora de desenhar.
+// A caixa gira e o texto dela se curva (US03), e nenhum dos dois mexe no texto. O giro é um estilo da
+// caixa: quem mede para exportar o desfaz, mede as palavras retas e gira a página na hora de desenhar. A
+// curva é um desenho posto por cima (textoCurvo.ts), e o texto reto continua embaixo, sendo o que se edita.
 //
 // Mover é pela pega, e não pelo corpo: o corpo é onde se escreve, e um clique no texto tem de pôr o
 // cursor onde se clicou. Arrastar o texto para mover a caixa roubaria o gesto mais básico que ela tem.
@@ -22,6 +21,7 @@
 // Quem não a arrastar nunca saberá que ela podia sair do lugar.
 import { Node, mergeAttributes } from '@tiptap/core'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { desenharCurva, giroDe, LETRAS } from './textoCurvo'
 import { ANCORAS, CAMADAS, atribLivre, atribNumero, atribTexto, emTextoDeEstilo, estiloComum, imantar, irmaosDoGrupo, pontosDeIma } from './elementos'
 
 type At = Record<string, any>
@@ -45,6 +45,9 @@ export function estiloDaCaixa(at: At): Record<string, string> {
   if (at.fundo) e.background = at.fundo
   if (at.borda) { e.borderStyle = 'solid'; e.borderWidth = (at.espessura ?? 1) + 'px'; e.borderColor = at.borda }
   if (at.recheio != null) e.padding = at.recheio + 'px'
+  if (at.espaco) e.letterSpacing = at.espaco + 'pt'
+  if (at.letras) e.textTransform = at.letras === 'maiusculas' ? 'uppercase' : 'lowercase'
+  if (at.giro) e.transform = `rotate(${at.giro}deg)`
   // Margem e alinhamento saem os dois daqui, em propriedades separadas, e não de regras de CSS: uma
   // margem escrita no style ganha de qualquer folha de estilo, e as duas brigariam pelo mesmo lado da
   // caixa. Escritas juntas, cada uma fica com o lado que é seu.
@@ -88,6 +91,14 @@ export const CaixaTexto = Node.create({
       borda: atribLivre('borda'),
       espessura: atribNumero('espessura'),
       grupo: atribLivre('grupo'),
+      // os efeitos de texto: a abertura do arco em porcentagem (negativa desce), o espaço entre letras em
+      // pontos, o giro em graus e a caixa das letras, que muda o que se vê e não o que está escrito
+      curva: atribNumero('curva'),
+      espaco: atribNumero('espaco'),
+      giro: atribNumero('giro'),
+      letras: atribTexto('letras', LETRAS),
+      // o formato que o parágrafo tinha antes de virar elemento, para poder voltar a ele (efeitosTexto.ts)
+      origem: atribLivre('origem'),
     }
   },
 
@@ -148,6 +159,14 @@ export const CaixaTexto = Node.create({
       pega.title = 'Arraste para mover a caixa'
       caixa.appendChild(pega)
 
+      // a alça de girar fica acima da caixa, presa a ela por um fio, como em todo programa de desenho
+      const girar = document.createElement('span')
+      girar.className = 'cx-giro'
+      girar.setAttribute('aria-hidden', 'true')
+      girar.setAttribute('data-sem-pdf', '')
+      girar.title = 'Arraste para girar (com Shift, de 15 em 15 graus)'
+      caixa.appendChild(girar)
+
       const alcas = document.createElement('span')
       alcas.className = 'cx-alcas'
       alcas.setAttribute('aria-hidden', 'true')
@@ -175,12 +194,48 @@ export const CaixaTexto = Node.create({
       const atrib = (nome: string, v: unknown) => { if (v == null || v === '') caixa.removeAttribute('data-' + nome); else caixa.setAttribute('data-' + nome, String(v)) }
 
       const pintar = (n: typeof node) => {
-        for (const a of ['largura', 'altura', 'alinhamento', 'camada', 'ancora', 'x', 'y', 'ordem', 'afastamento', 'recheio', 'fundo', 'borda', 'espessura', 'grupo'] as const) atrib(a, n.attrs[a])
+        for (const a of ['largura', 'altura', 'alinhamento', 'camada', 'ancora', 'x', 'y', 'ordem', 'afastamento', 'recheio', 'fundo', 'borda', 'espessura', 'grupo', 'curva', 'espaco', 'giro', 'letras'] as const) atrib(a, n.attrs[a])
         const e = estiloDaCaixa(n.attrs)
         caixa.style.cssText = ''
         for (const [k, v] of Object.entries(e)) (caixa.style as unknown as Record<string, string>)[k] = v
+        if (n.attrs.giro) caixa.style.setProperty('--giro', n.attrs.giro + 'deg')
       }
       pintar(node)
+
+      // ----- a curva -----
+      // O desenho depende do texto, da fonte, da largura e da cor da página, e cada um muda por um caminho
+      // diferente. Em vez de avisar a caixa de todos eles, ela observa o que está dentro de si.
+      let pedido = 0
+      const curvar = () => {
+        if (!caixa.isConnected) return
+        const a = desenharCurva(caixa)
+        // a tira em que se escreve é clara; com letra clara, ela escurece
+        const m = a && /(\d+)\D+(\d+)\D+(\d+)/.exec(a.glifos[0]?.cor ?? getComputedStyle(caixa).color)
+        caixa.classList.toggle('letra-clara', !!m && Number(m[1]) * 0.3 + Number(m[2]) * 0.59 + Number(m[3]) * 0.11 > 150)
+      }
+      const depois = () => { cancelAnimationFrame(pedido); pedido = requestAnimationFrame(curvar) }
+      const olho = new MutationObserver(curvar)
+      olho.observe(dentro, { childList: true, subtree: true, characterData: true, attributes: true })
+      const medidor = new ResizeObserver(curvar)
+      medidor.observe(caixa)
+      document.fonts?.addEventListener('loadingdone', depois)
+
+      /** O cursor está no texto desta caixa? Curvada, é só então que o texto reto aparece, numa tira embaixo dela. */
+      const escrevendo = () => {
+        const pos = typeof getPos === 'function' ? getPos() : undefined
+        const s = editor.state.selection
+        caixa.classList.toggle('editando', typeof pos === 'number' && s instanceof TextSelection && s.from > pos && s.to < pos + node.nodeSize && editor.isEditable)
+      }
+      editor.on('selectionUpdate', escrevendo)
+      /** Põe o cursor no fim do texto. */
+      const escrever = () => {
+        const pos = typeof getPos === 'function' ? getPos() : undefined
+        if (typeof pos !== 'number' || !editor.isEditable) return
+        const { state } = editor.view
+        editor.view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(pos + node.nodeSize - 1), -1)))
+        editor.view.focus()
+      }
+      caixa.addEventListener('dblclick', ev => { /* a captura do arrasto faz o clique chegar à caixa, e não ao desenho */ if (((ev.target as Element) === caixa && caixa.classList.contains('curvada')) || (ev.target as Element).closest?.('.cx-curva')) { ev.preventDefault(); escrever() } })
 
       /** Grava os atributos numa transação só e mantém a caixa selecionada. */
       const gravar = (mudanca: At, tambem: { pos: number; attrs: At }[] = []) => {
@@ -203,15 +258,25 @@ export const CaixaTexto = Node.create({
 
       let arrastando = false
 
-      // ----- mover pela pega -----
-      pega.addEventListener('pointerdown', ev => {
-        if (typeof getPos !== 'function') return
-        ev.preventDefault()
+      /** Pega o ponteiro para si até soltar. A captura pode falhar com um ponteiro que já se foi; o gesto segue sem ela. */
+      const capturar = (el: Element, id: number) => { try { el.setPointerCapture(id) } catch { /* segue sem captura */ } }
+
+      // ----- mover pela pega, ou pelo próprio desenho quando o texto está curvado -----
+      // Curvado, não há texto debaixo do ponteiro onde pôr o cursor: agarrar as letras só pode querer dizer mover.
+      const agarrar = (ev: PointerEvent) => {
+        const pega = ev.currentTarget as HTMLElement
+        const noDesenho = !!(ev.target as Element).closest('.cx-curva')
+        if (typeof getPos !== 'function' || !editor.isEditable || ev.button > 0) return
+        if (pega === caixa && !noDesenho) return
+        // com o dedo, o primeiro toque escolhe e deixa a tela rolar; só o elemento já escolhido se arrasta
+        const soEscolher = noDesenho && (!!caixa.closest('.corrida') || (ev.pointerType === 'touch' && !caixa.classList.contains('selecionada')))
+        if (!soEscolher) ev.preventDefault()
         ev.stopPropagation()
         // Agarrar a caixa é escolhê-la: sem isto as alças só apareceriam por caminhos indiretos, já que
         // um clique no corpo da caixa põe o cursor no texto — que é o que um clique no texto deve fazer.
         const aqui = getPos()
         if (typeof aqui === 'number') { editor.view.dispatch(editor.view.state.tr.setSelection(NodeSelection.create(editor.view.state.doc, aqui))); editor.view.focus() }
+        if (soEscolher) return
         const folha = caixa.closest<HTMLElement>('.folha')
         // a folha é desenhada com zoom: um pixel de tela não é um pixel de folha, e a conta sabe disso
         const escala = folha ? (folha.getBoundingClientRect().width / (folha.clientWidth || 1)) || 1 : 1
@@ -219,7 +284,9 @@ export const CaixaTexto = Node.create({
         const larguraRef = refer ? refer.clientWidth || 1 : 1
         const solta = node.attrs.ancora === 'pagina'
         const x0 = ev.clientX, y0 = ev.clientY
-        const r0 = caixa.getBoundingClientRect()
+        // girada, o retângulo da tela é o envelope: o lugar da caixa é o dela sem o giro, que tem o mesmo centro
+        const env = caixa.getBoundingClientRect(), largReal = node.attrs.giro ? caixa.offsetWidth * escala : env.width, altReal = node.attrs.giro ? caixa.offsetHeight * escala : env.height
+        const r0 = { left: (env.left + env.right - largReal) / 2, top: (env.top + env.bottom - altReal) / 2, width: largReal }
         const base = refer?.getBoundingClientRect()
         // Uma caixa que ainda corre com o texto não tem x nem y: o lugar dela é onde o fluxo a pôs. Então
         // a primeira coisa que o arrasto faz é perguntar à tela onde ela está, e sair dali — sem isso,
@@ -233,10 +300,13 @@ export const CaixaTexto = Node.create({
         const domIrmaos = irmaos.map(i => (editor.view.nodeDOM(i.pos) as HTMLElement | null) ?? null)
         arrastando = true
         caixa.classList.add('medindo')
-        pega.setPointerCapture(ev.pointerId)
-        let fx = px0, fy = py0
+        capturar(pega, ev.pointerId)
+        let fx = px0, fy = py0, andou = false
 
         const mover = (e: PointerEvent) => {
+          // a mão que clica treme: menos de três pixels é um clique, e um clique não muda nada de lugar
+          if (!andou && Math.hypot(e.clientX - x0, e.clientY - y0) < 3) return
+          andou = true
           const bruta = px0 + ((e.clientX - x0) / escala / larguraRef) * 100
           const { v, imantou } = imantar(bruta, pontos, 1.5, comIma())
           fx = v
@@ -257,6 +327,7 @@ export const CaixaTexto = Node.create({
           caixa.classList.remove('medindo')
           mostrarGuia(null)
           arrastando = false
+          if (!andou) return
           const dx = Math.round(fx * 10) / 10 - px0, dy = Math.round(fy) - py0
           gravar(
             { ancora: 'pagina', x: Math.round(fx * 10) / 10, y: Math.round(fy), largura: node.attrs.largura ?? Math.round(larg) },
@@ -266,6 +337,40 @@ export const CaixaTexto = Node.create({
         pega.addEventListener('pointermove', mover)
         pega.addEventListener('pointerup', soltar)
         pega.addEventListener('pointercancel', soltar)
+      }
+      pega.addEventListener('pointerdown', agarrar)
+      caixa.addEventListener('pointerdown', agarrar)
+
+      // ----- girar -----
+      girar.addEventListener('pointerdown', ev => {
+        if (!editor.isEditable || ev.button > 0) return
+        ev.preventDefault()
+        ev.stopPropagation()
+        const r = caixa.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2
+        let graus = giroDe(caixa)
+        arrastando = true
+        caixa.classList.add('medindo')
+        capturar(girar, ev.pointerId)
+        const mover = (e: PointerEvent) => {
+          const cru = Math.atan2(e.clientX - mx, my - e.clientY) * 180 / Math.PI
+          graus = e.shiftKey ? Math.round(cru / 15) * 15 : Math.round(imantar(cru, [-180, -135, -90, -45, 0, 45, 90, 135, 180], 3, comIma()).v)
+          if (graus === -180) graus = 180
+          caixa.style.transform = `rotate(${graus}deg)`
+          caixa.style.setProperty('--giro', graus + 'deg')
+          girar.dataset.graus = graus + '°'
+        }
+        const soltar = () => {
+          girar.removeEventListener('pointermove', mover)
+          girar.removeEventListener('pointerup', soltar)
+          girar.removeEventListener('pointercancel', soltar)
+          caixa.classList.remove('medindo')
+          delete girar.dataset.graus
+          arrastando = false
+          if (graus !== (node.attrs.giro ?? 0)) gravar({ giro: graus || null })
+        }
+        girar.addEventListener('pointermove', mover)
+        girar.addEventListener('pointerup', soltar)
+        girar.addEventListener('pointercancel', soltar)
       })
 
       // ----- redimensionar pelas alças -----
@@ -279,26 +384,30 @@ export const CaixaTexto = Node.create({
         const escala = folha ? (folha.getBoundingClientRect().width / (folha.clientWidth || 1)) || 1 : 1
         const refer = (caixa.offsetParent as HTMLElement | null) ?? folha
         const larguraRef = refer ? refer.clientWidth || 1 : 1
-        const r0 = caixa.getBoundingClientRect()
         const x0 = ev.clientX, y0 = ev.clientY
-        const larguraInicial = (r0.width / escala / larguraRef) * 100
-        const alturaInicial = r0.height / escala
+        // girada, o retângulo da tela é o envelope, e puxar "para a direita" é puxar na direção da caixa
+        const giro = giroDe(caixa) * Math.PI / 180
+        const medidas = () => { if (giro) return { w: caixa.offsetWidth, h: caixa.offsetHeight }; const r = caixa.getBoundingClientRect(); return { w: r.width / escala, h: r.height / escala } }
+        const larguraInicial = (medidas().w / larguraRef) * 100
+        const alturaInicial = medidas().h
+        const puxou = (e: PointerEvent) => { const dx = e.clientX - x0, dy = e.clientY - y0; return { x: dx * Math.cos(giro) + dy * Math.sin(giro), y: dy * Math.cos(giro) - dx * Math.sin(giro) } }
         const sinalX = onde.includes('o') ? -1 : 1
         const sinalY = onde.startsWith('n') ? -1 : 1
         const mexeX = onde !== 'n' && onde !== 's'
         const mexeY = onde !== 'o' && onde !== 'e'
         arrastando = true
         caixa.classList.add('medindo')
-        alvo.setPointerCapture(ev.pointerId)
+        capturar(alvo, ev.pointerId)
 
         const mover = (e: PointerEvent) => {
           if (mexeX) {
-            const bruta = Math.max(5, Math.min(130, larguraInicial + ((e.clientX - x0) * sinalX / escala / larguraRef) * 100))
+            const bruta = Math.max(5, Math.min(130, larguraInicial + (puxou(e).x * sinalX / escala / larguraRef) * 100))
             const { v, imantou } = imantar(bruta, [25, 33, 50, 66, 75, 100], 2, comIma())
             caixa.style.width = v + '%'
             mostrarGuia(imantou ? (onde.includes('o') ? 0 : v) : null)
           }
-          if (mexeY) caixa.style.minHeight = Math.max(24, alturaInicial + ((e.clientY - y0) / escala) * sinalY) + 'px'
+          if (mexeY) caixa.style.minHeight = Math.max(24, alturaInicial + (puxou(e).y / escala) * sinalY) + 'px'
+          curvar()
         }
         const soltar = () => {
           alvo.removeEventListener('pointermove', mover)
@@ -307,11 +416,11 @@ export const CaixaTexto = Node.create({
           caixa.classList.remove('medindo')
           mostrarGuia(null)
           arrastando = false
-          const r = caixa.getBoundingClientRect()
+          const r = medidas()
           // uma transação só, no fim: arrastar não pode encher o desfazer de mil passos intermediários
           gravar({
-            ...(mexeX ? { largura: Math.round((r.width / escala / larguraRef) * 100) } : {}),
-            ...(mexeY ? { altura: Math.round(r.height / escala) } : {}),
+            ...(mexeX ? { largura: Math.round((r.w / larguraRef) * 100) } : {}),
+            ...(mexeY ? { altura: Math.round(r.h) } : {}),
           })
         }
         alvo.addEventListener('pointermove', mover)
@@ -327,9 +436,17 @@ export const CaixaTexto = Node.create({
           if (arrastando) return true
           node = n
           pintar(n)
+          curvar()
           return true
         },
-        selectNode: () => caixa.classList.add('selecionada'),
+        destroy: () => {
+          olho.disconnect()
+          medidor.disconnect()
+          cancelAnimationFrame(pedido)
+          document.fonts?.removeEventListener('loadingdone', depois)
+          editor.off('selectionUpdate', escrevendo)
+        },
+        selectNode: () => { caixa.classList.add('selecionada'); caixa.classList.remove('editando') },
         deselectNode: () => { caixa.classList.remove('selecionada'); mostrarGuia(null) },
         // o que o ProseMirror precisa reler é só o texto; a pega, as alças e os estilos são nossos
         ignoreMutation: m => !dentro.contains(m.target),

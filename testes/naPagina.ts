@@ -1,0 +1,163 @@
+// O lado do navegador dos testes de exportação: gera os arquivos com o mesmo código do site e diz onde a prévia mostra
+// cada letra. Quem compara é o outro lado (exportacao.test.ts).
+import '@fontsource/literata/400.css'
+import '@fontsource/literata/400-italic.css'
+import '@fontsource/literata/700.css'
+import '@fontsource/eb-garamond/400.css'
+import '@fontsource/eb-garamond/700.css'
+import '../src/estilo.css'
+import { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
+import { preparar } from '../src/fidelidade'
+import { extensoes } from '../src/formato'
+import { desenharPagina, medirLivro } from '../src/medir'
+import { estiloFolha, geoDe, paginaDe } from '../src/pagina'
+import { Paginacao, type Contexto } from '../src/paginar'
+import type { Livro } from '../src/types'
+import { aplicarEfeito, caixaAtual, criarTexto, duplicarCaixa, moverCamada, mudarCaixa, mudarLetra, restaurarTexto } from '../src/efeitosTexto'
+
+const base64 = async (b: Blob) => { const v = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
+/** O livro como fica guardado: o texto passa antes pelo editor, que é quem escreve o estilo de cada elemento. */
+const livroDe = (html: string, mais: Partial<Livro> = {}): Livro => ({
+  id: 'prova', titulo: 'Prova', autor: 'Autor', genero: '', cor: '#7a2e3b', meta: 0, criadoEm: 0, atualizadoEm: 0, fichas: [], cenas: [], relacoes: [], imagens: [],
+  capitulos: [{ id: 'c1', titulo: 'Um', html: provas.ida(html), avulsa: true }], ...mais,
+})
+const PT = 0.75
+
+/** Um editor de verdade, com as mesmas extensões do site, dentro de uma folha. */
+function editorCom(html: string) {
+  const folha = document.createElement('div')
+  folha.className = 'folha'; folha.style.cssText = 'position:relative;width:560px;padding:40px'
+  const texto = document.createElement('div')
+  texto.className = 'texto'; folha.append(texto); document.body.append(folha)
+  const editor = new Editor({ element: texto, extensions: extensoes(), content: html })
+  return { editor, fim: () => { editor.destroy(); folha.remove() } }
+}
+const quadro = () => new Promise(r => setTimeout(r, 60))
+const noTexto = (e: Editor, t: string) => { let p = 1; e.state.doc.descendants((n, pos) => { if (n.isText && n.text!.includes(t)) p = pos + 1 + n.text!.indexOf(t) }); e.commands.setTextSelection(p) }
+
+const provas = {
+  /** O arquivo pronto, com o veredito da conferência que o autor vê antes de baixar. */
+  async exportar(formato: 'pdf' | 'docx' | 'epub', html: string, mais?: Partial<Livro>, grafica = false) {
+    const r = await preparar(formato, livroDe(html, mais), { capa: true, sangria: grafica, grafica, modo: 'novo' })
+    return { arquivo: await base64(r.blob), erros: r.erros, avisos: r.avisos, paginas: r.paginas ?? 0 }
+  },
+
+  /** Onde a prévia mostra cada letra curvada e cada palavra reta, em pontos, a partir do canto de cima da página. */
+  async previa(html: string, mais?: Partial<Livro>) {
+    const livro = livroDe(html, mais), m = (await medirLivro(livro))!, folhas = []
+    for (let p = 1; p <= m.total; p++) {
+      const el = desenharPagina(livro, m, p, false)
+      el.style.position = 'absolute'; el.style.left = '0'; el.style.top = '0'
+      document.body.append(el)
+      const o = el.getBoundingClientRect(), dentro = (y: number) => y >= o.top && y <= o.bottom
+      const letras = [...el.querySelectorAll<SVGTextElement>('.cx-curva text')].filter(t => getComputedStyle(t).visibility !== 'hidden').map(t => { const c = t.getScreenCTM()!; return { t: t.textContent!, x: (c.e - o.left) * PT, y: (c.f - o.top) * PT, ang: Math.atan2(c.b, c.a) * 180 / Math.PI, dentro: dentro(c.f) } }).filter(l => l.dentro)
+      const palavras: { t: string; cx: number; cy: number; giro: number; meia: number }[] = []
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), faixa = document.createRange()
+      for (let n: Node | null; (n = tw.nextNode());) {
+        const pai = n.parentElement!, cx = pai.closest<HTMLElement>('[data-caixa]')
+        if (pai.closest('svg, .curvada, .previa-margem') || getComputedStyle(pai).visibility === 'hidden') continue
+        for (const w of n.textContent!.matchAll(/\S+/g)) {
+          faixa.setStart(n, w.index); faixa.setEnd(n, w.index + w[0].length)
+          const r = faixa.getBoundingClientRect()
+          if (!dentro((r.top + r.bottom) / 2)) continue
+          const giro = cx?.style.transform ?? ''
+          if (cx) cx.style.transform = 'none'
+          const larg = faixa.getBoundingClientRect().width
+          if (cx) cx.style.transform = giro
+          palavras.push({ t: w[0], cx: ((r.left + r.right) / 2 - o.left) * PT, cy: ((r.top + r.bottom) / 2 - o.top) * PT, giro: Number(cx?.dataset.giro) || 0, meia: larg / 2 * PT })
+        }
+      }
+      folhas.push({ letras, palavras, W: o.width * PT, H: o.height * PT })
+      el.remove()
+    }
+    return folhas
+  },
+
+  /**
+   * Onde o editor mostra cada elemento fixado na folha, com as páginas desenhadas uma abaixo da outra: a página e a
+   * distância ao alto do texto dela, em pontos. É o que o autor vê enquanto arrasta, e é o que os arquivos têm de repetir.
+   */
+  async noEditor(html: string) {
+    const pg = paginaDe(livroDe('')), g = geoDe(pg), folha = document.createElement('div'), texto = document.createElement('div')
+    folha.className = 'folha paginada'
+    for (const [k, v] of Object.entries(estiloFolha(pg))) if (k.startsWith('--')) folha.style.setProperty(k, String(v)); else (folha.style as any)[k] = typeof v === 'number' ? v + 'px' : v
+    texto.className = 'texto'; folha.append(texto); document.body.append(folha)
+    const margem = () => ({ numero: '', lado: 'centro' as const, cabeca: '' }), ctx = { current: { geo: g, inicio: 0, viuvas: pg.viuvas, margem, onde: 'rodape', aoPaginar() {} } as Contexto }
+    const editor = new Editor({ element: texto, extensions: [...extensoes(), Paginacao(ctx)], content: html })
+    for (let i = 0; i < 12; i++) await quadro()
+    const topos = [texto.getBoundingClientRect().top, ...[...texto.querySelectorAll('.pg-quebra:not(.final)')].map(f => f.getBoundingClientRect().bottom)]
+    const r = [...texto.querySelectorAll<HTMLElement>('[data-ancora=pagina]')].map(e => { const y = e.getBoundingClientRect().top; let k = 0; while (k + 1 < topos.length && topos[k + 1] - g.sup <= y) k++; return { k, y: (y - topos[k]) * PT } })
+    editor.destroy(); folha.remove()
+    return { paginas: topos.length, soltos: r, sup: g.sup * PT, passo: g.H + 24 }
+  },
+
+  /** O que o manuscrito guarda, depois de passar pelo editor. */
+  ida(html: string): string { const { editor, fim } = editorCom(html); const r = editor.getHTML(); fim(); return r },
+
+  /** A vida de um elemento: aplicar, mudar, duplicar, desfazer, restaurar. Devolve o que havia em cada ponto. */
+  async vida() {
+    const original = '<p>Antes.</p><p data-alinha="center" style="text-align: center;">Era <strong>uma</strong> <span style="font-size: 20pt;">vez</span></p><p>Depois.</p>'
+    const { editor, fim } = editorCom(original)
+    const v: Record<string, any> = { original: editor.getHTML() }
+    noTexto(editor, 'uma')
+    v.aplicou = aplicarEfeito(editor)
+    await quadro()
+    const dom = () => editor.view.nodeDOM(caixaAtual(editor.state)!.pos) as HTMLElement
+    v.aplicado = editor.getHTML(); v.texto = editor.getText({ blockSeparator: '|' }); v.desenhadas = dom().querySelectorAll('.cx-curva text').length
+    mudarCaixa(editor, { curva: -60, espaco: 2, giro: 15 })
+    v.mudado = { ...caixaAtual(editor.state)!.no.attrs, origem: undefined }; v.giroNaTela = dom().style.transform
+    editor.commands.undo(); await quadro()
+    v.desfeito = editor.state.doc.child(1).type.name + ':' + editor.getText({ blockSeparator: '|' })
+    editor.commands.redo(); editor.commands.setNodeSelection(9)
+    duplicarCaixa(editor)
+    mudarCaixa(editor, { curva: 90 })
+    v.curvas = [...editor.view.dom.querySelectorAll<HTMLElement>('[data-caixa]')].map(e => e.dataset.curva)
+    editor.commands.deleteSelection()
+    editor.commands.setNodeSelection(9)
+    mudarLetra(editor, { fontSize: '30pt', color: '#7a1f24' })
+    v.letra = editor.getHTML()
+    v.restaurou = restaurarTexto(editor); v.restaurado = editor.getHTML()
+    fim()
+    return v
+  },
+
+  /** Volta ao texto original depois de o conteúdo ter mudado: o texto de agora é que vale. */
+  async restaurarMudado() {
+    const { editor, fim } = editorCom('<p data-alinha="right" style="text-align: right;"><span style="font-size: 20pt;">Título antigo</span></p>')
+    noTexto(editor, 'antigo'); aplicarEfeito(editor)
+    const c = caixaAtual(editor.state)!
+    editor.view.dispatch(editor.state.tr.insertText('Título novo e maior', c.pos + 2, c.pos + c.no.nodeSize - 2))
+    editor.commands.setNodeSelection(0); mudarLetra(editor, { fontSize: '40pt' })
+    restaurarTexto(editor)
+    const r = editor.getHTML(); fim(); return r
+  },
+
+  /** A curva redesenhada quando se escreve, quando a caixa estreita e quando o texto não cabe. */
+  async aoVivo() {
+    const { editor, fim } = editorCom('<p>Base.</p>')
+    criarTexto(editor); await quadro()
+    const dom = editor.view.dom.querySelector<HTMLElement>('[data-caixa]')!, lidas = () => [...dom.querySelectorAll('.cx-curva text')].map(t => t.textContent).join('')
+    const v: Record<string, any> = { novo: lidas(), escrevendo: dom.classList.contains('editando') }
+    editor.commands.insertContent('Olá, mundo'); await quadro()
+    v.escrito = lidas(); v.cabe = !dom.classList.contains('excede')
+    editor.commands.insertContent(' comprido demais para caber numa curva deste tamanho, com muitas palavras a mais'); await quadro()
+    v.passou = dom.classList.contains('excede')
+    editor.commands.setNodeSelection(caixaAtual(editor.state)!.pos); mudarCaixa(editor, { curva: null }); await quadro()
+    v.reto = !dom.querySelector('.cx-curva') && !dom.classList.contains('curvada'); v.textoFica = dom.textContent!.includes('comprido demais')
+    fim()
+    return v
+  },
+
+  camadas() {
+    const { editor, fim } = editorCom(['A', 'B', 'C'].map(t => `<div data-caixa="" data-ancora="pagina" data-x="0" data-y="0"><div class="cx-dentro"><p>${t}</p></div></div>`).join('') + '<p>x</p>')
+    const ordem = () => { const v: [string, number, number][] = []; editor.state.doc.forEach((n, p) => { if (n.type.name === 'caixaTexto') v.push([n.textContent, n.attrs.ordem ?? 0, p]) }); return v.sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]).join('') }
+    const r = [ordem()]
+    for (const g of ['avancar', 'frente', 'recuar', 'tras'] as const) { moverCamada(editor, 0, g); r.push(ordem()) }
+    r.push(String(moverCamada(editor, 0, 'recuar', true)), String(editor.state.selection instanceof NodeSelection))
+    fim(); return r
+  },
+  tamanhoDaFolha() { const p = paginaDe(livroDe('')); return { largura: p.largura, altura: p.altura } },
+}
+export type Provas = typeof provas
+;(window as unknown as { provas: Provas }).provas = provas

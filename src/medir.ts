@@ -2,11 +2,12 @@
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
-import { corDaPagina, variaveisCor } from './coresPagina'
+import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
 import { cabecaDe, chavePagina, comRotulo, comVersos, emVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
-import { paginar, type Margem } from './paginar'
+import { assentarSoltos, paginar, type Margem } from './paginar'
+import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
 // ---------- peças prontas do livro ----------
 export const PECAS: Record<Peca, { nome: string; antes: boolean }> = {
@@ -167,10 +168,12 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   raiz.className = 'ProseMirror'
   raiz.append(sanear(comNotas(emVersos(cap.html, pg, cap))))
   if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
+  assentarLetras(raiz)
   texto.append(raiz)
   folha.append(texto)
   host.append(folha)
   document.body.append(host)
+  curvarTudo(raiz)
   return { folha, raiz, desmontar: () => host.remove() }
 }
 
@@ -268,8 +271,12 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     const cap = livro.capitulos[i], med = medida.caps[i]
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
-      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
+      const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes
+      assentarSoltos(raiz, cortes, g)
       const r0 = raiz.getBoundingClientRect().top - folha.getBoundingClientRect().top
+      // o título dentro de um texto curvado tem a cor que a página lhe dá: a curva é redesenhada já com ela
+      const sua = corDaPagina(livro.cores, cap.id, k)
+      if (sua && raiz.querySelector('.curvada')) { for (const [v, x] of Object.entries(variaveisCor(sua))) folha.style.setProperty(v, x); curvarTudo(raiz) }
       const cabeca = cap.avulsa ? 0 : cabecaDe(pg, cap)
       const de = k === 0 ? -cabeca : tops[k], ate = k + 1 < tops.length ? tops[k + 1] : tops[k] + g.util
       const janela = document.createElement('div')
@@ -277,14 +284,35 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
       janela.style.cssText = `top:${g.sup + de - tops[k]}px;height:${ate - de}px;width:${g.W}px`
       folha.style.top = -(r0 + de) + 'px'
       folha.style.left = desloc + 'px'
+      // o que está fixado noutra página não aparece nesta; e o que passa da mancha de texto (uma arte que vai até a borda) vai
+      // em camada própria, do tamanho da folha, porque a janela do texto termina onde o texto termina
+      const daqui: HTMLElement[] = []
+      for (const e of raiz.querySelectorAll<HTMLElement>('[data-na-pagina]')) {
+        if (Number(e.dataset.naPagina) !== k) { e.style.visibility = 'hidden'; continue }
+        const r = e.getBoundingClientRect(), y0 = raiz.getBoundingClientRect().top
+        if (r.top - y0 < de - 1 || r.bottom - y0 > ate + 1) { e.dataset.foraDaMancha = e.dataset.camada === 'atras' ? 'atras' : 'frente'; daqui.push(e) }
+      }
+      const camada = (qual: string) => {
+        if (!daqui.some(e => e.dataset.foraDaMancha === qual)) return
+        const inteira = janela.cloneNode() as HTMLElement, copia = folha.cloneNode(true) as HTMLElement
+        inteira.classList.add('previa-soltos'); inteira.dataset.qual = qual; inteira.setAttribute('aria-hidden', 'true')
+        inteira.style.top = '0'; inteira.style.height = g.H + 'px'
+        copia.dataset.copia = String(i)
+        copia.style.top = -(r0 + tops[k]) + g.sup + 'px'
+        inteira.append(copia)
+        folhaP.append(inteira)
+      }
       janela.append(folha)
+      camada('atras')
       folhaP.append(janela)
+      camada('frente')
+      for (const e of daqui) e.style.visibility = 'hidden'
     } finally { desmontar() }
     margem = margemDe(livro, pg, cap, med.pagina, k)
     // a cor escolhida para a página: o papel e a tinta, como na folha do Manuscrito e no PDF
     const cor = corDaPagina(livro.cores, cap.id, k)
     if (cor?.fundo && !folhaP.style.backgroundColor) folhaP.style.backgroundColor = cor.fundo
-    for (const [v, x] of Object.entries(variaveisCor(cor))) folha.style.setProperty(v, x)
+    for (const f of folhaP.querySelectorAll<HTMLElement>('.folha')) if (f === folha || f.dataset.copia === String(i)) for (const [v, x] of Object.entries(variaveisCor(cor))) f.style.setProperty(v, x)
     if (cor?.texto) { folhaP.style.color = cor.texto; for (const v of ['--texto', '--tinta', '--suave']) folhaP.style.setProperty(v, cor.texto) }
   }
   const texto = (t: string, cls: string, alto: boolean) => {
@@ -306,21 +334,34 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
 }
 
 /** O que a medição sabe de um capítulo e o HTML não diz: em que página dele cai cada bloco, o tamanho de cada figura e onde fica o que está fixado na folha. */
-export interface Lugar { blocos: number[]; imgs: { w: number; h: number }[]; soltos: { k: number; x: number; y: number; w: number; h: number }[]; indice: number[]; /** a página de cada trecho com cor aplicada à mão, na ordem do texto */ cores: number[]; paginas: number }
-export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: MedidaCap): Promise<Lugar> {
+export interface Lugar { blocos: number[]; imgs: { w: number; h: number }[]; soltos: { k: number; x: number; y: number; w: number; h: number }[]; indice: number[]; /** as caixas de texto com curva ou giro, na ordem do texto; nulo para as outras */ efeitos: ({ svg: string | null; /** o giro já está dentro do svg */ noDesenho: boolean; w: number; h: number; giro: number; texto: string; figura: string | null } | null)[]; /** a página de cada trecho com cor aplicada à mão, na ordem do texto */ cores: number[]; paginas: number }
+export async function lugaresDe(livro: Livro, pg: Pagina, cap: Capitulo, med: MedidaCap, comFiguras = false): Promise<Lugar> {
   const g = geoDe(pg), { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
   try {
     await Promise.all([...raiz.querySelectorAll('img')].map(im => im.decode().catch(() => {})))
-    const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
+    const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes
+    assentarSoltos(raiz, cortes, g)
     const cy = raiz.getBoundingClientRect().top, cx = folha.getBoundingClientRect().left
     const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y + 1) k++; return k }
     return {
       paginas: tops.length,
-      blocos: [...raiz.children].map(e => qual(e.getBoundingClientRect().top - cy)),
+      blocos: ([...raiz.children] as HTMLElement[]).map(e => qual(reto(e).top - cy)),
       imgs: [...raiz.querySelectorAll('img')].map(im => ({ w: im.offsetWidth, h: im.offsetHeight })),
       soltos: [...raiz.querySelectorAll<HTMLElement>('[data-ancora=pagina]')].map(e => {
-        const r = e.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2, k = qual(my - cy), w = e.offsetWidth, h = e.offsetHeight
+        const r = e.getBoundingClientRect(), mx = (r.left + r.right) / 2, my = (r.top + r.bottom) / 2, k = Number(e.dataset.naPagina ?? qual(my - cy)), w = e.offsetWidth, h = e.offsetHeight
         return { k, w, h, x: mx - w / 2 - cx, y: g.sup + (my - h / 2 - cy - tops[k]) }
+      }),
+      efeitos: [...raiz.querySelectorAll<HTMLElement>('[data-caixa]')].map(e => {
+        const giro = giroDe(e)
+        if (!arranjoDe(e) && !giro) return null
+        // a tinta da página em que o elemento está: é com ela que a figura e o desenho têm de sair
+        const r = e.getBoundingClientRect(), cor = corDaPagina(livro.cores, cap.id, Number(e.dataset.naPagina ?? qual((r.top + r.bottom) / 2 - cy)))
+        for (const [v, x] of Object.entries(variaveisCor(cor))) e.style.setProperty(v, x)
+        e.style.color = corDoPapel(cor, 'texto') ?? '#000000'
+        const a = desenharCurva(e)
+        // com fundo ou traço, quem gira é a caixa; sem eles, o desenho já sai girado
+        const noDesenho = !!a && !!giro && !e.hasAttribute('data-fundo') && !e.hasAttribute('data-borda')
+        return { svg: a && svgDe(a, noDesenho ? giro : 0), noDesenho, w: e.offsetWidth, h: e.offsetHeight, giro, texto: a?.texto ?? (e.textContent ?? '').trim(), figura: comFiguras ? comoFigura(e) : null }
       }),
       cores: [...raiz.querySelectorAll(COM_COR)].map(s => qual((s.getClientRects()[0] ?? s.getBoundingClientRect()).top - cy + 2)),
       indice: [...raiz.querySelectorAll('span[data-indice]')].map(s => qual(s.getBoundingClientRect().top - cy + 2)),

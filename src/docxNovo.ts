@@ -24,6 +24,7 @@ import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type
 import { agrupar, partesNota } from './notas'
 import { emVersos, cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
+import { assentarLetras } from './textoCurvo'
 import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
 import { EMBUTIDAS, woffParaSfnt } from './pdf'
 
@@ -39,12 +40,12 @@ const n0 = (v: string | null) => (v === null || v === '' || isNaN(Number(v)) ? n
 const dado = (el: Element, a: string) => n0(el.getAttribute('data-' + a))
 
 /** como as letras de um trecho são desenhadas; o que não está dito segue o parágrafo */
-interface Letra { b?: boolean; i?: boolean; u?: boolean; s?: boolean; fonte?: string; tam?: number; cor?: string; mono?: boolean }
+interface Letra { b?: boolean; i?: boolean; u?: boolean; s?: boolean; fonte?: string; tam?: number; cor?: string; mono?: boolean; /** espaço entre as letras, em pontos */ esp?: number }
 /** um parágrafo ainda aberto (a seção se escreve dentro dele), ou um pedaço já pronto */
 type Peca = { p: string; r: string } | { x: string }
 /** As cores que uma página pede às letras. `cor`, `corT` e `corS` só existem quando diferem do estilo do documento; as `real` são as do desenho. */
 interface Tintas { cor?: string; corT?: string; corS?: string; real?: string }
-interface Contexto extends Tintas { disp: number; dentro: boolean; tam: number; b?: boolean; i?: boolean }
+interface Contexto extends Tintas { disp: number; dentro: boolean; tam: number; b?: boolean; i?: boolean; esp?: number }
 
 export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   const pg = paginaDe(livro), g = geoDe(pg)
@@ -86,7 +87,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     return [
       f ? `<w:rFonts w:ascii="${xmlSeguro(f)}" w:hAnsi="${xmlSeguro(f)}" w:cs="${xmlSeguro(f)}"/>` : '',
       m.b !== undefined ? `<w:b${m.b ? '' : ' w:val="0"'}/><w:bCs${m.b ? '' : ' w:val="0"'}/>` : '', m.i !== undefined ? `<w:i${m.i ? '' : ' w:val="0"'}/><w:iCs${m.i ? '' : ' w:val="0"'}/>` : '',
-      m.s ? '<w:strike/>' : '', m.cor ? `<w:color w:val="${m.cor}"/>` : '', t ? `<w:sz w:val="${Math.round(t * 2)}"/><w:szCs w:val="${Math.round(t * 2)}"/>` : '', m.u ? '<w:u w:val="single"/>' : '',
+      m.s ? '<w:strike/>' : '', m.cor ? `<w:color w:val="${m.cor}"/>` : '', m.esp ? `<w:spacing w:val="${Math.round(m.esp * 20)}"/>` : '', t ? `<w:sz w:val="${Math.round(t * 2)}"/><w:szCs w:val="${Math.round(t * 2)}"/>` : '', m.u ? '<w:u w:val="single"/>' : '',
     ].join('')
   }
   const comR = (dentro: string, props: string) => `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${dentro}</w:r>`
@@ -149,7 +150,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   // ---------- a medição de um capítulo ----------
   const lugares = async (cap: Capitulo, med: MedidaCap): Promise<Lugar | null> => {
     if (cap.peca === 'indice') return null // é refeito com marcas do Word, e não a partir do HTML
-    return lugaresDe(livro, pg, cap, med)
+    return lugaresDe(livro, pg, cap, med, true)
   }
 
   /** marcas do índice remissivo: o termo, o nome da marca no Word e a página impressa de agora */
@@ -169,6 +170,8 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   async function corpo(cap: Capitulo, c: number, doCap: Tintas): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
     const lg = lug[c], med = medida!.caps[c]
     const doc = new DOMParser().parseFromString(emVersos(med.html ?? cap.html, pg, cap), 'text/html')
+    assentarLetras(doc.body)
+    const todasCaixas = [...doc.body.querySelectorAll('[data-caixa]')]
     const todasImgs = [...doc.body.querySelectorAll('img')], todosSoltos = [...doc.body.querySelectorAll('[data-ancora=pagina]')], todasMarcas = [...doc.body.querySelectorAll('span[data-indice]')]
     const pecas: Peca[] = []
     /** âncoras à espera do primeiro parágrafo da página delas: correm no começo dele (r) ou logo antes (x) */
@@ -274,7 +277,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
         return
       }
       if (cap.peca === 'indice' && linhaIndice) return // o índice é refeito com marcas, mais abaixo
-      const letra: Letra = { ...(titulo ? { b: true } : {}), ...(ep ? { i: true } : {}), ...(cx.b ? { b: true } : {}), ...(cx.i ? { i: true } : {}) }
+      const letra: Letra = { ...(titulo ? { b: true } : {}), ...(ep ? { i: true } : {}), ...(cx.b ? { b: true } : {}), ...(cx.i ? { i: true } : {}), ...(cx.esp ? { esp: cx.esp } : {}) }
       let r = await corridas(el, letra, c1, estado)
       const centro = al === 'center' || al === 'right', utilTw = twPx(cx.disp)
       const recuo = dado(el, 'recuo')
@@ -413,11 +416,20 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     /** A caixa de texto é uma tabela de uma célula: é o que Word, Google Docs e LibreOffice mostram com fundo, traço e o texto dentro — e editável. */
     async function caixa(destino: Peca[], el: HTMLElement, cx: Contexto) {
       const solto = el.getAttribute('data-ancora') === 'pagina' ? lg?.soltos[todosSoltos.indexOf(el)] : undefined
+      // o Word não tem parágrafo em curva nem tabela girada: o elemento vai como figura, no tamanho e no lugar exatos, com o texto na descrição
+      const ef = lg?.efeitos[todasCaixas.indexOf(el)], fig = ef?.figura ? await prontaPara(ef.figura, ['png']) : null
+      if (ef && fig) {
+        const rid = ridNoTexto(fig), al = el.getAttribute('data-alinhamento'), jc = al === 'centro' ? 'center' : al === 'direita' ? 'right' : 'left'
+        if (solto && destino === pecas) { daPagina(solto.k).r.push(desenho(rid, solto.w, solto.h, ef.texto, { giro: ef.giro, pos: { solta: { x: solto.x, y: solto.y, atras: el.getAttribute('data-camada') === 'atras', ordem: dado(el, 'ordem') ?? 0 } } })); return }
+        const af = (dado(el, 'afastamento') ?? 0) * 15
+        por(destino, pPr({ jc, primeira: 0, antes: af, depois: af, livre: true }), desenho(rid, ef.w, ef.h, ef.texto, { giro: ef.giro }))
+        return
+      }
       const larg = solto?.w ?? cx.disp * Math.min(100, dado(el, 'largura') ?? 100) / 100
       const recheio = dado(el, 'recheio') ?? 0, esp = dado(el, 'espessura') ?? 1, fundo = corHex(el.getAttribute('data-fundo')), borda = corHex(el.getAttribute('data-borda'))
       const dentro: Peca[] = [], guardado = { espera, quebrar }
       espera = []; quebrar = false
-      await blocos(dentro, [...(el.querySelector(':scope > .cx-dentro') ?? el).children], { ...cx, disp: Math.max(20, larg - recheio * 2), dentro: true })
+      await blocos(dentro, [...(el.querySelector(':scope > .cx-dentro') ?? el).children], { ...cx, disp: Math.max(20, larg - recheio * 2), dentro: true, esp: dado(el, 'espaco') ?? undefined })
       espera = guardado.espera; quebrar = guardado.quebrar
       if (!dentro.length || !('p' in dentro.at(-1)!)) dentro.push({ p: '<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>', r: '' })
       const alt = dado(el, 'altura'), al = el.getAttribute('data-alinhamento')

@@ -30,6 +30,8 @@ import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type M
 import { assinar, corHex } from './formato'
 import PropriedadesImagem from './PropriedadesImagem'
 import PropriedadesCaixa from './PropriedadesCaixa'
+import PainelEfeitos from './PainelEfeitos'
+import { aplicarEfeito, blocosDaSelecao, caixaAtual, criarTexto, moverCamada } from './efeitosTexto'
 import { cobrindoTexto, descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
 import { MODELOS } from './modelosPagina'
 import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoDe, trechosDe, trocarNoHtml, trocarTudo, type Trecho } from './busca'
@@ -135,16 +137,18 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const refPar = useRef<HTMLSpanElement>(null)
   const [capAberto, setCapAberto] = useState(false)
   const refCap = useRef<HTMLSpanElement>(null)
+  const [efAberto, setEfAberto] = useState(false)
+  const refEf = useRef<HTMLSpanElement>(null)
   /** divisão pedida, à espera do título: o texto que fica e o que vai para o capítulo novo */
   const [divisao, setDivisao] = useState<{ antes: string; depois: string; titulo: string; nota: string; base: string } | null>(null)
   useEffect(() => {
-    if (!parAberto && !capAberto) return
-    const fora = (e: MouseEvent) => { if (!refPar.current?.contains(e.target as Node)) setParAberto(false); if (!refCap.current?.contains(e.target as Node)) setCapAberto(false) }
+    if (!parAberto && !capAberto && !efAberto) return
+    const fora = (e: MouseEvent) => { if (!refPar.current?.contains(e.target as Node)) setParAberto(false); if (!refCap.current?.contains(e.target as Node)) setCapAberto(false); if (!refEf.current?.contains(e.target as Node)) setEfAberto(false) }
     const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') { setParAberto(false); setCapAberto(false) } }
     document.addEventListener('mousedown', fora)
     document.addEventListener('keydown', tecla)
     return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', tecla) }
-  }, [parAberto, capAberto])
+  }, [parAberto, capAberto, efAberto])
   const refImagem = useRef<HTMLInputElement>(null)
   /** imagens da galeria do livro, para inserir no texto */
   const [galeria, setGaleria] = useState<{ id: string; nome: string }[] | null>(null)
@@ -406,6 +410,19 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         )}
         <button onClick={() => { const l = useApp.getState().livros.find(x => x.capitulos.some(c => c.id === cap.id)); setGaleria((l?.imagens ?? []).map(i => ({ id: i.id, nome: [l!.fichas.find(f => f.id === i.fichaId)?.nome, i.fase].filter(Boolean).join(' · ') || 'Imagem' }))) }} title="Inserir no texto uma imagem da galeria do livro (retratos, lugares e objetos do Universo)">Da galeria</button>
         <button onClick={() => editor.chain().focus().inserirCaixa({}, '').run()} title="Caixa de texto: um pedaço de texto que se move e se redimensiona à parte do resto. Em Elementos ficam as medidas, o fundo, a camada e os modelos de página ilustrada.">Caixa</button>
+        {/* Dentro de um elemento de texto, o botão abre os efeitos dele; fora, pergunta se é para usar o parágrafo ou criar um texto. */}
+        <span className="popover" ref={refEf}>
+          <button data-novo="efeitos-texto" className={efAberto || (painelImg && !!caixaAtual(editor.state)) ? 'ativo' : ''} aria-expanded={efAberto} aria-haspopup="menu" onMouseDown={e => e.preventDefault()}
+            onClick={() => { if (caixaAtual(editor.state)) { if (!painelImg) aoPainelImg?.() } else setEfAberto(!efAberto) }}
+            title="Texto em arco, espaço entre letras e rotação, para títulos, folhas de rosto e aberturas">Efeitos de texto</button>
+          {efAberto && (
+            <div className="menu-dividir" role="menu" onMouseDown={e => e.preventDefault()}>
+              <button role="menuitem" disabled={!blocosDaSelecao(editor.state)} title={blocosDaSelecao(editor.state) ? 'O parágrafo inteiro vira um elemento de texto. O que está escrito e o formato não mudam, e dá para voltar atrás' : 'Ponha o cursor num parágrafo ou título com texto. Listas e tabelas não recebem efeito'}
+                onClick={() => { setEfAberto(false); if (aplicarEfeito(editor) && !painelImg) aoPainelImg?.() }}>Aplicar ao parágrafo do cursor</button>
+              <button role="menuitem" title="Um texto novo, já em arco, depois deste parágrafo" onClick={() => { setEfAberto(false); criarTexto(editor); if (!painelImg) aoPainelImg?.() }}>Criar um texto novo na página</button>
+            </div>
+          )}
+        </span>
         <button className={editor.isActive('indice') ? 'ativo' : ''} onClick={abrirIndice} title="Índice remissivo: marca o trecho selecionado como uma entrada. As páginas saem na peça “Índice remissivo” (em + Página pronta).">Índice</button>
         <button onClick={() => setNota({ texto: '' })} title="Nota do autor: um número no texto, com a nota no fim do capítulo (no Word, vira nota de rodapé)">Nota</button>
         <input ref={refImagem} type="file" accept="image/png,image/jpeg" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) try { editor.chain().focus().setImage({ src: await imagemDoTexto(f), alt: f.name.replace(/\.[^.]+$/, '') }).run() } catch { void avisar('Não foi possível abrir esta imagem.') } }} />
@@ -441,7 +458,9 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   }
   // ----- barra flutuante: aparece sobre o trecho selecionado, com a formatação mais usada -----
   let bolha = null
-  if (editavel && editor && !editor.isDestroyed && barra && !arrasto && !pincel && !nota && !indice && !consulta && editor.isFocused && !editor.state.selection.empty) {
+  // com uma caixa inteira selecionada, a formatação está no painel ao lado, e a barra só cobriria a alça de girar
+  const caixaSelecionada = editor && !editor.isDestroyed && editor.state.selection instanceof NodeSelection && editor.state.selection.node.type.name === 'caixaTexto'
+  if (!caixaSelecionada && editavel && editor && !editor.isDestroyed && barra && !arrasto && !pincel && !nota && !indice && !consulta && editor.isFocused && !editor.state.selection.empty) {
     const { from, to } = editor.state.selection
     type Canto = { left: number; right: number; top: number; bottom: number }
     const canto = (pos: number, lado: 1 | -1): Canto | null => { try { return editor.view.coordsAtPos(pos, lado) } catch { return null } }
@@ -716,6 +735,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // o editor é sempre o mesmo objeto, então trocá-lo não redesenha nada: quem avisa que a seleção mudou
   // é este contador, que anda a cada aviso do capítulo ativo
   const [imgVez, setImgVez] = useState(0)
+  /** relê o elemento sem remontar o painel: remontar soltaria a faixa que a pessoa está arrastando */
+  const [, setImgSinal] = useState(0)
   const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null)
   const refTroca = useRef<HTMLInputElement>(null)
   const imgSrc = imgEditor?.isActive('image') ? String(imgEditor.getAttributes('image').src ?? '') : ''
@@ -779,13 +800,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     if (manter != null) imgEditor.view.focus()
     setImgVez(v => v + 1)
   }
-  /** Põe o elemento selecionado na frente de todos, ou atrás de todos, entre os soltos do capítulo. */
-  const reordenar = (frente: boolean) => {
-    if (!imgEditor) return
-    const ordens = elementosCap.map(e => e.attrs.ordem ?? 0)
-    const alvo = imgEditor.state.selection.from
-    emVarios([alvo], { ordem: frente ? Math.max(0, ...ordens) + 1 : Math.min(0, ...ordens) - 1 }, alvo)
-  }
+  /** Onde está, no documento, o elemento selecionado (ou a caixa em que se escreve). */
+  const alvoCamada = () => (imgEditor ? caixaAtual(imgEditor.state)?.pos ?? imgEditor.state.selection.from : -1)
   const refModelo = useRef<HTMLInputElement>(null)
   const modeloVez = useRef<(typeof MODELOS)[number] | null>(null)
   /**
@@ -1656,8 +1672,9 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <div className="prop-grupo">
                 <h3>Ordem e grupo</h3>
                 <div className="prop-botoes">
-                  <button onClick={() => reordenar(true)} title="Põe este elemento por cima dos outros que dividem a página com ele">Trazer à frente</button>
-                  <button onClick={() => reordenar(false)} title="Põe este elemento por baixo dos outros">Enviar para trás</button>
+                  {([['frente', 'Trazer para frente', 'Põe este elemento por cima de todos os outros'], ['avancar', 'Avançar uma', 'Sobe uma camada: passa por cima do elemento seguinte'], ['recuar', 'Recuar uma', 'Desce uma camada: passa por baixo do elemento anterior'], ['tras', 'Enviar para trás', 'Põe este elemento por baixo de todos os outros']] as const).map(([v, nome, t]) => (
+                    <button key={v} title={t} disabled={!moverCamada(imgEditor, alvoCamada(), v, true)} onClick={() => { moverCamada(imgEditor, alvoCamada(), v); setImgVez(n => n + 1) }}>{nome}</button>
+                  ))}
                 </div>
                 {imgEditor.getAttributes(selecionado).grupo
                   ? <p className="dica">Este elemento está num grupo: arrastá-lo leva o grupo inteiro junto. Para soltá-lo, marque-o na lista abaixo e use “Desagrupar”.</p>
@@ -1684,6 +1701,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                     substituir={() => refTroca.current?.click()}
                     excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setImgVez(v => v + 1) }} />
                 : <PropriedadesCaixa key={'c' + imgVez} at={imgEditor.getAttributes('caixaTexto')} pg={pg}
+                    efeitos={editavel ? <PainelEfeitos editor={imgEditor} pg={pg} aoMudar={() => setImgSinal(v => v + 1)} /> : null}
                     mudar={m => imgEditor.chain().focus().updateAttributes('caixaTexto', m).run()}
                     excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setImgVez(v => v + 1) }} />}
             </>

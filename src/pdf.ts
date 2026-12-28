@@ -1,14 +1,15 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { fonteGuardada } from './fontesLocais'
-import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
 import { comVersos, fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
 import { corDaPagina, corDoPapel, lerCor, papelDe, type PapelTexto } from './coresPagina'
-import { paginar } from './paginar'
+import { assentarSoltos, paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
+import { arranjoDe, giroDe } from './textoCurvo'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
 import litB from '@fontsource/literata/files/literata-latin-700-normal.woff?url'
@@ -108,7 +109,7 @@ export async function woffParaSfnt(bytes: ArrayBuffer): Promise<Uint8Array> {
 // As ligaduras (fi, fl, ff…) ficam desligadas: o PDF só guarda a largura das letras que têm código próprio, e a letra
 // ligada saía com uma largura errada, abrindo um vão no meio da palavra ("fi m", "crucifi cado"). A folha na tela faz o mesmo.
 const SEM_LIGADURAS = { liga: false, clig: false, dlig: false, hlig: false, calt: false, rlig: false }
-interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; s: boolean; css: string; cor: Color; /** título, subtítulo ou corpo: diz qual cor da página o trecho segue */ papel: PapelTexto }
+interface Estilo { fam: string; px: number; b: boolean; i: boolean; u: boolean; s: boolean; css: string; cor: Color; /** espaço entre as letras, em px */ esp: number; /** título, subtítulo ou corpo: diz qual cor da página o trecho segue */ papel: PapelTexto }
 
 /** Frase para a mensagem final quando alguma fonte escolhida não pôde ir dentro do PDF. */
 export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.length ? '' : `. Atenção: ${fontes.join(', ')} não ${fontes.length > 1 ? 'puderam ser lidas' : 'pôde ser lida'} deste computador e ${fontes.length > 1 ? 'saíram' : 'saiu'} numa fonte livre do mesmo feitio, embutida no arquivo. Para a fonte ir de verdade no PDF, use “Escolher os arquivos da fonte”, acima do botão de exportar; o DOCX leva sempre o nome exato da fonte`
@@ -228,14 +229,17 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     const cap = livro.capitulos[c], med = medida.caps[c]
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
-      const { tops } = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap))
+      const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes
+      assentarSoltos(raiz, cortes, g)
       /** a cor própria da k-ésima página deste capítulo, quando o autor escolheu uma */
       const corPg = (k: number) => corDaPagina(livro.cores, cap.id, k)
       /** a tinta do texto nesta página: a escolhida pelo autor, ou o preto de sempre */
       const tinta = (k: number, papel: PapelTexto = 'texto') => { const t = corDoPapel(corPg(k), papel); return t ? corDe(t) : preto }
       const cx = folha.getBoundingClientRect().left, cy = raiz.getBoundingClientRect().top
       /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
-      const qual = (y: number) => { let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
+      /** enquanto se desenha um elemento girado ou curvado, tudo dele vai para a página em que está o seu meio */
+      let presa: number | null = null
+      const qual = (y: number) => { if (presa !== null) return presa; let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
       /** converte um ponto da medição para a página e as coordenadas do PDF */
       const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k, corPg(k)?.fundo), x: off + desloc(med.pagina - 1 + k) + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
       for (let k = 0; k < tops.length; k++) pagina(med.pagina - 1 + k, corPg(k)?.fundo)
@@ -245,7 +249,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         let e = estilos.get(el)
         if (!e) {
           const cs = getComputedStyle(el)
-          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u, a[href]'), s: !!el.closest('s, del, strike'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, papel: papelDe(el), css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
+          e = { fam: nomeFonte(cs.fontFamily), px: parseFloat(cs.fontSize), esp: parseFloat(cs.letterSpacing) || 0, b: (parseInt(cs.fontWeight) || 400) >= 600, i: cs.fontStyle !== 'normal', u: !!el.closest('u, a[href]'), s: !!el.closest('s, del, strike'), cor: el.closest('span[style*="color"]') ? corDe(cs.color) : preto, papel: papelDe(el), css: `font-family:${cs.fontFamily};font-size:${cs.fontSize};font-weight:${cs.fontWeight};font-style:${cs.fontStyle}` }
           estilos.set(el, e)
         }
         return e
@@ -282,13 +286,17 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         // ou folgada o tanto que falta para caber no espaco dela: sem isso, uma fonte mais larga empurra cada palavra
         // por cima da seguinte e o texto sai com palavras grudadas.
         const medida = r.width * PT
+        // o espaço pedido entre as letras não é folga a preencher esticando: sai como espaço, e a letra fica como é (RN03)
+        const esp = e.esp * PT, vaos = esp * [...s].length
         let larg = 0
         try { larg = f.widthOfTextAtSize(s, size) } catch { /* letra que a fonte nao sabe medir: fica como esta */ }
-        const ajuste = larg > 0.1 && medida > 0.1 ? Math.min(2, Math.max(0.5, medida / larg)) : 1
+        const ajuste = larg > 0.1 && medida - vaos > 0.1 ? Math.min(2, Math.max(0.5, (medida - vaos) / larg)) : 1
         const encaixar = Math.abs(ajuste - 1) > 0.002
+        if (esp) d.p.pushOperators(pushGraphicsState(), setCharacterSpacing(esp / ajuste))
         if (encaixar) d.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(ajuste, 0, 0, 1, d.x * (1 - ajuste), 0))
         d.p.drawText(s, { x: d.x, y: d.y, size, font: f, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
         if (encaixar) d.p.pushOperators(popGraphicsState())
+        if (esp) d.p.pushOperators(popGraphicsState())
         if (e.u) d.p.drawLine({ start: { x: d.x, y: d.y - size * 0.12 }, end: { x: d.x + medida, y: d.y - size * 0.12 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
         if (e.s) d.p.drawLine({ start: { x: d.x, y: d.y + size * 0.24 }, end: { x: d.x + medida, y: d.y + size * 0.24 }, thickness: size * 0.05, color: e.cor === preto ? tinta(k, e.papel) : e.cor })
       }
@@ -318,8 +326,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
        * está atrás, depois o texto do fluxo e por último o que a pessoa pôs à frente dele. Num PDF não
        * existe empilhamento — existe ordem de desenho, e o último a ser desenhado é o que se vê.
        */
-      const percorrerTexto = async (aceitar: (pai: HTMLElement) => boolean) => {
-      const tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)
+      const percorrerTexto = async (aceitar: (pai: HTMLElement) => boolean, onde: HTMLElement = folha) => {
+      const tw = document.createTreeWalker(onde, NodeFilter.SHOW_TEXT)
       for (let n: Node | null; (n = tw.nextNode());) {
         const pai = n.parentElement
         const txt = n.textContent ?? ''
@@ -355,14 +363,71 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       }
       }
 
-      const aFrente = (el: HTMLElement) => !!el.closest('[data-camada=frente]')
-      /** Atrás de tudo: as figuras que a pessoa mandou para o fundo e as caixas que não estão à frente. */
-      for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa]')) if (!aFrente(el)) fundoDe(el)
-      for (const im of raiz.querySelectorAll<HTMLElement>('img[data-camada=atras]')) await figura(im)
-      await percorrerTexto(el => !aFrente(el))
+      /**
+       * O texto curvado: cada letra no lugar e no ângulo em que a tela a mostra, porque a lista de posições é a mesma.
+       * Sai como letra da fonte, e não como figura, e por isso continua nítido em qualquer ampliação (RF12).
+       */
+      const curvado = async (el: HTMLElement) => {
+        const a = arranjoDe(el), svg = el.querySelector(':scope > svg.cx-curva')
+        if (!a || !svg) return
+        const r = svg.getBoundingClientRect(), k = qual((r.top + r.bottom) / 2 - cy)
+        for (const g of a.glifos) {
+          const e = estiloDe(g.de), { f, tem } = await fonte(e.fam, e.b, e.i), size = e.px * PT
+          const s = [...g.t].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : (perdidas.add(ch), '?'))).join('')
+          const t = -g.ang * Math.PI / 180, cos = Math.cos(t), sen = Math.sin(t), d = ponto(r.left + g.x, r.top + g.y, k), cor = e.cor === preto ? tinta(k, e.papel) : e.cor
+          let larg = g.so * PT
+          try { larg = f.widthOfTextAtSize(s, size) } catch { /* sem medida, vale a da tela */ }
+          // com outra fonte no lugar, a letra fica no meio do espaço da original, em vez de ser esticada
+          const folga = (g.so * PT - larg) / 2
+          if (g.t.trim()) d.p.drawText(s, { x: d.x + folga * cos, y: d.y + folga * sen, size, font: f, color: cor, rotate: degrees(-g.ang) })
+          for (const [liga, h] of [[g.u, -0.12], [g.s, 0.24]] as const) if (liga) {
+            const de = { x: d.x - size * h * sen, y: d.y + size * h * cos }
+            d.p.drawLine({ start: de, end: { x: de.x + g.larg * PT * cos, y: de.y + g.larg * PT * sen }, thickness: size * 0.05, color: cor })
+          }
+        }
+      }
+
+      // Uma peça à parte é o que a tela empilha sozinho: o que está fixado na página e o que gira ou se curva. Cada uma
+      // é desenhada inteira — fundo, texto, figuras de dentro —, na ordem em que a tela as empilha. Num PDF o último a
+      // ser desenhado é o que se vê, e desenhar primeiro todos os textos deixava uma foto cobrir a palavra posta sobre ela.
+      const PECA = '[data-ancora=pagina], [data-caixa][data-giro], [data-caixa].curvada'
+      const pecaDe = (el: Element) => el.closest<HTMLElement>(PECA)
+      const camadaDe = (el: Element) => (el.getAttribute('data-ancora') === 'pagina' ? { atras: 0, frente: 3 }[el.getAttribute('data-camada') ?? ''] ?? 2 : 1) + (el.getAttribute('data-ancora') === 'pagina' ? Number(el.getAttribute('data-ordem')) || 0 : 0)
+      const pecasDe = (dona: HTMLElement | null) => [...(dona ?? folha).querySelectorAll<HTMLElement>(PECA)].filter(el => (el.parentElement && pecaDe(el.parentElement)) === dona).map((el, i) => ({ el, i, z: camadaDe(el), atras: el.getAttribute('data-camada') === 'atras' })).sort((a, b) => a.z - b.z || a.i - b.i)
+      const peca = async (el: HTMLElement) => {
+        const giro = giroDe(el), r = el.getBoundingClientRect(), antes = presa, naPagina = el.dataset.naPagina
+        if (naPagina !== undefined) presa = Number(naPagina)
+        if (el.tagName === 'IMG') { try { await figura(el) } finally { presa = antes } return }
+        let folhaDela: PDFPage | null = null
+        if ((giro || arranjoDe(el)) && naPagina === undefined) presa = qual((r.top + r.bottom) / 2 - cy)
+        if (giro) {
+          // o texto foi medido reto; quem gira é o papel, em torno do meio do elemento, e no sentido contrário ao da tela
+          const c = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, presa!), t = -giro * Math.PI / 180, cos = Math.cos(t), sen = Math.sin(t)
+          folhaDela = c.p
+          c.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(cos, sen, -sen, cos, c.x - c.x * cos + c.y * sen, c.y - c.x * sen - c.y * cos))
+        }
+        try { await conteudo(el) } finally { folhaDela?.pushOperators(popGraphicsState()); presa = antes }
+      }
+      // medidos retos: com o giro posto, o retângulo de cada palavra viria como envelope
+      for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa][data-giro]')) el.style.transform = 'none'
+
+      await conteudo(null)
+
+      /** O que há dentro de uma peça ou, sem peça, na fila do texto: fundos, texto, listas, pausas, figuras e tabelas. */
+      async function conteudo(dona: HTMLElement | null) {
+      const raizDela = dona ?? raiz, dela = (el: Element) => pecaDe(el) === dona
+      const aFrente = (el: HTMLElement) => !!el.closest('[data-camada=frente]') && !dona
+      const pecas = pecasDe(dona)
+      if (dona?.hasAttribute('data-caixa')) fundoDe(dona)
+      for (const p of pecas) if (p.atras) await peca(p.el)
+      for (const el of raizDela.querySelectorAll<HTMLElement>('[data-caixa]')) if (dela(el) && !aFrente(el)) fundoDe(el)
+      for (const im of raizDela.querySelectorAll<HTMLElement>('img[data-camada=atras]')) if (dela(im)) await figura(im)
+      if (dona && arranjoDe(dona)) { await curvado(dona); return }
+      await percorrerTexto(el => dela(el) && !aFrente(el), dona ?? folha)
 
       // o ponto e o número das listas são desenho do navegador, e não texto: o percurso do texto não os encontra
-      for (const li of raiz.querySelectorAll<HTMLElement>('li')) {
+      for (const li of raizDela.querySelectorAll<HTMLElement>('li')) {
+        if (!dela(li)) continue
         faixa.selectNodeContents(li)
         const r = [...faixa.getClientRects()].find(q => q.width > 0 && q.height > 0), lista = li.parentElement
         if (!r || !lista) continue
@@ -373,7 +438,7 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       }
 
       // sumário: o número da página de cada entrada, à direita, na última linha dela
-      for (const el of raiz.querySelectorAll<HTMLElement>('p[data-pag]')) {
+      if (!dona) for (const el of raiz.querySelectorAll<HTMLElement>('p[data-pag]')) {
         const num = el.dataset.pag
         faixa.selectNodeContents(el)
         const rs = [...faixa.getClientRects()].filter(r => r.height > 0)
@@ -390,13 +455,14 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const d = ponto(r.left, r.top, qual(yMeio - cy))
         d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: tinta(qual(yMeio - cy), papel), borderWidth: 0 })
       }
-      for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2, 'titulo') }
-      for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
+      if (!dona) for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2, 'titulo') }
+      if (!dona) for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
         try { await im.decode() } catch { /* desenha com o tamanho que tiver */ }
         const r = im.getBoundingClientRect(), fig = r.width ? await imagem(im.src) : null
         if (fig) { const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy)); d.p.drawImage(fig, { x: d.x, y: d.y, width: r.width * PT, height: r.height * PT }) }
       }
-      for (const hr of raiz.querySelectorAll('hr:not([data-quebra])')) {
+      for (const hr of raizDela.querySelectorAll('hr:not([data-quebra])')) {
+        if (!dela(hr)) continue
         const r = hr.getBoundingClientRect()
         const fig = separadorProprio(pg) ? await imagem(separadorProprio(pg)) : null
         if (fig) { // a imagem do autor, encaixada na mesma caixa em que a tela a mostra
@@ -411,15 +477,23 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const d = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, qual((r.top + r.bottom) / 2 - cy))
         d.p.drawText(s, { x: d.x - f.widthOfTextAtSize(s, size) / 2, y: d.y - size * 0.3, size, font: f, color: tinta(qual((r.top + r.bottom) / 2 - cy)) })
       }
-      for (const im of raiz.querySelectorAll<HTMLElement>('img')) {
+      for (const im of raizDela.querySelectorAll<HTMLElement>('img')) {
         // as que vão atrás já saíram antes do texto; as que vão à frente saem depois dele, mais abaixo
-        if (im.getAttribute('data-camada')) continue
+        if (im.getAttribute('data-camada') || !dela(im)) continue
         await figura(im)
       }
       // e, por último, o que a pessoa pôs à frente do texto: a caixa primeiro, o texto dela depois
-      for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa]')) if (aFrente(el)) fundoDe(el)
-      for (const im of raiz.querySelectorAll<HTMLElement>('img[data-camada=frente]')) await figura(im)
-      await percorrerTexto(aFrente)
+      for (const el of raizDela.querySelectorAll<HTMLElement>('[data-caixa]')) if (dela(el) && aFrente(el)) fundoDe(el)
+      for (const im of raizDela.querySelectorAll<HTMLElement>('img[data-camada=frente]')) if (dela(im)) await figura(im)
+      if (!dona) await percorrerTexto(el => dela(el) && aFrente(el))
+      for (const p of pecas) if (!p.atras) await peca(p.el)
+      for (const td of raizDela.querySelectorAll('td, th')) {
+        if (!dela(td)) continue
+        const r = td.getBoundingClientRect()
+        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
+        d.p.drawRectangle({ x: d.x, y: d.y, width: r.width * PT, height: r.height * PT, borderColor: preto, borderWidth: 0.4 })
+      }
+      }
 
       async function figura(im: HTMLElement) {
         const r = im.getBoundingClientRect()
@@ -443,11 +517,6 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const ox = (-w / 2) * Math.cos(t) + (h / 2) * Math.sin(t)
         const oy = (-w / 2) * Math.sin(t) - (h / 2) * Math.cos(t)
         d.p.drawImage(img, { x: cxp + ox, y: cyp + oy, width: w, height: h, rotate: degrees(-giro) })
-      }
-      for (const td of raiz.querySelectorAll('td, th')) {
-        const r = td.getBoundingClientRect()
-        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
-        d.p.drawRectangle({ x: d.x, y: d.y, width: r.width * PT, height: r.height * PT, borderColor: preto, borderWidth: 0.4 })
       }
     } finally { desmontar() }
     if (c % 3 === 2) await new Promise(r => setTimeout(r))

@@ -13,6 +13,7 @@ import { fonteTitulo, paginaDe } from './pagina'
 import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, medirLivro } from './medir'
 import { avisoFontes, EMBUTIDAS, EQUIVALENTES, gerarPdf } from './pdf'
+import { assentarLetras } from './textoCurvo'
 import { arquivoSeguro } from './ui'
 
 export type Formato = 'docx' | 'epub' | 'pdf'
@@ -27,6 +28,7 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
   const pg = paginaDe(livro), out: Limite[] = []
   const conta = (re: RegExp) => livro.capitulos.reduce((n, c) => n + (c.html.match(re)?.length ?? 0), 0)
   const caixas = conta(/<div[^>]*data-caixa/g), soltos = conta(/data-ancora="pagina"/g), camadas = conta(/data-camada="(atras|frente)"/g), contorno = conta(/data-fluxo="contorno"/g)
+  const efeito = (a: string) => conta(new RegExp(`<div[^>]*data-caixa[^>]*data-${a}=|<div[^>]*data-${a}=[^>]*data-caixa`, 'g')), curvos = efeito('curva'), girados = efeito('giro')
   const cores = Object.keys(livro.cores ?? {}), corPagina = cores.filter(k => k.startsWith('p:')).length, corCap = cores.filter(k => k.startsWith('c:')).length, corLivro = cores.includes(CHAVE_LIVRO)
   const fontes = [...new Set([pg.fonte, fonteTitulo(pg) || 'Cormorant Garamond', ...livro.capitulos.map(c => c.tit?.fonte ?? ''), ...fontesNoTexto(livro)])].filter(Boolean)
   const fora = fontes.filter(x => !EMBUTIDAS[x.toLowerCase()])
@@ -36,6 +38,7 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
     out.push({ titulo: 'Páginas, margens e numeração', texto: `O e-book não tem página fixa: o aparelho repagina pela tela e pela letra de quem lê. Margens${pg.cabecalho.ativo ? ', cabeçalho' : ''}${pg.num.ativa ? ', número de página' : ''} e quebras de linha não acompanham o arquivo.`, saida: 'Para páginas idênticas às da tela, exporte em PDF.' })
     if (corLivro || corCap || corPagina) out.push({ titulo: 'Cor de fundo', texto: `As cores vão no arquivo, mas o leitor pode substituir a cor de fundo, sobretudo no modo noturno.${corPagina ? ' A cor de uma página só acompanha a passagem que estava nela, como um bloco colorido.' : ''}`, saida: 'Confira se o texto continua legível sem a cor.' })
     if (soltos) out.push({ titulo: `${soltos} ${soltos === 1 ? 'elemento fixado na página' : 'elementos fixados na página'}`, texto: 'Sem página não há ponto exato onde ficar: voltam ao fluxo, no lugar em que estão no texto.', saida: NO_PDF })
+    if (curvos || girados) out.push({ titulo: 'Texto em arco ou girado', texto: `O arco vai como desenho vetorial, nítido em qualquer tamanho, e o leitor em voz alta lê o que está escrito.${girados ? ' A rotação de uma caixa com fundo, traço ou texto reto depende do aparelho: alguns a mostram reta.' : ''} Aumentar a letra no aparelho não aumenta o arco.`, saida: NO_PDF.replace('ela sai', 'ele sai') })
     if (camadas) out.push({ titulo: 'Imagens atrás ou à frente do texto', texto: 'A sobreposição foi medida para uma folha de tamanho fixo. No e-book a imagem sai junto do texto, sem sobrepor.', saida: NO_PDF })
     if (fora.length) out.push({ titulo: 'Fontes', texto: `${lista(fora)}: ${fora.length === 1 ? 'a licença dela não deixa' : 'as licenças delas não deixam'} ir dentro do arquivo. ${fora.every(x => EQUIVALENTES[x.toLowerCase()]) ? 'Vai no lugar uma fonte livre com as mesmas medidas.' : 'O aparelho usa a que tiver.'}`, saida: 'Literata, EB Garamond e Cormorant Garamond vão embutidas.' })
     return out
@@ -43,12 +46,13 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
 
   if (f === 'docx') {
     if (o.modo === 'original') {
-      const perde = [cores.length && 'cores de página, de títulos e de subtítulos', livro.capitulos.some(c => c.coresTit || c.coresSub) && 'cor aplicada no título do capítulo', caixas && 'fundo e traço das caixas de texto', (soltos || camadas) && 'posição dos elementos fixados', contorno && 'texto em volta das imagens', conta(/data-(recorte|rotacao)=/g) && 'recorte e rotação de imagens', pg.abertura.capitular && 'capitular', ORNAMENTADO(pg.abertura.separador) && 'separador de cena desenhado', pg.cabecalho.ativo && 'cabeçalho criado aqui'].filter((x): x is string => !!x)
+      const perde = [cores.length && 'cores de página, de títulos e de subtítulos', livro.capitulos.some(c => c.coresTit || c.coresSub) && 'cor aplicada no título do capítulo', caixas && 'fundo e traço das caixas de texto', (curvos || girados) && 'curva e rotação de texto', (soltos || camadas) && 'posição dos elementos fixados', contorno && 'texto em volta das imagens', conta(/data-(recorte|rotacao)=/g) && 'recorte e rotação de imagens', pg.abertura.capitular && 'capitular', ORNAMENTADO(pg.abertura.separador) && 'separador de cena desenhado', pg.cabecalho.ativo && 'cabeçalho criado aqui'].filter((x): x is string => !!x)
       if (perde.length) out.push({ titulo: 'Diagramação feita no Entretramas', texto: `Por cima do arquivo original não ${perde.length === 1 ? 'entra' : 'entram'}: ${lista(perde)}. O texto vai inteiro.`, saida: 'Escolha “Versão diagramada” para levar tudo.' })
       return out
     }
     out.push({ titulo: 'Quebras de página', texto: 'O Word e o Google Docs refazem as quebras por conta própria; uma página pode começar uma ou duas linhas antes ou depois da que está na tela.', saida: 'Para páginas idênticas, exporte em PDF.' })
     out.push({ titulo: 'Fontes', texto: `As fontes livres vão dentro do arquivo e aparecem no Word para computador. O Google Docs e o Word no celular ignoram fontes embutidas${fora.length ? `, e ${lista(fora)} ${fora.length === 1 ? 'vai' : 'vão'} só pelo nome: quem abrir precisa ter` : ''}.` })
+    if (curvos || girados) out.push({ titulo: 'Texto em arco ou girado', texto: 'O Word não tem parágrafo em curva. O elemento vai como figura de alta resolução, no mesmo lugar e com a mesma aparência, e o que está escrito nele fica na descrição da figura. Para mudar o texto, mude aqui e exporte de novo.', saida: 'No PDF ele sai como letra, e não como figura.' })
     if (corLivro) out.push({ titulo: 'Cor do livro inteiro', texto: 'Aparece na tela; ao imprimir, o Word deixa o fundo branco, a menos que se ligue “Imprimir cores de fundo” nas opções dele.' })
     if (corPagina || soltos) out.push({ titulo: corPagina ? 'Cor de uma página só' : 'Elementos fixados na página', texto: 'Ficam presos ao parágrafo que abre a página. Se a quebra mudar no Word, acompanham a passagem, e não o número da página.', saida: NO_PDF })
     if (corCap || camadas) out.push({ titulo: 'Google Docs', texto: `${corCap ? 'A cor de capítulo é pintada atrás do texto, e' : 'Imagens atrás do texto:'} o Google Docs nem sempre mostra desenhos nessa posição.`, saida: 'No Word aparece como na tela.' })
@@ -66,12 +70,13 @@ const ORNAMENTADO = (s: string) => !!s && s !== 'asteriscos' && s !== 'nenhum'
 // ---------- a conferência do arquivo pronto ----------
 
 /** Só as letras e os algarismos: espaço, hífen e pontuação mudam de codificação entre formatos sem que nada se perca. */
-const letras = (s: string) => s.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '')
+const letras = (s: string) => s.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '').toLocaleLowerCase('pt-BR')
 /** Cada parágrafo da obra com texto, para procurar no arquivo. */
 function passagens(livro: Livro): { cap: string; t: string; bruto: string }[] {
   return livro.capitulos.filter(c => c.peca !== 'sumario' && c.peca !== 'indice').flatMap(c => {
     const d = new DOMParser().parseFromString(c.html, 'text/html')
     d.querySelectorAll('sup[data-nota]').forEach(s => s.remove())
+    assentarLetras(d)
     const cel = [...d.querySelectorAll('p, h1, h2, h3, h4, h5, h6, td, th, pre')].filter(e => !e.querySelector('p, td, th'))
     const ps = cel.map(e => ({ cap: c.titulo, bruto: (e.textContent ?? '').trim(), t: letras(e.textContent ?? '') }))
     if (!c.avulsa) ps.unshift({ cap: c.titulo, bruto: c.titulo, t: letras(c.titulo) })
@@ -123,7 +128,8 @@ export async function validarDocx(blob: Blob, livro: Livro, figuras: boolean): P
     for (const a of ['r:id', 'r:embed']) { const v = el.getAttribute(a); if (v && !ids.has(v)) erros.push(`o texto usa a ligação ${v}, que não existe`) }
     if (el.localName === 'blip') nFig++
   }
-  const t = [...doc.getElementsByTagNameNS(W, 't')].map(e => e.textContent).join('')
+  // o texto com curva ou giro vai como figura, com o que está escrito na descrição: também conta como presente
+  const t = [...doc.getElementsByTagNameNS(W, 't')].map(e => e.textContent).join('') + '\n' + [...doc.getElementsByTagName('wp:docPr')].map(e => e.getAttribute('descr') ?? '').join('\n')
   erros.push(...frase(faltando(livro, t)))
   const quer = livro.capitulos.reduce((n, c) => n + (c.html.match(/<img\b/g)?.length ?? 0), 0)
   if (figuras && nFig < quer) erros.push(`${quer - nFig} de ${quer} imagens não entraram no arquivo`)

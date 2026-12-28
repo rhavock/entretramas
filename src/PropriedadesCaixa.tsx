@@ -2,10 +2,7 @@
 // porcentagem da coluna, porque é isso que sobrevive à troca de formato do livro, e o que a pessoa lê
 // é centímetro, porque é a unidade do papel.
 //
-// O que ele não tem é tão decidido quanto o que tem. Não há rotação: girar texto na tela é fácil e
-// levá-lo girado ao PDF, pelo caminho que o Entretramas usa, não é — o gerador mede o retângulo de cada
-// palavra, e o de uma palavra girada chega como caixa envolvente. O texto sairia reto, no lugar errado.
-// Entre oferecer e cumprir pela metade, não se oferece.
+// Os efeitos do texto (curva, espaço entre letras, giro) ficam no alto, num grupo só deles: PainelEfeitos.tsx.
 import type { ReactNode } from 'react'
 import { PX_CM, geoDe } from './pagina'
 import { PALETA_FUNDO, contraste } from './coresPagina'
@@ -18,9 +15,11 @@ export interface PropriedadesCaixaProps {
   pg: Pagina
   mudar: (m: At) => void
   excluir: () => void
+  /** o grupo dos efeitos de texto, que mexe no texto e não só na caixa */
+  efeitos?: ReactNode
 }
 
-export default function PropriedadesCaixa({ at, pg, mudar, excluir }: PropriedadesCaixaProps) {
+export default function PropriedadesCaixa({ at, pg, mudar, excluir, efeitos }: PropriedadesCaixaProps) {
   const g = geoDe(pg)
   const coluna = g.W - g.esq - g.dir
   const larguraPx = at.largura != null ? (at.largura / 100) * coluna : coluna
@@ -38,7 +37,9 @@ export default function PropriedadesCaixa({ at, pg, mudar, excluir }: Propriedad
 
   return (
     <div className="prop-imagem">
-      <h2>Propriedades da caixa</h2>
+      <h2>Propriedades do texto</h2>
+
+      {efeitos}
 
       {grupo('Dimensões', <>
         <div className="grade">
@@ -142,7 +143,7 @@ export default function PropriedadesCaixa({ at, pg, mudar, excluir }: Propriedad
       ))}
 
       <div className="prop-fim">
-        <button onClick={() => mudar({ largura: null, altura: null, alinhamento: null, camada: null, ancora: null, x: null, y: null, ordem: null, afastamento: null, recheio: null, fundo: null, borda: null, espessura: null })}
+        <button onClick={() => mudar({ largura: null, altura: null, alinhamento: null, camada: null, ancora: null, x: null, y: null, ordem: null, afastamento: null, recheio: null, fundo: null, borda: null, espessura: null, curva: null, espaco: null, giro: null, letras: null })}
           title="Devolve a caixa ao feitio de origem, sem tocar no texto que está dentro dela">Restaurar o feitio</button>
         <button className="perigo" onClick={excluir} title="Tira a caixa e o texto que está dentro dela">Excluir a caixa</button>
       </div>

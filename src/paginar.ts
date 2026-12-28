@@ -6,6 +6,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { ehVerso, linhaVazia, VAO, type Geo } from './pagina'
 import type { Node } from '@tiptap/pm/model'
 import { corDoPapel, type CorPagina } from './coresPagina'
+import { reto } from './textoCurvo'
 
 export interface Quebra {
   el: HTMLElement
@@ -66,10 +67,10 @@ export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = fa
     return grupos.map(g => { const c = nat((g.t + g.b) / 2), h = Math.max(lh, (g.b - g.t) / escala); return { top: c - h / 2, bottom: c + h / 2, vivo: g.t } })
   }
 
-  const filhos = ([...raiz.children] as HTMLElement[]).filter(e => !e.matches(FORA))
+  const filhos = ([...raiz.children] as HTMLElement[]).filter(e => !e.matches(FORA) && e.getAttribute('data-ancora') !== 'pagina') // o que está fixado na folha não ocupa a fila
   let ultimo = 0
   filhos.forEach((b, i) => {
-    const r = b.getBoundingClientRect()
+    const r = reto(b, escala)
     const top = nat(r.top), bottom = nat(r.bottom)
     ultimo = bottom
     if (b.matches('hr[data-quebra]')) { quebrar(b, 'depois', bottom); return }
@@ -100,7 +101,8 @@ export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = fa
       const corte = de ?? (viuvas && z > a ? (i === a + 1 ? a : i === z ? i - 1 : i) : i)
       if (topo(corte) > T + 0.5) { quebrar(filhos[corte], 'antes', topo(corte)); if (bottom <= fim()) return }
     }
-    const ls = linhas(b)
+    // o texto curvado e o girado são uma peça só: não têm linhas por onde a página possa partir
+    const ls = b.matches('.curvada, [data-caixa][data-giro]') ? [] : linhas(b)
     if (ls.length < 2) { if (top > T + 0.5) quebrar(b, 'antes', top); return }
     for (let k = 0; k < ls.length; k++) {
       const l = ls[k]
@@ -118,6 +120,26 @@ export function paginar(raiz: HTMLElement, util: number, inicio = 0, viuvas = fa
     }
   })
   return { quebras, tops, paginas: tops.length, restoFinal: Math.max(0, T + util - ultimo) }
+}
+
+/**
+ * Põe, numa cópia estática, cada elemento fixado na folha onde o editor o mostra. A altura guardada foi medida no editor,
+ * que desenha entre as páginas o pé, o vão e o alto; na cópia o texto é contínuo, e sem o desconto tudo o que estivesse da
+ * segunda página em diante sairia mais abaixo do que o autor pôs. A página de cada um fica escrita em `data-na-pagina`.
+ */
+export function assentarSoltos(raiz: HTMLElement, r: Resultado, g: Geo) {
+  const soltos = [...raiz.querySelectorAll<HTMLElement>('[data-ancora=pagina]')].filter(e => !e.parentElement?.closest('[data-caixa]')) // dentro de uma caixa, o lugar é relativo a ela
+  if (!soltos.length) return
+  // no editor: onde começa o texto de cada página, e quanto há de faixas acima dele
+  const faixas = [0]
+  for (const q of r.quebras) faixas.push(faixas.at(-1)! + q.resto + g.inf + VAO + g.sup)
+  for (const e of soltos) {
+    const y = Number(e.getAttribute('data-y')) || 0, meio = y + e.offsetHeight / 2
+    let k = 0
+    while (k + 1 < r.tops.length && r.tops[k + 1] + faixas[k + 1] - g.sup - VAO / 2 <= meio) k++
+    e.style.top = y - faixas[k] + 'px'
+    e.dataset.naPagina = String(k)
+  }
 }
 
 // ---------- no editor: as quebras viram faixas desenhadas entre as páginas ----------

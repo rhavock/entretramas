@@ -732,6 +732,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .pagina-previa { position: relative; overflow: hidden; flex: none; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 10px 26px -10px rgba(42,33,28,.35); }
 .pagina-previa.vazia { background: none; box-shadow: none; }
 .previa-janela { position: absolute; left: 0; overflow: hidden; }
+.previa-soltos, .previa-soltos * { visibility: hidden; } .previa-soltos { pointer-events: none; }
+.previa-soltos[data-qual=atras] [data-fora-da-mancha=atras], .previa-soltos[data-qual=atras] [data-fora-da-mancha=atras] *, .previa-soltos[data-qual=frente] [data-fora-da-mancha=frente], .previa-soltos[data-qual=frente] [data-fora-da-mancha=frente] * { visibility: visible; }
 .previa-janela .folha { position: absolute; margin: 0; background: none; box-shadow: none; }
 .previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; } .pagina-previa[style*='--tinta'] :is(.previa-margem, .texto, .ProseMirror) { color: inherit; }
 .previa-margem.esq { justify-content: flex-start; } .previa-margem.dir { justify-content: flex-end; } .previa-margem.corrente { font-style: italic; font-size: 8.5pt; white-space: nowrap; overflow: hidden; }
@@ -2662,6 +2664,29 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .cx-caixa.selecionada { outline: 2px solid var(--vinho); outline-offset: 2px; }
 [data-tom=escuro] .cx-caixa.selecionada { outline-color: var(--ouro); }
 .cx-caixa.medindo { user-select: none; }
+
+/* Efeitos de texto (US03). O desenho em arco ocupa o lugar; o texto de verdade fica por baixo, invisível,
+   e só aparece numa tira logo abaixo enquanto se escreve nele. A tira não ocupa espaço na página: abrir e
+   fechar a edição não pode empurrar o livro. */
+.cx-curva { display: block; overflow: visible; user-select: none; letter-spacing: 0; }
+.ProseMirror .cx-curva { cursor: move; } .cx-caixa.selecionada > .cx-curva { touch-action: none; }
+.cx-caixa.curvada > .cx-dentro { position: absolute; left: 0; right: 0; top: 0; height: 100%; overflow: hidden; opacity: 0; pointer-events: none; }
+.cx-caixa.curvada > .cx-dentro * { white-space: pre; text-indent: 0; }
+.cx-caixa.curvada.editando > .cx-dentro { left: 50%; right: auto; top: calc(100% + 10px); height: auto; width: max-content; min-width: 120px; max-width: min(560px, 86vw); overflow-x: auto; opacity: 1; pointer-events: auto;
+  transform: translateX(-50%) rotate(calc(-1 * var(--giro, 0deg))); padding: 4px 12px; box-sizing: border-box; border-radius: 6px; border: 1px solid var(--vinho); background: #fffdf8; box-shadow: 0 8px 22px rgba(30, 22, 18, .24); z-index: 6; }
+.cx-caixa.curvada.editando.letra-clara > .cx-dentro { background: #231b17; }
+.cx-caixa.curvada.editando { z-index: 5; outline: 1px dashed var(--vinho); outline-offset: 2px; }
+/* o fio e a alça de girar */
+.cx-giro { display: none; position: absolute; left: 50%; top: -34px; width: 14px; height: 14px; margin-left: -8px; border-radius: 50%; background: var(--papel, #fff); border: 2px solid var(--vinho); cursor: grab; touch-action: none; }
+.cx-giro::before { content: ''; position: absolute; left: 6px; top: 14px; width: 1px; height: 16px; background: var(--vinho); }
+.cx-giro[data-graus]::after { content: attr(data-graus); position: absolute; left: 22px; top: -4px; padding: 1px 7px; border-radius: 4px; background: var(--vinho); color: #fff8ec; font: 600 11px/1.5 var(--ui); white-space: nowrap; text-indent: 0; letter-spacing: 0; text-transform: none; transform: rotate(calc(-1 * var(--giro, 0deg))); }
+.cx-caixa.selecionada > .cx-giro { display: block; }
+.ProseMirror .cx-caixa.excede > .cx-curva { outline: 1px dashed #c0392b; outline-offset: 3px; }
+.efeitos-texto .prop-botoes { margin: 0 0 .8em; } .efeitos-texto .prop-botoes button { min-width: 0; padding-left: 8px; padding-right: 8px; }
+.efeitos-texto .efeitos-arcos { display: grid; grid-template-columns: repeat(3, 1fr); } .efeitos-texto .efeitos-arcos button { display: grid; justify-items: center; gap: 2px; padding: 6px 4px; line-height: 1.2; font-size: 13px; } .efeitos-arcos b { font: 600 20px/1 serif; }
+.efeitos-texto input[type=range] { accent-color: var(--vinho); }
+.efeitos-texto .prop-rotulo { min-width: 76px; } .efeitos-texto output { min-width: 52px; }
+.efeitos-texto .grade { margin: .4em 0 .8em; } .efeitos-texto .efeitos-fim { margin: 1em 0 0; } .efeitos-texto .efeitos-fim button { flex: 1 1 45%; }
 .texto .cx-caixa.ProseMirror-selectednode { outline: 2px solid var(--vinho); }
 
 .cx-alcas { display: none; }
@@ -2676,6 +2701,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
   .cx-alca { width: 14px; height: 14px; }
   .cx-alca::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%); }
   .cx-pega { height: 16px; opacity: .6; }
+  .cx-giro { width: 18px; height: 18px; margin-left: -11px; top: -38px; } .cx-giro::before { left: 8px; top: 18px; }
 }
 
 /* Modo de diagramação livre: a coluna do texto passa a ser visível. Não é uma grade — é a margem, que
@@ -2901,7 +2927,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 /* o que está fixado na página volta para a fila do texto; mover e medir se faz vendo a folha */
 .folha.corrida :is(.img-caixa, .cx-caixa, img)[data-ancora=pagina] { position: static !important; transform: none !important; max-width: 100% !important; margin: 10px auto !important; }
 .folha.corrida .img-moldura { max-width: 100% !important; margin-left: auto !important; margin-right: auto !important; }
-.folha.corrida :is(.img-alcas, .cx-alcas) { display: none !important; }
+.folha.corrida :is(.img-alcas, .cx-alcas, .cx-giro) { display: none !important; }
 
 /* o toque pede letra de 16px nos campos: abaixo disso o iPhone aproxima a tela sozinho a cada toque */
 @media (pointer: coarse) {
