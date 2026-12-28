@@ -24,7 +24,7 @@ interface Historia { acao: string; de: string; para: string; motivo: string; cam
 const ESTADOS: Record<string, string> = { pendente: 'Aguardando validação', recusado: 'Recusado', corrigindo: 'Em correção', revalidar: 'Aguardando revalidação', publicado: 'Aprovado' }
 const ACOES: Record<string, string> = { cadastro: 'Cadastro realizado', recusa: 'Cadastro recusado', correcao: 'Informações corrigidas', reenvio: 'Reenvio para análise', aprovacao: 'Cadastro aprovado' }
 export interface NaBusca extends FichaLivro { media: number; quantas: number; resenhas: number; naEstante: string }
-interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
+interface Externo { fonte: string; chave: string; titulo: string; subtitulo: string; autores: string; editora: string; isbn: string; idioma: string; paginas: number; ano: number; capa: string; sinopse: string; colecao: string; /** o título da obra na língua dela, quando o que se mostra é o de uma tradução */ original?: string; /** o nome de uma edição noutra língua, quando foi por ele que a busca achou a obra */ tambem?: string; /** o id da obra do catálogo, quando este achado já está lá */ jaNoCatalogo?: string }
 /**
  * Tira do resultado da Open Library o que não tem nada a ver com a busca. Ela casa por campos que não vemos, e
  * devolve junto livros que não trazem nenhuma palavra do que foi pedido — procurar "cem anos de solidão" trazia
@@ -57,7 +57,7 @@ const significativas = (termo: string) => picar(termo).filter(p => p.length > 2 
 function semOsSemNada(termo: string, achados: Externo[]): Externo[] {
   const chaves = significativas(termo)
   if (chaves.length < 2) return achados
-  const palavrasDe = (e: Externo) => new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores}`))
+  const palavrasDe = (e: Externo) => new Set(picar(`${e.titulo} ${e.subtitulo} ${e.autores} ${e.original ?? ''} ${e.tambem ?? ''}`))
   const forte = (e: Externo) => { const p = palavrasDe(e); return chaves.every(c => p.has(c)) }
   // a autoria é comparada normalizada: a mesma pessoa vem escrita de jeitos diferentes em registros diferentes
   const comoAutor = (e: Externo) => e.autores.split(/\s*,\s*/).map(a => picar(a).join(' ')).filter(Boolean)
@@ -74,6 +74,7 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
   const so = termo.replace(/[^0-9Xx]/g, '')
   const isbn = so.length === 10 || so.length === 13 ? so : ''
   const campos = 'key,title,subtitle,author_name,publisher,first_publish_year,isbn,language,number_of_pages_median,cover_i'
+    + ',editions,editions.title,editions.subtitle,editions.language,editions.isbn,editions.publisher,editions.publish_date,editions.cover_i'
   // Pedir esta mesma busca recortada em português (`&language=por`) foi medido e não muda nada: em quase toda
   // busca a lista volta idêntica, porque o que falta à Open Library é acervo brasileiro, e não ordenação.
   // Quem preenche essa falta é o Google Books, no serviço.
@@ -85,14 +86,29 @@ async function openLibrary(termo: string, sinal: AbortSignal): Promise<Externo[]
   if (!r.ok) throw new Error('A Open Library não respondeu agora.')
   const j = await r.json() as { docs?: Record<string, unknown>[] }
   const achados = (j.docs ?? []).map(d => {
-    const lista = (k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : [])
+    // A obra vem com o título na língua dela, e a edição que casou com a busca vem ao lado, com o nome que a pessoa
+    // conhece: "a fúria dos reis" devolve "A Clash of Kings". Sem olhar a edição, a peneira jogava fora justamente o
+    // livro certo. A edição vale quando o nome dela traz mais palavras da busca que o da obra. Em português, ela assume
+    // o lugar da obra; noutra língua, só explica por que a obra apareceu, porque quem procura "guerra" não quer
+    // importar a edição italiana. No ISBN, a edição é o próprio pedido.
+    const ed = (d.editions as { docs?: Record<string, unknown>[] } | undefined)?.docs?.[0]
+    const quantas = (x: Record<string, unknown>) => { const p = new Set(picar(`${txt(x.title, 220)} ${txt(x.subtitle, 220)}`)); return significativas(busca).filter(c => p.has(c)).length }
+    const casou = !!ed && !!txt(ed.title, 220) && (!!isbn || quantas(ed) > quantas(d))
+    const linguas = casou && Array.isArray(ed.language) ? (ed.language as unknown[]) : []
+    const traduzida = casou && (!!isbn || !linguas.length || linguas.includes('por'))
+    const x: Record<string, unknown> = traduzida ? ed : d
+    const lista = (k: string) => (Array.isArray(x[k]) ? (x[k] as unknown[]) : [])
+    const autores = Array.isArray(d.author_name) ? (d.author_name as unknown[]) : []
     const todosIsbn = lista('isbn').map(x => txt(x, 20).replace(/[^0-9Xx]/g, ''))
+    const ano = traduzida ? /\b(1[4-9]|20)\d\d\b/.exec(String(lista('publish_date')[0] ?? ed.publish_date ?? ''))?.[0] : d.first_publish_year
+    const capa = num(x.cover_i, 99_999_999) || num(d.cover_i, 99_999_999)
     return {
-      fonte: 'openlibrary', chave: 'ol:' + txt(d.key, 80), titulo: txt(d.title, 220), subtitulo: txt(d.subtitle, 220),
-      autores: lista('author_name').map(a => txt(a, 80)).join(', ').slice(0, 300), editora: txt(lista('publisher')[0], 120),
+      fonte: 'openlibrary', chave: 'ol:' + txt(d.key, 80), titulo: txt(x.title, 220), subtitulo: txt(x.subtitle, 220),
+      autores: autores.map(a => txt(a, 80)).join(', ').slice(0, 300), editora: txt(lista('publisher')[0], 120),
       isbn: todosIsbn.find(x => x.length === 13) ?? todosIsbn[0] ?? '', idioma: txt(lista('language')[0], 8),
-      paginas: num(d.number_of_pages_median, 9999), ano: num(d.first_publish_year, 2100),
-      capa: d.cover_i ? `https://covers.openlibrary.org/b/id/${num(d.cover_i, 99_999_999)}-M.jpg` : '', sinopse: '', colecao: '',
+      paginas: num(d.number_of_pages_median, 9999), ano: num(ano, 2100),
+      capa: capa ? `https://covers.openlibrary.org/b/id/${capa}-M.jpg` : '', sinopse: '', colecao: '',
+      ...(!casou || picar(txt(ed.title, 220)).join() === picar(txt(d.title, 220)).join() ? {} : traduzida ? { original: txt(d.title, 220) } : { tambem: txt(ed.title, 220) }),
     }
   }).filter(e => !!e.titulo)
     return achados
@@ -578,7 +594,7 @@ export function Paginas({ r, carregando, ir }: { r: Resultado; carregando: boole
  * existe nas bases bibliográficas. É a mesma peça em Explorar e nos resultados da busca do cabeçalho. Quando só
  * Explorar a tinha, a mesma pergunta feita no cabeçalho respondia "nada encontrado" com a resposta na mão.
  */
-export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro }: { busca: string; r: Resultado | null; pagina: number; carregando: boolean; abrir(id: string): void; aoErro(erro: string): void }) {
+export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro, aoFora }: { busca: string; r: Resultado | null; pagina: number; carregando: boolean; abrir(id: string): void; aoErro(erro: string): void; /** quem desenha a página precisa saber disto antes de dizer que nada foi encontrado */ aoFora?(estado: 'procurando' | 'achou' | 'nada'): void }) {
   /** o que a Open Library devolveu para esta busca, e o aviso de quando ela não respondeu */
   const [daOl, setDaOl] = useState<{ chave: string; itens: Externo[]; falhou: boolean }>({ chave: '', itens: [], falhou: false })
   const [buscandoFora, setBuscandoFora] = useState(false)
@@ -605,10 +621,13 @@ export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro }: { b
   // as duas bases juntas, sem repetir a mesma obra. Nada é escondido: o que o catálogo já tem vem marcado, de
   // um lado e do outro, porque um resultado que some sem dizer por quê confunde mais do que ajuda.
   const externos = (() => {
-    const doServico = r?.externos ?? [], vistos = new Set(doServico.map(e => e.chave))
-    const meus = daOl.chave === busca ? daOl.itens.filter(e => !vistos.has(e.chave)) : []
-    return [...doServico, ...meus]
+    const meus = daOl.chave === busca ? daOl.itens : [], vistos = new Set(meus.map(e => e.chave))
+    // a mesma obra vinda dos dois lados fica com a versão do navegador, que conhece a edição traduzida
+    return [...(r?.externos ?? []).filter(e => !vistos.has(e.chave)), ...meus]
   })()
+
+  const fora = externos.length ? 'achou' : pagina === 1 && (carregando || buscandoFora || daOl.chave !== busca) ? 'procurando' : 'nada'
+  useEffect(() => { aoFora?.(fora) }, [fora]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function importar(e: Externo) {
     setImportando(e.chave); aoErro('')
@@ -648,7 +667,7 @@ export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro }: { b
       )}
 
       {!!busca && !carregando && !externos.length && !r?.total && (buscandoFora
-        ? <p className="dica" role="status">Procurando em bases bibliográficas…</p>
+        ? <p className="dica" role="status">Procurando em bases bibliográficas… Pode levar alguns segundos.</p>
         : daOl.falhou
           ? <p className="dica" role="status">A Open Library não respondeu agora. Tente de novo em alguns instantes, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>
           : daOl.chave === busca && <p className="dica" role="status">As bases bibliográficas também não têm nada com esse nome. Procure por outro termo, pelo ISBN, ou cadastre a obra por <strong>Cadastrar minha obra</strong>.</p>)}
@@ -662,6 +681,8 @@ export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro }: { b
               <Capa livro={{ capa: e.capa, titulo: e.titulo, autores: e.autores }} altura={96} />
               <div>
                 <strong>{e.titulo}</strong>
+                {!!e.original && <small>título original: {e.original}</small>}
+                {!!e.tambem && <small>também publicada como: {e.tambem}</small>}
                 <small>{[e.autores, e.editora, e.ano || null, e.isbn ? 'ISBN ' + e.isbn : null].filter(Boolean).join(' · ')}</small>
                 <small className="dica">{e.fonte === 'brasilapi' ? 'BrasilAPI' : e.fonte === 'google' ? 'Google Books' : 'Open Library'}{e.jaNoCatalogo && <em className="cat-ja-tem">já está no catálogo</em>}</small>
               </div>

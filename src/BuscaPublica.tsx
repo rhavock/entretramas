@@ -286,6 +286,7 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
   const livros = usePedido<Resultado>(querLivros, '/catalogo/explorar', { busca, filtros: {}, ordem: 'relevancia', pagina })
   const gente = usePedido<{ gente: Pessoa[] }>(querGente, '/perfil/buscar', { termo: busca })
   const [erroImportar, setErroImportar] = useState('')
+  const [fora, setFora] = useState<'procurando' | 'achou' | 'nada'>('procurando')
   const topo = useRef<HTMLHeadingElement>(null)
 
   const r = querLivros ? livros.dados : null, pessoas = (querGente && gente.dados?.gente) || []
@@ -294,6 +295,8 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
   // só se diz que não há nada quando tudo o que foi perguntado respondeu: uma falha não é uma resposta vazia
   const nada = !indo && (!querLivros || !!r) && (!querGente || !!gente.dados) && !livros.erro && !gente.erro
     && !r?.total && !r?.sugestoes.length && !r?.sentido?.length && !pessoas.length
+  // as bases de fora demoram alguns segundos: dizer "nada encontrado" antes delas manda embora quem ia achar
+  const beco = nada && !curta && (!querLivros || fora === 'nada')
   return (
     <section className="pagina larga busca-pagina">
       <div className="cabecalho">
@@ -313,10 +316,11 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
       {erroImportar && <div className="aviso erro" role="alert">{erroImportar}</div>}
       {curta && <p className="dica">Escreva ao menos duas letras para buscar.</p>}
       {indo && <p className="dica" role="status">Procurando…</p>}
-      {nada && !curta && (
+      {nada && querLivros && fora === 'achou' && <p className="dica">Nenhuma obra do catálogo responde por esse nome, mas as bases bibliográficas trouxeram estas:</p>}
+      {beco && (
         // sem resultado, a US pede caminho e não beco: outro termo, ou cadastrar a obra que falta (RN10)
         <div className="bloco busca-vazio">
-          <p><strong>Nada encontrado no Entretramas para “{termo}”.</strong></p>
+          <p><strong>Nada encontrado para “{termo}”.</strong></p>
           <p className="dica">Tente escrever menos — parte do título ou do nome já basta, e acento não faz diferença.{querLivros && ' Se o livro que você procura ainda não está no catálogo, você pode cadastrá-lo.'}</p>
           {querLivros && <p><button type="button" className="botao" onClick={() => { location.hash = '#/catalogo/cadastrar' }}>Cadastrar uma obra</button></p>}
         </div>
@@ -336,7 +340,7 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
           </ul>
         </>
       )}
-      {querLivros && <AlemDaLista busca={busca} r={r} pagina={pagina} carregando={livros.indo} abrir={abrir} aoErro={setErroImportar} />}
+      {querLivros && <AlemDaLista busca={busca} r={r} pagina={pagina} carregando={livros.indo} abrir={abrir} aoErro={setErroImportar} aoFora={setFora} />}
     </section>
   )
 }
