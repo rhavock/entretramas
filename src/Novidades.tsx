@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'busca-manuscrito', em: '2026-12-28', titulo: 'A busca do manuscrito enxerga mais', alvo: '.barra-topo .direita',
+    texto: 'Ctrl+F agora procura também nos títulos e subtítulos dos capítulos e não depende de acento: “sotao” acha “sótão”. O botão “Trechos” mostra tudo o que foi encontrado, por capítulo, e um clique leva até lá. Ao substituir, os acentos contam, para “esta” não virar “está”.' },
   { id: 'busca-completa', em: '2026-12-28', titulo: 'A busca do alto da tela ficou completa', alvo: '.busca-topo',
     texto: 'Nomes de pessoas aparecem com ou sem acento, e as palavras valem em qualquer ordem: “king iluminado” acha O Iluminado. Quem digita errado recebe obras de nome parecido, a lista tem todas as páginas, e o que ainda não está no catálogo vem das bases bibliográficas, pronto para importar.' },
   { id: 'cores-titulos', em: '2026-12-28', titulo: 'Títulos e subtítulos com cor própria', alvo: '.barra-formato',

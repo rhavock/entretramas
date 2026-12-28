@@ -32,7 +32,7 @@ import PropriedadesImagem from './PropriedadesImagem'
 import PropriedadesCaixa from './PropriedadesCaixa'
 import { cobrindoTexto, descricaoDe, elementosDo, novoGrupo, sobreposicoes, type Elemento } from './elementos'
 import { MODELOS } from './modelosPagina'
-import { achar, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trocarNoHtml, trocarTudo } from './busca'
+import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoDe, trechosDe, trocarNoHtml, trocarTudo, type Trecho } from './busca'
 import { avisar, confirmar, Modal, Retrato, useImagem } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
@@ -533,7 +533,9 @@ function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   return meus.map(k => `${k}=${c[k].fundo ?? ''}/${(['titulo', 'subtitulo', 'texto'] as const).map(p => corDoPapel(c[k], p) ?? '').join('/')}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor, re, atualCab }: {
+  /** a busca aberta, e qual das ocorrências do título e da linha abaixo dele é a atual (-1: nenhuma) */
+  re: RegExp | null; atualCab: number
   livro: Livro; cap: Capitulo; med: MedidaCap | undefined; pg: Pagina; zoom: number; editavel: boolean; nomes: Nomes | null
   /** onde desenhar a barra de formatação; só o capítulo ativo recebe */
   barra: HTMLElement | null; rev: number
@@ -571,6 +573,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   })
   const tit = cap.tit ?? {}, negritoTit = tit.b ?? pg.tituloNegrito !== false, alinhaTit = tit.alinha ?? 'center'
   const comSub = subAberta || !!cap.sub?.trim()
+  const noTitulo = re ? acharEm(cap.titulo, re).length : 0
   const inicio = med?.inicio ?? (cap.avulsa ? 0 : cabecaDe(pg, cap))
   const ctx = useRef<Contexto | null>(null)
   const refPintar = useRef(() => {})
@@ -661,10 +664,10 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
               </>}
             </div>
           )}
-          <CampoTitulo classe="titulo-cap" valor={cap.titulo} cores={cap.coresTit} estilo={estiloTitulo(cap.tit)} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresTit', de, ate, cor)}
+          <CampoTitulo classe="titulo-cap" re={re} atual={atualCab < noTitulo ? atualCab : -1} valor={cap.titulo} cores={cap.coresTit} estilo={estiloTitulo(cap.tit)} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresTit', de, ate, cor)}
             disabled={!editavel} aria-label="Título do capítulo" onFocus={() => setFmtTit('titulo')} onInput={aoEscrever} onChange={e => editarLivro(livro.id, l => { l.capitulos.find(c => c.id === cap.id)!.titulo = e.target.value })} />
           {comSub
-            ? <CampoTitulo classe="sub-cap" valor={cap.sub ?? ''} cores={cap.coresSub} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresSub', de, ate, cor)}
+            ? <CampoTitulo classe="sub-cap" re={re} atual={atualCab < noTitulo ? -1 : atualCab - noTitulo} valor={cap.sub ?? ''} cores={cap.coresSub} aoCor={(de, ate, cor) => aoCor(cap.id, 'coresSub', de, ate, cor)}
                 onFocus={() => setFmtTit('sub')} onInput={aoEscrever} disabled={!editavel} autoFocus={subAberta && !cap.sub} placeholder="Autor do conto ou subtítulo" aria-label="Linha abaixo do título do capítulo"
                 onChange={e => editarLivro(livro.id, l => { const c = l.capitulos.find(c => c.id === cap.id)!; if (e.target.value) c.sub = e.target.value; else delete c.sub })}
                 onBlur={() => setSubAberta(false)} />
@@ -1143,24 +1146,40 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   }, [capInicial, trechoInicial])
 
   // ----- localizar e substituir, no livro inteiro -----
-  const [busca, setBusca] = useState<{ termo: string; por: string; caixa: boolean; inteira: boolean; trocar: boolean } | null>(null)
+  const [busca, setBusca] = useState<{ termo: string; por: string; caixa: boolean; inteira: boolean; trocar: boolean; /** diferenciar acentos; sem escolha do autor, só ao substituir */ acento?: boolean } | null>(null)
+  const [listaB, setListaB] = useState(() => window.innerWidth >= 1500) // a lista de trechos; em tela estreita ela tomaria o lugar da folha
   const [termoB, setTermoB] = useState('') // o termo, com um respiro depois da digitação
   const [atual, setAtual] = useState<{ id: string; i: number } | null>(null)
   const [verB, setVerB] = useState(0)
   const campoBusca = useRef<HTMLInputElement>(null)
   useEffect(() => { const t = setTimeout(() => setTermoB(busca?.termo ?? ''), 200); return () => clearTimeout(t) }, [busca?.termo])
-  const re = useMemo(() => regexDe(busca && termoB ? { termo: termoB, caixa: busca.caixa, inteira: busca.inteira } : null), [termoB, busca?.caixa, busca?.inteira, !busca])
+  // Ao procurar, "sotao" acha "sótão". Ao substituir, isso trocaria "está" por quem pediu "esta": ali o acento conta,
+  // a não ser que o autor diga o contrário.
+  const acentoB = busca?.acento ?? !!busca?.trocar
+  const re = useMemo(() => regexDe(busca && termoB ? { termo: termoB, caixa: busca.caixa, inteira: busca.inteira, acento: acentoB } : null), [termoB, busca?.caixa, busca?.inteira, acentoB, !busca])
   const docBusca = (c: Capitulo) => { const e = editores.current.get(c.id); return e && !e.isDestroyed ? e.state.doc : docDe(c.id, c.html) }
-  /** quantas ocorrências há em cada capítulo (o sumário é automático e fica de fora) */
-  const contagem = useMemo(() => (re ? livro.capitulos.filter(c => !automatica(c)).map(c => ({ id: c.id, n: achar(docBusca(c), re).length })).filter(x => x.n) : []), [re, livro.capitulos, nEd, verB])
+  /**
+   * As ocorrências de cada capítulo (o sumário é automático e fica de fora): primeiro as do título e da linha abaixo
+   * dele, depois as do texto. O número de uma ocorrência conta as três, nessa ordem, que é a da página.
+   */
+  const contagem = useMemo(() => (re ? livro.capitulos.filter(c => !automatica(c)).map(c => {
+    // o nome da página avulsa só aparece na lista ao lado: não é texto do livro
+    const cab = c.avulsa ? [] : (['titulo', 'sub'] as const).flatMap(campo => acharEm(c[campo] ?? '', re).map(a => ({ ...a, campo, trecho: trechoDe(c[campo] ?? '', a.de, a.ate) })))
+    const textos = trechosDe(docBusca(c), re)
+    return { id: c.id, titulo: c.titulo, cab, textos, n: cab.length + textos.length }
+  }).filter(x => x.n) : []), [re, livro.capitulos, nEd, verB])
+  const cabDe = (id: string) => contagem.find(x => x.id === id)?.cab ?? []
   const totalB = contagem.reduce((s, x) => s + x.n, 0)
   const ordemB = atual ? (() => { let s = 0; for (const x of contagem) { if (x.id === atual.id) return atual.i < x.n ? s + atual.i + 1 : 0; s += x.n } return 0 })() : 0
   // o realce acompanha a procura em todos os capítulos desenhados
   useEffect(() => {
-    editores.current.forEach((e, id) => { if (!e.isDestroyed) e.view.dispatch(e.state.tr.setMeta(chaveBusca, { re, atual: atual?.id === id ? atual.i : -1 })) })
+    editores.current.forEach((e, id) => { if (!e.isDestroyed) e.view.dispatch(e.state.tr.setMeta(chaveBusca, { re, atual: atual?.id === id ? atual.i - cabDe(id).length : -1 })) })
   }, [re, atual, nEd])
   const refRe = useRef(re)
   refRe.current = re
+  const refCab = useRef(cabDe)
+  refCab.current = cabDe
+  const campoDe = (id: string, campo: 'titulo' | 'sub') => bloco(id)?.querySelector<HTMLInputElement>(campo === 'titulo' ? 'input.titulo-cap' : 'input.sub-cap') ?? null
   const pedidoB = useRef(0)
   /** Traz a ocorrência para a tela; o capítulo pode ainda não estar desenhado. */
   const mostrar = (id: string, i: number, vez = 0, pedidoN = ++pedidoB.current) => {
@@ -1168,10 +1187,11 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     const e = editores.current.get(id), r = refRe.current
     if (!r) return
     if (!e || e.isDestroyed) { if (vez === 0) ir(id); if (vez < 40) setTimeout(() => mostrar(id, i, vez + 1, pedidoN), 100); return }
-    const a = achar(e.state.doc, r)[i], j = janela()
-    if (!a || !j) return
+    const cab = refCab.current(id), j = janela()
+    const a = i < cab.length ? null : achar(e.state.doc, r)[i - cab.length]
+    const c = i < cab.length ? campoDe(id, cab[i].campo)?.getBoundingClientRect() : a && e.view.coordsAtPos(a.from)
+    if (!c || !j) return
     destino.current = null
-    const c = e.view.coordsAtPos(a.from)
     if (c.top < j.alto + 30 || c.bottom > j.baixo - 30) { j.s.scrollTop += c.top - j.meio; posta.current = j.s.scrollTop }
     // o capítulo recém-desenhado ainda pagina: confere de novo o lugar
     if (vez < 100) setTimeout(() => mostrar(id, i, vez < 100 ? 100 : 101, pedidoN), 350); else if (vez === 100) setTimeout(() => mostrar(id, i, 101, pedidoN), 800)
@@ -1194,13 +1214,16 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   useEffect(() => { pedidoB.current++; setAtual(null); if (re && totalB) passo(1) }, [re])
   const abrirBusca = (trocar: boolean) => {
     const sel = (() => { for (const e of editores.current.values()) if (!e.isDestroyed && e.isFocused && !e.state.selection.empty) { const t = e.state.doc.textBetween(e.state.selection.from, e.state.selection.to, ' '); if (t.length <= 80) return t } return '' })()
-    setBusca(b => ({ termo: sel || b?.termo || '', por: b?.por ?? '', caixa: b?.caixa ?? false, inteira: b?.inteira ?? false, trocar: editavel && (trocar || !!b?.trocar) }))
+    setBusca(b => ({ termo: sel || b?.termo || '', por: b?.por ?? '', caixa: b?.caixa ?? false, inteira: b?.inteira ?? false, acento: b?.acento, trocar: editavel && (trocar || !!b?.trocar) }))
     setTimeout(() => { campoBusca.current?.focus(); campoBusca.current?.select() }, 30)
   }
   const fecharBusca = () => {
-    const e = atual && editores.current.get(atual.id), a = e && re && !e.isDestroyed ? achar(e.state.doc, re)[atual!.i] : null
+    const cab = atual ? cabDe(atual.id) : [], h = atual && cab[atual.i]
+    const e = atual && editores.current.get(atual.id), a = e && re && !h && !e.isDestroyed ? achar(e.state.doc, re)[atual!.i - cab.length] : null
+    const campo = h && campoDe(atual!.id, h.campo)
     pedidoB.current++; setBusca(null); setAtual(null)
     if (e && a) e.chain().setTextSelection(a).focus(undefined, { scrollIntoView: false }).run()
+    if (h && campo && !campo.disabled) { campo.focus({ preventScroll: true }); campo.setSelectionRange(h.de, h.ate) }
   }
   const refBusca = useRef({ abrirBusca, aberta: !!busca, capId: cap?.id })
   refBusca.current = { abrirBusca, aberta: !!busca, capId: cap?.id }
@@ -1221,30 +1244,43 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
   }, [])
+  const porNaLinha = (c: Capitulo, campo: 'titulo' | 'sub', v: string) => { if (campo === 'titulo') c.titulo = v; else if (v) c.sub = v; else delete c.sub }
   /** Troca a ocorrência atual e passa à seguinte. */
   const trocarUma = () => {
     if (!re || !busca || !editavel) return
     if (!atual || !ordemB) return passo(1)
     const e = editores.current.get(atual.id)
     if (!e || e.isDestroyed) return mostrar(atual.id, atual.i)
-    const a = achar(e.state.doc, re)[atual.i]
+    const id = atual.id, cab = cabDe(id), h = cab[atual.i], por = busca.por
+    /** A seguinte: a primeira depois do texto que entrou (que pode conter o próprio termo); sem outra, o capítulo que vem. */
+    const seguir = (k: number, sobrou: boolean) => {
+      if (k >= 0) return irAchado(id, k)
+      const ordem = livro.capitulos.map(c => c.id), resto = contagem.filter(x => x.id !== id)
+      const prox = resto.find(x => ordem.indexOf(x.id) > ordem.indexOf(id)) ?? resto[0] ?? (sobrou ? { id } : null)
+      if (prox) irAchado(prox.id, 0); else setAtual(null)
+    }
+    if (h) {
+      estrutura(`substituir no ${h.campo === 'titulo' ? 'título' : 'subtítulo'}`, l => { const c = l.capitulos.find(x => x.id === id); if (c) porNaLinha(c, h.campo, (c[h.campo] ?? '').slice(0, h.de) + por + (c[h.campo] ?? '').slice(h.ate)) })
+      const c = capsAgora().find(x => x.id === id)
+      const depois = c ? (['titulo', 'sub'] as const).flatMap(campo => acharEm(c[campo] ?? '', re).map(a => ({ campo, de: a.de }))) : []
+      const k = depois.findIndex(x => (x.campo === h.campo ? x.de >= h.de + por.length : h.campo === 'titulo'))
+      const noTexto = achar(e.state.doc, re).length
+      return seguir(k >= 0 ? k : noTexto ? depois.length : -1, !!depois.length)
+    }
+    const a = achar(e.state.doc, re)[atual.i - cab.length]
     if (!a) return passo(1)
     e.view.dispatch(busca.por ? e.state.tr.insertText(busca.por, a.from, a.to) : e.state.tr.delete(a.from, a.to))
-    const html = e.getHTML(), id = atual.id
+    const html = e.getHTML()
     editarLivro(livro.id, l => { const c = l.capitulos.find(x => x.id === id); if (c) c.html = html })
     setVerB(v => v + 1)
-    // a seguinte: a primeira depois do texto que entrou (que pode conter o próprio termo)
-    const depois = achar(e.state.doc, re), k = depois.findIndex(x => x.from >= a.from + busca.por.length)
-    if (k >= 0) return irAchado(id, k)
-    const ordem = livro.capitulos.map(c => c.id), resto = contagem.filter(x => x.id !== id)
-    const prox = resto.find(x => ordem.indexOf(x.id) > ordem.indexOf(id)) ?? resto[0] ?? (depois.length ? { id } : null)
-    if (prox) irAchado(prox.id, 0); else setAtual(null)
+    const depois = achar(e.state.doc, re), k = depois.findIndex(x => x.from >= a.from + por.length)
+    seguir(k >= 0 ? cab.length + k : -1, cab.length + depois.length > 0)
   }
   const trocarTodas = async () => {
     if (!re || !busca || !editavel || !totalB) return
-    const n = totalB, caps = contagem.length
-    if (!(await confirmar(`Substituir ${n === 1 ? 'a ocorrência' : 'as ' + n.toLocaleString('pt-BR') + ' ocorrências'} de “${termoB}” por “${busca.por}” ${caps === 1 ? 'neste capítulo' : 'em ' + caps + ' capítulos do livro'}? A versão anterior de cada capítulo fica guardada no Histórico.`, 'Substituir tudo', false))) return
-    const novos = new Map<string, string>()
+    const n = totalB, caps = contagem.length, noCab = contagem.reduce((x, c) => x + c.cab.length, 0)
+    if (!(await confirmar(`Substituir ${n === 1 ? 'a ocorrência' : 'as ' + n.toLocaleString('pt-BR') + ' ocorrências'} de “${termoB}” por “${busca.por}” ${caps === 1 ? 'neste capítulo' : 'em ' + caps + ' capítulos do livro'}${noCab ? `, contando ${noCab === 1 ? 'uma em título ou subtítulo' : noCab + ' em títulos e subtítulos'}` : ''}? A versão anterior do texto de cada capítulo fica guardada no Histórico.`, 'Substituir tudo', false))) return
+    const novos = new Map<string, string>(), antes = capsAgora()
     let feitas = 0
     for (const c of livro.capitulos) {
       if (automatica(c) || !contagem.some(x => x.id === c.id)) continue
@@ -1252,9 +1288,17 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
       if (e && !e.isDestroyed) { const k = trocarTudo(e, re, busca.por); if (k) { feitas += k; novos.set(c.id, e.getHTML()) } }
       else { const r = trocarNoHtml(c.html, re, busca.por); if (r.n) { feitas += r.n; novos.set(c.id, r.html) } }
     }
-    editarLivro(livro.id, l => l.capitulos.forEach(c => { const h = novos.get(c.id); if (h != null) c.html = h }))
+    estrutura('substituir tudo', l => l.capitulos.forEach(c => {
+      const h = novos.get(c.id)
+      if (h != null) c.html = h
+      if (c.avulsa || automatica(c)) return
+      for (const campo of ['titulo', 'sub'] as const) {
+        const v = c[campo] ?? '', k = acharEm(v, re).length
+        if (k) { feitas += k; porNaLinha(c, campo, v.replace(re, () => busca.por)) }
+      }
+    }), undefined, antes)
     setVerB(v => v + 1); setAtual(null)
-    avisar(`${feitas.toLocaleString('pt-BR')} ${feitas === 1 ? 'substituição feita' : 'substituições feitas'}.`)
+    avisar(`${feitas.toLocaleString('pt-BR')} ${feitas === 1 ? 'substituição feita' : 'substituições feitas'}. Para voltar atrás em todas, use ↶ ao lado de “Capítulos”.`)
   }
 
   /** Altura da folha em branco que guarda o lugar de um capítulo ainda não desenhado. */
@@ -1269,8 +1313,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [pilha, setPilha] = useState<{ feitos: Passo[]; refeitos: Passo[] }>({ feitos: [], refeitos: [] })
   const capsAgora = () => useApp.getState().livros.find(l => l.id === livro.id)?.capitulos ?? []
   /** Faz uma mudança na lista de capítulos e a guarda para poder ser desfeita. */
-  const estrutura = (rotulo: string, fn: (l: Livro) => void, divisao?: Passo['divisao']) => {
-    const antes = capsAgora()
+  const estrutura = (rotulo: string, fn: (l: Livro) => void, divisao?: Passo['divisao'], /** quando parte da mudança já entrou pelo editor */ antes = capsAgora()) => {
     editarLivro(livro.id, l => { fn(l); renumerar(l) })
     setPilha(p => ({ feitos: [...p.feitos.slice(-29), { rotulo, antes, depois: capsAgora(), divisao }], refeitos: [] }))
   }
@@ -1498,6 +1541,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                 <button disabled={!totalB} onClick={() => passo(1)} title="Próxima (Enter)" aria-label="Próxima ocorrência">›</button>
                 <label className="check" title="Diferenciar maiúsculas de minúsculas"><input type="checkbox" checked={busca.caixa} onChange={e => setBusca({ ...busca, caixa: e.target.checked })} />Aa</label>
                 <label className="check" title="Só a palavra inteira"><input type="checkbox" checked={busca.inteira} onChange={e => setBusca({ ...busca, inteira: e.target.checked })} />Palavra inteira</label>
+                <label className="check" title="Marcado, “esta” não acha “está”. Ao substituir, já vem marcado, para não trocar uma palavra pela outra."><input type="checkbox" checked={acentoB} onChange={e => setBusca({ ...busca, acento: e.target.checked })} />Diferenciar acentos</label>
+                {!foco && <button className={listaB && !painel ? 'ativo' : ''} aria-pressed={listaB && !painel} onClick={() => { setListaB(!listaB || !!painel); setPainel(null) }} title="Mostrar todos os trechos encontrados, por capítulo">Trechos</button>}
                 {editavel && <button className={busca.trocar ? 'ativo' : ''} aria-pressed={busca.trocar} onClick={() => setBusca({ ...busca, trocar: !busca.trocar })} title="Mostrar a substituição (Ctrl+H)">Substituir…</button>}
                 <button className="fechar" onClick={fecharBusca} title="Fechar (Esc)" aria-label="Fechar a busca">×</button>
               </div>
@@ -1510,7 +1555,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               )}
             </div>
           )}
-          <div className="barra-formato" ref={setBarra} />
+          <div className={'barra-formato' + (busca && listaB && !painel && !foco ? ' com-trechos' : '')} ref={setBarra} />
         </div>
         {/* O livro inteiro, um capítulo depois do outro: é só rolar. */}
         {livro.capitulos.map((c, i) => (
@@ -1525,13 +1570,21 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
                   livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
-                  aoCor={corNoTitulo} aoEscrever={histCores.escreveu} aoVoltarCor={histCores.voltarSeRecente} />
+                  aoCor={corNoTitulo} aoEscrever={histCores.escreveu} aoVoltarCor={histCores.voltarSeRecente}
+                  re={automatica(c) ? null : re} atualCab={atual?.id === c.id && atual.i < cabDe(c.id).length ? atual.i : -1} />
               : <div className="folha em-branco" aria-hidden="true" style={{ ...estiloFolha(pg), zoom, paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
           </section>
         ))}
       </div>
 
       {historico && <Historico livro={livro} cap={cap} editavel={editavel} aoMudar={id => { setRev(r => r + 1); irDepois(id) }} onClose={() => setHistorico(false)} />}
+      {!foco && busca && listaB && !painel && (
+        <aside className="lateral direita busca-trechos" aria-label="Trechos encontrados">
+          <button className="icone fechar-lateral" aria-label="Fechar a lista" onClick={() => setListaB(false)}>×</button>
+          <h2>Trechos encontrados</h2>
+          <TrechosDaBusca grupos={contagem} atual={atual} procurando={!!re} aoIr={(id, i) => { if (window.innerWidth <= 1000) setListaB(false); irAchado(id, i) }} />
+        </aside>
+      )}
       {!foco && painel === 'fichas' && (
         <aside className="lateral">
           <button className="icone fechar-lateral" aria-label="Fechar o painel" onClick={() => setPainel(null)}>×</button>
@@ -1740,6 +1793,43 @@ function CorTexto({ atual, aoEscolher }: { atual: string; aoEscolher(cor: string
 }
 
 const GRUPOS_FICHA: [Ficha['tipo'], string][] = [['personagem', 'Personagens'], ['lugar', 'Lugares'], ['objeto', 'Objetos']]
+/** Quantos trechos a lista desenha por vez: um "que" num romance passa de dez mil. */
+const TRECHOS_POR_VEZ = 200
+/** Os trechos que a busca achou, por capítulo; clicar leva até ele. */
+function TrechosDaBusca({ grupos, atual, procurando, aoIr }: { grupos: { id: string; titulo: string; n: number; cab: { campo: 'titulo' | 'sub'; trecho: Trecho }[]; textos: Trecho[] }[]; atual: { id: string; i: number } | null; procurando: boolean; aoIr(id: string, i: number): void }) {
+  const [teto, setTeto] = useState(TRECHOS_POR_VEZ)
+  const lista = useRef<HTMLDivElement>(null)
+  // quem anda pelas setas da barra vê a lista acompanhar, sem que ela mexa na folha
+  useEffect(() => {
+    const e = lista.current?.querySelector<HTMLElement>('[aria-current]'), p = lista.current?.parentElement
+    if (!e || !p) return
+    const a = e.getBoundingClientRect(), b = p.getBoundingClientRect()
+    if (a.top < b.top || a.bottom > b.bottom) p.scrollTop += a.top - b.top - b.height / 3
+  }, [atual])
+  if (!grupos.length) return <p className="dica">{procurando ? 'Nada encontrado.' : 'Escreva na barra de busca o que procurar.'}</p>
+  const total = grupos.reduce((s, g) => s + g.n, 0)
+  let vagas = teto
+  return (
+    <div ref={lista}>
+      {grupos.map(g => {
+        if (vagas <= 0) return null
+        const itens = [...g.cab.map(c => ({ ...c.trecho, onde: c.campo === 'titulo' ? 'Título' : 'Subtítulo' })), ...g.textos.map(x => ({ ...x, onde: '' }))].slice(0, vagas)
+        vagas -= itens.length
+        return (
+          <section key={g.id}>
+            <h3>{g.titulo || 'Sem título'} <small>{g.n.toLocaleString('pt-BR')}</small></h3>
+            <ul>{itens.map((x, i) => (
+              <li key={i}><button aria-current={atual?.id === g.id && atual.i === i ? 'true' : undefined} onClick={() => aoIr(g.id, i)}>
+                {x.onde && <em>{x.onde}</em>}{x.antes}<mark>{x.meio}</mark>{x.depois}
+              </button></li>))}</ul>
+          </section>
+        )
+      })}
+      {total > teto && <button onClick={() => setTeto(n => n + TRECHOS_POR_VEZ)}>Mostrar mais ({(total - teto).toLocaleString('pt-BR')})</button>}
+    </div>
+  )
+}
+
 /** A lista de fichas do painel lateral: busca, grupos por tipo e a ficha aberta destacada com borda. */
 function FichasConsulta({ fichas, aberta, setAberta, abrirFicha }: { fichas: Ficha[]; aberta: string | null; setAberta(id: string | null): void; abrirFicha(id: string): void }) {
   const [busca, setBusca] = useState('')

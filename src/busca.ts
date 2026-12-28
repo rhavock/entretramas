@@ -6,27 +6,73 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { extensoes, LEITURA } from './formato'
 
-export interface Procura { termo: string; caixa: boolean; inteira: boolean }
+export interface Procura { termo: string; caixa: boolean; inteira: boolean; /** diferenciar acentos */ acento?: boolean }
 export interface Achado { from: number; to: number }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** As letras que têm forma acentuada em português e nas línguas vizinhas. */
+const FORMAS: Record<string, string> = { a: 'aáàâãäå', e: 'eéèêë', i: 'iíìîï', o: 'oóòôõö', u: 'uúùûü', c: 'cç', n: 'nñ', y: 'yýÿ' }
+/**
+ * O termo como expressão. Sem diferenciar acentos, a letra digitada sem acento vale por todas as formas dela, e a
+ * digitada com acento continua exigindo o seu: "sotao" acha "sótão", mas "avó" não acha "avô". A troca é feita na
+ * expressão, e não no texto, para as posições continuarem sendo as do manuscrito. A marca solta (U+0300 a U+036F) é o
+ * acento separado da letra, que chega em textos colados de outros sistemas.
+ */
+function corpoDe(termo: string, acento: boolean): string {
+  let r = ''
+  for (const c of termo.normalize('NFC')) {
+    const formas = acento ? undefined : FORMAS[c.toLowerCase()]
+    const solta = c.normalize('NFD')
+    if (formas) r += `[${c === c.toLowerCase() ? formas : formas.toUpperCase()}][\\u0300-\\u036f]*`
+    else if (solta !== c) r += `(?:${esc(c)}|${esc(solta)})`
+    else if (!acento && /['‘’]/.test(c)) r += "['‘’]"
+    else if (!acento && /["“”]/.test(c)) r += '["“”]'
+    // sem isto, "avo" com os acentos contando acharia o começo de um "avó" de acento solto
+    else r += esc(c) + (acento && /\p{L}/u.test(c) ? '(?![\\u0300-\\u036f])' : '')
+  }
+  return r
+}
 /** Expressão da procura; null quando não há o que procurar. */
 export function regexDe(p: Procura | null): RegExp | null {
   if (!p || !p.termo) return null
-  const corpo = esc(p.termo)
+  const corpo = corpoDe(p.termo, !!p.acento)
   return new RegExp(p.inteira ? `(?<![\\p{L}\\p{N}_])${corpo}(?![\\p{L}\\p{N}_])` : corpo, p.caixa ? 'gu' : 'giu')
 }
 
-/** Ocorrências no documento, na ordem do texto. Uma ocorrência não atravessa parágrafos, imagens nem quebras de linha. */
-export function achar(doc: NoPM, re: RegExp): Achado[] {
-  const out: Achado[] = []
+/** Uma ocorrência com o texto em volta, para a lista de trechos. */
+export interface Trecho { antes: string; meio: string; depois: string }
+const VOLTA = 48
+/** O achado com o que há em volta, cortado entre palavras. */
+export function trechoDe(s: string, de: number, ate: number): Trecho {
+  let a = Math.max(0, de - VOLTA), b = Math.min(s.length, ate + VOLTA * 1.5)
+  if (a > 0) { const e = s.indexOf(' ', a); a = e >= 0 && e < de ? e + 1 : a }
+  if (b < s.length) { const e = s.lastIndexOf(' ', b); b = e > ate ? e : b }
+  const limpo = (x: string) => x.replaceAll('￼', ' ')
+  return { antes: (a > 0 ? '…' : '') + limpo(s.slice(a, de)), meio: limpo(s.slice(de, ate)), depois: limpo(s.slice(ate, b)) + (b < s.length ? '…' : '') }
+}
+
+/** Ocorrências num texto corrido, como o título de um capítulo. */
+export const acharEm = (s: string, re: RegExp): { de: number; ate: number }[] => [...s.matchAll(re)].filter(m => m[0].length).map(m => ({ de: m.index, ate: m.index + m[0].length }))
+
+function percorrer(doc: NoPM, re: RegExp, cada: (pos: number, s: string, de: number, ate: number) => void) {
   doc.descendants((no, pos) => {
     if (!no.isTextblock) return true
     let s = ''
     no.forEach(f => { s += f.isText ? f.text ?? '' : '￼'.repeat(f.nodeSize) })
-    for (const m of s.matchAll(re)) if (m[0].length) out.push({ from: pos + 1 + m.index, to: pos + 1 + m.index + m[0].length })
+    for (const m of acharEm(s, re)) cada(pos + 1, s, m.de, m.ate)
     return false
   })
+}
+/** Ocorrências no documento, na ordem do texto. Uma ocorrência não atravessa parágrafos, imagens nem quebras de linha. */
+export function achar(doc: NoPM, re: RegExp): Achado[] {
+  const out: Achado[] = []
+  percorrer(doc, re, (p, _s, de, ate) => out.push({ from: p + de, to: p + ate }))
+  return out
+}
+/** As mesmas ocorrências, na mesma ordem, com o texto em volta. */
+export function trechosDe(doc: NoPM, re: RegExp): Trecho[] {
+  const out: Trecho[] = []
+  percorrer(doc, re, (_p, s, de, ate) => out.push(trechoDe(s, de, ate)))
   return out
 }
 
