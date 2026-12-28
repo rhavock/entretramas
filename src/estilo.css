@@ -469,6 +469,19 @@ input, select, textarea { border-color: var(--borda-forte); }
 .folha img[data-alinhamento=centro] { margin-left: auto; margin-right: auto; }
 .folha img[data-alinhamento=direita] { margin-left: auto; margin-right: 0; }
 .folha img[data-alinhamento=esquerda] { margin-left: 0; margin-right: auto; }
+/* Contorno quadrado: a figura flutua e o texto corre ao redor dela. Quem distribui as palavras é o
+   navegador — a mesma engrenagem que diagrama o resto da página —, e por isso o PDF, que desenha cada
+   palavra no retângulo em que a mediu, recebe o contorno pronto, sem precisar saber que ele existe.
+   O lado sai do alinhamento: de que lado da coluna a figura fica é uma pergunta só, e fazê-la duas
+   vezes, uma em cada controle, é o caminho curto para os dois se contradizerem. */
+.img-caixa[data-fluxo=contorno] { display: block; float: left; margin: 0 1.2em .6em 0; }
+.img-caixa[data-fluxo=contorno][data-alinhamento=direita] { float: right; margin: 0 0 .6em 1.2em; }
+.folha img[data-fluxo=contorno] { float: left; margin: 0 1.2em .6em 0; }
+.folha img[data-fluxo=contorno][data-alinhamento=direita] { float: right; margin: 0 0 .6em 1.2em; }
+/* Uma figura flutuante mais alta que o texto ao lado dela avança sobre o que vem depois — e o que vem
+   depois pode ser a abertura de uma cena ou de um capítulo. Estes três sabem exigir linha limpa, e
+   dizer-lhes isso aqui custa menos que medir alturas em JavaScript para evitar o encontro. */
+.texto h2, .texto h3, .texto hr { clear: both; }
 /* "Largura do texto" é a coluna toda; "largura da página" sai das margens, puxando para cada lado
    exatamente o que a folha reservou — por isso estiloFolha publica --pg-esq e --pg-dir. */
 .img-caixa[data-ajuste=coluna] .img-moldura, .folha img[data-ajuste=coluna] { width: 100%; }

@@ -16,6 +16,11 @@
 // O PDF mede o retângulo que cada imagem ocupa na tela e desenha a figura ali, de modo que o tamanho e a
 // posição saem de graça. Recorte e rotação ele não adivinha: esses o gerador refaz, cortando os pixels e
 // girando a figura na hora de desenhar.
+//
+// O contorno do texto é float, e não cálculo. Quem decide onde cada palavra cai ao redor de uma figura é o
+// navegador, que já faz isso há trinta anos e faz melhor do que qualquer conta que se escrevesse aqui. O
+// PDF desenha cada palavra no retângulo em que a mediu, então o texto contornado chega ao papel pelo mesmo
+// caminho por onde chega o texto comum: sem uma linha de código a mais no gerador.
 import Image from '@tiptap/extension-image'
 import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { CAMADAS, ANCORAS, atribLivre, atribNumero as numero, atribTexto as texto, estiloComum, imantar, irmaosDoGrupo, pontosDeIma } from './elementos'
@@ -24,6 +29,8 @@ type At = Record<string, any>
 
 export const ALINHAMENTOS_IMG = ['esquerda', 'centro', 'direita'] as const
 export const AJUSTES_IMG = ['coluna', 'pagina', 'inteira', 'sangria'] as const
+/** Como a imagem convive com o texto ao redor. Nulo é o de sempre: o texto fica acima e abaixo dela. */
+export const FLUXOS_IMG = ['contorno'] as const
 export const CAMADAS_IMG = CAMADAS
 export const ANCORAS_IMG = ANCORAS
 
@@ -77,6 +84,9 @@ export const ImagemDiagramada = Image.extend({
       altura: numero('altura'),
       alinhamento: texto('alinhamento', ALINHAMENTOS_IMG),
       ajuste: texto('ajuste', AJUSTES_IMG),
+      // 'contorno': a figura flutua e o texto corre ao redor dela. O lado vem do alinhamento, porque é a
+      // mesma pergunta — de que lado da coluna ela fica — e duas perguntas para uma resposta confundem.
+      fluxo: texto('fluxo', FLUXOS_IMG),
       // "x,y": o ponto da figura que fica à mostra na moldura. Nulo é não haver recorte nenhum.
       recorte: {
         default: null as string | null,
@@ -150,9 +160,13 @@ export const ImagemDiagramada = Image.extend({
         img.src = n.attrs.src ?? ''
         img.alt = n.attrs.alt ?? ''
         if (n.attrs.title) img.title = n.attrs.title; else img.removeAttribute('title')
-        for (const a of ['largura', 'altura', 'alinhamento', 'ajuste', 'recorte', 'rotacao', 'camada', 'ancora', 'afastamento', 'x', 'y', 'ordem', 'grupo'] as const) atrib(caixa, a, n.attrs[a])
-        // a largura vai no style além do data-*: é ela que o navegador usa para desenhar, e que o PDF mede
-        moldura.style.width = n.attrs.largura == null ? '' : n.attrs.largura + '%'
+        for (const a of ['largura', 'altura', 'alinhamento', 'ajuste', 'fluxo', 'recorte', 'rotacao', 'camada', 'ancora', 'afastamento', 'x', 'y', 'ordem', 'grupo'] as const) atrib(caixa, a, n.attrs[a])
+        // a largura vai no style além do data-*: é ela que o navegador usa para desenhar, e que o PDF mede.
+        // Flutuando, quem precisa tê-la é o <figure>: uma moldura em porcentagem dentro de um pai que
+        // encolhe para caber nela é uma conta circular, e o navegador resolve conta circular com zero.
+        const flutua = n.attrs.fluxo === 'contorno'
+        caixa.style.width = flutua && n.attrs.largura != null ? n.attrs.largura + '%' : ''
+        moldura.style.width = n.attrs.largura == null ? '' : flutua ? '100%' : n.attrs.largura + '%'
         moldura.style.height = n.attrs.altura == null ? '' : n.attrs.altura + 'px'
         // a moldura é que tem a forma; a figura se acomoda dentro dela, cobrindo-a quando há recorte
         img.style.height = n.attrs.altura == null ? '' : '100%'
@@ -169,6 +183,16 @@ export const ImagemDiagramada = Image.extend({
         caixa.style.zIndex = e.zIndex ?? ''
       }
       pintar(node)
+
+      /**
+       * A largura da coluna de texto, que é a régua da porcentagem. Flutuando, o <figure> encolhe para
+       * caber na figura: medi-lo daria a largura da própria imagem, e a porcentagem passaria a ser de si
+       * mesma — puxar a alça para fora faria a imagem encolher, que é o avesso do gesto.
+       */
+      const larguraDaColuna = () => {
+        const alvo = node.attrs.fluxo === 'contorno' ? caixa.parentElement : caixa
+        return (alvo ?? caixa).getBoundingClientRect().width || 1
+      }
 
       /** O imã está ligado? A pessoa pode desligá-lo (RN07), e a folha carrega o recado. */
       const comIma = () => !caixa.closest('.folha')?.hasAttribute('data-sem-ima')
@@ -230,7 +254,7 @@ export const ImagemDiagramada = Image.extend({
         // não falam a mesma língua: medir a coluna por clientWidth fazia a imagem crescer mais depressa
         // que o ponteiro e dar um pulo ao soltar, quando a conta era refeita pelo retângulo real.
         // Aqui tudo é retângulo, nos dois momentos, e o que se vê arrastando é o que fica.
-        const coluna = caixa.getBoundingClientRect().width || 1
+        const coluna = larguraDaColuna()
         const x0 = ev.clientX, y0 = ev.clientY
         const larguraInicial = (moldura.getBoundingClientRect().width / coluna) * 100
         // A largura é porcentagem, e porcentagem não tem unidade: o zoom se cancela sozinho na conta.
@@ -269,7 +293,7 @@ export const ImagemDiagramada = Image.extend({
           // uma transação só, no fim: arrastar não pode encher o desfazer de mil passos intermediários
           gravar(vertical
             ? { altura: Math.round(r.height / escalaAlca) }
-            : { largura: limitar((r.width / (caixa.getBoundingClientRect().width || 1)) * 100), ...(node.attrs.recorte == null ? { altura: null } : {}) })
+            : { largura: limitar((r.width / larguraDaColuna()) * 100), ...(node.attrs.recorte == null ? { altura: null } : {}) })
         }
         alvo.addEventListener('pointermove', mover)
         alvo.addEventListener('pointerup', soltar)

@@ -663,6 +663,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   // é este contador, que anda a cada aviso do capítulo ativo
   const [imgVez, setImgVez] = useState(0)
   const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null)
+  const refTroca = useRef<HTMLInputElement>(null)
   const imgSrc = imgEditor?.isActive('image') ? String(imgEditor.getAttributes('image').src ?? '') : ''
   useEffect(() => {
     if (!imgSrc) return setImgNatural(null)
@@ -1380,9 +1381,25 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                   ? <p className="dica">Este elemento está num grupo: arrastá-lo leva o grupo inteiro junto. Para soltá-lo, marque-o na lista abaixo e use “Desagrupar”.</p>
                   : <p className="dica">Marque dois ou mais elementos na lista abaixo para agrupá-los: depois disso eles andam juntos.</p>}
               </div>
+              {/* Substituir troca só o arquivo (RF04): os atributos não são tocados, e por isso a figura nova
+                  nasce com o tamanho, o recorte, a rotação e o lugar que a antiga tinha. A descrição é mantida
+                  quando existe — foi escrita pela pessoa, e só ela sabe se ainda serve ao que está na figura. */}
+              <input ref={refTroca} type="file" accept="image/png,image/jpeg" hidden onChange={async e => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f || !imgEditor) return
+                try {
+                  const alt = String(imgEditor.getAttributes('image').alt ?? '').trim()
+                  imgEditor.chain().focus().updateAttributes('image', { src: await imagemDoTexto(f), alt: alt || f.name.replace(/\.[^.]+$/, '') }).run()
+                  // o tamanho natural é o que diz se a resolução dá para imprimir: enquanto o novo arquivo
+                  // não carrega, nenhum número é melhor que o número do arquivo antigo
+                  setImgNatural(null)
+                } catch { void avisar('Não foi possível abrir esta imagem.') }
+              }} />
               {selecionado === 'image'
                 ? <PropriedadesImagem key={'i' + imgVez} at={imgEditor.getAttributes('image')} pg={pg} natural={imgNatural}
                     mudar={m => imgEditor.chain().focus().updateAttributes('image', m).run()}
+                    substituir={() => refTroca.current?.click()}
                     excluir={() => { imgEditor.chain().focus().deleteSelection().run(); setImgVez(v => v + 1) }} />
                 : <PropriedadesCaixa key={'c' + imgVez} at={imgEditor.getAttributes('caixaTexto')} pg={pg}
                     mudar={m => imgEditor.chain().focus().updateAttributes('caixaTexto', m).run()}

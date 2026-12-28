@@ -14,6 +14,33 @@ import type { Pagina } from './types'
 
 type At = Record<string, any>
 
+/**
+ * Os modos de posicionamento que a RF03 nomeia: como a imagem e o texto convivem.
+ *
+ * Cada modo é uma combinação dos atributos que já existem, e o modo atual é lido deles em vez de ser
+ * guardado à parte. Guardá-lo criaria duas verdades sobre a mesma imagem — a do seletor e a dos
+ * controles finos logo abaixo —, e duas verdades sobre a mesma coisa acabam sempre se desencontrando.
+ */
+const MODOS: { v: string; nome: string; dica: string; attrs: (at: At) => At }[] = [
+  { v: 'bloco', nome: 'Superior e inferior', dica: 'O texto fica acima e abaixo da imagem. É como as imagens sempre se comportaram.',
+    attrs: () => ({ fluxo: null, camada: null, ancora: null, x: null, y: null }) },
+  { v: 'contorno', nome: 'Contorno quadrado', dica: 'O texto corre ao redor da imagem. O lado é o do alinhamento: ao centro não há lado, e a figura vai para a esquerda.',
+    attrs: at => ({ fluxo: 'contorno', ajuste: null, camada: null, ancora: null, x: null, y: null, alinhamento: at.alinhamento === 'direita' ? 'direita' : 'esquerda' }) },
+  { v: 'atras', nome: 'Atrás do texto', dica: 'A imagem vira fundo e o texto passa por cima dela. Exige fixá-la na página: só fora do fluxo há por onde o texto correr.',
+    attrs: at => ({ fluxo: null, camada: 'atras', ancora: 'pagina', x: at.x ?? 0, y: at.y ?? 0 }) },
+  { v: 'frente', nome: 'À frente do texto', dica: 'A imagem cobre o que estiver embaixo dela. Também exige fixá-la na página.',
+    attrs: at => ({ fluxo: null, camada: 'frente', ancora: 'pagina', x: at.x ?? 0, y: at.y ?? 0 }) },
+  { v: 'inteira', nome: 'Página inteira', dica: 'A imagem toma as duas medidas do papel. O texto daquela página sai de cima dela.',
+    attrs: () => ({ fluxo: null, ajuste: 'inteira', largura: null, altura: null, camada: null }) },
+]
+
+/** O modo em que a imagem está, lido dos atributos. A ordem importa: o mais abrangente decide primeiro. */
+const modoDe = (at: At) =>
+  at.ajuste === 'inteira' || at.ajuste === 'sangria' ? 'inteira'
+    : at.camada === 'atras' ? 'atras'
+      : at.camada === 'frente' ? 'frente'
+        : at.fluxo === 'contorno' ? 'contorno' : 'bloco'
+
 /** Os quatro ajustes que a estória nomeia, do mais contido ao que passa da borda do papel. */
 const AJUSTES: { v: string | null; nome: string; dica: string }[] = [
   { v: null, nome: 'Dentro das margens', dica: 'A imagem fica na coluna do texto, com a largura que você deu a ela.' },
@@ -29,10 +56,13 @@ export interface PropriedadesImagemProps {
   /** largura natural da imagem, em pixels, quando já se sabe: é ela que diz se a resolução dá para imprimir */
   natural?: { w: number; h: number } | null
   mudar: (m: At) => void
+  /** Troca o arquivo da imagem preservando tudo o que foi diagramado nela (RF04). */
+  substituir: () => void
   excluir: () => void
 }
 
-export default function PropriedadesImagem({ at, pg, natural, mudar, excluir }: PropriedadesImagemProps) {
+export default function PropriedadesImagem({ at, pg, natural, mudar, substituir, excluir }: PropriedadesImagemProps) {
+  const modo = modoDe(at)
   const g = geoDe(pg)
   const coluna = g.W - g.esq - g.dir
   // a largura em centímetros é a porcentagem da coluna convertida; sem porcentagem, a imagem está no
@@ -56,6 +86,18 @@ export default function PropriedadesImagem({ at, pg, natural, mudar, excluir }: 
   return (
     <div className="prop-imagem">
       <h2>Propriedades da imagem</h2>
+
+      {grupo('Posicionamento', (
+        <div className="prop-radios">
+          {MODOS.map(m => (
+            <label key={m.v} className="check" title={m.dica}>
+              <input type="radio" name="modo-img" checked={modo === m.v} onChange={() => mudar(m.attrs(at))} />
+              {m.nome}
+            </label>
+          ))}
+          <p className="dica">{MODOS.find(m => m.v === modo)?.dica}</p>
+        </div>
+      ))}
 
       {grupo('Dimensões', <>
         <div className="grade">
@@ -81,14 +123,15 @@ export default function PropriedadesImagem({ at, pg, natural, mudar, excluir }: 
         )}
       </>)}
 
-      {grupo('Alinhamento', (
+      {grupo('Alinhamento', (<>
         <div className="prop-botoes">
           {([['esquerda', 'Esquerda'], ['centro', 'Centro'], ['direita', 'Direita']] as const).map(([v, nome]) => (
             <button key={v} className={at.alinhamento === v ? 'ativo' : ''} aria-pressed={at.alinhamento === v}
               onClick={() => mudar({ alinhamento: at.alinhamento === v ? null : v })}>{nome}</button>
           ))}
         </div>
-      ))}
+        {modo === 'contorno' && <p className="dica">Com o contorno, é o alinhamento que diz de que lado a figura fica e, portanto, por onde o texto desce. Ao centro não há lado: a figura vai para a esquerda.</p>}
+      </>))}
 
       {grupo('Ajuste à página', (
         <div className="prop-radios">
@@ -184,7 +227,8 @@ export default function PropriedadesImagem({ at, pg, natural, mudar, excluir }: 
       ))}
 
       <div className="prop-fim">
-        <button onClick={() => mudar({ largura: null, altura: null, alinhamento: null, ajuste: null, recorte: null, rotacao: null, camada: null, ancora: null, x: null, y: null, afastamento: null })}
+        <button onClick={substituir} title="Troca o arquivo da imagem e mantém tudo o que você diagramou nela: tamanho, posição, recorte, rotação e camada. A descrição também fica — se a figura nova mostra outra coisa, vale reescrevê-la.">Substituir a imagem</button>
+        <button onClick={() => mudar({ largura: null, altura: null, alinhamento: null, ajuste: null, fluxo: null, recorte: null, rotacao: null, camada: null, ancora: null, x: null, y: null, afastamento: null })}
           title="Devolve a imagem ao tamanho, à posição e à forma de origem. O arquivo nunca mudou.">Restaurar o original</button>
         <button className="perigo" onClick={excluir} title="Tira a imagem do manuscrito">Excluir a imagem</button>
       </div>
