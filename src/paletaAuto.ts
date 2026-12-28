@@ -18,10 +18,10 @@ type RGB = [number, number, number]
 
 const limitar = (v: number) => Math.max(0, Math.min(255, Math.round(v)))
 const hex = ([r, g, b]: RGB) => '#' + [r, g, b].map(v => limitar(v).toString(16).padStart(2, '0')).join('')
-const deHex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
+export const deHex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]
 
 /** Luminância relativa, como a norma define: é com ela que se mede contraste, não com o brilho que o olho acha. */
-function luz([r, g, b]: RGB) {
+export function luz([r, g, b]: RGB) {
   const f = (v: number) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 }
@@ -104,7 +104,8 @@ export async function coresDoSvg(svg: SVGSVGElement): Promise<string[]> {
  * O mesmo para uma fotografia de banco de imagens. Lê a miniatura, que é pequena e vem do próprio acervo com
  * permissão de leitura entre sites — a imagem grande nem sempre deixa, e para tirar uma média a miniatura basta.
  */
-export async function coresDaImagem(url: string): Promise<string[]> {
+export const coresDaImagem = async (url: string): Promise<string[]> => dominantes(await pixelsDaImagem(url))
+export async function pixelsDaImagem(url: string): Promise<Uint8ClampedArray> {
   const img = new Image()
   img.crossOrigin = 'anonymous'
   await new Promise<void>((ok, falha) => {
@@ -115,7 +116,7 @@ export async function coresDaImagem(url: string): Promise<string[]> {
   const cv = document.createElement('canvas'); cv.width = 80; cv.height = 48
   const g = cv.getContext('2d', { willReadFrequently: true })!
   g.drawImage(img, 0, 0, 80, 48)
-  try { return dominantes(g.getImageData(0, 0, 80, 48).data) }
+  try { return g.getImageData(0, 0, 80, 48).data }
   catch { throw new Error('Esta imagem não deixou ler as cores dela. Tente outra fotografia.') }
 }
 

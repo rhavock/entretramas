@@ -12,6 +12,7 @@ import type { CenarioProprio, FotoCenario, MisturaSalva } from './types'
 
 /** O que a conta guarda do rádio: a mistura em cartaz, o volume e as combinações com nome. */
 interface RadioGuardado { sons?: Record<string, number>; volumeSom?: number; misturas?: MisturaSalva[] }
+import { paletaSobreFoto, useLuzDaFoto } from './luzDaFoto'
 import { contrasteDe, coresDaImagem, coresDoSvg, montarPaleta, vestir, type PaletaPropria } from './paletaAuto'
 
 export const SKINS: { id: string; nome: string; basica: boolean; cores: string[]; cena: Cena; escura?: boolean }[] = [
@@ -82,17 +83,25 @@ const assinarPrevia = (f: () => void) => { ouvintes.add(f); return () => { ouvin
 const verPrevia = (id: string | null) => { emPrevia = id; ouvintes.forEach(f => f()) }
 const usarPrevia = () => useSyncExternalStore(assinarPrevia, () => emPrevia)
 
+/** A paleta que a oficina veste com este fundo: a escolhida, ou o par dela quando a foto esconderia o texto. */
+function usePaletaEmUso(amb: Amb | null) {
+  const config = useApp(s => s.config), sub = useApp(s => s.sub)
+  const luz = useLuzDaFoto(amb), skin = skinAtual(config.skin, completo(sub))
+  return paletaSobreFoto(luz, skin.id, !!skin.escura, config.paletaPropria ?? null)
+}
+
 /** O cenário do ambiente de escrita, atrás de toda a oficina. O do manuscrito aberto vence o geral. */
 export function CenarioFundo({ livroId }: { livroId?: string }) {
   const config = useApp(s => s.config)
   const livro = useApp(s => s.livros.find(l => l.id === livroId))
   const previa = usarPrevia()
   const amb = previa ? ambientePorId(previa, config.fotos ?? [], config.proprios ?? []) : ambienteAtual(config, livro)
+  const emUso = usePaletaEmUso(amb)
   if (!amb || (!amb.cena && !amb.foto && !amb.proprio)) return null
   const luz = Math.min(100, Math.max(10, config.luzCenario ?? LUZ_PADRAO)), escuro = Math.min(80, Math.max(0, config.escurecer ?? ESCURECER_PADRAO))
   const cores = SKINS.find(s => s.id === amb.paleta)?.cores ?? SKINS[0].cores
   return (
-    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + (amb.escura ? ' escura' : '') + (amb.foto || amb.proprio || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
+    <div className={'cenario-fundo ' + (config.blurCenario ?? 'sem') + ((emUso.medida ? emUso.escura : amb.escura) ? ' escura' : '') + (amb.foto || amb.proprio || PINTADAS.has(amb.cena as Cena) ? ' pintada' : '') + (animar(config.animacao) ? ' animado' : '')} style={{ '--luz-cenario': luz / 100, '--escurecer': escuro / 100 } as React.CSSProperties}>
       {amb.foto || amb.proprio ? <img className="cenario-foto" src={amb.foto?.url ?? amb.proprio!.dados} alt="" /> : <Cenario cena={amb.cena as Cena} cores={cores} />}
     </div>
   )
@@ -148,7 +157,9 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   const valendo = ambienteAtual(config, livro)
   const geral = ambientePorId(config.ambiente ?? (config.cenario ? undefined : 'pagina-limpa'))
 
-  useEffect(() => { document.documentElement.dataset.skin = skin; document.documentElement.dataset.tom = SKINS.find(s => s.id === skin)?.escura ? 'escuro' : 'claro'; document.documentElement.dataset.fundo = 'liso' }, [skin])
+  const emUso = usePaletaEmUso(previa ?? valendo), vestida = emUso.skin
+  const nomeDaSkin = (id: string) => SKINS.find(s => s.id === id)?.nome ?? ''
+  useEffect(() => { document.documentElement.dataset.skin = vestida; document.documentElement.dataset.tom = SKINS.find(s => s.id === vestida)?.escura ? 'escuro' : 'claro'; document.documentElement.dataset.fundo = 'liso' }, [vestida])
   useEffect(() => { document.documentElement.style.setProperty('--transp', String(transp / 100)) }, [transp])
   const blurPainel = config.blurPainel ?? 'forte', blurCenario = config.blurCenario ?? 'sem'
   useEffect(() => { document.documentElement.style.setProperty('--desfoque', DESFOQUE[blurPainel]) }, [blurPainel])
@@ -157,7 +168,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
   useEffect(() => { if (aberto && !penas) void carregarPenas() }, [aberto])
   // a paleta própria é vestida enquanto estiver guardada, e some inteira quando o escritor volta a uma skin (RN05)
   const propria = config.paletaPropria ?? null
-  useEffect(() => { vestir(propria) }, [propria])
+  useEffect(() => { vestir(emUso.propria) }, [emUso.propria])
   // quem aplicou um cenário quando os pares ainda estavam errados abriu a oficina com paleta clara sobre o breu: endireita ao entrar
   const conferido = useRef(false)
   useEffect(() => {
@@ -523,15 +534,16 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
           </>}
 
           {aba === 'aparencia' && <>
-            <h4>Paleta de cores <button className="sortear" title="Trocar para uma paleta sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica) && !(valendo?.cena && !!valendo.escura === !s.escura)); if (outras.length) setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
-            <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica, briga = !!valendo?.cena && !!valendo.escura === !s.escura; return (
-              <button key={s.id} disabled={fechada || briga} title={fechada ? 'Disponível no Premium' : briga ? `${s.escura ? 'Escura' : 'Clara'} demais para o cenário ${valendo!.nome}: o texto ficaria ilegível. Troque de ambiente para usá-la.` : undefined} className={skin === s.id && !propria ? 'ativo' : ''} aria-pressed={skin === s.id && !propria} onClick={() => setConfig({ skin: s.id, paletaPropria: undefined })}>
+            <h4>Paleta de cores <button className="sortear" title="Trocar para uma paleta sorteada" onClick={() => { const outras = SKINS.filter(s => s.id !== skin && (tudo || s.basica) && !(valendo?.cena && !!valendo.escura === !s.escura) && !(emUso.ajustada && !!s.escura !== emUso.escura)); if (outras.length) setConfig({ skin: outras[Math.floor(Math.random() * outras.length)].id }) }}>Sortear</button></h4>
+            {emUso.ajustada && <p className="dica">Com esta foto no fundo, {propria ? <>as cores de <strong>{propria.nome}</strong></> : <>a paleta <strong>{nomeDaSkin(skin)}</strong></>} esconderia{propria ? 'm' : ''} o texto: a oficina está com <strong>{nomeDaSkin(vestida)}</strong>. A sua escolha volta quando você trocar o fundo.</p>}
+            <div className="paletas">{SKINS.map(s => { const fechada = !tudo && !s.basica, briga = (!!valendo?.cena && !!valendo.escura === !s.escura) || (emUso.ajustada && !!s.escura !== emUso.escura), usada = vestida === s.id && !emUso.propria; return (
+              <button key={s.id} disabled={fechada || briga} title={fechada ? 'Disponível no Premium' : briga ? `${s.escura ? 'Escura' : 'Clara'} demais para o cenário ${(previa ?? valendo)!.nome}: o texto ficaria ilegível. Troque de ambiente para usá-la.` : undefined} className={usada ? 'ativo' : ''} aria-pressed={usada} onClick={() => setConfig({ skin: s.id, paletaPropria: undefined })}>
                 <span className="miniatura"><Cenario cena={s.cena} cores={s.cores} /></span>
                 <span className="nome">{s.nome}</span>
               </button>) })}</div>
             <div className="amb-paleta-auto">
               <h4>Paleta do cenário</h4>
-              {propria
+              {propria && !emUso.ajustada
                 ? <p className="dica">A oficina está vestindo as cores de <strong>{propria.nome}</strong>. As paletas prontas acima continuam ali: escolher uma delas desfaz esta.</p>
                 : <p className="dica">Dá para tirar as cores da própria imagem do cenário e vestir a oficina com elas. O contraste do texto é conferido antes: se uma cor esconder a leitura, ela é clareada ou escurecida até parar de esconder.</p>}
               <p className="amb-botoes">
@@ -709,7 +721,7 @@ export default function Ambiente({ livroId }: { livroId?: string }) {
               <p><strong>{previa.nome}</strong> está só de prévia atrás da janela. Onde quer deixá-lo?</p>
               {previa.foto && <p className="amb-credito">{previa.foto.atribuicao || [previa.foto.autor && `de ${previa.foto.autor}`, previa.foto.licenca].filter(Boolean).join(', ')}{previa.foto.origem && <> · <a href={previa.foto.origem} target="_blank" rel="noreferrer noopener">página de origem</a></>}</p>}
               {previa.foto || previa.proprio
-                ? <p className="dica">Uma imagem não traz paleta pronta: em <strong>Aparência</strong>, “Tirar as cores de {previa.nome}” monta uma a partir dela, já com o contraste conferido.</p>
+                ? <p className="dica">Uma imagem não traz paleta pronta: em <strong>Aparência</strong>, “Tirar as cores de {previa.nome}” monta uma a partir dela, já com o contraste conferido.{emUso.ajustada && <> Enquanto ela estiver no fundo, a oficina usa a paleta <strong>{nomeDaSkin(vestida)}</strong>, porque com a sua o texto ficaria escondido.</>}</p>
                 : <label className="amb-paleta-junto"><input type="checkbox" checked={comPaleta || paletaObrigatoria} disabled={paletaObrigatoria} onChange={e => setComPaleta(e.target.checked)} /> usar também a paleta {SKINS.find(s => s.id === previa.paleta)?.nome}{paletaObrigatoria && <em> — a paleta de agora é {skinEscura ? 'escura' : 'clara'} demais para este cenário e deixaria o texto ilegível</em>}</label>}
               <div className="amb-botoes">
                 {livro && <button className="primario" onClick={() => aplicar('livro')}>Só neste manuscrito</button>}
