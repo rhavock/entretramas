@@ -7,6 +7,7 @@ import { registrar } from './privacidade'
 import { sem } from './comunidade'
 import { aVista, exigirLaco, exigirVoz } from './moderacao'
 import { apagarLeitor, leitor, pontuar } from './leitor'
+import { escaparLike, palavrasDe } from './busca'
 import { assinatura, desempacotar, empacotar, MARGEM, MINIMO_PARA_MEDIA, PERTO, type ParaVetorizar, proximidade, textoDaFicha, textoDoEnredo, vetorDe } from './semantica'
 
 export const POR_PAGINA = 24
@@ -16,7 +17,6 @@ const SEM_NOME = 'Autor(a) convidado(a)'
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, n)
 const texto = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
-const escaparLike = (t: string) => t.replace(/[\\%_]/g, c => '\\' + c)
 /** A capa própria chega como data URL já reduzida pelo navegador; o campo `capa` do livro guarda só esta marca. */
 const CAPA_PROPRIA = 'propria', MAX_CAPA = 700_000
 function capaValida(v: unknown): string {
@@ -337,7 +337,7 @@ async function explorar(db: Banco, eu: string, corpo: Record<string, unknown>, g
   const onde: string[] = [], args: unknown[] = []
   if (termo) {
     // o termo vem sem acentos e em minúsculas, como a coluna de busca; o ISBN digitado com traços também é limpo
-    const palavras = [...new Set(termo.split(/\s+/).filter(p => p.length > 1))].slice(0, 6)
+    const palavras = palavrasDe(termo)
     const alvo = soIsbn(corpo.busca)
     const porPalavras = palavras.map(() => "l.busca LIKE ? ESCAPE '\\'").join(' AND ') || '1 = 1'
     const porIdentificador = alvo.length >= 10 ? 'l.isbn = ? OR l.asin = ?' : ''

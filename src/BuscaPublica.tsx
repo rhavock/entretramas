@@ -23,7 +23,7 @@
 //    obra. A tela nova não refaz nada: pede ao Catálogo e à busca de pessoas que já existiam, e desenha o resultado
 //    com os mesmos cartões das outras telas (RF11).
 import { useEffect, useRef, useState } from 'react'
-import { CardLivro, type NaBusca } from './Catalogo'
+import { AlemDaLista, CardLivro, Paginas, type Resultado } from './Catalogo'
 import { CartaoPessoa, type Pessoa } from './Perfil'
 import { identidade, STRELLA } from './extracao'
 import { CapaPequena } from './CapaDoCatalogo'
@@ -259,7 +259,7 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
                   )
                 })}
               </ul>
-              {vazio && <p className="busca-dica">Nada com esse nome nas sugestões. Aperte Enter para procurar pelo sentido.</p>}
+              {vazio && <p className="busca-dica">Nada com esse nome nas sugestões. Aperte Enter para procurar também nomes parecidos e outras bases.</p>}
               <button type="button" className={'busca-tudo' + (marcado === opcoes.length - 1 ? ' marcado' : '')} role="option" aria-selected={marcado === opcoes.length - 1} onClick={() => buscar(campo)}>
                 Ver todos os resultados de <strong>{campo.trim()}</strong>
               </button>
@@ -273,32 +273,27 @@ export function BuscaNoTopo({ abrirResultados }: { abrirResultados(termo: string
 
 /**
  * A tela de resultados. Não tem busca própria: pede ao Catálogo (que já sabe ordenar por relevância e procurar pelo
- * sentido) e à busca de pessoas, e desenha com os cartões que as outras telas usam. É o que a RF11 pede — integrar,
+ * sentido) e à busca de pessoas, e desenha com as peças que as outras telas usam. É o que a RF11 pede — integrar,
  * não duplicar.
+ *
+ * Livros e pessoas são dois pedidos separados, cada um com a sua espera e o seu erro. Juntos, a falha de um apagava
+ * a resposta do outro, e virar a página dos livros procuraria as pessoas de novo.
  */
 export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro: Filtro; aoFiltro(f: Filtro): void }) {
-  const [livros, setLivros] = useState<NaBusca[] | null>(null)
-  const [gente, setGente] = useState<Pessoa[] | null>(null)
-  const [indo, setIndo] = useState(false)
-  const [erro, setErro] = useState('')
-  const [tentativa, setTentativa] = useState(0)
-  const vez = useRef(0)
+  const busca = termo.trim(), curta = busca.length < 2
+  const querLivros = filtro !== 'autores' && !curta, querGente = filtro !== 'livros' && !curta
+  const [pagina, setPagina] = useState(1)
+  const livros = usePedido<Resultado>(querLivros, '/catalogo/explorar', { busca, filtros: {}, ordem: 'relevancia', pagina })
+  const gente = usePedido<{ gente: Pessoa[] }>(querGente, '/perfil/buscar', { termo: busca })
+  const [erroImportar, setErroImportar] = useState('')
+  const topo = useRef<HTMLHeadingElement>(null)
 
-  useEffect(() => {
-    if (termo.trim().length < 2) return
-    const n = ++vez.current
-    setIndo(true); setErro('')
-    const querLivros = filtro !== 'autores', querGente = filtro !== 'livros'
-    Promise.all([
-      querLivros ? pedirBusca<{ livros: NaBusca[] }>('/catalogo/explorar', { busca: termo, filtros: {}, ordem: 'relevancia', pagina: 1 }) : Promise.resolve({ livros: [] }),
-      querGente ? pedirBusca<{ gente: Pessoa[] }>('/perfil/buscar', { termo }) : Promise.resolve({ gente: [] }),
-    ])
-      .then(([a, b]) => { if (n === vez.current) { setLivros(a.livros ?? []); setGente(b.gente ?? []) } })
-      .catch(e => { if (n === vez.current) setErro((e as Error).message) })
-      .finally(() => { if (n === vez.current) setIndo(false) })
-  }, [termo, filtro, tentativa])
-
-  const nada = !indo && !erro && !livros?.length && !gente?.length
+  const r = querLivros ? livros.dados : null, pessoas = (querGente && gente.dados?.gente) || []
+  const abrir = (id: string) => { location.hash = '#/catalogo/obra/' + encodeURIComponent(id) }
+  const indo = livros.indo || gente.indo
+  // só se diz que não há nada quando tudo o que foi perguntado respondeu: uma falha não é uma resposta vazia
+  const nada = !indo && (!querLivros || !!r) && (!querGente || !!gente.dados) && !livros.erro && !gente.erro
+    && !r?.total && !r?.sugestoes.length && !r?.sentido?.length && !pessoas.length
   return (
     <section className="pagina larga busca-pagina">
       <div className="cabecalho">
@@ -313,30 +308,56 @@ export function Resultados({ termo, filtro, aoFiltro }: { termo: string; filtro:
         ))}
       </div>
       {/* a busca que falha não some em silêncio: diz o que houve e oferece a mesma pergunta de novo */}
-      {erro && <div className="aviso erro" role="alert">{erro} <button type="button" className="ligacao" onClick={() => setTentativa(t => t + 1)}>Tentar de novo</button></div>}
-      {indo && <p className="dica">Procurando…</p>}
-      {!!livros?.length && (
+      {livros.erro && <div className="aviso erro" role="alert">Livros: {livros.erro} <button type="button" className="ligacao" onClick={livros.deNovo}>Tentar de novo</button></div>}
+      {gente.erro && <div className="aviso erro" role="alert">Pessoas: {gente.erro} <button type="button" className="ligacao" onClick={gente.deNovo}>Tentar de novo</button></div>}
+      {erroImportar && <div className="aviso erro" role="alert">{erroImportar}</div>}
+      {curta && <p className="dica">Escreva ao menos duas letras para buscar.</p>}
+      {indo && <p className="dica" role="status">Procurando…</p>}
+      {nada && !curta && (
+        // sem resultado, a US pede caminho e não beco: outro termo, ou cadastrar a obra que falta (RN10)
+        <div className="bloco busca-vazio">
+          <p><strong>Nada encontrado no Entretramas para “{termo}”.</strong></p>
+          <p className="dica">Tente escrever menos — parte do título ou do nome já basta, e acento não faz diferença.{querLivros && ' Se o livro que você procura ainda não está no catálogo, você pode cadastrá-lo.'}</p>
+          {querLivros && <p><button type="button" className="botao" onClick={() => { location.hash = '#/catalogo/cadastrar' }}>Cadastrar uma obra</button></p>}
+        </div>
+      )}
+      {!!r?.livros.length && (
         <>
-          <h2 className="busca-secao">Livros</h2>
-          <div className="cat-grade">{livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => { location.hash = '#/catalogo/obra/' + encodeURIComponent(l.id) }} />)}</div>
+          <h2 className="busca-secao" ref={topo}>Livros <small>{r.total.toLocaleString('pt-BR')} {r.total === 1 ? 'obra encontrada' : 'obras encontradas'}</small></h2>
+          <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>
+          <Paginas r={r} carregando={livros.indo} ir={p => { setPagina(p); topo.current?.scrollIntoView({ block: 'center' }) }} />
         </>
       )}
-      {!!gente?.length && (
+      {!!pessoas.length && (
         <>
           <h2 className="busca-secao">Autores e leitores</h2>
           <ul className="pessoa-lista">
-            {gente.map(p => <CartaoPessoa key={p.pid} p={p} aoIr={() => { location.hash = '#/perfil/' + encodeURIComponent(p.usuario || p.pid) }} />)}
+            {pessoas.map(p => <CartaoPessoa key={p.pid} p={p} aoIr={() => { location.hash = '#/perfil/' + encodeURIComponent(p.usuario || p.pid) }} />)}
           </ul>
         </>
       )}
-      {nada && (
-        // sem resultado, a US pede caminho e não beco: outro termo, ou cadastrar a obra que falta (RN10)
-        <div className="bloco busca-vazio">
-          <p><strong>Nada encontrado para “{termo}”.</strong></p>
-          <p className="dica">Tente escrever menos — parte do título ou do nome já basta, e acento não faz diferença. Se o livro que você procura ainda não está no catálogo, você pode cadastrá-lo.</p>
-          <p><button type="button" className="botao" onClick={() => { location.hash = '#/catalogo/cadastrar' }}>Cadastrar uma obra</button></p>
-        </div>
-      )}
+      {querLivros && <AlemDaLista busca={busca} r={r} pagina={pagina} carregando={livros.indo} abrir={abrir} aoErro={setErroImportar} />}
     </section>
   )
+}
+
+/** Um pedido à busca, refeito quando a pergunta muda. A resposta anterior fica na tela enquanto a nova não chega. */
+function usePedido<T>(ligado: boolean, caminho: string, corpo: Record<string, unknown>) {
+  const [dados, setDados] = useState<T | null>(null)
+  const [erro, setErro] = useState('')
+  const [indo, setIndo] = useState(ligado)
+  const [vez, setVez] = useState(0)
+  const pergunta = JSON.stringify(corpo)
+  useEffect(() => {
+    setErro('')
+    if (!ligado) { setIndo(false); return }
+    let vivo = true
+    setIndo(true)
+    pedirBusca<T>(caminho, JSON.parse(pergunta))
+      .then(v => { if (vivo) setDados(v) })
+      .catch(e => { if (vivo) setErro((e as Error).message) })
+      .finally(() => { if (vivo) setIndo(false) })
+    return () => { vivo = false }
+  }, [ligado, caminho, pergunta, vez])
+  return { dados, erro, indo, deNovo: () => setVez(v => v + 1) }
 }

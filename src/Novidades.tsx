@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'busca-completa', em: '2026-12-28', titulo: 'A busca do alto da tela ficou completa', alvo: '.busca-topo',
+    texto: 'Nomes de pessoas aparecem com ou sem acento, e as palavras valem em qualquer ordem: “king iluminado” acha O Iluminado. Quem digita errado recebe obras de nome parecido, a lista tem todas as páginas, e o que ainda não está no catálogo vem das bases bibliográficas, pronto para importar.' },
   { id: 'cores-titulos', em: '2026-12-28', titulo: 'Títulos e subtítulos com cor própria', alvo: '.barra-formato',
     texto: 'Selecione o título de um capítulo, ou só uma palavra dele, e use a mesma ferramenta de cor do texto. Em “Cores da página”, fundo, títulos, subtítulos e corpo têm cada um a sua cor, na página, no capítulo, em um intervalo ou no livro inteiro. O que você coloriu à mão fica como está, a menos que peça para substituir.' },
   { id: 'secoes-sem-numero', em: '2026-12-28', titulo: 'Prólogo não é capítulo 1', alvo: '.capitulos',

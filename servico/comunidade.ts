@@ -2,6 +2,7 @@
 // Tudo fica no banco D1. A busca e a paginação são feitas aqui, no serviço: o navegador recebe só a página pedida.
 // Cada pessoa aparece pelo nome de autor(a) que escolheu (o mesmo do Portal); o e-mail e o convite nunca saem daqui.
 // Curtir, comentar e publicar não rendem penas.
+import { escaparLike, sem } from './busca'
 import { Recusa, type Banco } from './portal'
 import { aVista, estaAVista, exigirLaco, exigirVoz } from './moderacao'
 
@@ -14,8 +15,7 @@ const NA_FILA = 60, ADIANTE = 90 * 86_400_000 // publicações marcadas para sai
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
 /** sem acentos e em minúsculas: é assim que o texto é guardado para a busca e que o termo é comparado */
-export const sem = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-const escaparLike = (t: string) => t.replace(/[\\%_]/g, c => '\\' + c)
+export { sem }
 const SEM_NOME = 'Autor(a) convidado(a)'
 
 interface Post { id: string; dono: string; texto: string; imagem: number; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: number }

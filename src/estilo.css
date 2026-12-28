@@ -2727,12 +2727,12 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .topo > .busca-topo { position: relative; flex: 0 1 300px; min-width: 150px; }
 .busca-campo { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.07); border: 1px solid rgba(217,191,138,.28); border-radius: 3px; padding: 0 8px; }
 .busca-topo.aberta .busca-campo, .busca-campo:focus-within { border-color: var(--ouro); background: rgba(255,255,255,.12); }
-.busca-lupa { color: var(--ouro-claro); font-size: 17px; line-height: 1; }
-.busca-campo input { flex: 1; min-width: 0; background: none; border: 0; color: #f3e9d6; font: 14px var(--ui); padding: 7px 0; }
-.busca-campo input::placeholder { color: #9d8f79; }
+.busca-lupa { color: var(--ouro); font-size: 17px; line-height: 1; }
+.busca-campo input { flex: 1; min-width: 0; background: none; border: 0; color: var(--texto); font: 14px var(--ui); padding: 7px 0; }
+.busca-campo input::placeholder { color: var(--suave); }
 .busca-campo input:focus { outline: none; }
 .busca-campo input::-webkit-search-cancel-button { display: none; }
-.topo .busca-limpar { font-size: 18px; line-height: 1; padding: 0 2px; color: #c9bba3; }
+.topo .busca-limpar { font-size: 18px; line-height: 1; padding: 0 2px; color: var(--suave); }
 
 /* A caixa de sugestões é um painel claro sobre o cabeçalho escuro: ela pertence à página, não à faixa. */
 .busca-caixa { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 300px; z-index: 60;
@@ -2765,6 +2765,7 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 .busca-tudo:hover, .busca-tudo.marcado { background: var(--realce, rgba(0,0,0,.05)); }
 .busca-tudo strong { font-weight: 600; }
 .busca-secao { font: 500 22px var(--titulo); margin: 28px 0 12px; }
+.busca-secao small { margin-left: 8px; font: 400 13px var(--ui, inherit); color: var(--suave); }
 .busca-vazio { text-align: center; }
 .busca-vazio .dica { max-width: 460px; margin: 8px auto 16px; }
 

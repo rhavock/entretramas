@@ -3,6 +3,7 @@
 // Conquistas. Nada aqui lê manuscrito, capítulo, ficha, mapa ou rascunho: a biblioteca privada não passa por esta
 // porta (RN12, item 8.2 da US). O que o visitante recebe é só o que já está à vista nos próprios módulos.
 import { Recusa, type Banco } from './portal'
+import { escaparLike, palavrasDe, sem, semAcentoSql } from './busca'
 import { denunciar, estaSuspenso, ocultos, suspensos } from './moderacao'
 import { haMuro, muros, queSigo } from './social'
 import { pontosDe } from './leitor'
@@ -16,8 +17,6 @@ type SugestaoPessoa = { pid: string; usuario: string; nome: string; foto: string
 
 const cortar = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').trim().slice(0, n)
 const id = () => crypto.randomUUID()
-/** Sem acentos e em minúsculas: é assim que o @usuario é guardado e comparado. */
-const sem = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** Apelidos que a plataforma guarda para si: nenhum perfil pode tomá-los. */
 const RESERVADOS = ['admin', 'administrador', 'entretramas', 'estrela', 'strella', 'portal', 'catalogo', 'comunidade', 'conquistas', 'biblioteca', 'perfil', 'conta', 'contas', 'ajuda', 'suporte', 'privacidade', 'termos', 'sobre', 'novo', 'eu', 'api', 'www']
@@ -74,6 +73,37 @@ async function cartaoDe(db: Banco, dono: string) {
     db.prepare('SELECT tipo FROM perfil_dados WHERE dono = ?').bind(dono).first<{ tipo: string }>(),
   ])
   return { pid, usuario: usuario?.usuario ?? '', nome, bio: cortar(bio, 120), foto: foto?.dados ?? '', papel: dados?.tipo ?? 'ambos' }
+}
+
+/**
+ * Quem tem um nome assim: pelo @usuario, pelo nome que aparece ou por assinar uma obra do Catálogo, com ou sem
+ * acento e com as palavras em qualquer ordem. É uma consulta só, porque as sugestões passam por aqui a cada pausa
+ * na digitação.
+ *
+ * Só conta o nome que está à vista. Quem escreve com pseudônimo não pode ser achado pelo nome da conta: a lista
+ * mostraria o pseudônimo a quem digitou o nome verdadeiro, e estaria contando de quem ele é.
+ */
+async function acharGente(db: Banco, digitado: string, teto: number) {
+  const termo = digitado.trim().replace(/^@/, '')
+  const palavras = palavrasDe(termo)
+  if (!palavras.length) return []
+  const todas = (alvo: string) => palavras.map(() => `${alvo} LIKE ? ESCAPE '\\'`).join(' AND ')
+  const args = palavras.map(p => '%' + escaparLike(p) + '%')
+  const comeca = escaparLike(termo) + '%'
+  return (await db.prepare(`WITH gente AS (
+      SELECT d.dono AS dono, COALESCE(NULLIF(p.pseudonimo, ''), c.nome, '') AS nome, COALESCE(n.usuario, '') AS usuario,
+        ${semAcentoSql("COALESCE(NULLIF(p.pseudonimo, ''), c.nome, '')")} AS limpo
+      FROM (SELECT dono FROM contas UNION SELECT dono FROM perfis UNION SELECT dono FROM perfil_nomes) d
+      LEFT JOIN contas c ON c.dono = d.dono LEFT JOIN perfis p ON p.dono = d.dono
+      LEFT JOIN perfil_nomes n ON n.dono = d.dono AND n.atual = 1),
+    assinam AS (
+      SELECT a.dono AS dono, ${semAcentoSql('l.autores')} AS limpo
+      FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.estado = 'aceita')
+    SELECT g.dono AS dono, g.nome AS nome, g.usuario AS usuario, COALESCE(f.dados, '') AS foto, COALESCE(x.pid, '') AS pid
+    FROM gente g LEFT JOIN com_fotos f ON f.dono = g.dono LEFT JOIN com_pessoas x ON x.dono = g.dono
+    WHERE (${todas("(g.limpo || ' ' || g.usuario)")}) OR g.dono IN (SELECT dono FROM assinam WHERE ${todas('limpo')})
+    ORDER BY (CASE WHEN g.usuario LIKE ? ESCAPE '\\' OR g.limpo LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END), g.limpo LIMIT ?`)
+    .bind(...args, ...args, comeca, comeca, teto).all<{ dono: string; nome: string; usuario: string; foto: string; pid: string }>()).results
 }
 
 /**
@@ -427,34 +457,24 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
     const so = corpo.filtro === 'livros' || corpo.filtro === 'autores' ? corpo.filtro : 'todos'
     // o mesmo limiar que a tela usa, repetido aqui porque o serviço não confia no que o navegador manda
     if (termo.length < 3) return { livros: [], gente: [] }
-    const como = '%' + termo + '%', comeca = termo + '%'
+    // as palavras valem em qualquer ordem: "king iluminado" é O Iluminado, de Stephen King, como já era no Enter
+    const palavras = palavrasDe(termo), isbn = termo.toUpperCase().replace(/[^0-9X]/g, '')
     const livros = so === 'autores' ? { results: [] as SugestaoLivro[] } :
-      await db.prepare(`SELECT id, titulo, autores, capa FROM cat_livros WHERE estado = 'publicado' AND busca LIKE ?
-        GROUP BY obra ORDER BY (CASE WHEN lower(titulo) LIKE ? THEN 0 ELSE 1 END), titulo LIMIT 6`)
-        .bind(como, comeca).all<SugestaoLivro>()
+      await db.prepare(`SELECT id, titulo, autores, capa FROM cat_livros
+        WHERE estado = 'publicado' AND ((${palavras.map(() => "busca LIKE ? ESCAPE '\\'").join(' AND ')})${isbn.length >= 10 ? ' OR isbn = ? OR asin = ?' : ''})
+        GROUP BY obra ORDER BY (CASE instr(busca, ?) WHEN 1 THEN 0 WHEN 0 THEN 2 ELSE 1 END), titulo LIMIT 6`)
+        .bind(...palavras.map(p => '%' + escaparLike(p) + '%'), ...(isbn.length >= 10 ? [isbn, isbn] : []), termo).all<SugestaoLivro>()
     let gente: SugestaoPessoa[] = []
     if (so !== 'livros') {
-      // uma consulta só, com tudo o que a lista precisa desenhar: a busca inteira faz um cartão por achado, e a
-      // cada tecla isso seria caro demais
-      const achados = await db.prepare(`SELECT c.dono AS dono, c.nome AS nome,
-          COALESCE(n.usuario, '') AS usuario, COALESCE(p.pseudonimo, '') AS pseudonimo, COALESCE(f.dados, '') AS foto, COALESCE(x.pid, '') AS pid
-        FROM contas c
-        LEFT JOIN perfis p ON p.dono = c.dono
-        LEFT JOIN perfil_nomes n ON n.dono = c.dono AND n.atual = 1
-        LEFT JOIN com_fotos f ON f.dono = c.dono
-        LEFT JOIN com_pessoas x ON x.dono = c.dono
-        WHERE n.usuario LIKE ? OR lower(p.pseudonimo) LIKE ? OR lower(c.nome) LIKE ?
-        ORDER BY (CASE WHEN n.usuario LIKE ? OR lower(p.pseudonimo) LIKE ? THEN 0 ELSE 1 END), c.nome LIMIT 12`)
-        .bind(como, como, como, comeca, comeca).all<{ dono: string; nome: string; usuario: string; pseudonimo: string; foto: string; pid: string }>()
+      const achados = await acharGente(db, termo, 20)
       const calados = await suspensos(db), meus = await muros(db, eu)
-      gente = achados.results
+      gente = achados
         // Quem não tem @usuario nem pid não tem página para onde a sugestão levar: o pid nasce na primeira vez
         // que a pessoa aparece em algum lugar do Entretramas, e quem nunca apareceu ainda não tem endereço.
         // Sugeri-la seria oferecer um link que abre o perfil de quem clicou. A busca inteira ainda a encontra,
         // porque lá cada achado vira um cartão e o cartão cria o pid que falta — o que é caro demais por tecla.
         .filter(a => (a.usuario || a.pid) && !calados.has(a.dono) && !meus.has(a.dono))
-        // o nome que sai é o mesmo que o resto do Entretramas mostra: o pseudônimo quando existe, e nunca o e-mail
-        .map(a => ({ pid: a.pid, usuario: a.usuario, nome: a.pseudonimo || a.nome.trim() || 'Pessoa do Entretramas', foto: a.foto }))
+        .map(a => ({ pid: a.pid, usuario: a.usuario, nome: a.nome.trim() || 'Pessoa do Entretramas', foto: a.foto }))
         .slice(0, 6)
     }
     return { livros: livros.results, gente }
@@ -463,24 +483,14 @@ export async function perfil(db: Banco, rota: string, eu: string, corpo: Record<
   if (rota === 'buscar') {
     const termo = sem(cortar(corpo.termo, 60))
     if (termo.length < 2) return { gente: [] }
-    const como = '%' + termo + '%'
-    const achados = await db.prepare(`SELECT dono FROM perfil_nomes WHERE usuario LIKE ?
-      UNION SELECT dono FROM perfis WHERE pseudonimo != '' AND lower(pseudonimo) LIKE ?
-      UNION SELECT dono FROM contas WHERE nome != '' AND lower(nome) LIKE ?
-      UNION SELECT a.dono FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.estado = 'aceita' AND lower(l.autores) LIKE ?
-      LIMIT 60`).bind(como, como, como, como).all<{ dono: string }>()
+    const achados = await acharGente(db, termo, 60)
     const calados = await suspensos(db)
     const meus = await muros(db, eu)
     const comigo = await queSigo(db, eu)
     const gente = []
-    for (const a of achados.results) {
+    for (const a of achados) {
       if (calados.has(a.dono) || meus.has(a.dono)) continue
       const c = await cartaoDe(db, a.dono)
-      // o acento pode estar só no nome guardado: a comparação final é feita sem ele, como a US pede
-      if (!sem(c.nome + ' ' + c.usuario + ' ' + c.papel).includes(termo) && !c.usuario.includes(termo)) {
-        const autoria = await db.prepare("SELECT 1 AS x FROM cat_autorias a JOIN cat_livros l ON l.id = a.livro WHERE a.dono = ? AND a.estado = 'aceita' AND lower(l.autores) LIKE ?").bind(a.dono, como).first()
-        if (!autoria) continue
-      }
       gente.push({ ...c, sigo: comigo.has(a.dono), eu: a.dono === eu })
       if (gente.length >= 24) break
     }

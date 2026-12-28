@@ -155,7 +155,7 @@ async function sinopseDaOl(chave: string): Promise<string> {
 }
 
 interface PeloSentido { livro: FichaLivro; perto: number; porque: 'ficha' | 'enredo' }
-interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[]; sentido?: PeloSentido[] }
+export interface Resultado { total: number; pagina: number; paginas: number; porPagina: number; ordem: string; livros: NaBusca[]; sugestoes: FichaLivro[]; externos: Externo[]; sentido?: PeloSentido[] }
 interface Comentario { id: string; autor: string; pid?: string; meu: boolean; texto: string; criadoEm: number }
 interface Resenha { id: string; autor: string; pid?: string; meu: boolean; texto: string; spoiler: boolean; nota: number; criadoEm: number; editadoEm: number; curtidas: number; curti: boolean; comentarios: Comentario[] }
 interface Edicao { id: string; titulo: string; editora: string; isbn: string; ano: number; paginas: number; idioma: string; capa: string; formato: string; atual: boolean }
@@ -561,33 +561,28 @@ function PaginaObra({ id, voltar, abrir, aoMudar }: { id: string; voltar(): void
 const FILTROS_VAZIOS = { genero: '', autor: '', editora: '', colecao: '', idioma: '', formato: '', nacional: '', independente: false, anoDe: '', anoAte: '', paginasDe: '', paginasAte: '', nota: '' }
 type Filtros = typeof FILTROS_VAZIOS
 
-/** Explorar: a busca, os filtros, a ordenação e o resultado paginado. */
-function Explorar({ abrir }: { abrir(id: string): void }) {
-  const [campo, setCampo] = useState('')
-  const [busca, setBusca] = useState('')
-  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS)
-  const [ordem, setOrdem] = useState('')
-  const [pagina, setPagina] = useState(1)
-  const [r, setR] = useState<Resultado | null>(null)
+/** Anterior e próxima. Com uma página só, não há o que mostrar. */
+export function Paginas({ r, carregando, ir }: { r: Resultado; carregando: boolean; ir(pagina: number): void }) {
+  if (r.paginas <= 1) return null
+  return (
+    <div className="cat-paginas">
+      <button disabled={r.pagina <= 1 || carregando} onClick={() => ir(r.pagina - 1)}>← Anterior</button>
+      <span>Página {r.pagina} de {r.paginas}</span>
+      <button disabled={r.pagina >= r.paginas || carregando} onClick={() => ir(r.pagina + 1)}>Próxima →</button>
+    </div>
+  )
+}
+
+/**
+ * O que a busca traz além da lista: o que se parece pelo sentido, o que talvez a pessoa quisesse ter digitado e o que
+ * existe nas bases bibliográficas. É a mesma peça em Explorar e nos resultados da busca do cabeçalho. Quando só
+ * Explorar a tinha, a mesma pergunta feita no cabeçalho respondia "nada encontrado" com a resposta na mão.
+ */
+export function AlemDaLista({ busca, r, pagina, carregando, abrir, aoErro }: { busca: string; r: Resultado | null; pagina: number; carregando: boolean; abrir(id: string): void; aoErro(erro: string): void }) {
   /** o que a Open Library devolveu para esta busca, e o aviso de quando ela não respondeu */
   const [daOl, setDaOl] = useState<{ chave: string; itens: Externo[]; falhou: boolean }>({ chave: '', itens: [], falhou: false })
   const [buscandoFora, setBuscandoFora] = useState(false)
-  const [erro, setErro] = useState('')
-  const [carregando, setCarregando] = useState(false)
   const [importando, setImportando] = useState('')
-  const vez = useRef(0)
-
-  // a busca espera a pessoa parar de digitar
-  useEffect(() => { const t = setTimeout(() => { setBusca(campo.trim()); setPagina(1) }, 350); return () => clearTimeout(t) }, [campo])
-  const chave = JSON.stringify([busca, filtros, ordem, pagina])
-  useEffect(() => {
-    const n = ++vez.current
-    setCarregando(true)
-    pedir<Resultado>('explorar', { busca, filtros: { ...filtros, nota: Number(filtros.nota) || 0, anoDe: Number(filtros.anoDe) || 0, anoAte: Number(filtros.anoAte) || 0, paginasDe: Number(filtros.paginasDe) || 0, paginasAte: Number(filtros.paginasAte) || 0 }, ordem, pagina })
-      .then(v => { if (n === vez.current) { setR(v); setErro('') } })
-      .catch(e => { if (n === vez.current) setErro((e as Error).message) })
-      .finally(() => { if (n === vez.current) setCarregando(false) })
-  }, [chave]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // o navegador pergunta à Open Library, que o serviço nem sempre alcança — a toda busca, e não só quando o
   // catálogo falha: achar a obra que já está aqui não quer dizer que não haja outras lá fora
@@ -615,9 +610,8 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
     return [...doServico, ...meus]
   })()
 
-  const usados = Object.entries(filtros).filter(([, v]) => v !== '' && v !== false).length
   async function importar(e: Externo) {
-    setImportando(e.chave); setErro('')
+    setImportando(e.chave); aoErro('')
     try {
       const daOl = e.chave.startsWith('ol:/')
       const [sinopse, colecao] = await Promise.all([
@@ -627,50 +621,11 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
       const { livro, repetido } = await pedir<{ livro: FichaLivro; repetido: boolean }>('importar', { externo: { ...e, sinopse, colecao } })
       if (repetido) await avisar('Esta obra já estava no catálogo: abrindo o registro existente.')
       abrir(livro.id)
-    } catch (err) { setErro((err as Error).message) } finally { setImportando('') }
+    } catch (err) { aoErro((err as Error).message) } finally { setImportando('') }
   }
 
   return (
     <>
-      <div className="bloco cat-busca">
-        <label className="cat-campo">
-          <span className="dica">Buscar por título, autor, ISBN, editora ou palavra-chave</span>
-          <input type="search" autoFocus value={campo} maxLength={120} placeholder="O Iluminado, Mary Shelley, 9788576570000…" aria-label="Buscar no catálogo" onChange={e => setCampo(e.target.value)} />
-        </label>
-        <label>Ordenar por
-          <select value={ordem || (busca ? 'relevancia' : 'populares')} onChange={e => { setOrdem(e.target.value); setPagina(1) }}>
-            {ORDENS.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}
-          </select>
-        </label>
-      </div>
-
-      <details className="bloco cat-filtros">
-        <summary>Filtros{usados ? ` (${usados})` : ''}</summary>
-        <div className="cat-grade-filtros">
-          <label>Gênero<input value={filtros.genero} maxLength={80} placeholder="terror, romance…" onChange={e => { setFiltros({ ...filtros, genero: e.target.value }); setPagina(1) }} /></label>
-          <label>Autor(a)<input value={filtros.autor} maxLength={120} onChange={e => { setFiltros({ ...filtros, autor: e.target.value }); setPagina(1) }} /></label>
-          <label>Editora<input value={filtros.editora} maxLength={120} onChange={e => { setFiltros({ ...filtros, editora: e.target.value }); setPagina(1) }} /></label>
-          <label>Coleção<input value={filtros.colecao} maxLength={120} placeholder="o nome da série" onChange={e => { setFiltros({ ...filtros, colecao: e.target.value }); setPagina(1) }} /></label>
-          <label>Idioma<select value={filtros.idioma} onChange={e => { setFiltros({ ...filtros, idioma: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
-          <label>Autoria<select value={filtros.nacional} onChange={e => { setFiltros({ ...filtros, nacional: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="sim">nacional</option><option value="nao">internacional</option></select></label>
-          <label>Formato<select value={filtros.formato} onChange={e => { setFiltros({ ...filtros, formato: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="fisico">físico</option><option value="digital">digital</option></select></label>
-          <label>Avaliação mínima<select value={filtros.nota} onChange={e => { setFiltros({ ...filtros, nota: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{[4.5, 4, 3.5, 3, 2].map(n => <option key={n} value={n}>{nota1(n)} ou mais</option>)}</select></label>
-          <label>Ano de<input type="number" min={0} max={2100} value={filtros.anoDe} onChange={e => { setFiltros({ ...filtros, anoDe: e.target.value }); setPagina(1) }} /></label>
-          <label>Ano até<input type="number" min={0} max={2100} value={filtros.anoAte} onChange={e => { setFiltros({ ...filtros, anoAte: e.target.value }); setPagina(1) }} /></label>
-          <label>Páginas de<input type="number" min={0} max={9999} value={filtros.paginasDe} onChange={e => { setFiltros({ ...filtros, paginasDe: e.target.value }); setPagina(1) }} /></label>
-          <label>Páginas até<input type="number" min={0} max={9999} value={filtros.paginasAte} onChange={e => { setFiltros({ ...filtros, paginasAte: e.target.value }); setPagina(1) }} /></label>
-          <label className="caixa"><input type="checkbox" checked={filtros.independente} onChange={e => { setFiltros({ ...filtros, independente: e.target.checked }); setPagina(1) }} /> só autores independentes</label>
-        </div>
-        {!!usados && <div className="rodape"><button onClick={() => { setFiltros(FILTROS_VAZIOS); setPagina(1) }}>Limpar filtros</button></div>}
-      </details>
-
-      {erro && <div className="aviso erro" role="alert">{erro}</div>}
-      <p className="dica" role="status">{carregando ? 'Procurando…' : r ? (r.total ? `${numero(r.total)} ${r.total === 1 ? 'obra encontrada' : 'obras encontradas'}` : busca || usados ? 'Nenhuma obra do catálogo corresponde à busca.' : 'O catálogo ainda está vazio. Busque uma obra para trazê-la de uma base bibliográfica.') : ''}</p>
-
-      {/* só na primeira busca: depois dela a lista anterior continua na tela, e trocá-la por retângulos seria perder o que já estava à vista */}
-      {carregando && !r && <Esperando rotulo="Procurando no catálogo…" quantos={12} />}
-      {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
-
       {!!r?.sentido?.length && (
         <div className="bloco cat-sentido">
           <h3>Pelo sentido do que você pediu</h3>
@@ -716,14 +671,80 @@ function Explorar({ abrir }: { abrir(id: string): void }) {
             </li>))}</ul>
         </div>
       )}
+    </>
+  )
+}
 
-      {!!r && r.paginas > 1 && (
-        <div className="cat-paginas">
-          <button disabled={r.pagina <= 1 || carregando} onClick={() => setPagina(r.pagina - 1)}>← Anterior</button>
-          <span>Página {r.pagina} de {r.paginas}</span>
-          <button disabled={r.pagina >= r.paginas || carregando} onClick={() => setPagina(r.pagina + 1)}>Próxima →</button>
+/** Explorar: a busca, os filtros, a ordenação e o resultado paginado. */
+function Explorar({ abrir }: { abrir(id: string): void }) {
+  const [campo, setCampo] = useState('')
+  const [busca, setBusca] = useState('')
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS)
+  const [ordem, setOrdem] = useState('')
+  const [pagina, setPagina] = useState(1)
+  const [r, setR] = useState<Resultado | null>(null)
+  const [erro, setErro] = useState('')
+  const [carregando, setCarregando] = useState(false)
+  const vez = useRef(0)
+
+  // a busca espera a pessoa parar de digitar
+  useEffect(() => { const t = setTimeout(() => { setBusca(campo.trim()); setPagina(1) }, 350); return () => clearTimeout(t) }, [campo])
+  const chave = JSON.stringify([busca, filtros, ordem, pagina])
+  useEffect(() => {
+    const n = ++vez.current
+    setCarregando(true)
+    pedir<Resultado>('explorar', { busca, filtros: { ...filtros, nota: Number(filtros.nota) || 0, anoDe: Number(filtros.anoDe) || 0, anoAte: Number(filtros.anoAte) || 0, paginasDe: Number(filtros.paginasDe) || 0, paginasAte: Number(filtros.paginasAte) || 0 }, ordem, pagina })
+      .then(v => { if (n === vez.current) { setR(v); setErro('') } })
+      .catch(e => { if (n === vez.current) setErro((e as Error).message) })
+      .finally(() => { if (n === vez.current) setCarregando(false) })
+  }, [chave]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const usados = Object.entries(filtros).filter(([, v]) => v !== '' && v !== false).length
+
+  return (
+    <>
+      <div className="bloco cat-busca">
+        <label className="cat-campo">
+          <span className="dica">Buscar por título, autor, ISBN, editora ou palavra-chave</span>
+          <input type="search" autoFocus value={campo} maxLength={120} placeholder="O Iluminado, Mary Shelley, 9788576570000…" aria-label="Buscar no catálogo" onChange={e => setCampo(e.target.value)} />
+        </label>
+        <label>Ordenar por
+          <select value={ordem || (busca ? 'relevancia' : 'populares')} onChange={e => { setOrdem(e.target.value); setPagina(1) }}>
+            {ORDENS.map(o => <option key={o.id} value={o.id}>{o.nome}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <details className="bloco cat-filtros">
+        <summary>Filtros{usados ? ` (${usados})` : ''}</summary>
+        <div className="cat-grade-filtros">
+          <label>Gênero<input value={filtros.genero} maxLength={80} placeholder="terror, romance…" onChange={e => { setFiltros({ ...filtros, genero: e.target.value }); setPagina(1) }} /></label>
+          <label>Autor(a)<input value={filtros.autor} maxLength={120} onChange={e => { setFiltros({ ...filtros, autor: e.target.value }); setPagina(1) }} /></label>
+          <label>Editora<input value={filtros.editora} maxLength={120} onChange={e => { setFiltros({ ...filtros, editora: e.target.value }); setPagina(1) }} /></label>
+          <label>Coleção<input value={filtros.colecao} maxLength={120} placeholder="o nome da série" onChange={e => { setFiltros({ ...filtros, colecao: e.target.value }); setPagina(1) }} /></label>
+          <label>Idioma<select value={filtros.idioma} onChange={e => { setFiltros({ ...filtros, idioma: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{IDIOMAS.map(i => <option key={i.id} value={i.id}>{i.nome}</option>)}</select></label>
+          <label>Autoria<select value={filtros.nacional} onChange={e => { setFiltros({ ...filtros, nacional: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="sim">nacional</option><option value="nao">internacional</option></select></label>
+          <label>Formato<select value={filtros.formato} onChange={e => { setFiltros({ ...filtros, formato: e.target.value }); setPagina(1) }}><option value="">qualquer</option><option value="fisico">físico</option><option value="digital">digital</option></select></label>
+          <label>Avaliação mínima<select value={filtros.nota} onChange={e => { setFiltros({ ...filtros, nota: e.target.value }); setPagina(1) }}><option value="">qualquer</option>{[4.5, 4, 3.5, 3, 2].map(n => <option key={n} value={n}>{nota1(n)} ou mais</option>)}</select></label>
+          <label>Ano de<input type="number" min={0} max={2100} value={filtros.anoDe} onChange={e => { setFiltros({ ...filtros, anoDe: e.target.value }); setPagina(1) }} /></label>
+          <label>Ano até<input type="number" min={0} max={2100} value={filtros.anoAte} onChange={e => { setFiltros({ ...filtros, anoAte: e.target.value }); setPagina(1) }} /></label>
+          <label>Páginas de<input type="number" min={0} max={9999} value={filtros.paginasDe} onChange={e => { setFiltros({ ...filtros, paginasDe: e.target.value }); setPagina(1) }} /></label>
+          <label>Páginas até<input type="number" min={0} max={9999} value={filtros.paginasAte} onChange={e => { setFiltros({ ...filtros, paginasAte: e.target.value }); setPagina(1) }} /></label>
+          <label className="caixa"><input type="checkbox" checked={filtros.independente} onChange={e => { setFiltros({ ...filtros, independente: e.target.checked }); setPagina(1) }} /> só autores independentes</label>
         </div>
-      )}
+        {!!usados && <div className="rodape"><button onClick={() => { setFiltros(FILTROS_VAZIOS); setPagina(1) }}>Limpar filtros</button></div>}
+      </details>
+
+      {erro && <div className="aviso erro" role="alert">{erro}</div>}
+      <p className="dica" role="status">{carregando ? 'Procurando…' : r ? (r.total ? `${numero(r.total)} ${r.total === 1 ? 'obra encontrada' : 'obras encontradas'}` : busca || usados ? 'Nenhuma obra do catálogo corresponde à busca.' : 'O catálogo ainda está vazio. Busque uma obra para trazê-la de uma base bibliográfica.') : ''}</p>
+
+      {/* só na primeira busca: depois dela a lista anterior continua na tela, e trocá-la por retângulos seria perder o que já estava à vista */}
+      {carregando && !r && <Esperando rotulo="Procurando no catálogo…" quantos={12} />}
+      {!!r?.livros.length && <div className="cat-grade">{r.livros.map(l => <CardLivro key={l.id} livro={l} abrir={() => abrir(l.id)} />)}</div>}
+
+      <AlemDaLista busca={busca} r={r} pagina={pagina} carregando={carregando} abrir={abrir} aoErro={setErro} />
+
+      {!!r && <Paginas r={r} carregando={carregando} ir={setPagina} />}
     </>
   )
 }
