@@ -342,10 +342,18 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
         else if (el.tagName === 'IMG') { const f = figura(el); if (f) saida.push(f) }
         return
       }
+      // A imagem passou a viver dentro de um parágrafo, porque o nó virou em linha. Sem este desvio ela não
+      // chegaria ao Word por este caminho tampouco, e no lugar dela sairia o parágrafo vazio que a embrulha.
+      // O marcador de origem continua na própria imagem, e não no embrulho, então tratá-la à parte preserva
+      // o que o arquivo original já tinha.
+      const figuras = [...el.children].filter(f => f.tagName === 'IMG')
+      if (figuras.length && !(el.textContent ?? '').trim()) { figuras.forEach(bloco); return }
       const assin = assinar(el.outerHTML), igual = o != null && (orig.ativos[o] === assin || ativosTab[o] === assin)
       const refeito = () => (o != null && ehP(o) ? refazer(o, el) : novo(el, { estilo: el.tagName === 'H2' ? orig.estilosTitulo[2] : el.tagName === 'H3' ? orig.estilosTitulo[3] : undefined }))
       if (livre(o)) { ate(o); saida.push(igual ? filhos[o] : refeito()) }
       else saida.push(refeito())
+      // a que estava no meio da frase sai logo depois dela: o DOCX não a põe na linha, mas não a perde
+      figuras.forEach(bloco)
     }
     els.forEach(bloco)
   }

@@ -30,7 +30,7 @@ type At = Record<string, any>
 export const ALINHAMENTOS_IMG = ['esquerda', 'centro', 'direita'] as const
 export const AJUSTES_IMG = ['coluna', 'pagina', 'inteira', 'sangria'] as const
 /** Como a imagem convive com o texto ao redor. Nulo é o de sempre: o texto fica acima e abaixo dela. */
-export const FLUXOS_IMG = ['contorno'] as const
+export const FLUXOS_IMG = ['contorno', 'linha'] as const
 export const CAMADAS_IMG = CAMADAS
 export const ANCORAS_IMG = ANCORAS
 
@@ -86,6 +86,7 @@ export const ImagemDiagramada = Image.extend({
       ajuste: texto('ajuste', AJUSTES_IMG),
       // 'contorno': a figura flutua e o texto corre ao redor dela. O lado vem do alinhamento, porque é a
       // mesma pergunta — de que lado da coluna ela fica — e duas perguntas para uma resposta confundem.
+      // 'linha': a figura é uma palavra entre palavras, na mesma linha de base delas.
       fluxo: texto('fluxo', FLUXOS_IMG),
       // "x,y": o ponto da figura que fica à mostra na moldura. Nulo é não haver recorte nenhum.
       recorte: {
@@ -190,7 +191,8 @@ export const ImagemDiagramada = Image.extend({
        * mesma — puxar a alça para fora faria a imagem encolher, que é o avesso do gesto.
        */
       const larguraDaColuna = () => {
-        const alvo = node.attrs.fluxo === 'contorno' ? caixa.parentElement : caixa
+        // flutuando ou em linha, o <figure> encolhe para caber na figura e deixa de servir de régua
+        const alvo = node.attrs.fluxo ? caixa.parentElement : caixa
         return (alvo ?? caixa).getBoundingClientRect().width || 1
       }
 

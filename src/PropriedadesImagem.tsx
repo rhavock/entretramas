@@ -26,6 +26,8 @@ const MODOS: { v: string; nome: string; dica: string; attrs: (at: At) => At }[] 
     attrs: () => ({ fluxo: null, camada: null, ancora: null, x: null, y: null }) },
   { v: 'contorno', nome: 'Contorno quadrado', dica: 'O texto corre ao redor da imagem. O lado é o do alinhamento: ao centro não há lado, e a figura vai para a esquerda.',
     attrs: at => ({ fluxo: 'contorno', ajuste: null, camada: null, ancora: null, x: null, y: null, alinhamento: at.alinhamento === 'direita' ? 'direita' : 'esquerda' }) },
+  { v: 'linha', nome: 'Em linha', dica: 'A figura vira uma palavra entre palavras, na mesma linha do texto. Só muda alguma coisa quando há texto ao lado dela no mesmo parágrafo.',
+    attrs: () => ({ fluxo: 'linha', ajuste: null, camada: null, ancora: null, x: null, y: null }) },
   { v: 'atras', nome: 'Atrás do texto', dica: 'A imagem vira fundo e o texto passa por cima dela. Exige fixá-la na página: só fora do fluxo há por onde o texto correr.',
     attrs: at => ({ fluxo: null, camada: 'atras', ancora: 'pagina', x: at.x ?? 0, y: at.y ?? 0 }) },
   { v: 'frente', nome: 'À frente do texto', dica: 'A imagem cobre o que estiver embaixo dela. Também exige fixá-la na página.',
@@ -39,7 +41,8 @@ const modoDe = (at: At) =>
   at.ajuste === 'inteira' || at.ajuste === 'sangria' ? 'inteira'
     : at.camada === 'atras' ? 'atras'
       : at.camada === 'frente' ? 'frente'
-        : at.fluxo === 'contorno' ? 'contorno' : 'bloco'
+        : at.fluxo === 'contorno' ? 'contorno'
+          : at.fluxo === 'linha' ? 'linha' : 'bloco'
 
 /** Os quatro ajustes que a estória nomeia, do mais contido ao que passa da borda do papel. */
 const AJUSTES: { v: string | null; nome: string; dica: string }[] = [

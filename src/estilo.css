@@ -482,6 +482,27 @@ input, select, textarea { border-color: var(--borda-forte); }
    depois pode ser a abertura de uma cena ou de um capítulo. Estes três sabem exigir linha limpa, e
    dizer-lhes isso aqui custa menos que medir alturas em JavaScript para evitar o encontro. */
 .texto h2, .texto h3, .texto hr { clear: both; }
+
+/* A imagem passou a ser um nó em linha, e com isso toda figura vive dentro de um parágrafo — inclusive
+   as que já existiam, que o ProseMirror embrulha ao abrir o manuscrito. O parágrafo que só carrega uma
+   figura não pode se comportar como parágrafo: a altura de linha reservaria espaço para letras que não
+   estão ali, e a figura desceria. Zerá-la é o que faz um manuscrito antigo continuar desenhado onde
+   estava, ao pixel.
+   Quem diz que a figura está sozinha é o próprio ProseMirror: ele põe os seus separadores em volta de um
+   nó que não tem texto ao lado, e só nesse caso. Medido: parágrafo com texto e figura tem apenas os dois
+   pedaços de texto por filhos; parágrafo só com a figura tem separador, figura, separador e quebra. É
+   por isso que a regra pergunta pelo separador e não pelo conteúdo — perguntar "não tem texto" o CSS não
+   sabe fazer, e chutar aqui apagaria o parágrafo de quem escreveu ao lado de uma imagem. */
+.texto p:has(> img.ProseMirror-separator) { line-height: 0; font-size: 0; }
+/* No HTML guardado não há separador nenhum: lá basta a figura não ser uma palavra na linha, e então o
+   parágrafo não lhe reserva linha de base. É o que a pré-visualização e o PDF leem. */
+.folha p > img:not([data-fluxo=linha]) { display: block; }
+/* Em linha é o contrário disto: a figura é uma palavra entre palavras, e por isso pousa na mesma linha
+   de base que elas. Sem a linha de base ela flutuaria acima do texto, encostada no alto da linha. */
+.img-caixa[data-fluxo=linha], .folha img[data-fluxo=linha] {
+  display: inline-block; vertical-align: baseline; margin: 0 .2em; max-width: 100%;
+}
+.img-caixa[data-fluxo=linha] { line-height: 0; }
 /* "Largura do texto" é a coluna toda; "largura da página" sai das margens, puxando para cada lado
    exatamente o que a folha reservou — por isso estiloFolha publica --pg-esq e --pg-dir. */
 .img-caixa[data-ajuste=coluna] .img-moldura, .folha img[data-ajuste=coluna] { width: 100%; }

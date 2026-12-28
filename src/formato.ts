@@ -146,7 +146,7 @@ const Tabela = Node.create({
 
 export function extensoes(): Extensions {
   // sem parágrafo vazio automático no fim: o texto fica exatamente como o autor (ou o arquivo importado) o deixou
-  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, ImagemDiagramada.configure({ inline: false, allowBase64: true }), CaixaTexto, Tabela, Nota, Indice, Diagramacao, Tabulacao]
+  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, ImagemDiagramada.configure({ inline: true, allowBase64: true }), CaixaTexto, Tabela, Nota, Indice, Diagramacao, Tabulacao]
 }
 
 /** Cor escrita no estilo de um elemento ("rgb(178, 58, 46)" ou "#b23a2e") como RRGGBB; vazio se não houver. */
