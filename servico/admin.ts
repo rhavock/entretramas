@@ -78,10 +78,12 @@ export async function admin(db: Banco, rota: string, eu: string, corpo: Record<s
   // Todas as sessões daquela conta caem; o texto dos livros não é tocado.
   if (rota === 'senha') {
     const email = String(corpo.email ?? '').trim().toLowerCase()
-    const c = await db.prepare('SELECT id, nome, email FROM contas WHERE email = ?').bind(email).first<{ id: string; nome: string; email: string }>()
+    const c = await db.prepare('SELECT id, dono, nome, email FROM contas WHERE email = ?').bind(email).first<{ id: string; dono: string; nome: string; email: string }>()
     if (!c) throw new Recusa(404, 'Não há conta com esse e-mail.')
     const senha = senhaProvisoria()
     await trocarSenha(db, c.id, senha)
+    // a pessoa vê no histórico dela que a troca não partiu dela, e de quem partiu
+    await registrar(db, c.dono, 'senha-provisoria', { alvo: eu, detalhe: 'Senha provisória; todos os aparelhos foram desconectados' })
     return { senha, nome: c.nome, email: c.email }
   }
 

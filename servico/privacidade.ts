@@ -19,7 +19,7 @@ const ID = /^[a-z0-9]{6,40}$/
 
 /** O que o histórico de segurança registra. O nome do tipo é o que a tela traduz para o autor. */
 export type Evento =
-  | 'conta-criada' | 'acesso' | 'acesso-negado' | 'senha-trocada' | 'aparelho-encerrado'
+  | 'conta-criada' | 'acesso' | 'acesso-negado' | 'senha-trocada' | 'senha-provisoria' | 'aparelho-encerrado'
   | 'manuscrito-novo' | 'manuscrito-atualizado' | 'manuscrito-apagado' | 'exportacao'
   | 'analise' | 'permissao' | 'derivados-apagados' | 'certificado'
   | 'publicacao' | 'catalogo' | 'acesso-admin' | 'dados-exportados'

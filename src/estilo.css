@@ -2480,6 +2480,9 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 
 /* ---------- Explorar: cenários de fotografia (ambientes, fase 2) ---------- */
 .cenario-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: var(--luz-cenario, 1); }
+/* o desfoque puxa transparência para as beiradas: a foto passa da janela o bastante para a borda clareada ficar de fora */
+.cenario-fundo.leve .cenario-foto { inset: -18px; width: calc(100% + 36px); height: calc(100% + 36px); filter: blur(6px); }
+.cenario-fundo.forte .cenario-foto { inset: -54px; width: calc(100% + 108px); height: calc(100% + 108px); filter: blur(18px); }
 /* a foto cobria o escurecimento, que é desenhado antes dela: os dois véus sobem, um sobre o outro */
 .cenario-fundo.fotografia::before, .cenario-fundo.fotografia::after { z-index: 1; }
 .amb-foto { width: 100%; height: 100%; object-fit: cover; display: block; }

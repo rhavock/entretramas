@@ -39,6 +39,7 @@ const EVENTOS: Record<string, { rotulo: string; sinal: string }> = {
   acesso: { rotulo: 'Acesso autorizado', sinal: '✓' },
   'acesso-negado': { rotulo: 'Tentativa de acesso recusada', sinal: '!' },
   'senha-trocada': { rotulo: 'Senha trocada', sinal: '✓' },
+  'senha-provisoria': { rotulo: 'Senha trocada pela administração', sinal: '!' },
   'aparelho-encerrado': { rotulo: 'Aparelho desconectado', sinal: '✓' },
   'manuscrito-novo': { rotulo: 'Manuscrito criado ou importado', sinal: '✎' },
   'manuscrito-atualizado': { rotulo: 'Manuscrito atualizado', sinal: '✎' },
