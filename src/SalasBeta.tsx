@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useAoVivo } from './aoVivo'
 import { betaLigada, blocosDe, linkDoConvite, partesDaObra, pedirBeta, type CapituloLido, type LeitorBeta, type ListaDeSalas, type PassoDoHistorico, type SalaAberta } from './beta'
-import { ALVOS, CATEGORIAS, ESTADOS_COMENTARIO, MAX_COMENTARIO, prazoDe, SITUACOES, TERMO_PADRAO, textoDoBloco, type Bloco, type Categoria, type EstadoComentario } from './betaRegras'
+import { ALVOS, CATEGORIAS, ESTADOS_COMENTARIO, GRUPOS_CALOR, MAX_COMENTARIO, prazoDe, SITUACOES, TERMO_PADRAO, textoDoBloco, type Bloco, type Categoria, type EstadoComentario, type GrupoCalor } from './betaRegras'
 import { identidade, STRELLA } from './extracao'
 import { marcaDagua } from './LeituraBeta'
 import { congelarObra, criarSala, fonteCongelada, fonteDoAutor, mandarVersao, ObraAberta, type ObraCongelada } from './obraBeta'
 import Paginas, { type MaoDasPaginas } from './PaginasBeta'
+import Questionarios from './QuestionariosBeta'
+import Relatorio, { type FiltroDoMapa } from './RelatorioBeta'
 import { useApp } from './store'
 import { TextoBeta } from './TextoBeta'
 import { confirmar, Esperando, Modal } from './ui'
@@ -162,13 +164,18 @@ function NovaSala({ inicial, onClose }: { inicial?: string; onClose(): void }) {
   )
 }
 
-const ABAS = ['Leitores', 'Comentários', 'Versões', 'Acessos', 'Ajustes'] as const
-function Sala({ id, comentario, abrirManuscrito }: { id: string; comentario?: string; abrirManuscrito: AbrirManuscrito }) {
+const ABAS = ['Leitores', 'Comentários', 'Questionários', 'Relatório', 'Versões', 'Acessos', 'Ajustes'] as const
+function Sala({ id, comentario: pedido, abrirManuscrito }: { id: string; comentario?: string; abrirManuscrito: AbrirManuscrito }) {
+  // o sino de um questionário respondido leva a `avaliacoes`, no lugar do número de um comentário
+  const avaliacoes = pedido === 'avaliacoes', comentario = avaliacoes ? undefined : pedido
   const [d, setD] = useState<SalaAberta | null>(null)
   const [erro, setErro] = useState('')
-  const [aba, setAba] = useState<(typeof ABAS)[number]>(comentario ? 'Comentários' : 'Leitores')
+  const [aba, setAba] = useState<(typeof ABAS)[number]>(avaliacoes ? 'Questionários' : comentario ? 'Comentários' : 'Leitores')
   const [janela, setJanela] = useState<'convidar' | { permissoes: string } | { link: string } | null>(null)
-  useEffect(() => { if (comentario) setAba('Comentários') }, [comentario])
+  /** o capítulo e o tipo que a pessoa tocou no mapa do relatório */
+  const [doMapa, setDoMapa] = useState<FiltroDoMapa | null>(null)
+  const trocarAba = (a: (typeof ABAS)[number]) => { setDoMapa(null); setAba(a) }
+  useEffect(() => { if (avaliacoes) trocarAba('Questionários'); else if (comentario) trocarAba('Comentários') }, [pedido])
   /** o que chegou depois que a tela abriu, e o que está sendo respondido: vivem aqui para sobreviver à troca de aba */
   const [novos, setNovos] = useState<string[]>([]), respostas = useState<Record<string, string>>({}), conhecidos = useRef<Set<string> | null>(null)
   const aplicar = useCallback((r: SalaAberta) => {
@@ -183,6 +190,7 @@ function Sala({ id, comentario, abrirManuscrito }: { id: string; comentario?: st
   const fazer = async (rota: string, corpo: object = {}) => { try { const r = await pedirBeta(rota, { id, ...corpo }); /* excluir não devolve a sala: ela não existe mais */ if (r.sala) aplicar(r); setErro(''); return r } catch (e) { setErro((e as Error).message); return null } }
   if (!d) return <section className="pagina beta">{erro ? <><p className="aviso erro" role="alert">{erro}</p><button onClick={() => ir('#/beta')}>Ver as minhas salas</button></> : <Esperando rotulo="Abrindo a sala" quantos={4} forma="linha" />}</section>
   const s = d.sala, dentro = d.leitores.filter(l => l.aceitoEm && l.situacao !== 'revogado'), convidados = d.leitores.filter(l => l.situacao !== 'revogado')
+  const comNota = d.leitores.filter(l => l.nota)
   const { pendentes, comentarios } = d.totais // contados no serviço: a lista da tela pode ter um limite
   const doLink = janela && typeof janela === 'object' && 'link' in janela ? d.leitores.find(l => l.id === janela.link) : undefined
   const dasPermissoes = janela && typeof janela === 'object' && 'permissoes' in janela ? d.leitores.find(l => l.id === janela.permissoes) : undefined
@@ -201,10 +209,13 @@ function Sala({ id, comentario, abrirManuscrito }: { id: string; comentario?: st
         <div><dt>Leituras concluídas</dt><dd>{dentro.filter(l => l.pct >= 100).length} de {convidados.length}</dd></div>
         <div><dt>Comentários</dt><dd aria-live="polite">{comentarios}</dd></div>
         <div><dt>Pendentes</dt><dd>{pendentes}</dd></div>
+        {!!comNota.length && <div><dt>Avaliação geral</dt><dd>★ {(comNota.reduce((n, l) => n + l.nota, 0) / comNota.length).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</dd></div>}
       </dl>
-      <div className="abas" role="group" aria-label="Partes da sala">{ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-pressed={a === aba} onClick={() => setAba(a)}>{a}{a === 'Comentários' && pendentes ? ` (${pendentes})` : ''}{a === 'Comentários' && aba !== a && !!novos.length && <i className="b-ponto" title="Chegaram comentários" />}</button>)}</div>
+      <div className="abas" role="group" aria-label="Partes da sala">{ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-pressed={a === aba} onClick={() => trocarAba(a)}>{a}{a === 'Comentários' && pendentes ? ` (${pendentes})` : ''}{a === 'Comentários' && aba !== a && !!novos.length && <i className="b-ponto" title="Chegaram comentários" />}</button>)}</div>
       {aba === 'Leitores' && <Leitores d={d} fazer={fazer} link={l => setJanela({ link: l })} permissoes={l => setJanela({ permissoes: l })} />}
-      {aba === 'Comentários' && <Comentarios {...{ d, fazer, novos, respostas, abrirManuscrito }} abrirEm={comentario} esquecer={() => setNovos([])} />}
+      {aba === 'Comentários' && <Comentarios {...{ d, fazer, novos, respostas, abrirManuscrito }} abrirEm={doMapa ? undefined : comentario} doMapa={doMapa} esquecer={() => setNovos([])} />}
+      {aba === 'Questionários' && <Questionarios d={d} fazer={fazer} mudou={aplicar} />}
+      {aba === 'Relatório' && <Relatorio d={d} verComentarios={f => { setDoMapa(f); setAba('Comentários') }} />}
       {aba === 'Versões' && <Versoes d={d} mudou={aplicar} />}
       {aba === 'Acessos' && <Acessos d={d} />}
       {aba === 'Ajustes' && <Ajustes d={d} fazer={fazer} />}
@@ -229,7 +240,7 @@ function Leitores({ d, fazer, link, permissoes }: { d: SalaAberta; fazer: Fazer;
         <div className="beta-quem"><h3>{l.nome || l.email}</h3><span className="dica">{l.membro ? 'Membro' : 'Convidado externo'}{l.email && l.nome && ` · ${l.email}`}</span><span className={'etiqueta sit-' + l.situacao}>{SITUACOES[l.situacao]}</span></div>
         {!!l.aceitoEm && <>
           <div className="beta-barra"><div className="progresso grande" role="progressbar" aria-label={`Progresso de ${l.nome}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={l.pct}><i style={{ width: l.pct + '%' }} /></div><strong>{l.pct}%</strong></div>
-          <p className="dica">{l.concluidos} de {l.total} capítulos{l.cap && ` · está em “${l.cap}”`} · {l.comentarios} {l.comentarios === 1 ? 'comentário' : 'comentários'} · entrou em {dia(l.aceitoEm)}{!!l.ultimoEm && ` · último acesso ${diaHora(l.ultimoEm)}`}</p>
+          <p className="dica">{l.concluidos} de {l.total} capítulos{l.cap && ` · está em “${l.cap}”`} · {l.comentarios} {l.comentarios === 1 ? 'comentário' : 'comentários'}{!!d.questionarios.length && ` · ${l.respondidos} ${l.respondidos === 1 ? 'questionário respondido' : 'questionários respondidos'}`}{!!l.nota && <> · deu <strong>★ {l.nota}</strong> à obra</>} · entrou em {dia(l.aceitoEm)}{!!l.ultimoEm && ` · último acesso ${diaHora(l.ultimoEm)}`}</p>
         </>}
         {!l.aceitoEm && <p className="dica">Convite criado em {dia(l.criadoEm)}.</p>}
         <div className="acoes">
@@ -241,18 +252,18 @@ function Leitores({ d, fazer, link, permissoes }: { d: SalaAberta; fazer: Fazer;
   )
 }
 
-interface Perm { caps: string[] | null; comentar: boolean; geral: boolean; outros: boolean; prazo: number }
+interface Perm { caps: string[] | null; comentar: boolean; geral: boolean; outros: boolean; avaliar: boolean; prazo: number }
 function CamposPerm({ d, p, mudar }: { d: SalaAberta; p: Perm; mudar(p: Perm): void }) {
-  const caixa = (k: 'comentar' | 'geral' | 'outros', nome: string) => <label className="check"><input type="checkbox" checked={p[k]} disabled={k !== 'outros' && !d.sala.comentarios} onChange={e => mudar({ ...p, [k]: e.target.checked })} />{nome}</label>
+  const caixa = (k: 'comentar' | 'geral' | 'outros' | 'avaliar', nome: string) => <label className="check"><input type="checkbox" checked={p[k]} disabled={(k === 'comentar' || k === 'geral') && !d.sala.comentarios} onChange={e => mudar({ ...p, [k]: e.target.checked })} />{nome}</label>
   return <>
     <Escolha itens={d.capitulos} marcados={p.caps} mudar={caps => mudar({ ...p, caps })} tudo="Tudo o que está na sala" />
-    {caixa('comentar', 'Comentar os parágrafos')}{caixa('geral', 'Fazer comentários gerais')}{caixa('outros', 'Ver os comentários dos outros leitores')}
+    {caixa('comentar', 'Comentar os parágrafos')}{caixa('geral', 'Fazer comentários gerais')}{caixa('avaliar', 'Dar notas e responder aos questionários')}{caixa('outros', 'Ver os comentários dos outros leitores')}
     {!d.sala.comentarios && <p className="dica">Os comentários estão desligados para a sala inteira, em Ajustes.</p>}
     <Prazo v={p.prazo} mudar={prazo => mudar({ ...p, prazo })} rotulo={d.sala.prazo ? `Prazo só desta pessoa (sem ele, vale o da sala: ${dia(d.sala.prazo)})` : 'Prazo só desta pessoa (opcional)'} />
   </>
 }
 function Permissoes({ d, l, onClose, mudou }: { d: SalaAberta; l: LeitorBeta; onClose(): void; mudou(d: SalaAberta): void }) {
-  const [p, setP] = useState<Perm>({ caps: l.caps, comentar: l.comentar, geral: l.geral, outros: l.outros, prazo: l.prazo })
+  const [p, setP] = useState<Perm>({ caps: l.caps, comentar: l.comentar, geral: l.geral, outros: l.outros, avaliar: l.avaliar, prazo: l.prazo })
   const { ocupado, enviar, aviso } = useEnvio()
   const vencido = !!prazoDe(p.prazo, d.sala.prazo) && prazoDe(p.prazo, d.sala.prazo) < Date.now()
   return (
@@ -272,7 +283,7 @@ const MODOS = [['membro', 'Membro do Entretramas'], ['email', 'Pessoa de fora'],
 function Convidar({ d, onClose, feito }: { d: SalaAberta; onClose(): void; feito(r: SalaAberta): void }) {
   const [modo, setModo] = useState<(typeof MODOS)[number][0]>('email')
   const [f, setF] = useState({ nome: '', email: '', mensagem: '' })
-  const [p, setP] = useState<Perm>({ caps: null, comentar: true, geral: true, outros: false, prazo: 0 })
+  const [p, setP] = useState<Perm>({ caps: null, comentar: true, geral: true, outros: false, avaliar: true, prazo: 0 })
   const [termo, setTermo] = useState('')
   const [pessoas, setPessoas] = useState<{ pid: string; nome: string }[] | null>(null)
   const [quem, setQuem] = useState<{ pid: string; nome: string } | null>(null)
@@ -324,8 +335,8 @@ type Fala = SalaAberta['comentarios'][number]
 type Respostas = [Record<string, string>, (f: (r: Record<string, string>) => Record<string, string>) => void]
 const quemE = (d: SalaAberta, id: string) => { const l = d.leitores.find(x => x.id === id); return l?.nome || l?.email || 'Leitor' }
 const SEM_FILTRO = { estado: '', alvo: '', categoria: '', leitor: '', cap: '', versao: '' }
-function Comentarios({ d, fazer, novos, respostas, abrirManuscrito, abrirEm, esquecer }: { d: SalaAberta; fazer: Fazer; novos: string[]; respostas: Respostas; abrirManuscrito: AbrirManuscrito; abrirEm?: string; esquecer(): void }) {
-  const [f, setF] = useState({ ...SEM_FILTRO, estado: abrirEm ? '' : 'pendente' })
+function Comentarios({ d, fazer, novos, respostas, abrirManuscrito, abrirEm, doMapa, esquecer }: { d: SalaAberta; fazer: Fazer; novos: string[]; respostas: Respostas; abrirManuscrito: AbrirManuscrito; abrirEm?: string; doMapa: FiltroDoMapa | null; esquecer(): void }) {
+  const [f, setF] = useState({ ...SEM_FILTRO, estado: abrirEm || doMapa ? '' : 'pendente', ...doMapa })
   const [ver, setVer] = useState<string | null>(null), [aceso, setAceso] = useState(abrirEm ?? '')
   const alto = useRef<HTMLDivElement>(null)
   /** Os que chegaram enquanto a pessoa lia mais abaixo ou respondia: os números sobem, mas a lista só cresce quando ela pedir. */
@@ -345,14 +356,14 @@ function Comentarios({ d, fazer, novos, respostas, abrirManuscrito, abrirEm, esq
   const mudar = (x: Partial<typeof f>) => { setF({ ...f, ...x }); setGuardados([]) }
   if (!d.comentarios.length) return <p>Nenhum comentário ainda. Assim que chegar o primeiro, ele aparece aqui, e o sino avisa.</p>
   const caps = [...new Map(d.comentarios.map(c => [c.cap, c.cap ? c.capTitulo : 'Obra inteira'])).entries()]
-  const serve = (c: Fala) => (!f.estado || c.estado === f.estado) && (!f.alvo || c.alvo === f.alvo) && (!f.categoria || c.categoria === f.categoria) && (!f.leitor || c.leitor === f.leitor) && (!f.cap || c.cap === (f.cap === '-' ? '' : f.cap)) && (!f.versao || c.versao === +f.versao)
+  const serve = (c: Fala) => (!f.estado || c.estado === f.estado) && (!f.alvo || c.alvo === f.alvo) && (!f.categoria || (f.categoria.startsWith('g:') ? !!GRUPOS_CALOR[f.categoria.slice(2) as GrupoCalor]?.categorias?.includes(c.categoria as Categoria) : c.categoria === f.categoria)) && (!f.leitor || c.leitor === f.leitor) && (!f.cap || c.cap === (f.cap === '-' ? '' : f.cap)) && (!f.versao || c.versao === +f.versao)
   const lista = d.comentarios.filter(serve), naTela = lista.filter(c => !guardados.includes(c.id)), esperando = lista.length - naTela.length
   const campo = (k: keyof typeof f, rotulo: string, opcoes: [string, string][]) => <label>{rotulo}<select value={f[k]} onChange={e => mudar({ [k]: e.target.value })}><option value="">Todos</option>{opcoes.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
   const aberto = ver && d.comentarios.find(c => c.id === ver)
   return <>
     <div ref={alto} />
     <div className="beta-filtros">
-      {campo('estado', 'Situação', Object.entries(ESTADOS_COMENTARIO))}{campo('alvo', 'Tipo', Object.entries(ALVOS))}{campo('categoria', 'Categoria', Object.entries(CATEGORIAS))}
+      {campo('estado', 'Situação', Object.entries(ESTADOS_COMENTARIO))}{campo('alvo', 'Tipo', Object.entries(ALVOS))}{campo('categoria', 'Categoria', [['g:criticas', GRUPOS_CALOR.criticas.nome], ...Object.entries(CATEGORIAS)])}
       {campo('leitor', 'Leitor', d.leitores.filter(l => l.comentarios).map(l => [l.id, quemE(d, l.id)]))}{campo('cap', 'Capítulo', caps.map(([id, t]) => [id || '-', t]))}
       {d.versoes.length > 1 && campo('versao', 'Versão', d.versoes.map(v => [String(v.n), 'Versão ' + v.n]))}
     </div>
@@ -492,7 +503,7 @@ function Ajustes({ d, fazer }: { d: SalaAberta; fazer: Fazer }) {
   const [salvo, setSalvo] = useState(false)
   const mudar = (x: Partial<typeof f>) => { setF({ ...f, ...x }); setSalvo(false) }
   const excluir = async () => {
-    if (!(await confirmar(`Excluir a sala “${s.nome}” de vez? Saem os convites, a cópia do texto e ${d.comentarios.length} ${d.comentarios.length === 1 ? 'comentário recebido' : 'comentários recebidos'}. Isso não pode ser desfeito. O manuscrito não é alterado.`, 'Excluir a sala'))) return
+    if (!(await confirmar(`Excluir a sala “${s.nome}” de vez? Saem os convites, a cópia do texto, ${d.comentarios.length} ${d.comentarios.length === 1 ? 'comentário recebido' : 'comentários recebidos'}, os questionários e as notas. Isso não pode ser desfeito. O manuscrito não é alterado.`, 'Excluir a sala'))) return
     if (await fazer('excluir', { confirmo: true })) ir('#/beta')
   }
   const linha = (titulo: string, texto: string, botao: ReactNode) => <div className="beta-linha"><div><strong>{titulo}</strong><p className="dica">{texto}</p></div>{botao}</div>
@@ -506,6 +517,6 @@ function Ajustes({ d, fazer }: { d: SalaAberta; fazer: Fazer }) {
       <div className="acoes"><button className="primario">Salvar</button>{salvo && <span role="status">Ajustes salvos.</span>}</div>
     </form>
     {linha(s.encerradaEm ? 'Reabrir a sala' : 'Encerrar a sala', s.encerradaEm ? 'Quem ainda tem acesso volta a poder ler.' : 'Ninguém mais lê, e os comentários continuam com você. Dá para reabrir.', <button onClick={() => void fazer(s.encerradaEm ? 'reabrir' : 'encerrar')}>{s.encerradaEm ? 'Reabrir' : 'Encerrar'}</button>)}
-    {linha('Excluir a sala', 'Apaga os convites, a cópia do texto e os comentários.', <button className="perigo" onClick={() => void excluir()}>Excluir</button>)}
+    {linha('Excluir a sala', 'Apaga os convites, a cópia do texto, os comentários e as avaliações.', <button className="perigo" onClick={() => void excluir()}>Excluir</button>)}
   </>
 }

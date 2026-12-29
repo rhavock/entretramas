@@ -1,6 +1,6 @@
 // O lado do site na sala de leitores beta: os pedidos ao serviço e a passagem do manuscrito para a versão de leitura.
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
-import { palavrasDosBlocos, type AlvoComentario, type Bloco, type CapituloBeta, type DesenhoBeta, type EstadoComentario, type FolhaBeta, type MedidaBeta, type Situacao } from './betaRegras'
+import { palavrasDosBlocos, type Pergunta, type Respostas, type AlvoComentario, type Bloco, type CapituloBeta, type DesenhoBeta, type EstadoComentario, type FolhaBeta, type MedidaBeta, type Situacao } from './betaRegras'
 import { automatica } from './medir'
 import { comNotas } from './notas'
 import { mapear } from './textoDoDom'
@@ -11,10 +11,16 @@ export interface ComentarioBeta {
   id: string; versao: number; cap: string; capTitulo: string; bloco: number; ini: number; blocoFim: number; fim: number; trecho: string
   categoria: string; texto: string; estado: EstadoComentario; resposta: string; respostaEm: number; criadoEm: number; /** trecho, parágrafo inteiro ou geral */ alvo: AlvoComentario
 }
-export interface CapInfo { id: string; titulo: string; sub: string; palavras: number }
+export interface CapInfo { id: string; titulo: string; sub: string; palavras: number; /** papel da página de apoio; vazio num capítulo comum */ peca: string }
+export interface NotaBeta { versao: number; cap: string; capTitulo: string; nota: number; em: number }
+export interface QuestionarioBeta { id: string; cap: string; capTitulo: string; titulo: string; perguntas: Pergunta[]; aberto: boolean; criadoEm: number }
+export interface RespondidoBeta { questionario: string; leitor: string; versao: number; respostas: Respostas; em: number }
+/** O questionário como o leitor o recebe: antes de terminar o capítulo, só que existe e quantas perguntas tem. */
+export interface QuestionarioDoLeitor { id: string; cap: string; titulo: string; quantas: number; aberto: boolean; liberado: boolean; perguntas: Pergunta[]; minha: Respostas | null; em: number }
 export interface LeitorBeta {
   id: string; codigo: string; nome: string; email: string; membro: boolean; caps: string[] | null; comentar: boolean; geral: boolean; outros: boolean; prazo: number
   criadoEm: number; aceitoEm: number; ultimoEm: number; cap: string; pct: number; concluidos: number; total: number; situacao: Situacao; comentarios: number
+  avaliar: boolean; respondidos: number; /** a nota que deu à obra; zero é sem nota */ nota: number; /** capítulos que terminou */ lidos: string[]
 }
 export interface SalaAberta {
   /** o pulso da sala: a tela aberta pergunta o que mudou desde ele */
@@ -22,6 +28,7 @@ export interface SalaAberta {
   sala: { id: string; livro: string; titulo: string; autor: string; nome: string; mensagem: string; termo: string; prazo: number; comentarios: boolean; versao: number; encerradaEm: number; criadaEm: number }
   capitulos: CapInfo[]; versoes: { n: number; nota: string; criadaEm: number; /** falso nas salas de antes da diagramação */ diagramada: boolean }[]; acessos: { leitor: string; tipo: string; aparelho: string; em: number }[]
   leitores: LeitorBeta[]; comentarios: (ComentarioBeta & { leitor: string })[]; convite?: string
+  questionarios: QuestionarioBeta[]; respostas: RespondidoBeta[]; notas: (NotaBeta & { leitor: string })[]
 }
 export interface SalaNaLista { id: string; livro: string; titulo: string; nome: string; versao: number; prazo: number; encerradaEm: number; capitulos: number; convidados: number; aceitos: number; concluidas: number; progresso: number; comentarios: number; pendentes: number }
 export interface ListaDeSalas { salas: SalaNaLista[]; recebidas: { codigo: string; aceito: boolean; prazo: number; nome: string; titulo: string; autor: string }[] }
@@ -30,8 +37,9 @@ export interface ConviteAberto { estado: 'convite'; nome: string; titulo: string
 export type FalaDaLeitura = ComentarioBeta & { meu: boolean; de: string }
 export interface LeituraAberta {
   estado: 'sala'; rev: number; nome: string; titulo: string; autor: string; mensagem: string; versao: number; nota: string; versaoEm: number; prazo: number
-  leitor: { nome: string; marca: string; membro: boolean; comentar: boolean; geral: boolean }; podeVincular: boolean
+  leitor: { nome: string; marca: string; membro: boolean; comentar: boolean; geral: boolean; avaliar: boolean }; podeVincular: boolean
   capitulos: (CapInfo & { lido: number })[]; pct: number; concluidos: number; total: number; posicao: { cap: string; bloco: number } | null; comentarios: FalaDaLeitura[]
+  questionarios: QuestionarioDoLeitor[]; notas: NotaBeta[]
 }
 export interface CapituloLido { id: string; versao: number; titulo: string; sub: string; blocos: Bloco[]; folha: FolhaBeta | null }
 export interface DesenhoLido { desenho: DesenhoBeta | null; medidas: MedidaBeta[] }

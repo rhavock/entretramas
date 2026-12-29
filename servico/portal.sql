@@ -252,10 +252,10 @@ CREATE INDEX IF NOT EXISTS feed_comentarios_dono ON feed_comentarios (dono, cria
 CREATE TABLE IF NOT EXISTS beta_salas (id TEXT PRIMARY KEY, dono TEXT NOT NULL, livro TEXT NOT NULL, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL, mensagem TEXT NOT NULL DEFAULT '', termo TEXT NOT NULL, prazo INTEGER NOT NULL DEFAULT 0, comentarios INTEGER NOT NULL DEFAULT 1, versao INTEGER NOT NULL DEFAULT 1, encerradaEm INTEGER NOT NULL DEFAULT 0, criadaEm INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS beta_salas_dono ON beta_salas (dono, criadaEm DESC);
 CREATE TABLE IF NOT EXISTS beta_versoes (sala TEXT NOT NULL, n INTEGER NOT NULL, nota TEXT NOT NULL DEFAULT '', criadaEm INTEGER NOT NULL, PRIMARY KEY (sala, n));
-CREATE TABLE IF NOT EXISTS beta_capitulos (sala TEXT NOT NULL, versao INTEGER NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, titulo TEXT NOT NULL, sub TEXT NOT NULL DEFAULT '', palavras INTEGER NOT NULL, blocos TEXT NOT NULL, PRIMARY KEY (sala, versao, id));
+CREATE TABLE IF NOT EXISTS beta_capitulos (sala TEXT NOT NULL, versao INTEGER NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, titulo TEXT NOT NULL, sub TEXT NOT NULL DEFAULT '', palavras INTEGER NOT NULL, blocos TEXT NOT NULL, peca TEXT NOT NULL DEFAULT '', PRIMARY KEY (sala, versao, id));
 -- Um convite é uma pessoa (RN04). `dono` é a conta, quando ela tem uma; `caps` vazio é a sala inteira; `lidos` é o quanto de
 -- cada capítulo passou pela tela. O código abre o convite, mas não a leitura: para ler é preciso a conta ou o e-mail dele.
-CREATE TABLE IF NOT EXISTS beta_leitores (id TEXT PRIMARY KEY, sala TEXT NOT NULL, codigo TEXT NOT NULL UNIQUE, nome TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL DEFAULT '', mensagem TEXT NOT NULL DEFAULT '', caps TEXT NOT NULL DEFAULT '', comentar INTEGER NOT NULL DEFAULT 1, geral INTEGER NOT NULL DEFAULT 1, outros INTEGER NOT NULL DEFAULT 0, prazo INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, aceitoEm INTEGER NOT NULL DEFAULT 0, ultimoEm INTEGER NOT NULL DEFAULT 0, revogadoEm INTEGER NOT NULL DEFAULT 0, cap TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT 0, lidos TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS beta_leitores (id TEXT PRIMARY KEY, sala TEXT NOT NULL, codigo TEXT NOT NULL UNIQUE, nome TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL DEFAULT '', mensagem TEXT NOT NULL DEFAULT '', caps TEXT NOT NULL DEFAULT '', comentar INTEGER NOT NULL DEFAULT 1, geral INTEGER NOT NULL DEFAULT 1, outros INTEGER NOT NULL DEFAULT 0, prazo INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, aceitoEm INTEGER NOT NULL DEFAULT 0, ultimoEm INTEGER NOT NULL DEFAULT 0, revogadoEm INTEGER NOT NULL DEFAULT 0, cap TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT 0, lidos TEXT NOT NULL DEFAULT '{}', avaliar INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS beta_leitores_sala ON beta_leitores (sala, criadoEm);
 CREATE INDEX IF NOT EXISTS beta_leitores_dono ON beta_leitores (dono);
 -- A identidade simplificada de quem não tem conta: uma chave por aparelho, e aqui só o SHA-256 dela.
@@ -278,3 +278,12 @@ CREATE TABLE IF NOT EXISTS beta_pulsos (sala TEXT PRIMARY KEY, rev INTEGER NOT N
 CREATE TABLE IF NOT EXISTS beta_historico (sala TEXT NOT NULL, comentario TEXT NOT NULL, tipo TEXT NOT NULL, valor TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS beta_historico_comentario ON beta_historico (comentario, em);
 CREATE INDEX IF NOT EXISTS beta_historico_sala ON beta_historico (sala);
+-- Avaliação da leitura. `cap` vazio é a obra inteira. A nota é da versão que a pessoa leu; o questionário guarda uma resposta
+-- por leitor, que ele pode mudar enquanto o autor não o fechar. Depois da primeira resposta as perguntas não mudam mais.
+CREATE TABLE IF NOT EXISTS beta_notas (sala TEXT NOT NULL, leitor TEXT NOT NULL, versao INTEGER NOT NULL, cap TEXT NOT NULL DEFAULT '', capTitulo TEXT NOT NULL DEFAULT '', nota INTEGER NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (sala, leitor, versao, cap));
+CREATE INDEX IF NOT EXISTS beta_notas_leitor ON beta_notas (leitor);
+CREATE TABLE IF NOT EXISTS beta_questionarios (id TEXT PRIMARY KEY, sala TEXT NOT NULL, cap TEXT NOT NULL DEFAULT '', capTitulo TEXT NOT NULL DEFAULT '', titulo TEXT NOT NULL, perguntas TEXT NOT NULL, aberto INTEGER NOT NULL DEFAULT 1, criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_questionarios_sala ON beta_questionarios (sala, criadoEm);
+CREATE TABLE IF NOT EXISTS beta_respostas (questionario TEXT NOT NULL, leitor TEXT NOT NULL, sala TEXT NOT NULL, versao INTEGER NOT NULL, respostas TEXT NOT NULL, criadoEm INTEGER NOT NULL, em INTEGER NOT NULL, PRIMARY KEY (questionario, leitor));
+CREATE INDEX IF NOT EXISTS beta_respostas_sala ON beta_respostas (sala);
+CREATE INDEX IF NOT EXISTS beta_respostas_leitor ON beta_respostas (leitor);

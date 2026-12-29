@@ -167,3 +167,80 @@ export const autorizados = <T extends { id: string }>(caps: T[], permitidos: str
   try { ids = JSON.parse(permitidos) } catch { return [] }
   return Array.isArray(ids) ? caps.filter(c => ids.includes(c.id)) : []
 }
+
+// ---------- avaliação da leitura: notas, questionários e o mapa de calor ----------
+/** Folha de rosto, sumário, créditos e outras páginas de apoio não recebem nota nem questionário. */
+export const avaliavel = (c: { peca?: string }) => !c.peca || c.peca === 'prefacio'
+export const pecaDaFolha = (f: Pick<FolhaBeta, 'peca' | 'avulsa'> | undefined) => f?.peca || (f?.avulsa ? 'avulsa' : '')
+
+export const TIPOS_PERGUNTA = { escolha: 'Múltipla escolha', aberta: 'Resposta aberta', estrelas: 'Estrelas (1 a 5)', escala: 'Escala de 0 a 10', simnao: 'Sim ou não' } as const
+export type TipoPergunta = keyof typeof TIPOS_PERGUNTA
+export interface Pergunta { id: string; tipo: TipoPergunta; texto: string; opcoes?: string[]; /** pode marcar mais de uma opção */ varias?: boolean; opcional?: boolean }
+/** escolha guarda as posições das opções; as outras, o próprio valor */
+export type Resposta = string | number | boolean | number[]
+export type Respostas = Record<string, Resposta>
+export const MAX_QUESTIONARIOS = 60, MAX_PERGUNTAS = 20, MAX_OPCOES = 10, MAX_PERGUNTA = 300, MAX_OPCAO = 120, MAX_ABERTA = 2000
+
+/** Confere as perguntas que o autor montou. Lança com a frase que ele vai ler. */
+export function conferirPerguntas(v: unknown): Pergunta[] {
+  if (!Array.isArray(v) || !v.length) throw new Error('Escreva pelo menos uma pergunta.')
+  if (v.length > MAX_PERGUNTAS) throw new Error(`Um questionário tem no máximo ${MAX_PERGUNTAS} perguntas.`)
+  const vistos = new Set<string>()
+  return v.map((x, i): Pergunta => {
+    const q = objeto(x), id = String(q.id ?? ''), texto = linha(q.texto, MAX_PERGUNTA)
+    if (!/^[\w-]{1,40}$/.test(id) || vistos.has(id) || !Object.hasOwn(TIPOS_PERGUNTA, String(q.tipo))) throw new Error('Uma pergunta chegou com defeito. Recarregue a página e tente de novo.')
+    vistos.add(id)
+    if (!texto) throw new Error(`A pergunta ${i + 1} está sem texto.`)
+    const base = { id, tipo: q.tipo as TipoPergunta, texto, ...(q.opcional === true ? { opcional: true } : {}) }
+    if (q.tipo !== 'escolha') return base
+    const opcoes = (Array.isArray(q.opcoes) ? q.opcoes : []).map(o => linha(o, MAX_OPCAO)).filter(Boolean)
+    if (opcoes.length < 2 || opcoes.length > MAX_OPCOES) throw new Error(`A pergunta ${i + 1} precisa de 2 a ${MAX_OPCOES} opções.`)
+    if (new Set(opcoes.map(o => o.toLowerCase())).size < opcoes.length) throw new Error(`A pergunta ${i + 1} tem opções repetidas.`)
+    return { ...base, opcoes, ...(q.varias === true ? { varias: true } : {}) }
+  })
+}
+
+/** Confere as respostas contra as perguntas guardadas. O que não corresponde a uma pergunta não entra. */
+export function conferirRespostas(perguntas: Pergunta[], v: unknown): Respostas {
+  const veio = objeto(v), out: Respostas = {}
+  const errada = (q: Pergunta) => new Error(`A resposta de “${q.texto}” não é válida.`)
+  for (const q of perguntas) {
+    const r = Object.hasOwn(veio, q.id) ? veio[q.id] : undefined
+    const vazia = r === undefined || r === null || (typeof r === 'string' && !r.trim()) || (Array.isArray(r) && !r.length)
+    if (vazia) { if (!q.opcional) throw new Error(`Falta responder “${q.texto}”.`); continue }
+    if (q.tipo === 'aberta') { if (typeof r !== 'string') throw errada(q); out[q.id] = r.replace(/\u0000/g, '').trim().slice(0, MAX_ABERTA) }
+    else if (q.tipo === 'simnao') { if (typeof r !== 'boolean') throw errada(q); out[q.id] = r }
+    else if (q.tipo === 'escolha') {
+      const os = Array.isArray(r) ? [...new Set(r)].sort((a, b) => a - b) : []
+      if (!os.length || (!q.varias && os.length > 1) || os.some(o => !Number.isInteger(o) || o < 0 || o >= q.opcoes!.length)) throw errada(q)
+      out[q.id] = os
+    } else {
+      const [de, ate] = q.tipo === 'estrelas' ? [1, 5] : [0, 10]
+      if (typeof r !== 'number' || !Number.isInteger(r) || r < de || r > ate) throw errada(q)
+      out[q.id] = r
+    }
+  }
+  if (!Object.keys(out).length) throw new Error('Responda pelo menos uma pergunta.')
+  return out
+}
+
+export const mediaDe = (ns: number[]) => (ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : 0)
+/** O resumo de uma pergunta: quantos responderam, a média das que têm número e quantas vezes cada resposta apareceu. */
+export function resumoDe(q: Pergunta, todas: Respostas[]) {
+  const rs = todas.map(r => r[q.id]).filter(r => r !== undefined), conta = (f: (r: Resposta) => boolean) => rs.filter(f).length
+  const linhas = q.tipo === 'escolha' ? q.opcoes!.map((o, i) => ({ rotulo: o, n: conta(r => Array.isArray(r) && r.includes(i)) }))
+    : q.tipo === 'simnao' ? [{ rotulo: 'Sim', n: conta(r => r === true) }, { rotulo: 'Não', n: conta(r => r === false) }]
+      : q.tipo === 'estrelas' ? [5, 4, 3, 2, 1].map(n => ({ rotulo: n === 1 ? '1 estrela' : `${n} estrelas`, n: conta(r => r === n) }))
+        : q.tipo === 'escala' ? Array.from({ length: 11 }, (_, n) => ({ rotulo: String(n), n: conta(r => r === n) })) : []
+  return { n: rs.length, media: q.tipo === 'estrelas' || q.tipo === 'escala' ? mediaDe(rs as number[]) : null, linhas }
+}
+
+/** Os grupos do mapa de calor. O elogio fica à parte: um trecho favorito não é um problema do capítulo. */
+export const GRUPOS_CALOR: Record<'tudo' | 'duvidas' | 'criticas' | 'elogios', { nome: string; categorias: Categoria[] | null }> = {
+  tudo: { nome: 'Todos os comentários', categorias: null }, duvidas: { nome: 'Dúvidas', categorias: ['duvida'] },
+  criticas: { nome: 'Críticas e sugestões', categorias: ['inconsistencia', 'portugues', 'sugestao', 'ritmo', 'personagem'] }, elogios: { nome: 'Trechos favoritos', categorias: ['favorito'] },
+}
+export type GrupoCalor = keyof typeof GRUPOS_CALOR
+export type Nivel = 'nenhum' | 'poucos' | 'moderados' | 'muitos'
+/** Em relação ao capítulo mais comentado, e com um piso: um ou dois comentários nunca são “muitos”. */
+export const nivelDe = (n: number, max: number): Nivel => !n ? 'nenhum' : n >= 3 && n > max * 2 / 3 ? 'muitos' : n >= 2 && n > max / 3 ? 'moderados' : 'poucos'

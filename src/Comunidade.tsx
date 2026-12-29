@@ -9,7 +9,7 @@ import { irParaPerfil } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 interface Marcado { nome: string; pid: string }
-interface Aviso { id: string; tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou' | 'seguidor' | 'feed-curtiu' | 'feed-comentou' | 'feed-respondeu' | 'beta-convite' | 'beta-versao' | 'beta-respondeu' | 'beta-aceitou' | 'beta-concluiu' | 'beta-comentou'; /** para onde o aviso de leitura beta leva */ destino?: string; de: string; foto: number; pid?: string; post: string; comentario: string; trecho: string; criadoEm: number; novo: boolean }
+interface Aviso { id: string; tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou' | 'seguidor' | 'feed-curtiu' | 'feed-comentou' | 'feed-respondeu' | 'beta-convite' | 'beta-versao' | 'beta-respondeu' | 'beta-aceitou' | 'beta-concluiu' | 'beta-comentou' | 'beta-questionario' | 'beta-avaliou'; /** para onde o aviso de leitura beta leva */ destino?: string; de: string; foto: number; pid?: string; post: string; comentario: string; trecho: string; criadoEm: number; novo: boolean }
 interface Post { marcados: Marcado[]; id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
 interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number; avisos: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
 interface Comentario { marcados: Marcado[]; id: string; pai: string; foto: number; curtidas: number; curti: boolean; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
@@ -307,6 +307,7 @@ const FRASE: Record<Aviso['tipo'], (a: Aviso) => string> = {
   'feed-curtiu': () => 'curtiu a sua publicação no Feed', 'feed-comentou': () => 'comentou a sua publicação no Feed', 'feed-respondeu': () => 'respondeu ao seu comentário no Feed',
   'beta-convite': () => 'convidou você para uma leitura beta', 'beta-versao': () => 'enviou uma versão nova da leitura beta', 'beta-respondeu': () => 'respondeu a um comentário seu na leitura beta',
   'beta-aceitou': () => 'aceitou o seu convite de leitura beta', 'beta-concluiu': () => 'concluiu a leitura beta', 'beta-comentou': () => 'comentou na sua sala de leitura beta',
+  'beta-questionario': () => 'abriu um questionário na leitura beta', 'beta-avaliou': () => 'respondeu a um questionário da sua leitura beta',
 }
 function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) {
   const [r, setR] = useState<{ avisos: Aviso[]; fotos: string[] } | null>(null)

@@ -7,8 +7,8 @@ import { estaAVista } from './moderacao'
 import { Recusa, type Banco } from './portal'
 import { aparelhoDe, registrar } from './privacidade'
 import {
-  autorizados, conferirAncora, conferirCapitulos, conferirDesenho, ehCategoria, ehEstado, ehImagem, escritaSozinha, lerLidos, MAX_CAPITULO, MAX_COMENTARIO, MAX_IMAGENS, MAX_LEITORES,
-  MAX_SALAS, MAX_VERSAO, palavrasDosBlocos, prazoDe, progressoDe, situacaoDe, sumarioPara, TERMO_PADRAO, textoDoBloco, type Bloco, type CapituloBeta, type FolhaBeta, type MedidaBeta,
+  autorizados, avaliavel, conferirAncora, conferirCapitulos, conferirDesenho, conferirPerguntas, conferirRespostas, ehCategoria, ehEstado, ehImagem, escritaSozinha, lerLidos, LIDO, MAX_CAPITULO, MAX_COMENTARIO, MAX_IMAGENS, MAX_LEITORES,
+  MAX_QUESTIONARIOS, MAX_SALAS, MAX_VERSAO, palavrasDosBlocos, pecaDaFolha, prazoDe, progressoDe, situacaoDe, sumarioPara, TERMO_PADRAO, textoDoBloco, type Bloco, type CapituloBeta, type FolhaBeta, type MedidaBeta, type Pergunta, type Respostas,
 } from '../src/betaRegras'
 
 const MAX_ERROS = 8, ESPERA = 15 * 60_000, MAX_APARELHOS = 6, COMENTARIOS_POR_LEITOR = 1000, MAX_VERSOES = 30
@@ -21,8 +21,11 @@ const sha = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new T
 const novoCodigo = () => sortear(20)
 
 interface Sala { id: string; dono: string; livro: string; titulo: string; autor: string; nome: string; mensagem: string; termo: string; prazo: number; comentarios: number; versao: number; encerradaEm: number; criadaEm: number }
-interface Leitor { id: string; sala: string; codigo: string; nome: string; email: string; dono: string; mensagem: string; caps: string; comentar: number; geral: number; outros: number; prazo: number; criadoEm: number; aceitoEm: number; ultimoEm: number; revogadoEm: number; cap: string; bloco: number; lidos: string }
-interface Cap { id: string; titulo: string; sub: string; palavras: number }
+interface Leitor { id: string; sala: string; codigo: string; nome: string; email: string; dono: string; mensagem: string; caps: string; comentar: number; geral: number; outros: number; prazo: number; criadoEm: number; aceitoEm: number; ultimoEm: number; revogadoEm: number; cap: string; bloco: number; lidos: string; avaliar: number }
+interface Cap { id: string; titulo: string; sub: string; palavras: number; peca: string }
+interface Questionario { id: string; cap: string; capTitulo: string; titulo: string; perguntas: string; aberto: number; criadoEm: number }
+interface Respondida { questionario: string; leitor: string; versao: number; respostas: string; em: number }
+interface Nota { leitor: string; versao: number; cap: string; capTitulo: string; nota: number; em: number }
 interface Comentario { id: string; versao: number; leitor: string; cap: string; capTitulo: string; bloco: number; ini: number; blocoFim: number; fim: number; trecho: string; categoria: string; texto: string; estado: string; resposta: string; respostaEm: number; criadoEm: number; alvo: string }
 /** Os comentários de antes da coluna `alvo` só sabem dizer se têm âncora. */
 const alvoDe = (c: Comentario) => c.alvo || (c.bloco >= 0 ? 'trecho' : 'geral')
@@ -47,17 +50,17 @@ const anotar = (db: Banco, sala: string, comentario: string, tipo: 'editou' | 'e
   db.prepare('INSERT INTO beta_historico (sala, comentario, tipo, valor, em) VALUES (?, ?, ?, ?, ?)').bind(sala, comentario, tipo, valor, em)
 
 const capsDe = async (db: Banco, sala: string, versao: number) =>
-  (await db.prepare('SELECT id, titulo, sub, palavras FROM beta_capitulos WHERE sala = ? AND versao = ? ORDER BY ordem').bind(sala, versao).all<Cap>()).results
+  (await db.prepare('SELECT id, titulo, sub, palavras, peca FROM beta_capitulos WHERE sala = ? AND versao = ? ORDER BY ordem').bind(sala, versao).all<Cap>()).results
 
 /** O aviso no sino de quem tem conta. O mais novo toma o lugar do anterior da mesma pessoa e do mesmo tipo: dez comentários seguidos são um aviso. */
-const avisar = (db: Banco, para: string, tipo: 'convite' | 'versao' | 'respondeu' | 'aceitou' | 'concluiu' | 'comentou', de: string, sala: string, leitor: string, agora: number) => !para ? [] : [
+const avisar = (db: Banco, para: string, tipo: 'convite' | 'versao' | 'respondeu' | 'aceitou' | 'concluiu' | 'comentou' | 'questionario' | 'avaliou', de: string, sala: string, leitor: string, agora: number) => !para ? [] : [
   db.prepare('DELETE FROM com_avisos WHERE dono = ? AND tipo = ? AND post = ? AND comentario = ?').bind(para, 'beta-' + tipo, sala, leitor),
   db.prepare('INSERT INTO com_avisos (id, dono, tipo, de, post, comentario, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(crypto.randomUUID(), para, 'beta-' + tipo, de, sala, leitor, agora),
 ]
 const acesso = (db: Banco, l: { sala: string; id: string }, tipo: string, agente: string | null, agora: number) =>
   db.prepare('INSERT INTO beta_acessos (sala, leitor, tipo, aparelho, em) VALUES (?, ?, ?, ?, ?)').bind(l.sala, l.id, tipo, agente === null ? '' : aparelhoDe(agente), agora)
 
-const TABELAS_DA_SALA = ['beta_versoes', 'beta_capitulos', 'beta_leitores', 'beta_comentarios', 'beta_acessos', 'beta_desenhos', 'beta_folhas', 'beta_imagens', 'beta_pulsos', 'beta_historico']
+const TABELAS_DA_SALA = ['beta_versoes', 'beta_capitulos', 'beta_leitores', 'beta_comentarios', 'beta_acessos', 'beta_desenhos', 'beta_folhas', 'beta_imagens', 'beta_pulsos', 'beta_historico', 'beta_notas', 'beta_questionarios', 'beta_respostas']
 const apagarSalas = (db: Banco, quais: string, arg: string) => [
   db.prepare(`DELETE FROM beta_chaves WHERE leitor IN (SELECT id FROM beta_leitores WHERE sala IN (SELECT id FROM beta_salas WHERE ${quais}))`).bind(arg),
   db.prepare(`DELETE FROM com_avisos WHERE tipo LIKE 'beta-%' AND post IN (SELECT id FROM beta_salas WHERE ${quais})`).bind(arg),
@@ -68,14 +71,14 @@ const apagarSalas = (db: Banco, quais: string, arg: string) => [
 export const apagarBeta = (db: Banco, dono: string) => [
   ...apagarSalas(db, 'dono = ?', dono),
   db.prepare('DELETE FROM beta_historico WHERE comentario IN (SELECT id FROM beta_comentarios WHERE leitor IN (SELECT id FROM beta_leitores WHERE dono = ?))').bind(dono),
-  ...['beta_chaves', 'beta_comentarios', 'beta_acessos'].map(t => db.prepare(`DELETE FROM ${t} WHERE leitor IN (SELECT id FROM beta_leitores WHERE dono = ?)`).bind(dono)),
+  ...['beta_chaves', 'beta_comentarios', 'beta_acessos', 'beta_notas', 'beta_respostas'].map(t => db.prepare(`DELETE FROM ${t} WHERE leitor IN (SELECT id FROM beta_leitores WHERE dono = ?)`).bind(dono)),
   db.prepare("DELETE FROM com_avisos WHERE tipo LIKE 'beta-%' AND comentario IN (SELECT id FROM beta_leitores WHERE dono = ?)").bind(dono),
   db.prepare('DELETE FROM beta_leitores WHERE dono = ?').bind(dono),
 ]
 
 /** Guarda uma versão de leitura. Os capítulos vão em lotes, porque o banco limita os pedidos e o tamanho de cada um. */
 function guardarVersao(db: Banco, sala: string, n: number, nota: string, caps: CapituloBeta[], agora: number) {
-  const linhas = caps.map((c, ordem) => JSON.stringify({ id: c.id, ordem, titulo: c.titulo, sub: c.sub, palavras: palavrasDosBlocos(c.blocos), blocos: JSON.stringify(c.blocos) }))
+  const linhas = caps.map((c, ordem) => JSON.stringify({ id: c.id, ordem, titulo: c.titulo, sub: c.sub, palavras: palavrasDosBlocos(c.blocos), blocos: JSON.stringify(c.blocos), peca: pecaDaFolha(c.folha) }))
   const peso = (s: string) => new TextEncoder().encode(s).length
   const lotes: string[][] = []
   let noLote = Infinity, total = 0
@@ -88,8 +91,8 @@ function guardarVersao(db: Banco, sala: string, n: number, nota: string, caps: C
   })
   return [
     db.prepare('INSERT INTO beta_versoes (sala, n, nota, criadaEm) VALUES (?, ?, ?, ?)').bind(sala, n, nota, agora),
-    ...lotes.map(l => db.prepare(`INSERT INTO beta_capitulos (sala, versao, id, ordem, titulo, sub, palavras, blocos)
-      SELECT ?, ?, value ->> 'id', value ->> 'ordem', value ->> 'titulo', value ->> 'sub', value ->> 'palavras', value ->> 'blocos' FROM json_each(?)`).bind(sala, n, '[' + l.join(',') + ']')),
+    ...lotes.map(l => db.prepare(`INSERT INTO beta_capitulos (sala, versao, id, ordem, titulo, sub, palavras, blocos, peca)
+      SELECT ?, ?, value ->> 'id', value ->> 'ordem', value ->> 'titulo', value ->> 'sub', value ->> 'palavras', value ->> 'blocos', value ->> 'peca' FROM json_each(?)`).bind(sala, n, '[' + l.join(',') + ']')),
   ]
 }
 
@@ -162,7 +165,7 @@ const permissoesDe = (c: Record<string, unknown>, caps: Cap[]) => {
     if (!ids.length) throw new Recusa(400, 'Escolha pelo menos um capítulo para este leitor.')
     lista = JSON.stringify(ids)
   }
-  return { caps: lista, comentar: c.comentar === false ? 0 : 1, geral: c.geral === false ? 0 : 1, outros: c.outros === true ? 1 : 0, prazo: inteiro(c.prazo) }
+  return { caps: lista, comentar: c.comentar === false ? 0 : 1, geral: c.geral === false ? 0 : 1, outros: c.outros === true ? 1 : 0, avaliar: c.avaliar === false ? 0 : 1, prazo: inteiro(c.prazo) }
 }
 
 // ---------- a porta do autor ----------
@@ -184,25 +187,33 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
     const rev = await revDe(db, idSala)
     const s = await db.prepare('SELECT * FROM beta_salas WHERE id = ? AND dono = ?').bind(idSala, eu).first<Sala>()
     if (!s) throw new Recusa(404, 'Esta sala não existe mais ou não é sua.')
-    const [caps, versoes, leitores, comentarios, acessos, totais] = await Promise.all([
+    const [caps, versoes, leitores, comentarios, acessos, totais, questionarios, respostas, notas] = await Promise.all([
       capsDe(db, s.id, s.versao),
       db.prepare('SELECT n, nota, criadaEm, EXISTS (SELECT 1 FROM beta_desenhos d WHERE d.sala = v.sala AND d.versao = v.n) AS diagramada FROM beta_versoes v WHERE sala = ? ORDER BY n DESC').bind(s.id).all<{ n: number; nota: string; criadaEm: number; diagramada: number }>(),
       db.prepare('SELECT * FROM beta_leitores WHERE sala = ? ORDER BY criadoEm, id').bind(s.id).all<Leitor>(),
       db.prepare('SELECT * FROM beta_comentarios WHERE sala = ? ORDER BY criadoEm DESC, id LIMIT 3000').bind(s.id).all<Comentario>(),
       db.prepare('SELECT leitor, tipo, aparelho, em FROM beta_acessos WHERE sala = ? ORDER BY em DESC LIMIT 100').bind(s.id).all<{ leitor: string; tipo: string; aparelho: string; em: number }>(),
       db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(estado = 'pendente'), 0) AS abertos FROM beta_comentarios WHERE sala = ?").bind(s.id).first<{ n: number; abertos: number }>(),
+      db.prepare('SELECT * FROM beta_questionarios WHERE sala = ? ORDER BY criadoEm, id').bind(s.id).all<Questionario>(),
+      db.prepare('SELECT questionario, leitor, versao, respostas, em FROM beta_respostas WHERE sala = ? ORDER BY criadoEm').bind(s.id).all<Respondida>(),
+      db.prepare('SELECT leitor, versao, cap, capTitulo, nota, em FROM beta_notas WHERE sala = ? ORDER BY em').bind(s.id).all<Nota>(),
     ])
     return {
+      questionarios: questionarios.results.map(({ id, cap, capTitulo, titulo, perguntas, aberto, criadoEm }) => ({ id, cap, capTitulo, titulo, perguntas: JSON.parse(perguntas) as Pergunta[], aberto: !!aberto, criadoEm })),
+      respostas: respostas.results.map(r => ({ ...r, respostas: JSON.parse(r.respostas) as Respostas })), notas: notas.results,
       rev, totais: { comentarios: totais?.n ?? 0, pendentes: totais?.abertos ?? 0 },
       sala: { id: s.id, livro: s.livro, titulo: s.titulo, autor: s.autor, nome: s.nome, mensagem: s.mensagem, termo: s.termo, prazo: s.prazo, comentarios: !!s.comentarios, versao: s.versao, encerradaEm: s.encerradaEm, criadaEm: s.criadaEm },
       capitulos: caps, versoes: versoes.results.map(v => ({ ...v, diagramada: !!v.diagramada })), acessos: acessos.results,
       leitores: leitores.results.map(l => {
-        const p = progressoDe(autorizados(caps, l.caps), lerLidos(l.lidos))
+        const lidos = lerLidos(l.lidos), p = progressoDe(autorizados(caps, l.caps), lidos)
         return {
           id: l.id, codigo: l.codigo, nome: l.nome, email: l.email, membro: !!l.dono, caps: l.caps ? JSON.parse(l.caps) as string[] : null,
-          comentar: !!l.comentar, geral: !!l.geral, outros: !!l.outros, prazo: l.prazo, criadoEm: l.criadoEm, aceitoEm: l.aceitoEm, ultimoEm: l.ultimoEm,
+          comentar: !!l.comentar, geral: !!l.geral, outros: !!l.outros, avaliar: !!l.avaliar, prazo: l.prazo, criadoEm: l.criadoEm, aceitoEm: l.aceitoEm, ultimoEm: l.ultimoEm,
           cap: caps.find(c => c.id === l.cap)?.titulo ?? '', ...p, situacao: situacaoDe(l, s.prazo, p.pct, agora),
-          comentarios: comentarios.results.filter(c => c.leitor === l.id).length,
+          comentarios: comentarios.results.filter(c => c.leitor === l.id).length, respondidos: respostas.results.filter(r => r.leitor === l.id).length,
+          // a nota da obra na versão mais nova que a pessoa avaliou
+          nota: notas.results.filter(n => n.leitor === l.id && !n.cap).sort((a, b) => b.versao - a.versao)[0]?.nota ?? 0,
+          lidos: caps.filter(c => (Number(lidos[c.id]) || 0) >= LIDO).map(c => c.id),
         }
       }),
       comentarios: comentarios.results.map(({ ...c }) => ({ id: c.id, versao: c.versao, leitor: c.leitor, cap: c.cap, capTitulo: c.capTitulo, bloco: c.bloco, ini: c.ini, blocoFim: c.blocoFim, fim: c.fim, trecho: c.trecho, categoria: c.categoria, texto: c.texto, estado: c.estado, resposta: c.resposta, respostaEm: c.respostaEm, criadoEm: c.criadoEm, alvo: alvoDe(c) })),
@@ -309,7 +320,7 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
     const partes = guardarDesenho(db, s.id, s.versao, caps, corpo.desenho)
     if (!partes.length) throw new Recusa(400, 'A diagramação não chegou. Recarregue a página e tente de novo.')
     await conferirImagens(db, s.id, caps)
-    await db.batch([...partes, limparImagens(db, s.id), pulsar(db, s.id)])
+    await db.batch([...partes, ...caps.map(c => db.prepare('UPDATE beta_capitulos SET peca = ? WHERE sala = ? AND versao = ? AND id = ?').bind(pecaDaFolha(c.folha), s.id, s.versao, c.id)), limparImagens(db, s.id), pulsar(db, s.id)])
     return abrir(s.id)
   }
 
@@ -333,8 +344,8 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
     }
     const l = crypto.randomUUID()
     await db.batch([
-      db.prepare('INSERT INTO beta_leitores (id, sala, codigo, nome, email, dono, mensagem, caps, comentar, geral, outros, prazo, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(l, s.id, novoCodigo(), nome, email, dono, texto(corpo.mensagem, 1000), perm.caps, perm.comentar, perm.geral, perm.outros, perm.prazo, agora),
+      db.prepare('INSERT INTO beta_leitores (id, sala, codigo, nome, email, dono, mensagem, caps, comentar, geral, outros, avaliar, prazo, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(l, s.id, novoCodigo(), nome, email, dono, texto(corpo.mensagem, 1000), perm.caps, perm.comentar, perm.geral, perm.outros, perm.avaliar, perm.prazo, agora),
       pulsar(db, s.id),
       ...avisar(db, dono, 'convite', eu, s.id, l, agora),
     ])
@@ -342,7 +353,7 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
   }
   if (rota === 'leitor') {
     const s = await minha(), l = await leitorDa(s), p = permissoesDe(corpo, await capsDe(db, s.id, s.versao))
-    await db.batch([db.prepare('UPDATE beta_leitores SET caps = ?, comentar = ?, geral = ?, outros = ?, prazo = ? WHERE id = ?').bind(p.caps, p.comentar, p.geral, p.outros, p.prazo, l.id), pulsar(db, s.id)])
+    await db.batch([db.prepare('UPDATE beta_leitores SET caps = ?, comentar = ?, geral = ?, outros = ?, avaliar = ?, prazo = ? WHERE id = ?').bind(p.caps, p.comentar, p.geral, p.outros, p.avaliar, p.prazo, l.id), pulsar(db, s.id)])
     return abrir(s.id)
   }
   // revogar fecha a porta e mantém o que a pessoa escreveu (RN07); as chaves dos aparelhos dela deixam de existir
@@ -350,7 +361,7 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
     const s = await minha(), l = await leitorDa(s)
     if (!l.revogadoEm) await db.batch([
       db.prepare('UPDATE beta_leitores SET revogadoEm = ? WHERE id = ?').bind(agora, l.id), db.prepare('DELETE FROM beta_chaves WHERE leitor = ?').bind(l.id),
-      db.prepare("DELETE FROM com_avisos WHERE tipo IN ('beta-convite', 'beta-versao', 'beta-respondeu') AND comentario = ?").bind(l.id), acesso(db, l, 'revogado', null, agora), pulsar(db, s.id),
+      db.prepare("DELETE FROM com_avisos WHERE tipo IN ('beta-convite', 'beta-versao', 'beta-respondeu', 'beta-questionario') AND comentario = ?").bind(l.id), acesso(db, l, 'revogado', null, agora), pulsar(db, s.id),
     ])
     return abrir(s.id)
   }
@@ -384,6 +395,41 @@ export async function beta(db: Banco, rota: string, eu: string, corpo: Record<st
   if (rota === 'historico') {
     const s = await minha()
     return { passos: (await db.prepare('SELECT tipo, valor, em FROM beta_historico WHERE sala = ? AND comentario = ? ORDER BY em, rowid LIMIT 200').bind(s.id, cortar(corpo.comentario, 60)).all<{ tipo: string; valor: string; em: number }>()).results }
+  }
+  // ----- questionários: o autor monta, abre, fecha e apaga -----
+  if (rota === 'questionario') {
+    const s = await minha(), cap = cortar(corpo.cap, 60), titulo = cortar(corpo.titulo, 120), caps = await capsDe(db, s.id, s.versao), c = caps.find(x => x.id === cap)
+    if (!titulo) throw new Recusa(400, 'Dê um título ao questionário.')
+    let perguntas: string
+    try { perguntas = JSON.stringify(conferirPerguntas(corpo.perguntas)) } catch (e) { throw new Recusa(400, (e as Error).message) }
+    const q = corpo.questionario ? await db.prepare('SELECT * FROM beta_questionarios WHERE id = ? AND sala = ?').bind(cortar(corpo.questionario, 60), s.id).first<Questionario>() : null
+    if (corpo.questionario && !q) throw new Recusa(404, 'Este questionário não existe mais.')
+    if (cap && q?.cap !== cap && (!c || !avaliavel(c))) throw new Recusa(400, 'Escolha um capítulo da versão em leitura.')
+    if (q) {
+      // quem respondeu, respondeu àquelas perguntas: elas só mudam enquanto não há resposta nenhuma. O título pode mudar sempre.
+      const mexeu = perguntas !== q.perguntas || cap !== q.cap
+      const r = await db.prepare(`UPDATE beta_questionarios SET titulo = ?, cap = ?, capTitulo = ?, perguntas = ? WHERE id = ?${mexeu ? ' AND NOT EXISTS (SELECT 1 FROM beta_respostas WHERE questionario = beta_questionarios.id)' : ''} RETURNING id`).bind(titulo, cap, c?.titulo ?? (cap ? q.capTitulo : ''), perguntas, q.id).first()
+      if (!r) throw new Recusa(409, 'Este questionário já tem respostas, e por isso as perguntas não mudam mais. Duplique-o para fazer outras perguntas.')
+      await db.batch([pulsar(db, s.id)])
+      return abrir(s.id)
+    }
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM beta_questionarios WHERE sala = ?').bind(s.id).first<{ n: number }>()
+    if ((n?.n ?? 0) >= MAX_QUESTIONARIOS) throw new Recusa(409, `Uma sala tem até ${MAX_QUESTIONARIOS} questionários. Apague um que não usa mais.`)
+    const id = crypto.randomUUID(), gente = s.encerradaEm ? [] : (await db.prepare("SELECT * FROM beta_leitores WHERE sala = ? AND aceitoEm > 0 AND revogadoEm = 0 AND avaliar = 1 AND dono <> ''").bind(s.id).all<Leitor>()).results
+    await db.batch([db.prepare('INSERT INTO beta_questionarios (id, sala, cap, capTitulo, titulo, perguntas, criadoEm) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, s.id, cap, c?.titulo ?? '', titulo, perguntas, agora), pulsar(db, s.id)])
+    const avisos = gente.filter(l => !cap || autorizados([{ id: cap }], l.caps).length).flatMap(l => avisar(db, l.dono, 'questionario', eu, s.id, l.id, agora))
+    for (let i = 0; i < avisos.length; i += 40) await db.batch(avisos.slice(i, i + 40)).catch(() => {})
+    return abrir(s.id)
+  }
+  if (rota === 'questionario-abrir' || rota === 'questionario-excluir') {
+    const s = await minha(), id = cortar(corpo.questionario, 60)
+    if (!await db.prepare('SELECT 1 AS x FROM beta_questionarios WHERE id = ? AND sala = ?').bind(id, s.id).first()) throw new Recusa(404, 'Este questionário não existe mais.')
+    if (rota === 'questionario-abrir') await db.batch([db.prepare('UPDATE beta_questionarios SET aberto = ? WHERE id = ?').bind(corpo.aberto === false ? 0 : 1, id), pulsar(db, s.id)])
+    else {
+      if (corpo.confirmo !== true) throw new Recusa(400, 'Apagar o questionário precisa de confirmação.')
+      await db.batch([db.prepare('DELETE FROM beta_respostas WHERE questionario = ?').bind(id), db.prepare('DELETE FROM beta_questionarios WHERE id = ?').bind(id), pulsar(db, s.id)])
+    }
+    return abrir(s.id)
   }
   if (rota === 'desenho') { const s = await minha(); return desenhoDe(db, s.id, inteiro(corpo.versao), () => true) }
   if (rota === 'imagem') { const s = await minha(); return imagemDe(db, s.id, cortar(corpo.img, 64)) }
@@ -475,7 +521,7 @@ export async function leitura(db: Banco, rota: string, conta: Visitante | null, 
     // a versão anterior não reabre o que o autor tirou da obra: só o que continua nela
     if (versao < s.versao && autorizados([{ id }], l.caps).length && !podeLer(id)) throw new Recusa(409, 'Este capítulo saiu da versão atual da obra. Passe para ela para continuar.')
     if (!autorizados([{ id }], l.caps).length) throw new Recusa(403, 'Este capítulo não está liberado para você.')
-    const c = await db.prepare('SELECT id, titulo, sub, palavras, blocos FROM beta_capitulos WHERE sala = ? AND versao = ? AND id = ?').bind(s.id, versao, id).first<Cap & { blocos: string }>()
+    const c = await db.prepare('SELECT id, titulo, sub, palavras, peca, blocos FROM beta_capitulos WHERE sala = ? AND versao = ? AND id = ?').bind(s.id, versao, id).first<Cap & { blocos: string }>()
     if (!c) throw new Recusa(404, 'Este capítulo não está nesta versão da leitura.')
     const folha = await folhaDe(db, s.id, versao, id), blocos = JSON.parse(c.blocos) as Bloco[]
     if (!folha || folha.peca !== 'sumario') return { ...c, blocos, folha }
@@ -493,6 +539,26 @@ export async function leitura(db: Banco, rota: string, conta: Visitante | null, 
     return r.results.filter(c => c.leitor === l.id || !c.cap || caps.some(x => x.id === c.cap)).map(c => publico(c, c.nomeLeitor))
   }
 
+  /** As perguntas só saem daqui quando a pessoa terminou o que elas perguntam: antes disso, poderiam contar o que ainda não foi lido. */
+  const terminou = (cap: string, lidos = lerLidos(l.lidos)) => (cap ? (Number(lidos[cap]) || 0) >= LIDO : progressoDe(caps, lidos).pct >= 100)
+  const avaliacoes = async () => {
+    if (!l.avaliar) return { questionarios: [], notas: [] }
+    const [qs, rs, ns] = await Promise.all([
+      db.prepare('SELECT * FROM beta_questionarios WHERE sala = ? ORDER BY criadoEm, id').bind(s.id).all<Questionario>(),
+      db.prepare('SELECT questionario, versao, respostas, em FROM beta_respostas WHERE leitor = ?').bind(l.id).all<Respondida>(),
+      db.prepare('SELECT versao, cap, capTitulo, nota, em FROM beta_notas WHERE leitor = ?').bind(l.id).all<Nota>(),
+    ])
+    return {
+      questionarios: qs.results.filter(q => !q.cap || podeLer(q.cap)).flatMap(q => {
+        const r = rs.results.find(x => x.questionario === q.id), liberado = !!r || terminou(q.cap)
+        if (!q.aberto && !r) return []
+        const perguntas = JSON.parse(q.perguntas) as Pergunta[]
+        return [{ id: q.id, cap: q.cap, titulo: liberado ? q.titulo : '', quantas: perguntas.length, aberto: !!q.aberto, liberado, perguntas: liberado ? perguntas : [], minha: r ? JSON.parse(r.respostas) as Respostas : null, em: r?.em ?? 0 }]
+      }),
+      notas: ns.results.filter(n => !n.cap || podeLer(n.cap)),
+    }
+  }
+
   /** Depois de uma mudança: o pulso é lido antes da lista, para a tela saber de qual estado ela é. */
   const falas = async () => { const rev = await revDe(db, s.id); return { rev, comentarios: await comentarios() } }
 
@@ -504,9 +570,9 @@ export async function leitura(db: Banco, rota: string, conta: Visitante | null, 
     const lidos = lerLidos(l.lidos), v = await db.prepare('SELECT nota, criadaEm FROM beta_versoes WHERE sala = ? AND n = ?').bind(s.id, s.versao).first<{ nota: string; criadaEm: number }>()
     return {
       estado: 'sala' as const, rev, nome: s.nome, titulo: s.titulo, autor: s.autor, mensagem: l.mensagem || s.mensagem, versao: s.versao, nota: v?.nota ?? '', versaoEm: v?.criadaEm ?? 0, prazo,
-      leitor: { nome: l.nome, marca: l.email || l.nome, membro: !!l.dono, comentar: !!(s.comentarios && l.comentar), geral: !!(s.comentarios && l.geral) },
+      leitor: { nome: l.nome, marca: l.email || l.nome, membro: !!l.dono, comentar: !!(s.comentarios && l.comentar), geral: !!(s.comentarios && l.geral), avaliar: !!l.avaliar },
       podeVincular: !!conta && !l.dono && conta.dono !== s.dono, capitulos: caps.map(c => ({ ...c, lido: Math.min(1, Number(lidos[c.id]) || 0) })), ...progressoDe(caps, lidos),
-      posicao: caps.some(c => c.id === l.cap) ? { cap: l.cap, bloco: l.bloco } : null, comentarios: await comentarios(),
+      posicao: caps.some(c => c.id === l.cap) ? { cap: l.cap, bloco: l.bloco } : null, comentarios: await comentarios(), ...await avaliacoes(),
     }
   }
   if (rota === 'capitulo') {
@@ -534,9 +600,51 @@ export async function leitura(db: Banco, rota: string, conta: Visitante | null, 
     const caminho = `$."${c.id}"`
     const r = await db.prepare(`UPDATE beta_leitores SET cap = ?, bloco = ?, ultimoEm = ?, lidos = json_set(lidos, ?, max(COALESCE(json_extract(lidos, ?), 0), ?)) WHERE id = ? RETURNING lidos`)
       .bind(c.id, inteiro(corpo.bloco, 100_000), agora, caminho, caminho, novo, l.id).first<{ lidos: string }>()
-    const p = progressoDe(caps, lerLidos(r?.lidos ?? '{}'))
+    const depois = lerLidos(r?.lidos ?? '{}'), p = progressoDe(caps, depois)
+    // terminar um capítulo pode liberar um questionário, e o autor acompanha: as telas abertas ficam sabendo
+    if (!terminou(c.id, lidos) && terminou(c.id, depois) && !(p.pct >= 100 && antes < 100)) await db.batch([pulsar(db, s.id)])
     if (p.pct >= 100 && antes < 100) await db.batch([acesso(db, l, 'concluiu', agente, agora), pulsar(db, s.id), ...avisar(db, s.dono, 'concluiu', l.dono || l.nome, s.id, l.id, agora)])
     return p
+  }
+  if (rota === 'avaliar') {
+    const cap = cortar(corpo.cap, 60), nota = Number(corpo.nota), versao = versaoPedida()
+    if (!l.avaliar) throw new Recusa(403, 'O autor não abriu as avaliações para você.')
+    if (!Number.isInteger(nota) || nota < 0 || nota > 5) throw new Recusa(400, 'A nota vai de uma a cinco estrelas.')
+    let capTitulo = ''
+    if (cap) {
+      if (!podeLer(cap)) throw new Recusa(403, 'Este capítulo não está liberado para você.')
+      const c = await db.prepare('SELECT titulo, peca FROM beta_capitulos WHERE sala = ? AND versao = ? AND id = ?').bind(s.id, versao, cap).first<{ titulo: string; peca: string }>()
+      if (!c || !avaliavel(c)) throw new Recusa(400, 'Esta parte da obra não recebe nota.')
+      capTitulo = c.titulo
+    }
+    // zero tira a nota
+    await db.batch([
+      nota ? db.prepare('INSERT INTO beta_notas (sala, leitor, versao, cap, capTitulo, nota, em) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sala, leitor, versao, cap) DO UPDATE SET nota = excluded.nota, em = excluded.em').bind(s.id, l.id, versao, cap, capTitulo, nota, agora)
+        : db.prepare('DELETE FROM beta_notas WHERE sala = ? AND leitor = ? AND versao = ? AND cap = ?').bind(s.id, l.id, versao, cap),
+      pulsar(db, s.id),
+    ])
+    const rev = await revDe(db, s.id)
+    return { rev, ...await avaliacoes() }
+  }
+  if (rota === 'responder-questionario') {
+    if (!l.avaliar) throw new Recusa(403, 'O autor não abriu os questionários para você.')
+    const q = await db.prepare('SELECT * FROM beta_questionarios WHERE id = ? AND sala = ?').bind(cortar(corpo.questionario, 60), s.id).first<Questionario>()
+    if (!q || (q.cap && !podeLer(q.cap))) throw new Recusa(409, 'Este questionário não está mais na sala.')
+    if (!q.aberto) throw new Recusa(409, 'O autor fechou este questionário.')
+    const ja = !!await db.prepare('SELECT 1 AS x FROM beta_respostas WHERE questionario = ? AND leitor = ?').bind(q.id, l.id).first()
+    if (!ja && !terminou(q.cap)) throw new Recusa(409, q.cap ? 'Este questionário abre quando você terminar o capítulo.' : 'Este questionário abre quando você terminar a leitura.')
+    let r: Respostas
+    try { r = conferirRespostas(JSON.parse(q.perguntas) as Pergunta[], corpo.respostas) } catch (e) { throw new Recusa(400, (e as Error).message) }
+    await db.batch([
+      // a condição evita que uma resposta entre num questionário que o autor mudou ou apagou neste instante
+      db.prepare('INSERT INTO beta_respostas (questionario, leitor, sala, versao, respostas, criadoEm, em) SELECT id, ?, sala, ?, ?, ?, ? FROM beta_questionarios WHERE id = ? AND aberto = 1 AND perguntas = ? ON CONFLICT(questionario, leitor) DO UPDATE SET respostas = excluded.respostas, versao = excluded.versao, em = excluded.em')
+        .bind(l.id, versaoPedida(), JSON.stringify(r), agora, agora, q.id, q.perguntas),
+      pulsar(db, s.id), ...(ja ? [] : avisar(db, s.dono, 'avaliou', l.dono || l.nome, s.id, l.id, agora)),
+    ])
+    const gravou = await db.prepare('SELECT em FROM beta_respostas WHERE questionario = ? AND leitor = ?').bind(q.id, l.id).first<{ em: number }>()
+    if (gravou?.em !== agora) throw new Recusa(409, 'O autor mudou este questionário agora há pouco. Confira as perguntas e envie de novo.')
+    const rev = await revDe(db, s.id)
+    return { rev, ...await avaliacoes() }
   }
   if (rota === 'comentar') {
     const t = texto(corpo.texto, MAX_COMENTARIO), cap = cortar(corpo.cap, 60), geral = !(Number(corpo.bloco) >= 0) || !cap

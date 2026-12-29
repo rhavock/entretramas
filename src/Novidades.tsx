@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'beta-avaliacao', em: '2026-12-29', titulo: 'Pergunte aos leitores beta o que eles acharam', alvo: '[data-novo=leitores-beta]',
+    texto: 'Na sala de leitores beta, monte questionários para o fim da obra ou para depois de um capítulo, com modelos prontos para terror, suspense, fantasia, romance e ficção científica. Os leitores também dão estrelas a cada capítulo e ao livro. Em Relatório, o mapa de atenção mostra onde se concentram as dúvidas e as críticas, ao lado das notas e das respostas, e tudo pode ser impresso ou salvo em PDF.' },
   { id: 'beta-paginas', em: '2026-12-29', titulo: 'Os leitores beta agora leem as suas páginas', alvo: '[data-novo=leitores-beta]',
     texto: 'A sala de leitores beta mostra a obra como você a diagramou: as fontes, as margens, os títulos, as imagens e a numeração, iguais no computador e no celular. Antes de enviar, veja tudo com “Visualizar como leitor beta”. Cada comentário fica preso ao trecho exato, e “Ir para o trecho” abre a página comentada com ele aceso. Comentários, respostas e situações aparecem na hora, sem recarregar. As salas antigas ganham as páginas em Versões.' },
   { id: 'leitores-beta', em: '2026-12-29', titulo: 'Chegou a sala de leitores beta', alvo: '[data-novo=leitores-beta]',

@@ -25,3 +25,9 @@ ALTER TABLE trechos ADD COLUMN editadoEm INTEGER NOT NULL DEFAULT 0;
 
 -- 2026-12-29 · o comentário da leitura beta diz se é de um trecho, de um parágrafo inteiro ou geral
 ALTER TABLE beta_comentarios ADD COLUMN alvo TEXT NOT NULL DEFAULT '';
+
+-- 2026-12-29 · leitores beta: permissão de avaliar e responder questionários, e o papel de cada parte da obra (as páginas
+-- de apoio não recebem nota). O segundo comando preenche as versões que já têm a diagramação guardada.
+ALTER TABLE beta_leitores ADD COLUMN avaliar INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE beta_capitulos ADD COLUMN peca TEXT NOT NULL DEFAULT '';
+UPDATE beta_capitulos SET peca = COALESCE((SELECT CASE WHEN f.dados ->> 'peca' <> '' THEN f.dados ->> 'peca' WHEN f.dados ->> 'avulsa' THEN 'avulsa' ELSE '' END FROM beta_folhas f WHERE f.sala = beta_capitulos.sala AND f.versao = beta_capitulos.versao AND f.id = beta_capitulos.id), '');

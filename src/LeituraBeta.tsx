@@ -2,6 +2,7 @@
 // isso não usa nada da oficina. O serviço confere o acesso a cada pedido; aqui só se desenha o que ele entregou.
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useAoVivo } from './aoVivo'
+import PainelAvaliacao, { DarNota, paraResponder, podeNotar, type RascunhosDeQuestionario } from './AvaliacaoBeta'
 import { guardarChave, pedirLeitura, type CapituloLido, type ConviteAberto, type FalaDaLeitura, type LeituraAberta } from './beta'
 import { ALVOS, CATEGORIAS, escritaSozinha, ESTADOS_COMENTARIO, LIDO, MAX_COMENTARIO, textoDoBloco, trechoDe, type Bloco, type Categoria } from './betaRegras'
 import Entrada from './Entrada'
@@ -119,7 +120,7 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
   const [andou, setAndou] = useState({ pct: sala.pct, concluidos: sala.concluidos, total: sala.total })
   const [lidos, setLidos] = useState<Record<string, number>>(() => Object.fromEntries(sala.capitulos.map(c => [c.id, c.lido])))
   const falas = sala.comentarios
-  const [painel, setPainel] = useState<'' | 'capitulos' | 'comentarios' | 'letra'>('')
+  const [painel, setPainel] = useState<'' | 'capitulos' | 'comentarios' | 'letra' | 'avaliar'>('')
   const [rascunho, setRascunho] = useState<Rascunho | null>(null)
   const [sel, setSel] = useState<(Escolha & { paragrafo?: boolean }) | 'misto' | null>(null)
   const [aceso, setAceso] = useState('')
@@ -270,6 +271,14 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
     vistas.current = new Map(falas.map(f => [f.id, f.resposta + f.estado]))
     setNovas(n => { const x = [...new Set([...n.filter(id => vistas.current.has(id)), ...chegou])]; return x.length === n.length && !chegou.length ? n : x })
   }, [falas])
+  // ---------- avaliar: as respostas começadas moram na sala e nesta aba, para fechar o painel ou recarregar não as perder ----------
+  const gavetaQ = 'entretramas:beta:respostas:' + codigo
+  const [rascunhosQ, setRascunhosQ] = useState<RascunhosDeQuestionario>(() => { try { return JSON.parse(sessionStorage.getItem(gavetaQ) ?? '{}') ?? {} } catch { return {} } })
+  useEffect(() => { try { if (Object.keys(rascunhosQ).length) sessionStorage.setItem(gavetaQ, JSON.stringify(rascunhosQ)); else sessionStorage.removeItem(gavetaQ) } catch { /* fica só enquanto a página estiver aberta */ } }, [rascunhosQ, gavetaQ])
+  const [questionario, setQuestionario] = useState(''), [dispensados, setDispensados] = useState<string[]>([])
+  const aResponder = paraResponder(sala), chamar = aResponder.find(q => !dispensados.includes(q.id))
+  const avaliar = (id = '') => { setQuestionario(id); setPainel('avaliar'); setSel(null) }
+  const mao5 = { codigo, sala, versao, aplicar, tratar }
   const fecharPainel = () => { if (painel === 'comentarios') { setNovas([]); setAceso('') } setPainel('') }
 
   // a marca d'água leva o nome de quem lê: uma foto da tela diz de quem era
@@ -292,6 +301,9 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
     {!sala.capitulos.length && <p className="b-recado">O autor ainda não liberou nenhum capítulo desta versão para você.</p>}
   </>
   const fim = <div className="b-fim">
+    {!nasPaginas && podeNotar(sala, atual) && <DarNota {...mao5} cap={atual} titulo="O que você achou deste capítulo?" />}
+    {sala.leitor.avaliar && (nasPaginas || !depois) && <DarNota {...mao5} cap="" titulo="O que você achou da obra?" />}
+    {aResponder.filter(q => (q.cap ? q.cap === atual && !nasPaginas : nasPaginas || !depois)).map(q => <button key={q.id} className="primario" onClick={() => avaliar(q.id)}>Responder: {q.titulo}</button>)}
     {sala.leitor.geral && !!atual && <button onClick={() => comecar({ cap: atual, bloco: -1 })}>Comentar o capítulo</button>}
     {sala.leitor.geral && <button onClick={() => comecar({ cap: '', bloco: -1 })}>Comentar a obra</button>}
     {!nasPaginas && antes && <button onClick={() => { void salvar(); irPara(antes.id) }}>← Anterior</button>}
@@ -299,12 +311,13 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
       : <p>{andou.pct >= 100 ? 'Você chegou ao fim. Obrigado pela leitura!' : nasPaginas ? 'Fim das páginas liberadas para você.' : 'Este é o último capítulo liberado para você.'}</p>}
   </div>
   return (
-    <div className={'beta-leitura' + (painel === 'comentarios' ? ' com-falas' : '')} data-tema={gosto.tema} style={{ '--b-tam': gosto.tam + 'px', '--b-entre': gosto.entre } as React.CSSProperties}>
+    <div className={'beta-leitura' + (painel === 'comentarios' || painel === 'avaliar' ? ' com-falas' : '')} data-tema={gosto.tema} style={{ '--b-tam': gosto.tam + 'px', '--b-entre': gosto.entre } as React.CSSProperties}>
       <header>
         <button className="b-caps" aria-expanded={painel === 'capitulos'} onClick={() => abre('capitulos')}><span aria-hidden="true">☰</span> <span className="nome">{nomeDo(atual) || sala.titulo}</span></button>
         {caiu && <span className="b-caiu" role="status">Reconectando…</span>}
         <span className="b-pct" title={`${andou.concluidos} de ${andou.total} capítulos`}>{andou.pct}%</span>
         <button aria-expanded={painel === 'letra'} aria-label="Modo de leitura, letra e cor" title="Modo de leitura, letra e cor" onClick={() => abre('letra')}>Aa</button>
+        {sala.leitor.avaliar && <button aria-expanded={painel === 'avaliar'} aria-label={`Avaliar${aResponder.length ? ` (${aResponder.length} ${aResponder.length === 1 ? 'questionário' : 'questionários'} para responder)` : ''}`} title="Avaliar" onClick={() => (painel === 'avaliar' ? fecharPainel() : avaliar())}><span aria-hidden="true">☆</span>{!!aResponder.length && <i className="b-ponto" />}</button>}
         <button aria-expanded={painel === 'comentarios'} aria-label={`Comentários (${falas.length})${novas.length ? `, ${novas.length} com novidade` : ''}`} title="Comentários" onClick={() => abre('comentarios')}><span aria-hidden="true">✎</span> {falas.length || ''}{!!novas.length && <i className="b-ponto" />}</button>
         <i className="b-barra" style={{ width: andou.pct + '%' }} role="progressbar" aria-label="Progresso estimado da leitura" aria-valuemin={0} aria-valuemax={100} aria-valuenow={andou.pct} />
       </header>
@@ -319,6 +332,7 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
         </div>
       )}
       {sala.versao > versao && <p className="b-aviso" role="status">O autor enviou a versão {sala.versao}.{sala.nota && ` ${sala.nota}`} <button className="link" onClick={() => { const l = nasPaginas ? mao.current?.medir().pop() : naTelaCorrida().pop(); voltarA.current = { bloco: 0, letra: 0 }; if (l) setCapId(l.cap); setCap(null); setSel(null); recuperar.current = false; setVersao(sala.versao) }}>Ver agora</button></p>}
+      {chamar && painel !== 'avaliar' && <p className="b-aviso" role="status">O autor quer saber a sua opinião{chamar.cap ? ` sobre “${nomeDo(chamar.cap)}”` : ' sobre a obra'}. <button className="link" onClick={() => avaliar(chamar.id)}>Responder</button> <button className="link" onClick={() => setDispensados(d => [...d, chamar.id])}>Depois</button></p>}
       {erro && <p className="b-aviso" role="alert">{erro} <button className="link" onClick={() => { setErro(''); if (!cap && !nasPaginas) setVez(v => v + 1) }}>{!cap && !nasPaginas ? 'Tentar de novo' : 'Fechar'}</button></p>}
       <div className="b-corpo">
         {painel === 'capitulos' && (
@@ -346,6 +360,7 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
             </div>
           </main>}
         <div className="b-agua" aria-hidden="true" style={{ backgroundImage: agua }} />
+        {painel === 'avaliar' && sala.leitor.avaliar && <PainelAvaliacao {...mao5} {...{ atual, nomeDo }} aberto={questionario} abrir={setQuestionario} rascunhos={rascunhosQ} setRascunhos={setRascunhosQ} fechar={fecharPainel} />}
         {painel === 'comentarios' && <Falas {...{ codigo, sala, aplicar, rascunho, setRascunho, atual, aceso, novas, irAoTrecho, comecar, tratar, versao, nomeDo }} fechar={fecharPainel} />}
       </div>
       {sel && (sel === 'misto' ? <p className="b-comentar b-misto" role="status">Um comentário fica em um capítulo só. Selecione dentro dele.</p>
