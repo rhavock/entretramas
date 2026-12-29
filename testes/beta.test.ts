@@ -55,7 +55,8 @@ test('cenário 2: capítulo não autorizado é recusado, também pelo endereço 
 test('cenário 3: o comentário guarda o trecho, a versão e o leitor; o autor responde e marca', async () => {
   const s = await sala(), id = s.sala.id, l = await convidar(id, { modo: 'link', nome: 'Mariana' }), eu = await entrar(l.codigo, 'm@fora.com', 'Mariana')
   const c = { ...eu, cap: 'c3', versao: 1, bloco: 1, ini: 0, blocoFim: 1, fim: 7, categoria: 'duvida', texto: 'Ouviu ou sentiu?' }
-  const r = ok(await P('leitura/comentar', { ...c, trecho: 'mentira do navegador' }))
+  nao(await P('leitura/comentar', { ...c, trecho: 'mentira do navegador' }), 409, /não confere/)
+  const r = ok(await P('leitura/comentar', { ...c, trecho: 'Francky' }))
   assert.equal(r.comentarios[0].trecho, 'Francky')
   nao(await P('leitura/comentar', { ...c, fim: 0 }), 400); nao(await P('leitura/comentar', { ...c, bloco: 9, blocoFim: 9 }), 400); nao(await P('leitura/comentar', { ...c, categoria: 'constructor' }), 400)
   let d = ok(await P('beta/sala', { id }, autor))

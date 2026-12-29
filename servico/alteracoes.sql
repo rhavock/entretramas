@@ -22,3 +22,6 @@ ALTER TABLE trechos ADD COLUMN spoiler INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE trechos ADD COLUMN fixado INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE trechos ADD COLUMN palavras INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE trechos ADD COLUMN editadoEm INTEGER NOT NULL DEFAULT 0;
+
+-- 2026-12-29 · o comentário da leitura beta diz se é de um trecho, de um parágrafo inteiro ou geral
+ALTER TABLE beta_comentarios ADD COLUMN alvo TEXT NOT NULL DEFAULT '';

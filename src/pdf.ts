@@ -73,7 +73,7 @@ export const EQUIVALENTES: Record<string, string> = {
   'courier new': 'cousine', courier: 'cousine', monospace: 'cousine',
 }
 /** Quando a fonte pedida não existe aqui nem tem equivalente: a do mesmo feitio que vai dentro do arquivo. */
-const FAMILIA_PADRAO: Record<'serif' | 'sans' | 'mono', string> = { serif: 'tinos', sans: 'arimo', mono: 'cousine' }
+export const FAMILIA_PADRAO: Record<'serif' | 'sans' | 'mono', string> = { serif: 'tinos', sans: 'arimo', mono: 'cousine' }
 
 export { SANGRIA_MM }
 const PT = 0.75 // pontos por px de tela

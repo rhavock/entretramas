@@ -67,9 +67,9 @@ export function htmlIndice(entradas: { termo: string; pagina: number }[], pg: Pa
   const linhas = agrupar(entradas.map(e => ({ termo: e.termo, onde: e.pagina }))).map(t => { const ps = [...new Set(t.onde.sort((a, b) => a - b).map(p => numeroDe(p, pg)).filter(Boolean))]; return `<p data-indice-linha="1">${xml(t.termo)}${ps.length ? ', ' + ps.join(', ') : ''}</p>` })
   return '<h2>Índice remissivo</h2>' + (linhas.join('') || '<p data-indice-linha="1"><em>Nenhum termo marcado ainda. Selecione uma palavra no texto e use o botão “Índice”.</em></p>')
 }
-/** Sumário do livro, com a página impressa de cada entrada (vazia enquanto o livro não foi medido). */
-export function htmlSumario(l: Livro, pg: Pagina, caps?: MedidaCap[]): string {
-  return '<h2>Sumário</h2>' + l.capitulos.map((c, i) => (noSumario(c) ? `<p data-pag="${caps?.[i] ? numeroDe(caps[i].pagina, pg) : ''}">${xml(tituloNoSumario(c))}</p>` : '')).join('')
+/** Sumário do livro, com a página impressa de cada entrada (vazia enquanto o livro não foi medido). Com `comId`, cada linha diz de que capítulo é (a sala de leitores beta tira as que a pessoa não pode ver). */
+export function htmlSumario(l: Livro, pg: Pagina, caps?: MedidaCap[], comId = false): string {
+  return '<h2>Sumário</h2>' + l.capitulos.map((c, i) => (noSumario(c) ? `<p data-pag="${caps?.[i] ? numeroDe(caps[i].pagina, pg) : ''}"${comId ? ` data-cap="${xml(c.id)}"` : ''}>${xml(tituloNoSumario(c))}</p>` : '')).join('')
 }
 
 /** Número e cabeçalho corrente da k-ésima página de um capítulo que começa na página física `primeira`. */
@@ -203,6 +203,8 @@ export interface MedidaCap {
   branca: boolean
   /** texto usado na medição quando não é o que está guardado (o sumário automático) */
   html?: string
+  /** o número do capítulo, quando quem desenha não tem o livro inteiro para contar (a sala de leitores beta) */
+  numero?: number
 }
 export interface Medida { caps: MedidaCap[]; total: number }
 /** Abre em página ímpar quando a opção está ligada: os capítulos e as peças, menos os créditos (que ficam no verso do rosto). */
@@ -211,7 +213,7 @@ export const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== '
 const memo = new Map<string, { paginas: number; restoFinal: number; marcas: { termo: string; k: number }[] }>()
 
 /** Percorre o livro e diz onde cada capítulo começa e quantas páginas o livro tem. */
-export async function medirLivro(livro: Livro, vivo: () => boolean = () => true): Promise<Medida | null> {
+export async function medirLivro(livro: Livro, vivo: () => boolean = () => true, /** mede tudo de novo, sem confiar no que já foi medido nesta visita */ doZero = false): Promise<Medida | null> {
   const pg = paginaDe(livro), util = geoDe(pg).util, base = chavePagina(pg)
   await fontesProntas(livro)
   const caps: MedidaCap[] = []
@@ -226,7 +228,7 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true)
     // o índice sai com as páginas dos termos marcados antes dele (o que vem depois ainda não tem página)
     const html = cap.peca === 'sumario' ? htmlSumario(livro, pg) : cap.peca === 'indice' ? htmlIndice(termos, pg) : cap.html
     const chave = [base, inicio, cap.avulsa ? 1 : 0, html].join('\u0001')
-    let m = memo.get(chave)
+    let m = doZero ? undefined : memo.get(chave)
     if (!m) {
       const { raiz, desmontar } = montar({ ...cap, html }, pg)
       try {
@@ -269,7 +271,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
   let margem: Margem | null = null
   for (const { i, k } of naPagina(medida, p)) {
     const cap = livro.capitulos[i], med = medida.caps[i]
-    const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
+    const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, med.numero ?? numeroCap(livro, cap.id))
     try {
       const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes
       assentarSoltos(raiz, cortes, g)
@@ -281,6 +283,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
       const de = k === 0 ? -cabeca : tops[k], ate = k + 1 < tops.length ? tops[k + 1] : tops[k] + g.util
       const janela = document.createElement('div')
       janela.className = 'previa-janela'
+      janela.dataset.capitulo = cap.id
       janela.style.cssText = `top:${g.sup + de - tops[k]}px;height:${ate - de}px;width:${g.W}px`
       folha.style.top = -(r0 + de) + 'px'
       folha.style.left = desloc + 'px'
@@ -295,7 +298,7 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
       const camada = (qual: string) => {
         if (!daqui.some(e => e.dataset.foraDaMancha === qual)) return
         const inteira = janela.cloneNode() as HTMLElement, copia = folha.cloneNode(true) as HTMLElement
-        inteira.classList.add('previa-soltos'); inteira.dataset.qual = qual; inteira.setAttribute('aria-hidden', 'true')
+        delete inteira.dataset.capitulo; inteira.classList.add('previa-soltos'); inteira.dataset.qual = qual; inteira.setAttribute('aria-hidden', 'true')
         inteira.style.top = '0'; inteira.style.height = g.H + 'px'
         copia.dataset.copia = String(i)
         copia.style.top = -(r0 + tops[k]) + g.sup + 'px'

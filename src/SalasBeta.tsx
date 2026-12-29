@@ -1,9 +1,13 @@
 // Leitores beta, do lado do escritor: criar a sala a partir de um manuscrito, convidar, decidir o que cada pessoa lê,
 // acompanhar a leitura e tratar os comentários. O manuscrito nunca é tocado daqui: a sala lê uma cópia dele.
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { betaLigada, linkDoConvite, paraASala, partesDaObra, pedirBeta, type CapituloLido, type LeitorBeta, type ListaDeSalas, type SalaAberta } from './beta'
-import { CATEGORIAS, ESTADOS_COMENTARIO, MAX_COMENTARIO, prazoDe, SITUACOES, TERMO_PADRAO, type Categoria, type EstadoComentario } from './betaRegras'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useAoVivo } from './aoVivo'
+import { betaLigada, blocosDe, linkDoConvite, partesDaObra, pedirBeta, type CapituloLido, type LeitorBeta, type ListaDeSalas, type PassoDoHistorico, type SalaAberta } from './beta'
+import { ALVOS, CATEGORIAS, ESTADOS_COMENTARIO, MAX_COMENTARIO, prazoDe, SITUACOES, TERMO_PADRAO, textoDoBloco, type Bloco, type Categoria, type EstadoComentario } from './betaRegras'
 import { identidade, STRELLA } from './extracao'
+import { marcaDagua } from './LeituraBeta'
+import { congelarObra, criarSala, fonteCongelada, fonteDoAutor, mandarVersao, ObraAberta, type ObraCongelada } from './obraBeta'
+import Paginas, { type MaoDasPaginas } from './PaginasBeta'
 import { useApp } from './store'
 import { TextoBeta } from './TextoBeta'
 import { confirmar, Esperando, Modal } from './ui'
@@ -18,10 +22,11 @@ const doCampo = (v: string) => (v ? new Date(v + 'T23:59:59').getTime() || 0 : 0
 const hoje = () => paraCampo(Date.now())
 const ir = (h: string) => { location.hash = h }
 
-export default function SalasBeta({ sala, livro }: { sala?: string; /** obra que o menu da biblioteca trouxe para uma sala nova */ livro?: string }) {
+type AbrirManuscrito = (livro: string, cap: string, trecho: string) => void
+export default function SalasBeta({ sala, comentario, livro, abrirManuscrito }: { sala?: string; /** comentário que o sino avisou */ comentario?: string; /** obra que o menu da biblioteca trouxe para uma sala nova */ livro?: string; abrirManuscrito: AbrirManuscrito }) {
   const sessao = useApp(s => s.sub.conta?.sessao)
   if (!betaLigada() || !sessao) return <section className="pagina"><h1 className="titulo-regua">Leitores beta</h1><p>A sala de leitores beta precisa da sua conta no Entretramas. Entre na conta pelo site para usá-la.</p></section>
-  return sala ? <Sala key={sala} id={sala} /> : <Lista livro={livro} />
+  return sala ? <Sala key={sala} id={sala} comentario={comentario} abrirManuscrito={abrirManuscrito} /> : <Lista livro={livro} />
 }
 
 function Lista({ livro }: { livro?: string }) {
@@ -75,7 +80,7 @@ function Escolha({ itens, marcados, mudar, tudo }: { itens: { id: string; titulo
       <legend>O que pode ser lido</legend>
       <label className="check"><input type="radio" checked={!marcados} onChange={() => mudar(null)} />{tudo}</label>
       <label className="check"><input type="radio" checked={!!marcados} onChange={() => mudar(m)} />Só os capítulos que eu escolher</label>
-      {marcados && <div className="beta-caps">{itens.map(i => <label key={i.id} className="check"><input type="checkbox" checked={m.includes(i.id)} onChange={e => mudar(e.target.checked ? itens.filter(x => x.id === i.id || m.includes(x.id)).map(x => x.id) : m.filter(x => x !== i.id))} /><span>{i.titulo} <small>{num(i.palavras)} palavras</small></span></label>)}</div>}
+      {marcados && <div className="beta-caps">{itens.map(i => <label key={i.id} className="check"><input type="checkbox" checked={m.includes(i.id)} onChange={e => mudar(e.target.checked ? itens.filter(x => x.id === i.id || m.includes(x.id)).map(x => x.id) : m.filter(x => x !== i.id))} /><span>{i.titulo} {!!i.palavras && <small>{num(i.palavras)} palavras</small>}</span></label>)}</div>}
     </fieldset>
   )
 }
@@ -93,7 +98,39 @@ function Partes({ livro, marcados, mudar }: { livro: Livro; marcados: string[] |
   return partes.length ? <Escolha itens={partes.map(p => ({ id: p.cap.id, titulo: p.titulo, palavras: p.palavras }))} marcados={marcados} mudar={mudar} tudo={`A obra completa (${partes.length} ${partes.length === 1 ? 'parte' : 'partes'})`} /> : <p className="aviso">Este manuscrito ainda não tem texto para ler.</p>
 }
 const usePartes = (livro?: Livro) => useMemo(() => (livro ? partesDaObra(livro) : []), [livro])
-const escolhidas = (livro: Livro, m: string[] | null) => paraASala(partesDaObra(livro).filter(p => !m || m.includes(p.cap.id)))
+
+/** A versão pronta para sair. Guardada enquanto a janela está aberta: o que o autor viu na prévia é exatamente o que vai. */
+function useObra() {
+  const [passo, setPasso] = useState(''), pronta = useRef<{ chave: string; obra: ObraCongelada } | null>(null)
+  const preparar = async (livro: Livro, ids: string[] | null) => {
+    const chave = JSON.stringify([livro.id, livro.atualizadoEm, ids])
+    if (pronta.current?.chave !== chave) {
+      const todas = partesDaObra(livro).map(p => p.cap.id), vao = ids ? todas.filter(i => ids.includes(i)) : todas
+      try { pronta.current = { chave, obra: await congelarObra(livro, vao.length === livro.capitulos.length ? null : vao, setPasso) } } finally { setPasso('') }
+    }
+    return pronta.current!.obra
+  }
+  return { passo, setPasso, preparar }
+}
+/** O que o leitor vai ver, antes de qualquer coisa sair daqui. */
+function Previa({ titulo, livro, ids, preparar, onClose }: { titulo: string; livro: Livro; ids: string[] | null; preparar: ReturnType<typeof useObra>['preparar']; onClose(): void }) {
+  const [o, setO] = useState<{ aberta: ObraAberta; avisos: string[] } | null>(null), [erro, setErro] = useState(''), [vez, setVez] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    setErro('')
+    // um respiro para a janela aparecer antes de a página ficar ocupada medindo
+    const t = setTimeout(() => void (async () => { const c = await preparar(livro, ids), aberta = await ObraAberta.abrir(fonteCongelada(c)); if (!aberta) throw new Error('Não há página para mostrar.'); if (vivo) setO({ aberta, avisos: c.avisos }) })().catch(e => vivo && setErro((e as Error).message)), 50)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [vez])
+  return (
+    <Modal titulo={titulo} classe="visor" onClose={onClose}>
+      {o?.avisos.map(a => <p key={a} className="aviso">{a}</p>)}
+      {erro ? <p className="aviso erro" role="alert">{erro} <button className="link" onClick={() => setVez(v => v + 1)}>Tentar de novo</button></p> : !o ? <p role="status">Compondo as páginas como o leitor vai vê-las…</p>
+        : <div className="visor-paginas"><Paginas obra={o.aberta} marcas={[]} rotulo="Páginas como o leitor vai ver" /><div className="b-agua" aria-hidden="true" style={{ backgroundImage: marcaDagua('nome ou e-mail do leitor') }} /></div>}
+      <p className="dica">Nesta prévia nada é enviado. Na sala, a marca ao fundo leva o nome ou o e-mail de cada leitor.</p>
+    </Modal>
+  )
+}
 
 function NovaSala({ inicial, onClose }: { inicial?: string; onClose(): void }) {
   const livros = useApp(s => s.livros)
@@ -101,7 +138,8 @@ function NovaSala({ inicial, onClose }: { inicial?: string; onClose(): void }) {
   const [caps, setCaps] = useState<string[] | null>(null)
   const livro = livros.find(l => l.id === f.livro)
   const { ocupado, enviar, aviso } = useEnvio()
-  const criar = (e: FormEvent) => { e.preventDefault(); if (livro) void enviar(async () => { const r = await pedirBeta('criar', { ...f, titulo: livro.titulo, autor: livro.autor, capitulos: escolhidas(livro, caps) }); onClose(); ir('#/beta/' + r.sala.id) }) }
+  const { passo, setPasso, preparar } = useObra(), [previa, setPrevia] = useState(false)
+  const criar = (e: FormEvent) => { e.preventDefault(); if (livro) void enviar(async () => { try { const r = await criarSala({ ...f, titulo: livro.titulo, autor: livro.autor }, await preparar(livro, caps), setPasso); onClose(); ir('#/beta/' + r.sala.id) } finally { setPasso('') } }) }
   return (
     <Modal titulo="Nova sala de leitura beta" onClose={onClose}>
       <form onSubmit={criar}>
@@ -109,30 +147,43 @@ function NovaSala({ inicial, onClose }: { inicial?: string; onClose(): void }) {
         <label>Nome da sala<input value={f.nome} maxLength={120} required onChange={e => setF({ ...f, nome: e.target.value })} /></label>
         <label>Mensagem de boas-vindas (opcional)<textarea rows={3} maxLength={1000} value={f.mensagem} onChange={e => setF({ ...f, mensagem: e.target.value })} /></label>
         {livro && <Partes livro={livro} marcados={caps} mudar={setCaps} />}
+        {livro && <p><button type="button" disabled={ocupado || caps?.length === 0} onClick={() => setPrevia(true)}>Visualizar como leitor beta</button></p>}
         <Prazo v={f.prazo} mudar={prazo => setF({ ...f, prazo })} />
         <label className="check"><input type="checkbox" checked={f.comentarios} onChange={e => setF({ ...f, comentarios: e.target.checked })} />Receber comentários</label>
         <details><summary>Termo de confidencialidade</summary><textarea aria-label="Termo de confidencialidade" rows={5} maxLength={2000} value={f.termo} onChange={e => setF({ ...f, termo: e.target.value })} /><p className="dica">Cada leitor precisa concordar com ele antes de ler.</p></details>
-        <p className="aviso">Ao criar a sala, uma cópia do texto escolhido vai para o serviço do Entretramas, que precisa conseguir lê-la para mostrá-la aos convidados. Imagens e diagramação não vão. Excluir a sala apaga a cópia.</p>
+        <p className="aviso">Ao criar a sala, uma cópia das partes escolhidas, com o texto, as imagens e a diagramação, vai para o serviço do Entretramas, que precisa conseguir lê-la para mostrá-la aos convidados. Excluir a sala apaga a cópia.</p>
         <p className="dica">Na leitura, copiar e imprimir ficam bloqueados e o nome ou o e-mail do leitor aparece ao fundo do texto. Isso desestimula o vazamento, mas nenhum site consegue impedir uma foto ou uma captura de tela: convide quem você confia.</p>
         {aviso}
         <div className="rodape"><button type="button" onClick={onClose}>Cancelar</button><button className="primario" disabled={ocupado || !livro || caps?.length === 0}>{ocupado ? 'Criando…' : 'Criar sala'}</button></div>
+        {ocupado && passo && <p className="dica" role="status">{passo}</p>}
       </form>
+      {previa && livro && <Previa titulo="Como o leitor beta vai ver" livro={livro} ids={caps} preparar={preparar} onClose={() => setPrevia(false)} />}
     </Modal>
   )
 }
 
 const ABAS = ['Leitores', 'Comentários', 'Versões', 'Acessos', 'Ajustes'] as const
-function Sala({ id }: { id: string }) {
+function Sala({ id, comentario, abrirManuscrito }: { id: string; comentario?: string; abrirManuscrito: AbrirManuscrito }) {
   const [d, setD] = useState<SalaAberta | null>(null)
   const [erro, setErro] = useState('')
-  const [aba, setAba] = useState<(typeof ABAS)[number]>('Leitores')
+  const [aba, setAba] = useState<(typeof ABAS)[number]>(comentario ? 'Comentários' : 'Leitores')
   const [janela, setJanela] = useState<'convidar' | { permissoes: string } | { link: string } | null>(null)
-  const ver = () => { setErro(''); pedirBeta('sala', { id }).then(setD).catch(e => setErro((e as Error).message)) }
+  useEffect(() => { if (comentario) setAba('Comentários') }, [comentario])
+  /** o que chegou depois que a tela abriu, e o que está sendo respondido: vivem aqui para sobreviver à troca de aba */
+  const [novos, setNovos] = useState<string[]>([]), respostas = useState<Record<string, string>>({}), conhecidos = useRef<Set<string> | null>(null)
+  const aplicar = useCallback((r: SalaAberta) => {
+    const antes = conhecidos.current
+    conhecidos.current = new Set(r.comentarios.map(c => c.id))
+    if (antes) { const chegou = r.comentarios.filter(c => !antes.has(c.id)).map(c => c.id); if (chegou.length) setNovos(n => [...new Set([...n, ...chegou])]) }
+    setD(d => (!d || r.rev >= d.rev ? r : d))
+  }, [])
+  const ver = () => { setErro(''); pedirBeta('sala', { id }).then(aplicar).catch(e => setErro((e as Error).message)) }
   useEffect(ver, [id])
-  const fazer = async (rota: string, corpo: object = {}) => { try { const r = await pedirBeta(rota, { id, ...corpo }); /* excluir não devolve a sala: ela não existe mais */ if (r.sala) setD(r); setErro(''); return r } catch (e) { setErro((e as Error).message); return null } }
+  const ligacao = useAoVivo<SalaAberta>(id, d?.rev ?? null, (rev, signal) => pedirBeta('novidades', { id, rev }, signal), aplicar, e => setErro(e.message))
+  const fazer = async (rota: string, corpo: object = {}) => { try { const r = await pedirBeta(rota, { id, ...corpo }); /* excluir não devolve a sala: ela não existe mais */ if (r.sala) aplicar(r); setErro(''); return r } catch (e) { setErro((e as Error).message); return null } }
   if (!d) return <section className="pagina beta">{erro ? <><p className="aviso erro" role="alert">{erro}</p><button onClick={() => ir('#/beta')}>Ver as minhas salas</button></> : <Esperando rotulo="Abrindo a sala" quantos={4} forma="linha" />}</section>
   const s = d.sala, dentro = d.leitores.filter(l => l.aceitoEm && l.situacao !== 'revogado'), convidados = d.leitores.filter(l => l.situacao !== 'revogado')
-  const pendentes = d.comentarios.filter(c => c.estado === 'pendente').length
+  const { pendentes, comentarios } = d.totais // contados no serviço: a lista da tela pode ter um limite
   const doLink = janela && typeof janela === 'object' && 'link' in janela ? d.leitores.find(l => l.id === janela.link) : undefined
   const dasPermissoes = janela && typeof janela === 'object' && 'permissoes' in janela ? d.leitores.find(l => l.id === janela.permissoes) : undefined
   return (
@@ -143,22 +194,23 @@ function Sala({ id }: { id: string }) {
         <div className="acoes">{s.encerradaEm ? <button className="primario" onClick={() => void fazer('reabrir')}>Reabrir a sala</button> : <button className="primario" onClick={() => setJanela('convidar')}>Convidar leitor</button>}</div>
       </div>
       {erro && <p className="aviso erro" role="alert">{erro}</p>}
+      {ligacao === 'reconectando' && <p className="dica" role="status">Reconectando… O que chegar enquanto isso aparece assim que a internet voltar.</p>}
       {!!s.encerradaEm && <p className="aviso">A sala está encerrada: ninguém consegue ler. Os comentários continuam aqui.</p>}
       <dl className="beta-numeros">
         <div><dt>Progresso médio</dt><dd>{dentro.length ? Math.round(dentro.reduce((n, l) => n + l.pct, 0) / dentro.length) : 0}%</dd></div>
         <div><dt>Leituras concluídas</dt><dd>{dentro.filter(l => l.pct >= 100).length} de {convidados.length}</dd></div>
-        <div><dt>Comentários</dt><dd>{d.comentarios.length}</dd></div>
+        <div><dt>Comentários</dt><dd aria-live="polite">{comentarios}</dd></div>
         <div><dt>Pendentes</dt><dd>{pendentes}</dd></div>
       </dl>
-      <div className="abas" role="group" aria-label="Partes da sala">{ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-pressed={a === aba} onClick={() => setAba(a)}>{a}{a === 'Comentários' && pendentes ? ` (${pendentes})` : ''}</button>)}</div>
+      <div className="abas" role="group" aria-label="Partes da sala">{ABAS.map(a => <button key={a} className={a === aba ? 'ativo' : ''} aria-pressed={a === aba} onClick={() => setAba(a)}>{a}{a === 'Comentários' && pendentes ? ` (${pendentes})` : ''}{a === 'Comentários' && aba !== a && !!novos.length && <i className="b-ponto" title="Chegaram comentários" />}</button>)}</div>
       {aba === 'Leitores' && <Leitores d={d} fazer={fazer} link={l => setJanela({ link: l })} permissoes={l => setJanela({ permissoes: l })} />}
-      {aba === 'Comentários' && <Comentarios d={d} fazer={fazer} />}
-      {aba === 'Versões' && <Versoes d={d} mudou={setD} />}
+      {aba === 'Comentários' && <Comentarios {...{ d, fazer, novos, respostas, abrirManuscrito }} abrirEm={comentario} esquecer={() => setNovos([])} />}
+      {aba === 'Versões' && <Versoes d={d} mudou={aplicar} />}
       {aba === 'Acessos' && <Acessos d={d} />}
       {aba === 'Ajustes' && <Ajustes d={d} fazer={fazer} />}
-      {janela === 'convidar' && <Convidar d={d} onClose={() => setJanela(null)} feito={r => { setD(r); const l = r.leitores.find(x => x.id === r.convite); setJanela(l ? { link: l.id } : null) }} />}
+      {janela === 'convidar' && <Convidar d={d} onClose={() => setJanela(null)} feito={r => { aplicar(r); const l = r.leitores.find(x => x.id === r.convite); setJanela(l ? { link: l.id } : null) }} />}
       {doLink && <LinkDoLeitor l={doLink} titulo={s.titulo} onClose={() => setJanela(null)} />}
-      {dasPermissoes && <Permissoes d={d} l={dasPermissoes} onClose={() => setJanela(null)} mudou={setD} />}
+      {dasPermissoes && <Permissoes d={d} l={dasPermissoes} onClose={() => setJanela(null)} mudou={aplicar} />}
     </section>
   )
 }
@@ -268,49 +320,119 @@ function LinkDoLeitor({ l, titulo, onClose }: { l: LeitorBeta; titulo: string; o
   )
 }
 
-function Comentarios({ d, fazer }: { d: SalaAberta; fazer: Fazer }) {
-  const [f, setF] = useState({ estado: 'pendente', categoria: '', leitor: '', cap: '', versao: '' })
-  const [ver, setVer] = useState<SalaAberta['comentarios'][number] | null>(null)
-  const nome = (id: string) => { const l = d.leitores.find(x => x.id === id); return l?.nome || l?.email || 'Leitor' }
-  if (!d.comentarios.length) return <p>Nenhum comentário ainda. O sino avisa quando chegar o primeiro.</p>
+type Fala = SalaAberta['comentarios'][number]
+type Respostas = [Record<string, string>, (f: (r: Record<string, string>) => Record<string, string>) => void]
+const quemE = (d: SalaAberta, id: string) => { const l = d.leitores.find(x => x.id === id); return l?.nome || l?.email || 'Leitor' }
+const SEM_FILTRO = { estado: '', alvo: '', categoria: '', leitor: '', cap: '', versao: '' }
+function Comentarios({ d, fazer, novos, respostas, abrirManuscrito, abrirEm, esquecer }: { d: SalaAberta; fazer: Fazer; novos: string[]; respostas: Respostas; abrirManuscrito: AbrirManuscrito; abrirEm?: string; esquecer(): void }) {
+  const [f, setF] = useState({ ...SEM_FILTRO, estado: abrirEm ? '' : 'pendente' })
+  const [ver, setVer] = useState<string | null>(null), [aceso, setAceso] = useState(abrirEm ?? '')
+  const alto = useRef<HTMLDivElement>(null)
+  /** Os que chegaram enquanto a pessoa lia mais abaixo ou respondia: os números sobem, mas a lista só cresce quando ela pedir. */
+  const [guardados, setGuardados] = useState<string[]>([]), mostrados = useRef<Set<string> | null>(null)
+  if (!mostrados.current) mostrados.current = new Set(d.comentarios.map(c => c.id))
+  const escrevendo = Object.keys(respostas[0]).length > 0 || ver !== null
+  useEffect(() => {
+    const chegou = d.comentarios.filter(c => !mostrados.current!.has(c.id)).map(c => c.id)
+    if (!chegou.length) return
+    const lendo = (alto.current?.getBoundingClientRect().top ?? 0) < 0
+    chegou.forEach(i => mostrados.current!.add(i))
+    if (escrevendo || lendo) setGuardados(g => [...g, ...chegou])
+  }, [d.comentarios])
+  useEffect(() => { if (!abrirEm) return; setF(SEM_FILTRO); setAceso(abrirEm); const t = setTimeout(() => document.getElementById('fala-' + abrirEm)?.scrollIntoView({ block: 'center' }), 80); return () => clearTimeout(t) }, [abrirEm])
+  // sair da aba é ter visto: na volta, só o que chegar depois é novo
+  useEffect(() => esquecer, [])
+  const mudar = (x: Partial<typeof f>) => { setF({ ...f, ...x }); setGuardados([]) }
+  if (!d.comentarios.length) return <p>Nenhum comentário ainda. Assim que chegar o primeiro, ele aparece aqui, e o sino avisa.</p>
   const caps = [...new Map(d.comentarios.map(c => [c.cap, c.cap ? c.capTitulo : 'Obra inteira'])).entries()]
-  const lista = d.comentarios.filter(c => (!f.estado || c.estado === f.estado) && (!f.categoria || c.categoria === f.categoria) && (!f.leitor || c.leitor === f.leitor) && (!f.cap || c.cap === (f.cap === '-' ? '' : f.cap)) && (!f.versao || c.versao === +f.versao))
-  const campo = (k: keyof typeof f, rotulo: string, opcoes: [string, string][]) => <label>{rotulo}<select value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}><option value="">Todos</option>{opcoes.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+  const serve = (c: Fala) => (!f.estado || c.estado === f.estado) && (!f.alvo || c.alvo === f.alvo) && (!f.categoria || c.categoria === f.categoria) && (!f.leitor || c.leitor === f.leitor) && (!f.cap || c.cap === (f.cap === '-' ? '' : f.cap)) && (!f.versao || c.versao === +f.versao)
+  const lista = d.comentarios.filter(serve), naTela = lista.filter(c => !guardados.includes(c.id)), esperando = lista.length - naTela.length
+  const campo = (k: keyof typeof f, rotulo: string, opcoes: [string, string][]) => <label>{rotulo}<select value={f[k]} onChange={e => mudar({ [k]: e.target.value })}><option value="">Todos</option>{opcoes.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+  const aberto = ver && d.comentarios.find(c => c.id === ver)
   return <>
+    <div ref={alto} />
     <div className="beta-filtros">
-      {campo('estado', 'Situação', Object.entries(ESTADOS_COMENTARIO))}{campo('categoria', 'Tipo', Object.entries(CATEGORIAS))}
-      {campo('leitor', 'Leitor', d.leitores.filter(l => l.comentarios).map(l => [l.id, nome(l.id)]))}{campo('cap', 'Capítulo', caps.map(([id, t]) => [id || '-', t]))}
+      {campo('estado', 'Situação', Object.entries(ESTADOS_COMENTARIO))}{campo('alvo', 'Tipo', Object.entries(ALVOS))}{campo('categoria', 'Categoria', Object.entries(CATEGORIAS))}
+      {campo('leitor', 'Leitor', d.leitores.filter(l => l.comentarios).map(l => [l.id, quemE(d, l.id)]))}{campo('cap', 'Capítulo', caps.map(([id, t]) => [id || '-', t]))}
       {d.versoes.length > 1 && campo('versao', 'Versão', d.versoes.map(v => [String(v.n), 'Versão ' + v.n]))}
     </div>
-    <p className="dica" role="status">{lista.length} de {d.comentarios.length} {d.comentarios.length === 1 ? 'comentário' : 'comentários'}</p>
+    <p className="dica" role="status">{lista.length} de {d.totais.comentarios} {d.totais.comentarios === 1 ? 'comentário' : 'comentários'}</p>
+    {!!esperando && <button className="beta-chegaram primario" onClick={() => { setGuardados([]); alto.current?.scrollIntoView({ block: 'start' }) }}>{esperando === 1 ? 'Um comentário novo' : `${esperando} comentários novos`}: mostrar</button>}
     {!lista.length && <p>Nenhum comentário com estes filtros.</p>}
-    <ul className="beta-comentarios">{lista.map(c => <Comentario key={c.id} c={c} nome={nome(c.leitor)} fazer={fazer} ver={() => setVer(c)} varias={d.versoes.length > 1} />)}</ul>
-    {ver && <NoCapitulo sala={d.sala.id} c={ver} onClose={() => setVer(null)} />}
+    <ul className="beta-comentarios">{naTela.map(c => <Comentario key={c.id} {...{ d, c, fazer, respostas }} aceso={c.id === aceso} novo={novos.includes(c.id)} ver={() => { setAceso(c.id); setVer(c.id) }} />)}</ul>
+    {aberto && <NoTrecho {...{ d, fazer, respostas, abrirManuscrito, novos }} c={aberto} onClose={() => setVer(null)} />}
   </>
 }
-function Comentario({ c, nome, fazer, ver, varias }: { c: SalaAberta['comentarios'][number]; nome: string; fazer: Fazer; ver(): void; varias: boolean }) {
-  const [resposta, setResposta] = useState<string | null>(null)
+const PASSOS = (p: PassoDoHistorico, nome: string) => p.tipo === 'editou' ? <>{nome} mudou o texto. Antes: “{p.valor || 'sem texto'}”</> : p.tipo === 'estado' ? <>Você marcou como {(ESTADOS_COMENTARIO[p.valor as EstadoComentario] ?? p.valor).toLowerCase()}</> : p.valor ? <>Você respondeu: “{p.valor}”</> : 'Você apagou a resposta'
+function Comentario({ d, c, fazer, respostas, ver, aceso, novo, escolher }: { d: SalaAberta; c: Fala; fazer: Fazer; respostas: Respostas; ver?(): void; aceso?: boolean; novo?: boolean; /** no visor: acende o trecho dele na página */ escolher?(): void }) {
+  const nome = quemE(d, c.leitor), resposta = respostas[0][c.id] ?? null, [historico, setHistorico] = useState<PassoDoHistorico[] | null>(null)
+  const setResposta = (t: string | null) => respostas[1](r => { const { [c.id]: _, ...resto } = r; return t === null ? resto : { ...resto, [c.id]: t } })
   const marcar = (estado: EstadoComentario) => void fazer('marcar', { comentario: c.id, estado })
+  // o histórico aberto acompanha o que muda no comentário
+  const verHistorico = () => void pedirBeta<{ passos: PassoDoHistorico[] }>('historico', { id: d.sala.id, comentario: c.id }).then(r => setHistorico(r.passos)).catch(() => {})
+  useEffect(() => { if (historico) verHistorico() }, [c.estado, c.resposta, c.texto])
   return (
-    <li className="bloco">
-      <p className="beta-quem"><strong>{nome}</strong><span className="etiqueta">{CATEGORIAS[c.categoria as Categoria] ?? c.categoria}</span><span className="dica">{c.cap ? c.capTitulo : 'Obra inteira'}{varias && ` · versão ${c.versao}`} · {diaHora(c.criadoEm)}</span></p>
-      {c.trecho && <blockquote>{c.trecho}</blockquote>}
+    <li className={'bloco' + (aceso ? ' aceso' : '')} id={(escolher ? 'visor-' : 'fala-') + c.id}>
+      <p className="beta-quem">{novo && <b className="selo-novo">NOVO</b>}<strong>{nome}</strong><span className="etiqueta">{ALVOS[c.alvo]}</span><span className="etiqueta">{CATEGORIAS[c.categoria as Categoria] ?? c.categoria}</span><span className="dica">{c.cap ? c.capTitulo : 'Obra inteira'} · versão {c.versao} · {diaHora(c.criadoEm)}</span></p>
+      {c.trecho && (escolher ? <button type="button" className="b-trecho" title="Mostrar o trecho na página" onClick={escolher}>{c.trecho}</button> : <blockquote>{c.trecho}</blockquote>)}
       {c.texto && <p className="beta-fala">{c.texto}</p>}
       {c.resposta && resposta === null && <div className="beta-resposta"><small>Sua resposta</small><p>{c.resposta}</p></div>}
       {resposta !== null && <form onSubmit={async e => { e.preventDefault(); if (await fazer('responder', { comentario: c.id, texto: resposta })) setResposta(null) }}><label>Resposta para {nome}<textarea autoFocus rows={3} maxLength={MAX_COMENTARIO} value={resposta} onChange={e => setResposta(e.target.value)} /></label><div className="acoes"><button type="button" onClick={() => setResposta(null)}>Cancelar</button><button className="primario" disabled={!resposta.trim() && !c.resposta}>Responder</button></div></form>}
       <div className="acoes">
-        <span className="beta-estados" role="group" aria-label="Situação do comentário">{(Object.entries(ESTADOS_COMENTARIO) as [EstadoComentario, string][]).map(([id, n]) => <button key={id} className={c.estado === id ? 'ativo' : ''} aria-pressed={c.estado === id} onClick={() => marcar(id)}>{n}</button>)}</span>
-        {resposta === null && <button onClick={() => setResposta(c.resposta)}>{c.resposta ? 'Editar a resposta' : 'Responder'}</button>}
-        {c.bloco >= 0 && <button className="link" onClick={ver}>Ver no capítulo</button>}
+        <span className="beta-estados" role="group" aria-label="Situação do comentário">{(Object.entries(ESTADOS_COMENTARIO) as [EstadoComentario, string][]).map(([id, n]) => <button type="button" key={id} className={c.estado === id ? 'ativo' : ''} aria-pressed={c.estado === id} onClick={() => marcar(id)}>{n}</button>)}</span>
+        {resposta === null && <button type="button" onClick={() => setResposta(c.resposta)}>{c.resposta ? 'Editar a resposta' : 'Responder'}</button>}
+        {ver && c.bloco >= 0 && <button type="button" onClick={ver}>Ir para o trecho</button>}
+        <button type="button" className="link" aria-expanded={!!historico} onClick={() => (historico ? setHistorico(null) : verHistorico())}>Histórico</button>
       </div>
+      {historico && <ul className="beta-historico"><li>{diaHora(c.criadoEm)} · {nome} comentou</li>{historico.map((p, i) => <li key={i}>{diaHora(p.em)} · {PASSOS(p, nome)}</li>)}</ul>}
     </li>
   )
 }
-function NoCapitulo({ sala, c, onClose }: { sala: string; c: SalaAberta['comentarios'][number]; onClose(): void }) {
-  const [t, setT] = useState<CapituloLido | null>(null), [erro, setErro] = useState('')
-  useEffect(() => { pedirBeta<CapituloLido>('capitulo', { id: sala, versao: c.versao, cap: c.cap }).then(setT).catch(e => setErro((e as Error).message)) }, [sala, c])
-  useEffect(() => { if (t) document.querySelector('.modal .beta-texto mark')?.scrollIntoView({ block: 'center' }) }, [t])
-  return <Modal titulo={`${c.capTitulo} · versão ${c.versao}`} largo onClose={onClose}>{erro ? <p className="aviso erro" role="alert">{erro}</p> : t ? <TextoBeta blocos={t.blocos} marcas={[c]} /> : <p>Abrindo o capítulo…</p>}</Modal>
+
+/** Onde o trecho está no manuscrito de hoje. Só leva até lá quando há um lugar só possível, pelo próprio trecho ou por ele com o que o cerca; repetido ou ausente, diz qual dos dois. */
+function noManuscrito(livro: Livro | undefined, c: Fala, blocos: Bloco[]): { linha: string } | 'varios' | 'mudou' {
+  const cap = livro?.capitulos.find(x => x.id === c.cap)
+  if (!cap) return 'mudou'
+  const um = (t: string) => t.replace(/\s+/g, ' '), hoje = um(blocosDe(cap.html).map(textoDoBloco).join(' ')), conta = (t: string) => (t ? hoje.split(t).length - 1 : 0)
+  // o trecho cortado pelo tamanho termina em reticências que não são do texto
+  const trecho = um(c.trecho).replace(/…$/, '').trim()
+  if (!conta(trecho)) return 'mudou'
+  // o Localizar do manuscrito procura dentro de um parágrafo: leva-se a primeira linha, com o vizinho que a torne única
+  const linha = c.trecho.split('\n')[0].replace(/…$/, ''), ini = textoDoBloco(blocos[c.bloco] ?? { t: 'p', x: [] })
+  const antes = ini.slice(Math.max(0, c.ini - 40), c.ini), depois = c.bloco === c.blocoFim ? ini.slice(c.fim, c.fim + 40) : ''
+  const so = [linha, antes + linha, linha + depois, antes + linha + depois].map(t => um(t).trim().slice(0, 90).trim()).find(t => conta(t) === 1)
+  return so ? { linha: so } : 'varios'
+}
+/** A página comentada, na versão em que o comentário foi feito, com o trecho aceso e a conversa ao lado. */
+function NoTrecho({ d, c: primeiro, fazer, respostas, abrirManuscrito, novos, onClose }: { d: SalaAberta; c: Fala; fazer: Fazer; respostas: Respostas; abrirManuscrito: AbrirManuscrito; novos: string[]; onClose(): void }) {
+  const [aceso, setAceso] = useState(primeiro.id), [obra, setObra] = useState<ObraAberta | null | undefined>(undefined), [t, setT] = useState<CapituloLido | null>(null), [erro, setErro] = useState(''), [vez, setVez] = useState(0)
+  const versao = primeiro.versao, c = d.comentarios.find(x => x.id === aceso) ?? primeiro, mao = useRef<MaoDasPaginas>(null), livro = useApp(s => s.livros.find(l => l.id === d.sala.livro))
+  useEffect(() => { let vivo = true; setErro(''); ObraAberta.abrir(fonteDoAutor(d.sala.id, versao)).then(o => vivo && setObra(o)).catch(e => vivo && setErro((e as Error).message)); return () => { vivo = false } }, [vez])
+  // o texto do capítulo comentado: é ele que diz o que cerca o trecho e, nas versões sem páginas, é ele que se lê
+  useEffect(() => { let vivo = true; if (c.cap) (obra ? obra.texto(c.cap) : pedirBeta<CapituloLido>('capitulo', { id: d.sala.id, versao, cap: c.cap })).then(x => vivo && setT(x)).catch(e => vivo && setErro((e as Error).message)); return () => { vivo = false } }, [c.cap, obra, vez])
+  useEffect(() => { if (obra) void mao.current?.ir(c.cap, c.bloco, c.ini).catch(e => setErro((e as Error).message)) }, [obra])
+  useEffect(() => { if (obra === null && t) document.querySelector('.visor mark.aceso')?.scrollIntoView({ block: 'center' }) }, [obra, t, aceso])
+  const daqui = d.comentarios.filter(x => x.versao === versao && x.bloco >= 0).sort((a, b) => a.bloco - b.bloco || a.ini - b.ini), doCap = daqui.filter(x => x.cap === c.cap)
+  const marcas = useMemo(() => daqui.map(x => ({ id: x.id, cap: x.cap, bloco: x.bloco, ini: x.ini, blocoFim: x.blocoFim, fim: x.fim, classe: 'outro' + (x.id === aceso ? ' aceso' : '') })), [d.comentarios, versao, aceso])
+  const abrir = (x: Fala) => { setAceso(x.id); void mao.current?.ir(x.cap, x.bloco, x.ini).catch(() => {}) }
+  const refAceso = useRef(aceso); refAceso.current = aceso
+  const tocar = useCallback((ids: string[]) => setAceso(ids[(ids.indexOf(refAceso.current) + 1) % ids.length]), [])
+  useEffect(() => { document.getElementById('visor-' + aceso)?.scrollIntoView({ block: 'nearest' }) }, [aceso, obra])
+  const hoje = useMemo(() => (t && t.id === c.cap ? noManuscrito(livro, c, t.blocos) : undefined), [t, c, livro])
+  return (
+    <Modal titulo={`${c.capTitulo} · versão ${versao}${versao < d.sala.versao ? ' (anterior)' : ''}`} classe="visor" onClose={onClose}>
+      {erro && <p className="aviso erro" role="alert">{erro} <button className="link" onClick={() => setVez(v => v + 1)}>Tentar de novo</button></p>}
+      <div className="visor-corpo">
+        <div className="visor-paginas">
+          {obra ? <Paginas obra={obra} marcas={marcas} mao={mao} aoTocar={tocar} rotulo={`Páginas da versão ${versao}`} /> : obra === null && t ? <div className="visor-texto"><TextoBeta blocos={t.blocos} marcas={marcas.filter(m => m.cap === t.id)} aoTocar={tocar} /></div> : !erro && <p role="status">Abrindo as páginas…</p>}
+        </div>
+        <aside aria-label="Comentários deste capítulo">
+          {livro && hoje !== undefined && <p className="dica">{typeof hoje === 'object' ? <>O trecho continua no manuscrito. <button className="link" onClick={() => abrirManuscrito(livro.id, c.cap, hoje.linha)}>Abrir no manuscrito</button></> : hoje === 'varios' ? <>O trecho aparece mais de uma vez no manuscrito de hoje. O comentário é sobre o que está aceso na página.</> : <><strong>Trecho alterado na versão atual.</strong> A página aberta aqui é a que o leitor viu.</>}</p>}
+          <ul className="beta-comentarios">{doCap.map(x => <Comentario key={x.id} {...{ d, fazer, respostas }} c={x} aceso={x.id === aceso} novo={novos.includes(x.id)} escolher={() => abrir(x)} />)}</ul>
+        </aside>
+      </div>
+    </Modal>
+  )
 }
 
 function Versoes({ d, mudou }: { d: SalaAberta; mudou(d: SalaAberta): void }) {
@@ -318,27 +440,41 @@ function Versoes({ d, mudou }: { d: SalaAberta; mudou(d: SalaAberta): void }) {
   const [nova, setNova] = useState(false), [nota, setNota] = useState('')
   const [caps, setCaps] = useState<string[] | null>(null)
   const { ocupado, enviar, aviso } = useEnvio()
+  const { passo, setPasso, preparar } = useObra(), [previa, setPrevia] = useState<{ ids: string[] | null; titulo: string } | null>(null)
+  const emLeitura = d.versoes.find(v => v.n === d.sala.versao), daVersao = d.capitulos.map(c => c.id)
   const abrir = () => {
     // parte da mesma escolha da versão em uso: a sala de alguns capítulos não vira a obra inteira sem querer
-    const tem = d.capitulos.map(c => c.id), partes = livro ? partesDaObra(livro).map(p => p.cap.id) : []
-    setCaps(partes.every(p => tem.includes(p)) ? null : partes.filter(p => tem.includes(p))); setNota(''); setNova(true)
+    const partes = livro ? partesDaObra(livro).map(p => p.cap.id) : []
+    setCaps(partes.every(p => daVersao.includes(p)) ? null : partes.filter(p => daVersao.includes(p))); setNota(''); setNova(true)
   }
-  const restritos = d.leitores.filter(l => l.caps).length
+  const mandar = (rota: 'versao' | 'diagramar', ids: string[] | null, corpo: object = {}) => enviar(async () => { try { mudou(await mandarVersao(rota, d.sala.id, corpo, await preparar(livro!, ids), setPasso)); setNova(false) } finally { setPasso('') } })
+  const restritos = d.leitores.filter(l => l.caps).length, andamento = ocupado && passo && <p className="dica" role="status">{passo}</p>
   return <>
     <p>Os leitores leem uma cópia parada no tempo. O que você muda no manuscrito só chega a eles quando você enviar uma versão nova, e os comentários antigos continuam ligados à versão em que foram feitos.</p>
-    {livro ? <button className="primario" onClick={abrir}>Enviar versão nova</button> : <p className="aviso">O manuscrito desta sala não está neste aparelho. Para enviar uma versão nova, abra a obra aqui primeiro.</p>}
-    <ul className="beta-lista">{d.versoes.map(v => <li key={v.n}><strong>Versão {v.n}</strong>{v.n === d.sala.versao && <span className="etiqueta manuscrito">Em leitura</span>} <span className="dica">{diaHora(v.criadaEm)} · comentários recebidos: {d.comentarios.filter(c => c.versao === v.n).length}</span>{v.nota && <p>{v.nota}</p>}</li>)}</ul>
+    {emLeitura && !emLeitura.diagramada && (
+      <div className="bloco">
+        <h3>Esta versão ainda não tem as suas páginas</h3>
+        <p>Ela foi enviada antes de a sala mostrar a diagramação, e os leitores veem só o texto corrido. Você pode acrescentar as páginas sem mudar a versão: os convites, o progresso e os comentários ficam como estão. Só funciona se o texto não mudou desde então; se mudou, envie uma versão nova.</p>
+        {livro && <div className="acoes"><button onClick={() => setPrevia({ ids: daVersao, titulo: 'Como o leitor beta vai ver' })} disabled={ocupado}>Visualizar como leitor beta</button><button className="primario" disabled={ocupado} onClick={() => void mandar('diagramar', daVersao)}>{ocupado && !nova ? 'Enviando…' : 'Acrescentar as páginas'}</button></div>}
+        {!nova && <>{andamento}{aviso}</>}
+      </div>
+    )}
+    {livro ? <button className="primario" disabled={ocupado} onClick={abrir}>Enviar versão nova</button> : <p className="aviso">O manuscrito desta sala não está neste aparelho. Para enviar uma versão nova, abra a obra aqui primeiro.</p>}
+    <ul className="beta-lista">{d.versoes.map(v => <li key={v.n}><strong>Versão {v.n}</strong>{v.n === d.sala.versao && <span className="etiqueta manuscrito">Em leitura</span>}{!v.diagramada && <span className="etiqueta">Só texto</span>} <span className="dica">{diaHora(v.criadaEm)} · comentários recebidos: {d.comentarios.filter(c => c.versao === v.n).length}</span>{v.nota && <p>{v.nota}</p>}</li>)}</ul>
     {nova && livro && (
       <Modal titulo={`Enviar a versão ${d.sala.versao + 1}`} onClose={() => setNova(false)}>
-        <form onSubmit={e => { e.preventDefault(); void enviar(async () => { mudou(await pedirBeta('versao', { id: d.sala.id, nota, capitulos: escolhidas(livro, caps) })); setNova(false) }) }}>
+        <form onSubmit={e => { e.preventDefault(); void mandar('versao', caps, { nota }) }}>
           <Partes livro={livro} marcados={caps} mudar={setCaps} />
+          <p><button type="button" disabled={ocupado || caps?.length === 0} onClick={() => setPrevia({ ids: caps, titulo: `Como o leitor beta vai ver a versão ${d.sala.versao + 1}` })}>Visualizar como leitor beta</button></p>
           <label>O que mudou (opcional, os leitores veem)<textarea rows={2} maxLength={500} value={nota} onChange={e => setNota(e.target.value)} /></label>
+          <p className="dica">Quem está lendo agora não é interrompido: aparece um aviso, e a pessoa passa para a versão nova quando quiser.</p>
           {!!restritos && <p className="dica">{restritos === 1 ? 'Um leitor tem' : `${restritos} leitores têm`} capítulos escolhidos um a um: capítulos novos não aparecem para {restritos === 1 ? 'ele' : 'eles'} até você liberar em Permissões.</p>}
-          {aviso}
+          {aviso}{andamento}
           <div className="rodape"><button type="button" onClick={() => setNova(false)}>Cancelar</button><button className="primario" disabled={ocupado || caps?.length === 0}>{ocupado ? 'Enviando…' : 'Enviar aos leitores'}</button></div>
         </form>
       </Modal>
     )}
+    {previa && livro && <Previa titulo={previa.titulo} livro={livro} ids={previa.ids} preparar={preparar} onClose={() => setPrevia(null)} />}
   </>
 }
 

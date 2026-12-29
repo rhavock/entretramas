@@ -49,7 +49,7 @@ export function useFaixaRolavel(faixa: RefObject<HTMLElement | null>, aceso: unk
 }
 
 /** Janela do app: recebe o foco ao abrir, prende o Tab dentro dela, fecha com Esc e devolve o foco a quem a abriu. */
-export function Modal({ titulo, onClose, children, largo }: { titulo: string; onClose(): void; children: ReactNode; largo?: boolean }) {
+export function Modal({ titulo, onClose, children, largo, classe }: { titulo: string; onClose(): void; children: ReactNode; largo?: boolean; classe?: string }) {
   const caixa = useRef<HTMLDivElement>(null)
   const fechar = useRef(onClose)
   fechar.current = onClose
@@ -76,7 +76,7 @@ export function Modal({ titulo, onClose, children, largo }: { titulo: string; on
   // a janela é desenhada direto no corpo da página: fica acima de tudo, não importa de que painel tenha sido aberta
   return createPortal(
     <div className="veu" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className={'modal' + (largo ? ' largo' : '')} role="dialog" aria-modal="true" aria-label={titulo} tabIndex={-1} ref={caixa}>
+      <div className={'modal' + (largo ? ' largo' : '') + (classe ? ' ' + classe : '')} role="dialog" aria-modal="true" aria-label={titulo} tabIndex={-1} ref={caixa}>
         <header>
           <h3>{titulo}</h3>
           <button className="icone" onClick={onClose} aria-label="Fechar">×</button>

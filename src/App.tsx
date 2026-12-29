@@ -27,7 +27,7 @@ import Perfil from './Perfil'
 import { BuscaNoTopo, Resultados, type Filtro } from './BuscaPublica'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed'; /** publicação que o aviso do sino abre */ post?: string; comentario?: string } | { nome: 'beta'; sala?: string; /** obra para uma sala nova */ livro?: string } | { nome: 'leitura'; codigo: string } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string; /** trecho que o editor procura ao abrir, vindo de um comentário */ trecho?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed'; /** publicação que o aviso do sino abre */ post?: string; comentario?: string } | { nome: 'beta'; sala?: string; /** comentário que o aviso do sino abre */ comentario?: string; /** obra para uma sala nova */ livro?: string } | { nome: 'leitura'; codigo: string } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -38,7 +38,7 @@ function telaDoEndereco(): Tela {
   // a busca leva o termo e o filtro no endereço: recarregar a página e voltar do navegador devolvem o mesmo resultado
   if (a === 'busca' && b) return { nome: 'busca', termo: trecho(b), filtro: (c === 'livros' || c === 'autores' ? c : 'todos') }
   if (a === 'leitura' && b) return { nome: 'leitura', codigo: trecho(b) }
-  if (a === 'beta') return b === 'nova' ? { nome: 'beta', livro: trecho(c) } : { nome: 'beta', sala: trecho(b) }
+  if (a === 'beta') return b === 'nova' ? { nome: 'beta', livro: trecho(c) } : { nome: 'beta', sala: trecho(b), comentario: trecho(c) }
   return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'feed' ? { nome: 'feed', post: trecho(b), comentario: trecho(c) } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
@@ -65,7 +65,7 @@ export default function App() {
   const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
   const setTela = (t: Tela) => {
     setTelaEstado(t)
-    const alvo = t.nome === 'leitura' ? `#/leitura/${encodeURIComponent(t.codigo)}` : t.nome === 'beta' ? '#/beta' + (t.sala ? '/' + encodeURIComponent(t.sala) : t.livro ? '/nova/' + encodeURIComponent(t.livro) : '') : t.nome === 'busca' ? `#/busca/${encodeURIComponent(t.termo)}/${t.filtro}` : t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'perfil' ? `#/perfil/${encodeURIComponent(t.quem)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
+    const alvo = t.nome === 'leitura' ? `#/leitura/${encodeURIComponent(t.codigo)}` : t.nome === 'beta' ? '#/beta' + (t.sala ? '/' + encodeURIComponent(t.sala) + (t.comentario ? '/' + encodeURIComponent(t.comentario) : '') : t.livro ? '/nova/' + encodeURIComponent(t.livro) : '') : t.nome === 'busca' ? `#/busca/${encodeURIComponent(t.termo)}/${t.filtro}` : t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'perfil' ? `#/perfil/${encodeURIComponent(t.quem)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
     if (!(t.nome === 'livro' && location.hash.startsWith(alvo + '/')) && location.hash !== alvo) location.hash = alvo
   }
   useEffect(() => {
@@ -136,7 +136,7 @@ export default function App() {
       {erro && <div className="aviso erro">{erro}</div>}
       <main ref={corpo}>
         {tela.nome === 'biblioteca' && <Biblioteca ir={setTela} />}
-        {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} ir={setTela} />}
+        {tela.nome === 'livro' && <Oficina key={tela.id} id={tela.id} extrair={tela.extrair} cap={tela.cap} trecho={tela.trecho} ir={setTela} />}
         {tela.nome === 'catalogo' && <Catalogo />}
         {tela.nome === 'busca' && <Resultados key={tela.termo} termo={tela.termo} filtro={tela.filtro} aoFiltro={f => setTela({ nome: 'busca', termo: tela.termo, filtro: f })} />}
         {tela.nome === 'conta' && <Conta ir={setTela} />}
@@ -144,7 +144,7 @@ export default function App() {
         {tela.nome === 'portal' && <Perfil key="eu" quem="" ir={setTela} />}
         {tela.nome === 'feed' && <Feed post={tela.post} comentario={tela.comentario} />}
         {tela.nome === 'comunidade' && <Comunidade />}
-        {tela.nome === 'beta' && <SalasBeta sala={tela.sala} livro={tela.livro} />}
+        {tela.nome === 'beta' && <SalasBeta sala={tela.sala} comentario={tela.comentario} livro={tela.livro} abrirManuscrito={(id, cap, trecho) => setTela({ nome: 'livro', id, cap, trecho })} />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}
         {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}

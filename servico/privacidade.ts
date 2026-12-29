@@ -285,6 +285,7 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
         comentariosRecebidos: await uma('SELECT c.sala, c.versao, c.capTitulo, c.trecho, c.categoria, c.texto, c.estado, c.resposta, c.criadoEm FROM beta_comentarios c JOIN beta_salas s ON s.id = c.sala WHERE s.dono = ?', eu),
         leiturasMinhas: await uma('SELECT s.titulo, s.nome, l.criadoEm, l.aceitoEm, l.ultimoEm, l.lidos FROM beta_leitores l JOIN beta_salas s ON s.id = l.sala WHERE l.dono = ?', eu),
         comentariosFeitos: await uma('SELECT c.versao, c.capTitulo, c.trecho, c.categoria, c.texto, c.resposta, c.criadoEm FROM beta_comentarios c JOIN beta_leitores l ON l.id = c.leitor WHERE l.dono = ?', eu),
+        historicoDosComentarios: await uma('SELECT h.sala, h.comentario, h.tipo, h.valor, h.em FROM beta_historico h JOIN beta_salas s ON s.id = h.sala WHERE s.dono = ? ORDER BY h.em', eu),
       },
       certificados: await certificados(),
       permissoesDaEstrela: await obras(),

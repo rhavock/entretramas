@@ -262,8 +262,19 @@ CREATE INDEX IF NOT EXISTS beta_leitores_dono ON beta_leitores (dono);
 CREATE TABLE IF NOT EXISTS beta_chaves (hash TEXT PRIMARY KEY, leitor TEXT NOT NULL, em INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS beta_chaves_leitor ON beta_chaves (leitor);
 -- `bloco` é o parágrafo onde o trecho começa; -1 é um comentário geral, sobre o capítulo ou (sem capítulo) sobre a obra.
-CREATE TABLE IF NOT EXISTS beta_comentarios (id TEXT PRIMARY KEY, sala TEXT NOT NULL, versao INTEGER NOT NULL, leitor TEXT NOT NULL, cap TEXT NOT NULL DEFAULT '', capTitulo TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT -1, ini INTEGER NOT NULL DEFAULT 0, blocoFim INTEGER NOT NULL DEFAULT -1, fim INTEGER NOT NULL DEFAULT 0, trecho TEXT NOT NULL DEFAULT '', categoria TEXT NOT NULL, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', resposta TEXT NOT NULL DEFAULT '', respostaEm INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS beta_comentarios (id TEXT PRIMARY KEY, sala TEXT NOT NULL, versao INTEGER NOT NULL, leitor TEXT NOT NULL, cap TEXT NOT NULL DEFAULT '', capTitulo TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT -1, ini INTEGER NOT NULL DEFAULT 0, blocoFim INTEGER NOT NULL DEFAULT -1, fim INTEGER NOT NULL DEFAULT 0, trecho TEXT NOT NULL DEFAULT '', categoria TEXT NOT NULL, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', resposta TEXT NOT NULL DEFAULT '', respostaEm INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, alvo TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS beta_comentarios_sala ON beta_comentarios (sala, versao, cap);
 CREATE INDEX IF NOT EXISTS beta_comentarios_leitor ON beta_comentarios (leitor);
 CREATE TABLE IF NOT EXISTS beta_acessos (sala TEXT NOT NULL, leitor TEXT NOT NULL, tipo TEXT NOT NULL, aparelho TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS beta_acessos_sala ON beta_acessos (sala, em DESC);
+-- A diagramação que o autor aprovou, congelada com a versão: a página do livro inteiro em beta_desenhos, cada parte em
+-- beta_folhas e as figuras em beta_imagens (em pedaços, pelo limite de tamanho de uma linha; `id` é o SHA-256 da figura).
+CREATE TABLE IF NOT EXISTS beta_desenhos (sala TEXT NOT NULL, versao INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (sala, versao));
+CREATE TABLE IF NOT EXISTS beta_folhas (sala TEXT NOT NULL, versao INTEGER NOT NULL, id TEXT NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (sala, versao, id));
+CREATE TABLE IF NOT EXISTS beta_imagens (sala TEXT NOT NULL, id TEXT NOT NULL, parte INTEGER NOT NULL, dados TEXT NOT NULL, PRIMARY KEY (sala, id, parte));
+-- O pulso da sala: sobe a cada mudança confirmada. As telas abertas esperam por ele em vez de recarregar tudo.
+CREATE TABLE IF NOT EXISTS beta_pulsos (sala TEXT PRIMARY KEY, rev INTEGER NOT NULL);
+-- O que aconteceu com cada comentário: edição, situação e resposta, na ordem.
+CREATE TABLE IF NOT EXISTS beta_historico (sala TEXT NOT NULL, comentario TEXT NOT NULL, tipo TEXT NOT NULL, valor TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_historico_comentario ON beta_historico (comentario, em);
+CREATE INDEX IF NOT EXISTS beta_historico_sala ON beta_historico (sala);

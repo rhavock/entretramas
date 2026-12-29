@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createServer } from 'vite'
 
 const CANDIDATOS = [
@@ -23,8 +23,8 @@ export interface Pagina {
 export async function abrirPagina(raiz = process.cwd()): Promise<Pagina> {
   const exe = CANDIDATOS.find(c => c && existsSync(c))
   if (!exe) throw new Error('Os testes de exportação precisam do Chrome ou do Edge. Se ele está noutro lugar, diga onde em CHROME_PATH.')
-  // porta livre, e um cache só dos testes: o servidor de desenvolvimento pode estar aberto ao lado
-  const vite = await createServer({ root: raiz, logLevel: 'error', cacheDir: join(tmpdir(), 'entretramas-testes-vite'), server: { host: '127.0.0.1', port: 5290, strictPort: false, hmr: false } })
+  // porta livre, e um cache para cada arquivo de teste: eles rodam ao mesmo tempo, e o servidor de desenvolvimento pode estar aberto ao lado
+  const vite = await createServer({ root: raiz, logLevel: 'error', cacheDir: join(tmpdir(), 'entretramas-testes-vite', basename(process.argv[1] ?? 'solto')), server: { host: '127.0.0.1', port: 5290, strictPort: false, hmr: false } })
   await vite.listen()
   const endereco = vite.resolvedUrls!.local[0]
   const perfil = mkdtempSync(join(tmpdir(), 'entretramas-chrome-'))

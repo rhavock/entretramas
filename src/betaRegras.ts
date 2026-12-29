@@ -18,7 +18,7 @@ export const SITUACOES = {
 } as const
 export type Situacao = keyof typeof SITUACOES
 
-export const MAX_SALAS = 20, MAX_LEITORES = 50, MAX_CAPITULOS = 400, MAX_COMENTARIO = 2000, MAX_TRECHO = 600
+export const MAX_SALAS = 20, MAX_LEITORES = 50, MAX_CAPITULOS = 400, MAX_COMENTARIO = 2000, MAX_TRECHO = 4000
 /** o texto inteiro de uma versão, já no formato de leitura */
 export const MAX_VERSAO = 8_000_000
 /** um capítulo ocupa uma linha do banco, que tem limite próprio */
@@ -30,11 +30,28 @@ export const TERMO_PADRAO = 'Este texto é uma obra ainda não publicada, compar
 export type Pedaco = [texto: string, marcas?: number]
 /** Um parágrafo da versão de leitura. `t`: p parágrafo, h subtítulo, c citação, s separador de cena. Nunca leva HTML. */
 export interface Bloco { t: 'p' | 'h' | 'c' | 's'; x: Pedaco[] }
-export interface CapituloBeta { id: string; titulo: string; sub: string; blocos: Bloco[] }
+/** Uma parte da obra como a diagramação a deixou, congelada na versão. As figuras saem do HTML e ficam em `imgs`, pela impressão digital. */
+export interface FolhaBeta {
+  html: string; titulo: string; sub: string; avulsa: boolean; peca: string; secao: string; tit?: unknown; coresTit?: unknown; coresSub?: unknown; imgs: string[]
+  /** onde ela cai no livro inteiro: o leitor de um capítulo só vê o mesmo número de página da prévia do autor */
+  numero: number; pagina: number; paginas: number; inicio: number; branca: boolean
+}
+/** O que vale para o livro todo: a página, as cores, e o que vai escrito nas margens. */
+export interface DesenhoBeta { pagina: Record<string, unknown>; cores: Record<string, unknown>; titulo: string; autor: string; total: number; /** fontes do autor que não podem ser enviadas, e a que entrou no lugar */ trocadas: [de: string, para: string][] }
+export interface MedidaBeta { id: string; numero: number; pagina: number; paginas: number; inicio: number; branca: boolean }
+export interface CapituloBeta { id: string; titulo: string; sub: string; blocos: Bloco[]; folha?: FolhaBeta }
+
+/** Partes que o próprio Entretramas escreve: não há o que comentar nelas. */
+export const escritaSozinha = (peca: string | undefined) => peca === 'sumario' || peca === 'indice'
+export const ehImagem = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id)
+/** o que as figuras de uma sala podem ocupar, somadas todas as versões */
+export const MAX_IMAGENS = 24_000_000
 
 export const textoDoBloco = (b: Bloco) => b.x.map(p => p[0]).join('')
 export const palavrasDosBlocos = (bs: Bloco[]) => bs.reduce((n, b) => n + textoDoBloco(b).split(/\s+/).filter(Boolean).length, 0)
 
+const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
+const contagem = (v: unknown, max: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0 }
 const linha = (v: unknown, n: number) => String(v ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, n)
 
 /** Confere o que chegou do navegador e devolve só o que tem a forma esperada. Lança com a frase que a pessoa vai ler. */
@@ -57,10 +74,51 @@ export function conferirCapitulos(v: unknown): CapituloBeta[] {
         }),
       }
     })
-    return { id, titulo: linha(c.titulo, 200) || 'Sem título', sub: linha(c.sub, 200), blocos }
+    return { id, titulo: linha(c.titulo, 200) || 'Sem título', sub: linha(c.sub, 200), blocos, ...(c.folha ? { folha: conferirFolha(c.folha) } : {}) }
   })
   if (!caps.some(c => palavrasDosBlocos(c.blocos))) throw new Error('Os capítulos escolhidos ainda não têm texto.')
   return caps
+}
+
+/** A folha guardada é dado, não código: quem a desenha limpa o HTML de novo antes de pô-lo na página (src/obraBeta.ts). */
+function conferirFolha(v: unknown): FolhaBeta {
+  const f = objeto(v)
+  if (typeof f.html !== 'string') throw new Error('A diagramação de um capítulo chegou com defeito. Recarregue a página e tente de novo.')
+  const imgs = Array.isArray(f.imgs) ? f.imgs.filter(ehImagem) : []
+  return {
+    html: f.html.replace(/\u0000/g, ''), titulo: String(f.titulo ?? '').slice(0, 400), sub: String(f.sub ?? '').slice(0, 400), avulsa: f.avulsa === true, peca: linha(f.peca, 30), secao: linha(f.secao, 30),
+    ...(f.tit ? { tit: f.tit } : {}), ...(f.coresTit ? { coresTit: f.coresTit } : {}), ...(f.coresSub ? { coresSub: f.coresSub } : {}), imgs: [...new Set(imgs)],
+    numero: contagem(f.numero, 9999), pagina: Math.max(1, contagem(f.pagina, 99_999)), paginas: Math.max(1, contagem(f.paginas, 9999)), inicio: contagem(f.inicio, 9999), branca: f.branca === true,
+  }
+}
+export function conferirDesenho(v: unknown): DesenhoBeta | null {
+  if (!v || typeof v !== 'object') return null
+  const d = objeto(v)
+  return {
+    pagina: objeto(d.pagina), cores: objeto(d.cores), titulo: linha(d.titulo, 300), autor: linha(d.autor, 200), total: contagem(d.total, 99_999),
+    trocadas: (Array.isArray(d.trocadas) ? d.trocadas : []).slice(0, 20).map((t): [string, string] => [linha(t?.[0], 80), linha(t?.[1], 80)]),
+  }
+}
+
+/** O sumário de quem lê só uma parte: as linhas dos capítulos que ele não recebeu não vão, nem no desenho nem no texto. */
+export function sumarioPara(c: { html: string; blocos: Bloco[] }, pode: (id: string) => boolean): { html: string; blocos: Bloco[] } {
+  const ficam: boolean[] = []
+  const html = c.html.replace(/<p data-pag="[^"]*"(?: data-cap="([^"]*)")?>.*?<\/p>/gs, (tudo, id: string | undefined) => { const f = !!id && pode(id); ficam.push(f); return f ? tudo : '' })
+  // o título do sumário vem antes das linhas, que são uma por bloco e na mesma ordem
+  const antes = c.blocos.length - ficam.length
+  return { html, blocos: antes < 0 ? [] : c.blocos.filter((_, i) => i < antes || ficam[i - antes]) }
+}
+
+export const ALVOS = { trecho: 'Trecho', paragrafo: 'Parágrafo', geral: 'Comentário geral' } as const
+export type AlvoComentario = keyof typeof ALVOS
+/** Confere uma âncora contra o texto da versão: parágrafos que existem, limites que cabem, algum texto dentro. Nada é ajustado em silêncio. */
+export function conferirAncora(blocos: Bloco[], a: { bloco: unknown; ini: unknown; blocoFim: unknown; fim: unknown }) {
+  const [bloco, ini, blocoFim, fim] = [a.bloco, a.ini, a.blocoFim, a.fim].map(Number)
+  if (![bloco, ini, blocoFim, fim].every(n => Number.isInteger(n) && n >= 0) || blocoFim < bloco || blocoFim >= blocos.length) return null
+  const tam = (i: number) => textoDoBloco(blocos[i]).length
+  if (ini > tam(bloco) || fim > tam(blocoFim) || (bloco === blocoFim && fim <= ini)) return null
+  const trecho = trechoDe(blocos, bloco, ini, blocoFim, fim)
+  return trecho ? { bloco, ini, blocoFim, fim, trecho, alvo: (bloco === blocoFim && ini === 0 && fim === tam(bloco) ? 'paragrafo' : 'trecho') as AlvoComentario } : null
 }
 
 /** O trecho que vai do ponto `ini` do parágrafo `bloco` ao ponto `fim` do parágrafo `blocoFim`, tirado do próprio texto guardado. */
