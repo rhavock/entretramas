@@ -279,6 +279,13 @@ export async function privacidade(db: Banco, rota: string, eu: string, _adm: boo
       penas: await db.prepare('SELECT palavras, analises, atualizadoEm FROM penas_resumo WHERE dono = ?').bind(eu).first().catch(() => null),
       conquistas: await uma('SELECT id, em FROM penas_conquistas WHERE dono = ?', eu),
       feed: { ajustes: await db.prepare('SELECT ligado, publico, titulos, grupos, em FROM feed_ajustes WHERE dono = ?').bind(eu).first().catch(() => null), publicacoes: await uma('SELECT tipo, detalhe, titulo, em FROM feed_eventos WHERE dono = ? AND apagado = 0 ORDER BY em DESC', eu), curtidas: await uma('SELECT evento, em FROM feed_curtidas WHERE dono = ?', eu), comentarios: await uma('SELECT evento, texto, criadoEm FROM feed_comentarios WHERE dono = ?', eu) },
+      leitoresBeta: {
+        salas: await uma('SELECT id, titulo, nome, mensagem, termo, prazo, versao, encerradaEm, criadaEm FROM beta_salas WHERE dono = ?', eu),
+        leitores: await uma('SELECT l.sala, l.nome, l.email, l.criadoEm, l.aceitoEm, l.ultimoEm, l.revogadoEm FROM beta_leitores l JOIN beta_salas s ON s.id = l.sala WHERE s.dono = ?', eu),
+        comentariosRecebidos: await uma('SELECT c.sala, c.versao, c.capTitulo, c.trecho, c.categoria, c.texto, c.estado, c.resposta, c.criadoEm FROM beta_comentarios c JOIN beta_salas s ON s.id = c.sala WHERE s.dono = ?', eu),
+        leiturasMinhas: await uma('SELECT s.titulo, s.nome, l.criadoEm, l.aceitoEm, l.ultimoEm, l.lidos FROM beta_leitores l JOIN beta_salas s ON s.id = l.sala WHERE l.dono = ?', eu),
+        comentariosFeitos: await uma('SELECT c.versao, c.capTitulo, c.trecho, c.categoria, c.texto, c.resposta, c.criadoEm FROM beta_comentarios c JOIN beta_leitores l ON l.id = c.leitor WHERE l.dono = ?', eu),
+      },
       certificados: await certificados(),
       permissoesDaEstrela: await obras(),
       aparelhos: await aparelhos(),

@@ -362,20 +362,21 @@ export async function comunidade(db: Banco, rota: string, eu: string, adm: boole
   if (rota === 'avisos') {
     const perfis = await nomes(db), v = aVista('a.de', eu, adm)
     const r = await db.prepare(`SELECT a.id, a.tipo, a.de, a.post, a.comentario, a.criadoEm, a.lidoEm, p.texto AS textoPost, COALESCE(m.texto, f.texto) AS textoComentario,
-        e.tipo AS feedTipo, e.detalhe AS feedDetalhe,
+        e.tipo AS feedTipo, e.detalhe AS feedDetalhe, bs.titulo AS betaTitulo, bs.dono AS betaDono, bl.nome AS betaNome, bl.codigo AS betaCodigo,
         COALESCE(CASE e.tipo WHEN 'trecho' THEN (SELECT titulo FROM trechos WHERE id = e.chave)
           WHEN 'resenha' THEN (SELECT titulo FROM cat_livros WHERE id = e.detalhe) WHEN 'leu' THEN (SELECT titulo FROM cat_livros WHERE id = e.chave)
           WHEN 'obra' THEN (SELECT titulo FROM cat_livros WHERE id = e.chave) END, e.titulo) AS feedTitulo
       FROM com_avisos a LEFT JOIN feed_eventos e ON a.tipo LIKE 'feed-%' AND e.id = a.post LEFT JOIN feed_comentarios f ON a.tipo LIKE 'feed-%' AND f.id = a.comentario
-      LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL OR a.tipo LIKE 'feed-%') AND ${v.sql} AND ${feedDePe('a')} ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora, ...v.args)
-      .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null; feedTipo: TipoFeed | null; feedDetalhe: string; feedTitulo: string }>()
+      LEFT JOIN beta_salas bs ON a.tipo LIKE 'beta-%' AND bs.id = a.post LEFT JOIN beta_leitores bl ON a.tipo LIKE 'beta-%' AND bl.id = a.comentario
+      LEFT JOIN com_posts p ON p.id = a.post LEFT JOIN com_comentarios m ON m.id = a.comentario WHERE a.dono = ? AND a.criadoEm <= ? AND (a.post = '' OR p.id IS NOT NULL OR a.tipo LIKE 'feed-%' OR bs.id IS NOT NULL) AND ${v.sql} AND ${feedDePe('a')} ORDER BY a.criadoEm DESC LIMIT 50`).bind(eu, agora, ...v.args)
+      .all<{ id: string; tipo: string; de: string; post: string; comentario: string; criadoEm: number; lidoEm: number; textoPost: string; textoComentario: string | null; feedTipo: TipoFeed | null; feedDetalhe: string; feedTitulo: string; betaTitulo: string | null; betaDono: string | null; betaNome: string | null; betaCodigo: string | null }>()
     const { fotos, fotoDe } = await fotosDe(db, r.results.map(a => a.de))
     await db.batch([
       ...(corpo.lidos === true ? [db.prepare('UPDATE com_avisos SET lidoEm = ? WHERE dono = ? AND lidoEm = 0 AND criadoEm <= ?').bind(agora, eu, agora)] : []),
       db.prepare('DELETE FROM com_avisos WHERE dono = ? AND criadoEm < ?').bind(eu, agora - 90 * 86_400_000), // avisos antigos saem sozinhos
     ])
     const pids = new Map((await db.prepare('SELECT dono, pid FROM com_pessoas').all<{ dono: string; pid: string }>()).results.map(x => [x.dono, x.pid]))
-    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: perfis.get(a.de)?.pseudonimo || SEM_NOME, foto: fotoDe(a.de), pid: pids.get(a.de) ?? '', post: a.post, comentario: a.comentario, trecho: ((a.tipo === 'feed-curtiu' && a.feedTipo ? fraseCorrida(a.feedTipo, a.feedDetalhe, a.feedTitulo).replace(/[“”]/g, '') : a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) || '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
+    return { fotos, avisos: r.results.map(a => ({ id: a.id, tipo: a.tipo, de: (a.betaDono === eu ? a.betaNome : perfis.get(a.de)?.pseudonimo) || SEM_NOME, foto: fotoDe(a.de), pid: pids.get(a.de) ?? '', post: a.post, comentario: a.comentario, ...(a.betaDono ? { destino: a.betaDono === eu ? '#/beta/' + a.post : '#/leitura/' + (a.betaCodigo ?? '') } : {}), trecho: (a.betaTitulo ?? (a.tipo === 'feed-curtiu' && a.feedTipo ? fraseCorrida(a.feedTipo, a.feedDetalhe, a.feedTitulo).replace(/[“”]/g, '') : a.tipo === 'curtiu' ? a.textoPost : a.textoComentario ?? a.textoPost) ?? '').slice(0, 140), criadoEm: a.criadoEm, novo: !a.lidoEm })) }
   }
 
   // ----- moderação: só para quem administra o serviço -----

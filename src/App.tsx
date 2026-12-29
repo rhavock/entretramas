@@ -20,12 +20,14 @@ import Verificar from './Verificar'
 import { LinkTermos } from './Termos'
 import { EXIGE_CONVITE } from './extracao'
 import Feed from './TelaFeed'
+import SalasBeta from './SalasBeta'
+import LeituraBeta from './LeituraBeta'
 import Conquistas, { AvisoConquista } from './Conquistas'
 import Perfil from './Perfil'
 import { BuscaNoTopo, Resultados, type Filtro } from './BuscaPublica'
 import logo from './logo.png'
 
-export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed'; /** publicação que o aviso do sino abre */ post?: string; comentario?: string } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
+export type Tela = { nome: 'biblioteca' } | { nome: 'livro'; id: string; extrair?: boolean; /** capítulo em que o editor reabre: a retomada da escrita volta ao ponto em que o autor parou */ cap?: string } | { nome: 'conta' } | { nome: 'portal' } | { nome: 'feed'; /** publicação que o aviso do sino abre */ post?: string; comentario?: string } | { nome: 'beta'; sala?: string; /** obra para uma sala nova */ livro?: string } | { nome: 'leitura'; codigo: string } | { nome: 'comunidade' } | { nome: 'catalogo' } | { nome: 'conquistas' } | { nome: 'admin' } | { nome: 'perfil'; quem: string } | { nome: 'verificar'; chave: string } | { nome: 'busca'; termo: string; filtro: Filtro }
 
 /** Um endereço copiado do papel pode vir truncado: decodeURIComponent estoura num % solto, e isso abriria o app em branco. */
 const trecho = (v = '') => { try { return decodeURIComponent(v) } catch { return v } }
@@ -35,6 +37,8 @@ function telaDoEndereco(): Tela {
   const [, a, b, c] = location.hash.split('/')
   // a busca leva o termo e o filtro no endereço: recarregar a página e voltar do navegador devolvem o mesmo resultado
   if (a === 'busca' && b) return { nome: 'busca', termo: trecho(b), filtro: (c === 'livros' || c === 'autores' ? c : 'todos') }
+  if (a === 'leitura' && b) return { nome: 'leitura', codigo: trecho(b) }
+  if (a === 'beta') return b === 'nova' ? { nome: 'beta', livro: trecho(c) } : { nome: 'beta', sala: trecho(b) }
   return a === 'verificar' ? { nome: 'verificar', chave: trecho(b) } : a === 'perfil' ? { nome: 'perfil', quem: trecho(b) } : a === 'admin' ? { nome: 'admin' } : a === 'feed' ? { nome: 'feed', post: trecho(b), comentario: trecho(c) } : a === 'conquistas' ? { nome: 'conquistas' } : a === 'catalogo' ? { nome: 'catalogo' } : a === 'portal' ? { nome: 'portal' } : a === 'comunidade' ? { nome: 'comunidade' } : a === 'conta' ? { nome: 'conta' } : a === 'livro' && b ? { nome: 'livro', id: trecho(b) } : { nome: 'biblioteca' }
 }
 
@@ -61,7 +65,7 @@ export default function App() {
   const [tela, setTelaEstado] = useState<Tela>(telaDoEndereco)
   const setTela = (t: Tela) => {
     setTelaEstado(t)
-    const alvo = t.nome === 'busca' ? `#/busca/${encodeURIComponent(t.termo)}/${t.filtro}` : t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'perfil' ? `#/perfil/${encodeURIComponent(t.quem)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
+    const alvo = t.nome === 'leitura' ? `#/leitura/${encodeURIComponent(t.codigo)}` : t.nome === 'beta' ? '#/beta' + (t.sala ? '/' + encodeURIComponent(t.sala) : t.livro ? '/nova/' + encodeURIComponent(t.livro) : '') : t.nome === 'busca' ? `#/busca/${encodeURIComponent(t.termo)}/${t.filtro}` : t.nome === 'livro' ? `#/livro/${encodeURIComponent(t.id)}` : t.nome === 'perfil' ? `#/perfil/${encodeURIComponent(t.quem)}` : t.nome === 'verificar' ? `#/verificar/${encodeURIComponent(t.chave)}` : t.nome === 'biblioteca' ? '#/' : '#/' + t.nome
     if (!(t.nome === 'livro' && location.hash.startsWith(alvo + '/')) && location.hash !== alvo) location.hash = alvo
   }
   useEffect(() => {
@@ -81,7 +85,7 @@ export default function App() {
   useFaixaRolavel(nav, tela.nome, pronto)
   // Tela nova começa do alto: o <main> é um só, e guardava a rolagem da tela anterior.
   const corpo = useRef<HTMLElement | null>(null)
-  const quem = tela.nome === 'perfil' ? tela.quem : ''
+  const quem = tela.nome === 'perfil' ? tela.quem : tela.nome === 'beta' ? tela.sala ?? '' : ''
   useLayoutEffect(() => { if (corpo.current) corpo.current.scrollTop = 0 }, [tela.nome, quem])
   const celular = useTela(CELULAR)
   useVigiaDeAvisos()
@@ -90,6 +94,8 @@ export default function App() {
 
   // a verificação de certificado é para quem recebeu o documento: abre sem conta e sem convite
   if (tela.nome === 'verificar' && tela.chave) return <Verificar chave={tela.chave} sair={() => setTela({ nome: 'biblioteca' })} />
+  // a leitura beta também: quem foi convidado por um autor não precisa ter conta
+  if (tela.nome === 'leitura') return <LeituraBeta key={tela.codigo} codigo={tela.codigo} sair={() => setTela({ nome: 'biblioteca' })} />
   if (EXIGE_CONVITE && !sub.conta) return <Entrada />
   if (sub.conta?.aceite === false) return <PedirAceite />
 
@@ -138,6 +144,7 @@ export default function App() {
         {tela.nome === 'portal' && <Perfil key="eu" quem="" ir={setTela} />}
         {tela.nome === 'feed' && <Feed post={tela.post} comentario={tela.comentario} />}
         {tela.nome === 'comunidade' && <Comunidade />}
+        {tela.nome === 'beta' && <SalasBeta sala={tela.sala} livro={tela.livro} />}
         {tela.nome === 'admin' && <Admin />}
         {tela.nome === 'perfil' && <Perfil key={tela.quem} quem={tela.quem} ir={setTela} />}
         {tela.nome === 'conquistas' && <Conquistas irConta={() => setTela({ nome: 'conta' })} />}

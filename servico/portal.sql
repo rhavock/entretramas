@@ -244,3 +244,26 @@ CREATE TABLE IF NOT EXISTS feed_curtidas (evento TEXT NOT NULL, dono TEXT NOT NU
 CREATE TABLE IF NOT EXISTS feed_comentarios (id TEXT PRIMARY KEY, evento TEXT NOT NULL, pai TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL, texto TEXT NOT NULL, criadoEm INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS feed_comentarios_evento ON feed_comentarios (evento, criadoEm);
 CREATE INDEX IF NOT EXISTS feed_comentarios_dono ON feed_comentarios (dono, criadoEm);
+
+-- ---------- Sala de leitores beta ----------
+-- A leitura privada de uma obra antes da publicação. A versão de leitura (beta_versoes e beta_capitulos) é uma cópia do
+-- texto feita quando o autor pede: mudar o manuscrito não a altera, e cada comentário fica preso à versão em que nasceu.
+-- Este texto fica legível no serviço, porque é ele que decide, capítulo a capítulo, quem pode ler. Nenhuma rota pública o lê.
+CREATE TABLE IF NOT EXISTS beta_salas (id TEXT PRIMARY KEY, dono TEXT NOT NULL, livro TEXT NOT NULL, titulo TEXT NOT NULL, autor TEXT NOT NULL DEFAULT '', nome TEXT NOT NULL, mensagem TEXT NOT NULL DEFAULT '', termo TEXT NOT NULL, prazo INTEGER NOT NULL DEFAULT 0, comentarios INTEGER NOT NULL DEFAULT 1, versao INTEGER NOT NULL DEFAULT 1, encerradaEm INTEGER NOT NULL DEFAULT 0, criadaEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_salas_dono ON beta_salas (dono, criadaEm DESC);
+CREATE TABLE IF NOT EXISTS beta_versoes (sala TEXT NOT NULL, n INTEGER NOT NULL, nota TEXT NOT NULL DEFAULT '', criadaEm INTEGER NOT NULL, PRIMARY KEY (sala, n));
+CREATE TABLE IF NOT EXISTS beta_capitulos (sala TEXT NOT NULL, versao INTEGER NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, titulo TEXT NOT NULL, sub TEXT NOT NULL DEFAULT '', palavras INTEGER NOT NULL, blocos TEXT NOT NULL, PRIMARY KEY (sala, versao, id));
+-- Um convite é uma pessoa (RN04). `dono` é a conta, quando ela tem uma; `caps` vazio é a sala inteira; `lidos` é o quanto de
+-- cada capítulo passou pela tela. O código abre o convite, mas não a leitura: para ler é preciso a conta ou o e-mail dele.
+CREATE TABLE IF NOT EXISTS beta_leitores (id TEXT PRIMARY KEY, sala TEXT NOT NULL, codigo TEXT NOT NULL UNIQUE, nome TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', dono TEXT NOT NULL DEFAULT '', mensagem TEXT NOT NULL DEFAULT '', caps TEXT NOT NULL DEFAULT '', comentar INTEGER NOT NULL DEFAULT 1, geral INTEGER NOT NULL DEFAULT 1, outros INTEGER NOT NULL DEFAULT 0, prazo INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL, aceitoEm INTEGER NOT NULL DEFAULT 0, ultimoEm INTEGER NOT NULL DEFAULT 0, revogadoEm INTEGER NOT NULL DEFAULT 0, cap TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT 0, lidos TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS beta_leitores_sala ON beta_leitores (sala, criadoEm);
+CREATE INDEX IF NOT EXISTS beta_leitores_dono ON beta_leitores (dono);
+-- A identidade simplificada de quem não tem conta: uma chave por aparelho, e aqui só o SHA-256 dela.
+CREATE TABLE IF NOT EXISTS beta_chaves (hash TEXT PRIMARY KEY, leitor TEXT NOT NULL, em INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_chaves_leitor ON beta_chaves (leitor);
+-- `bloco` é o parágrafo onde o trecho começa; -1 é um comentário geral, sobre o capítulo ou (sem capítulo) sobre a obra.
+CREATE TABLE IF NOT EXISTS beta_comentarios (id TEXT PRIMARY KEY, sala TEXT NOT NULL, versao INTEGER NOT NULL, leitor TEXT NOT NULL, cap TEXT NOT NULL DEFAULT '', capTitulo TEXT NOT NULL DEFAULT '', bloco INTEGER NOT NULL DEFAULT -1, ini INTEGER NOT NULL DEFAULT 0, blocoFim INTEGER NOT NULL DEFAULT -1, fim INTEGER NOT NULL DEFAULT 0, trecho TEXT NOT NULL DEFAULT '', categoria TEXT NOT NULL, texto TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendente', resposta TEXT NOT NULL DEFAULT '', respostaEm INTEGER NOT NULL DEFAULT 0, criadoEm INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_comentarios_sala ON beta_comentarios (sala, versao, cap);
+CREATE INDEX IF NOT EXISTS beta_comentarios_leitor ON beta_comentarios (leitor);
+CREATE TABLE IF NOT EXISTS beta_acessos (sala TEXT NOT NULL, leitor TEXT NOT NULL, tipo TEXT NOT NULL, aparelho TEXT NOT NULL DEFAULT '', em INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS beta_acessos_sala ON beta_acessos (sala, em DESC);

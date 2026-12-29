@@ -5,6 +5,7 @@
 import { apagarSinc } from './sinc'
 import { apagarPenas } from './penas'
 import { apagarFeed } from './feed'
+import { apagarBeta } from './beta'
 import { apagarCatalogo } from './catalogo'
 import { apagarComunidade } from './comunidade'
 import { Recusa, type Banco } from './portal'
@@ -86,6 +87,7 @@ export const apagarConta = (db: Banco, conta: string, dono: string) => [
   ...apagarSinc(db, dono),
   ...apagarPenas(db, dono),
   ...apagarFeed(db, dono),
+  ...apagarBeta(db, dono),
   ...apagarComunidade(db, dono),
   ...apagarCatalogo(db, dono),
   ...apagarPrivacidade(db, dono, conta),

@@ -13,6 +13,7 @@ import {
   revogarAcesso, useCentral, verHistorico, type Certificado, type Fim, type Historico,
 } from './central'
 import { pdfDoCertificado } from './certificado'
+import { betaLigada, pedirBeta, type ListaDeSalas, type SalaNaLista } from './beta'
 import type { Livro } from './types'
 
 const dia = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -155,6 +156,21 @@ function CertificadosDaObra({ livro }: { livro: Livro }) {
 }
 
 /** Painel de privacidade de um manuscrito, aberto da própria oficina do livro. */
+/** Quem alcança a obra. Uma sala de leitores beta aberta é uma exceção que o autor criou, e ela precisa aparecer aqui. */
+function VisibilidadeDaObra({ livro }: { livro: Livro }) {
+  const [salas, setSalas] = useState<SalaNaLista[] | null>(betaLigada() ? null : [])
+  const [falhou, setFalhou] = useState(false)
+  useEffect(() => { if (betaLigada()) pedirBeta<ListaDeSalas>('salas').then(r => setSalas(r.salas.filter(s => s.livro === livro.id))).catch(() => setFalhou(true)) }, [livro.id])
+  if (falhou) return <Garantia titulo="Visibilidade da obra" texto="O manuscrito só é entregue a quem entra na sua conta. Não consegui conferir agora se há salas de leitores beta com uma cópia dele: veja em Minhas Obras, Leitores beta." estado="parcial" />
+  if (!salas) return <p className="dica">Conferindo quem alcança a obra…</p>
+  if (!salas.length) return <Garantia titulo="Visibilidade da obra" texto="Acesso restrito à sua conta. Não há link público, nem indexação, nem leitura por outras contas: a nuvem só entrega este livro a quem entrou na sua conta." estado="ativa" />
+  const abertas = salas.filter(s => !s.encerradaEm), gente = abertas.reduce((n, s) => n + s.convidados, 0)
+  return <>
+    <Garantia titulo="Visibilidade da obra" texto={`O manuscrito continua restrito à sua conta, mas ${salas.length === 1 ? 'uma sala de leitores beta guarda' : `${salas.length} salas de leitores beta guardam`} uma cópia do texto. ${abertas.length && !gente ? 'Ninguém foi convidado ainda.' : abertas.length ? `${gente === 1 ? 'Uma pessoa convidada' : `${gente} pessoas convidadas`} por você ${gente === 1 ? 'pode' : 'podem'} lê-la, nos capítulos e no prazo que você definiu.` : 'Nenhuma está aberta para leitura agora.'} Não há link público nem indexação.`} estado={abertas.length ? 'parcial' : 'ativa'} />
+    <p><a href="#/beta">Ver as salas de leitores beta</a></p>
+  </>
+}
+
 export function PainelDaObra({ livro, onClose }: { livro: Livro; onClose(): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const [erro, setErro] = useState('')
@@ -177,7 +193,7 @@ export function PainelDaObra({ livro, onClose }: { livro: Livro; onClose(): void
           <div><strong>{livro.titulo}</strong><small>{livro.autor || 'Autoria não informada'} · manuscrito em desenvolvimento</small></div>
           <em className="priv-selo">Privado</em>
         </header>
-        <Garantia titulo="Visibilidade da obra" texto="Acesso restrito à sua conta. Não há link público, nem indexação, nem leitura por outras contas: a nuvem só entrega este livro a quem entrou na sua conta." estado="ativa" />
+        <VisibilidadeDaObra livro={livro} />
         <Garantia titulo="Proteção do manuscrito" texto="O texto trafega por conexão cifrada (TLS) e fica guardado cifrado na nuvem da conta (AES-GCM). A chave é guardada pelo próprio serviço, para você não precisar de uma segunda senha — então não é criptografia ponta a ponta: quem administra o serviço tem meios técnicos de abrir o conteúdo." estado="parcial" />
         {carregando ? <p className="dica">Abrindo as permissões…</p> : <>
           <h4>Permissões da Strella neste manuscrito</h4>

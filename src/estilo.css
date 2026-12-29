@@ -3026,3 +3026,64 @@ label.caixa input[type=checkbox] { flex: 0 0 auto; }
 }
 /* teclado aberto: sobra pouco mais de meia tela, e ela é do texto */
 @media (max-width: 720px) and (max-height: 520px) { .oficina:has(.ProseMirror:focus) .barra-livro { display: none; } }
+
+/* ---------- Leitores beta: o painel do escritor ---------- */
+.beta ul { list-style: none; margin: 14px 0; padding: 0; } .beta .abas { flex-wrap: wrap; margin: 18px 0; }
+.beta-salas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; } .beta-salas .bloco, .beta-leitores .bloco, .beta-comentarios .bloco { margin: 0; }
+.beta-salas h2 a { color: inherit; text-decoration: none; } .beta-salas h2 a:hover { text-decoration: underline; } .beta-salas p { margin: 4px 0; } .beta .etiqueta { vertical-align: middle; }
+.beta-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0; } .beta-numeros div { padding: 12px 16px; border-left: 3px solid var(--ouro); } .beta-numeros dt { font-size: 13px; } .beta-numeros dd { margin: 0; font: 600 28px/1.2 var(--titulo); }
+.beta-leitores, .beta-comentarios { display: grid; gap: 12px; } .beta-quem { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; } .beta-quem h3 { margin: 0; } .beta-quem .etiqueta { margin: 0; white-space: normal; }
+.beta-barra { display: flex; align-items: center; gap: 12px; } .beta-barra .progresso { flex: 1; margin: 6px 0; }
+.etiqueta.sit-lendo, .etiqueta.sit-concluida { background: #e0ead9; color: #3d5a31; } .etiqueta.sit-revogado, .etiqueta.sit-expirado { background: #f0dcd8; color: #6e211d; }
+.beta-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 12px; }
+.beta-comentarios blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--ouro); font-family: var(--leitura); white-space: pre-line; overflow-wrap: anywhere; } .beta-fala, .beta-resposta p { white-space: pre-line; overflow-wrap: anywhere; }
+.beta-resposta { margin: 8px 0 12px 16px; } .beta-resposta p { margin: 2px 0; } .beta-estados { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.beta-lista li { padding: 10px 0; border-bottom: 1px solid var(--borda); } .beta-lista p { margin: 4px 0 0; }
+.beta-linha { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--borda); } .beta-linha p { margin: 0; } .beta-linha button { flex: none; }
+.beta-escolha { border: 0; margin: 12px 0; padding: 0; } .beta-escolha legend { font-size: 12px; color: var(--suave); padding: 0; } .beta-escolha label.check { margin: 6px 0; } input[type=radio] { width: auto; accent-color: var(--vinho); }
+.beta-caps { max-height: 220px; overflow: auto; margin-left: 24px; padding: 2px 8px; border: 1px solid var(--borda); border-radius: var(--raio-p); }
+.beta-pessoas { list-style: none; margin: 0; padding: 0; } .beta-pessoas button { width: 100%; text-align: left; margin-bottom: 4px; }
+a.botao { display: inline-block; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); padding: 7px 14px; color: inherit; text-decoration: none; } a.botao:hover { border-color: var(--tinta); }
+
+/* o texto da versão de leitura: o mesmo desenho para quem lê e para o autor que confere um comentário */
+.beta-texto { font-family: var(--leitura); } .beta-texto .linha { position: relative; } .beta-texto p { margin: 0 0 .9em; white-space: pre-wrap; overflow-wrap: anywhere; } .beta-texto h3 { font-size: 1.25em; margin: 1.4em 0 .6em; color: inherit; }
+.beta-texto .citacao { margin-left: 1.6em; font-size: .94em; } .beta-texto .sep { text-align: center; margin: 1.4em 0; } .beta-texto .vao { height: 1em; }
+.beta-texto mark { background: #f3dc9a; color: #2a211c; border-radius: 2px; } .beta-texto mark.outro { background: #d5dfee; } .beta-texto mark.aceso { box-shadow: 0 0 0 2px #a8843f; } .beta-leitura .beta-texto mark { cursor: pointer; }
+
+/* ---------- Leitores beta: o convite e a leitura ---------- */
+.beta-porta { height: 100dvh; overflow: auto; padding: 40px 20px 60px; color: var(--texto); background: var(--fundo); } .beta-porta > * { max-width: 520px; margin-left: auto; margin-right: auto; display: block; }
+.beta-porta img { height: 56px; margin-bottom: 28px; } .beta-porta > p, .beta-porta h1 { text-align: center; } .beta-sobre { margin-top: 0; margin-bottom: 6px; } .beta-autor { margin-top: 0; font: italic 18px var(--titulo); }
+.beta-porta blockquote { margin: 20px auto; font: italic 18px/1.5 var(--leitura); white-space: pre-line; overflow-wrap: anywhere; } .beta-porta form { margin-top: 24px; } .beta-porta form .primario { width: 100%; padding: 12px; margin: 8px 0 14px; } .beta-porta > .acoes { display: flex; justify-content: center; }
+.beta-termo { border-left: 3px solid var(--ouro); padding: 2px 0 2px 14px; } .beta-termo p { margin: 4px 0; white-space: pre-line; } .beta-voltar { position: fixed; top: 12px; left: 12px; background: var(--papel); }
+
+.beta-leitura { --l-fundo: #fbf7ee; --l-papel: #fffdf8; --l-tinta: #2a241e; --l-suave: #675c4f; --l-linha: #ddd2bf; --l-forte: #6e2a34; position: relative; height: 100dvh; display: flex; flex-direction: column; color: var(--l-tinta); background: var(--l-fundo); }
+.beta-leitura[data-tema=escuro] { --l-fundo: #181614; --l-papel: #221f1c; --l-tinta: #e2dacd; --l-suave: #a89d8d; --l-linha: #3b352f; --l-forte: #e0b98a; color-scheme: dark; }
+.beta-leitura button { color: inherit; border-color: var(--l-linha); background: transparent; min-height: 40px; } .beta-leitura button.primario { background: var(--l-forte); border-color: var(--l-forte); color: var(--l-papel); box-shadow: none; } .beta-leitura button.link { min-height: 0; color: var(--l-forte); }
+.beta-leitura button[aria-pressed=true], .beta-leitura button[aria-expanded=true] { border-color: var(--l-forte); color: var(--l-forte); } .beta-leitura :is(input:not([type=range]), select, textarea) { background: var(--l-papel); color: inherit; border-color: var(--l-linha); } .beta-leitura label { color: var(--l-suave); }
+.beta-leitura :is(button, select, textarea, input):focus-visible { outline: 2px solid var(--l-forte); outline-offset: 1px; }
+.beta-leitura > header { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--l-papel); border-bottom: 1px solid var(--l-linha); } .beta-leitura > header button { border-color: transparent; white-space: nowrap; }
+.beta-leitura ::selection { background: var(--l-forte); color: var(--l-papel); } .beta-leitura input { accent-color: var(--l-forte); }
+.b-caps { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; } .b-pct { color: var(--l-suave); font-variant-numeric: tabular-nums; } .b-barra { position: absolute; left: 0; bottom: -1px; height: 2px; background: var(--l-forte); }
+.b-corpo { position: relative; flex: 1; min-height: 0; display: flex; } .b-corpo > main { flex: 1; min-width: 0; display: block; overflow: auto; outline: none; }
+.b-folha { max-width: 38em; margin: 0 auto; padding: 48px 52px 90px; font-size: var(--b-tam); line-height: var(--b-entre); } .b-folha > h1 { font-size: 1.9em; color: inherit; text-align: center; } .b-sub { text-align: center; font-style: italic; margin-bottom: 2em; } .b-folha > h1 + .beta-texto { margin-top: 2em; }
+.b-recado { font: 14px/1.5 var(--ui); padding: 10px 14px; border: 1px solid var(--l-linha); border-radius: 8px; background: var(--l-papel); }
+.b-fim { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 3em; font: 15px/1.4 var(--ui); } .b-fim p { flex-basis: 100%; text-align: center; }
+.comentar-par { position: absolute; top: 0; right: -44px; width: 36px; padding: 0; opacity: 0; font-size: 18px; user-select: none; -webkit-user-select: none; } .linha:hover > .comentar-par, .comentar-par:focus-visible { opacity: 1; }
+.b-agua { position: absolute; inset: 0; pointer-events: none; opacity: .055; }
+.b-lado { flex: none; width: 320px; overflow: auto; padding: 18px; background: var(--l-papel); border-right: 1px solid var(--l-linha); z-index: 2; } .b-lado ol, .b-lado ul { list-style: none; margin: 14px 0; padding: 0; } .b-lado > strong { font: 600 22px/1.2 var(--titulo); display: block; } .b-lado small { color: var(--l-suave); }
+.b-lado ol button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; border-color: transparent; } .b-lado ol small { white-space: nowrap; } .b-lado [aria-current=page] { background: var(--l-fundo); font-weight: 600; }
+.b-falas { border-right: 0; border-left: 1px solid var(--l-linha); width: 340px; } .b-topo { display: flex; justify-content: space-between; align-items: center; } .b-topo strong { font: 600 22px var(--titulo); } .b-dica { color: var(--l-suave); font-size: 13px; }
+.b-falas blockquote, .b-trecho { margin: 6px 0; padding: 0 0 0 10px; border: 0; border-left: 2px solid var(--l-linha); border-radius: 0; font: italic 15px/1.45 var(--leitura); white-space: pre-line; overflow-wrap: anywhere; } .b-trecho { display: block; width: 100%; text-align: left; } .b-falas form blockquote, .b-falas .b-trecho { max-height: 7.3em; overflow: auto; }
+.b-falas li { padding: 12px 0; border-top: 1px solid var(--l-linha); } .b-falas li.aceso { box-shadow: -3px 0 0 var(--l-forte); padding-left: 8px; } .b-falas li p { margin: 4px 0; white-space: pre-line; overflow-wrap: anywhere; } .b-resposta { margin: 8px 0 0 12px; } .b-filtro { margin-top: 14px; }
+.b-letra { position: absolute; top: 56px; right: 12px; z-index: 5; width: 260px; padding: 12px 16px; background: var(--l-papel); border: 1px solid var(--l-linha); border-radius: 10px; box-shadow: 0 14px 34px -16px rgba(0,0,0,.5); }
+.b-comentar { position: fixed; left: var(--x); top: var(--y); transform: translateX(-50%); z-index: 6; } .b-impresso { display: none; }
+@media (max-width: 900px) { .b-lado { position: absolute; inset: 0 auto 0 0; width: min(86vw, 340px); box-shadow: 0 0 40px rgba(0,0,0,.35); } .b-falas { inset: 0 0 0 auto; } }
+@media (max-width: 720px) {
+  .b-folha { padding: 30px 22px 90px; } .beta-leitura button { min-height: 44px; } .beta-linha { align-items: flex-start; }
+  /* no telefone o menu de seleção do aparelho aparece junto do trecho: o nosso botão fica embaixo, ao alcance do polegar */
+  .b-comentar { left: 16px; right: 16px; top: auto; bottom: 18px; transform: none; }
+  .comentar-par { display: none; } .b-falas { width: 100%; } .beta .abas { flex-wrap: nowrap; }
+}
+@media print { .beta-leitura > :not(.b-impresso) { display: none !important; } .b-impresso { display: block; } }
+.abas.beta-modos { flex-wrap: wrap; overflow: visible; margin: 0 0 12px; }
+.beta p a, .beta-salas a { color: var(--vinho); }

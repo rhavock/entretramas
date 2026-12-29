@@ -9,7 +9,7 @@ import { irParaPerfil } from './Perfil'
 import { EXIGE_CONVITE, identidade, STRELLA } from './extracao'
 
 interface Marcado { nome: string; pid: string }
-interface Aviso { id: string; tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou' | 'seguidor' | 'feed-curtiu' | 'feed-comentou' | 'feed-respondeu'; de: string; foto: number; pid?: string; post: string; comentario: string; trecho: string; criadoEm: number; novo: boolean }
+interface Aviso { id: string; tipo: 'curtiu' | 'comentou' | 'respondeu' | 'curtiu-c' | 'marcou' | 'seguidor' | 'feed-curtiu' | 'feed-comentou' | 'feed-respondeu' | 'beta-convite' | 'beta-versao' | 'beta-respondeu' | 'beta-aceitou' | 'beta-concluiu' | 'beta-comentou'; /** para onde o aviso de leitura beta leva */ destino?: string; de: string; foto: number; pid?: string; post: string; comentario: string; trecho: string; criadoEm: number; novo: boolean }
 interface Post { marcados: Marcado[]; id: string; texto: string; autor: string; sobre: string; meu: boolean; foto: number; imagem: boolean; criadoEm: number; editadoEm: number; curtidas: number; comentarios: number; curti: boolean }
 interface Visao { fotos: string[]; eu: { nome: string; bio: string; foto: number; admin: boolean; denuncias: number; avisos: number }; total: number; pagina: number; paginas: number; porPagina: number; filtro?: { autor: string }; posts: Post[] }
 interface Comentario { marcados: Marcado[]; id: string; pai: string; foto: number; curtidas: number; curti: boolean; autor: string; meu: boolean; texto: string; criadoEm: number; editadoEm: number }
@@ -305,6 +305,8 @@ const FRASE: Record<Aviso['tipo'], (a: Aviso) => string> = {
   'curtiu-c': () => 'curtiu o seu comentário', marcou: a => (a.comentario ? 'marcou você em um comentário' : 'marcou você em uma publicação'),
   seguidor: () => 'passou a acompanhar você',
   'feed-curtiu': () => 'curtiu a sua publicação no Feed', 'feed-comentou': () => 'comentou a sua publicação no Feed', 'feed-respondeu': () => 'respondeu ao seu comentário no Feed',
+  'beta-convite': () => 'convidou você para uma leitura beta', 'beta-versao': () => 'enviou uma versão nova da leitura beta', 'beta-respondeu': () => 'respondeu a um comentário seu na leitura beta',
+  'beta-aceitou': () => 'aceitou o seu convite de leitura beta', 'beta-concluiu': () => 'concluiu a leitura beta', 'beta-comentou': () => 'comentou na sua sala de leitura beta',
 }
 function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) {
   const [r, setR] = useState<{ avisos: Aviso[]; fotos: string[] } | null>(null)
@@ -347,7 +349,7 @@ function PainelAvisos({ onClose, ir }: { onClose(): void; ir(a: Aviso): void }) 
         )}
         {[...(r?.avisos ?? []).map(a => ({ em: a.criadoEm, item: (
           <li key={a.id}>
-            <button className={a.novo ? 'novo' : ''} onClick={() => { if (a.tipo === 'seguidor') location.hash = '#/perfil/' + (a.pid ?? ''); else if (a.tipo.startsWith('feed-')) { onClose(); location.hash = `#/feed/${encodeURIComponent(a.post)}${a.comentario && '/' + encodeURIComponent(a.comentario)}` } else ir(a) }} title={a.tipo === 'seguidor' ? 'Ver o perfil' : 'Abrir a publicação'}>
+            <button className={a.novo ? 'novo' : ''} onClick={() => { if (a.tipo === 'seguidor') location.hash = '#/perfil/' + (a.pid ?? ''); else if (a.destino) { onClose(); location.hash = a.destino } else if (a.tipo.startsWith('feed-')) { onClose(); location.hash = `#/feed/${encodeURIComponent(a.post)}${a.comentario && '/' + encodeURIComponent(a.comentario)}` } else ir(a) }} title={a.tipo === 'seguidor' ? 'Ver o perfil' : a.destino ? 'Abrir a leitura beta' : 'Abrir a publicação'}>
               <Avatar nome={a.de} foto={r?.fotos[a.foto]} />
               <span><strong>{a.de}</strong> {FRASE[a.tipo]?.(a) ?? 'interagiu com você'}{a.trecho && <em>“{a.trecho}{a.trecho.length >= 140 ? '…' : ''}”</em>}<small>{haQuanto(a.criadoEm)}</small></span>
             </button>

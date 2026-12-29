@@ -12,6 +12,7 @@ import { privacidade, verificarCertificado } from './privacidade'
 import { penas, marcarAnalise } from './penas'
 import { perfil } from './perfil'
 import { feed } from './feed'
+import { beta, leitura } from './beta'
 import { cenarios } from './cenarios'
 import { preferencias } from './preferencias'
 import { Falha } from './gemini'
@@ -57,11 +58,13 @@ export default {
     const naNuvem = caminho.startsWith('/nuvem/') // a cópia na nuvem também: só convidados, com tamanho limitado por pessoa
     const noPerfil = caminho.startsWith('/perfil/') // o perfil literário: leitura do que já é público nos outros módulos
     const noFeed = caminho.startsWith('/feed/') // o Feed: só quem entrou na conta, com limite próprio de publicações por dia
+    const noBeta = caminho.startsWith('/beta/') // as salas de leitores beta: só quem entrou na conta, com limites próprios
+    const naLeitura = caminho.startsWith('/leitura/') // a leitura de um convite: o código é longo, e o e-mail errado tem freio por convite
     const nosCenarios = caminho.startsWith('/cenarios/') // a busca de cenários em bancos de imagens: fala com fora, mas não gasta IA
     const nasPrefs = caminho.startsWith('/preferencias/') // a vista da biblioteca e a atmosfera da oficina: coisa de conta, não de aparelho
     const naPalavra = caminho === '/palavra' // a consulta de uma palavra: várias por minuto é o uso normal; o limite dela é por conta e por dia
     const ip = req.headers.get('CF-Connecting-IP') ?? 'sem-ip'
-    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !noFeed && !nosCenarios && !nasPrefs && !naPalavra && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
+    if (req.method === 'POST' && !noPortal && !naComunidade && !noCatalogo && !naNuvem && !naSinc && !nasPenas && !noAdmin && !noUso && !naPrivacidade && !noPerfil && !noFeed && !noBeta && !naLeitura && !nosCenarios && !nasPrefs && !naPalavra && env.LIMITE && !(await env.LIMITE.limit({ key: ip })).success)
       return new Response(JSON.stringify({ erro: 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.' }), { status: 429, headers: { ...cors, 'Content-Type': 'application/json' } })
 
     // teste fechado: a IA só atende quem tem convite; a rota /convite confere um código
@@ -88,6 +91,13 @@ export default {
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
         try { return json(200, await conta(env.PORTAL, caminho.slice(7), req.headers.get('X-Sessao'), corpo, nomeDe, env.ADMINS, req.headers.get('User-Agent'))) } catch (e) {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O serviço de contas não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
+      // a leitura beta abre para quem não tem conta: o convite e a identidade são conferidos lá dentro, a cada pedido
+      if (naLeitura) {
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await leitura(env.PORTAL, caminho.slice(9), await quemE(env.PORTAL, req.headers.get('X-Sessao')), corpo, req.headers.get('User-Agent') ?? '')) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A sala de leitura não respondeu agora. Tente de novo em instantes.' })
         }
       }
       // daqui em diante, só quem entrou na conta
@@ -179,6 +189,12 @@ export default {
           return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'O Feed não respondeu agora. Tente de novo em instantes.' })
         }
       }
+      if (noBeta) {
+        const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
+        try { return json(200, await beta(env.PORTAL, caminho.slice(6), eu, corpo)) } catch (e) {
+          return ehRecusa(e) ? json(e.status, { erro: e.message }) : json(500, { erro: 'A sala de leitores beta não respondeu agora. Tente de novo em instantes.' })
+        }
+      }
       if (noPortal) {
         if (!env.PORTAL) return json(503, { erro: 'O Portal ainda não foi ligado neste serviço.' })
         const corpo = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>
@@ -201,7 +217,7 @@ export default {
         try { await contarIA(env.PORTAL, sessao.dono) } catch (e) { if (ehRecusa(e)) return json(e.status, { erro: e.message }) }
       }
     }
-    if (noUso || noPortal || noPerfil || noFeed || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || naPrivacidade || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
+    if (noUso || noPortal || noPerfil || noFeed || noBeta || naLeitura || naComunidade || noCatalogo || naNuvem || naSinc || nasPenas || naPrivacidade || caminho.startsWith('/admin/') || caminho.startsWith('/conta/')) return json(404, { erro: 'O Portal e a nuvem só funcionam com o serviço de contas ligado.' })
 
     const resp = await tratar(req, caminho, env.GEMINI_API_KEY, cors)
     // conquista "Entre Estrelas": a primeira análise com a Strella feita por uma conta

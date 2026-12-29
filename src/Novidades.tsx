@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'leitores-beta', em: '2026-12-29', titulo: 'Chegou a sala de leitores beta', alvo: '[data-novo=leitores-beta]',
+    texto: 'Mostre a obra a quem você confia antes de publicar. Você cria uma sala a partir do manuscrito, escolhe os capítulos e convida cada pessoa por um link só dela, tenha ela conta ou não. Quem lê comenta os trechos; você acompanha o progresso, responde e marca o que já resolveu. A sala usa uma cópia do texto: mexer no manuscrito não muda o que está sendo lido, até você enviar uma versão nova.' },
   { id: 'capa-fundo', em: '2026-12-28', titulo: 'A capa ganhou degradês, texturas e um desfazer completo', alvo: '[data-novo=capa-fundo]',
     texto: 'O fundo da capa pode ir de uma cor a outra e receber textura de papel, linho, listras, losangos e outras. A lombada aceita textos seus, como “Livro 2” ou o nome da série. E Desfazer (Ctrl+Z) agora vale para tudo o que se muda na capa, até a arte trocada ou removida.' },
   { id: 'efeitos-texto', em: '2026-12-28', titulo: 'O texto aprendeu a fazer curva', alvo: '[data-novo=efeitos-texto]',

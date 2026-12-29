@@ -9,6 +9,7 @@ import { importarDocx } from './docx'
 import { baixar, Modal } from './ui'
 import { EstadoNuvem, Nuvem } from './TelaNuvem'
 import { nuvemLigada } from './nuvem'
+import { betaLigada } from './beta'
 import { diaDe } from './store'
 import { capaMiniatura } from './capa'
 import { contarNoFeed, livroAgora } from './feed'
@@ -276,6 +277,7 @@ function FichaDoLivro({ livro, onClose, ir }: { livro: Livro; onClose(): void; i
       </div>
       <div className="rodape">
         <button title="O catálogo literário do Entretramas é exclusivo para livros já publicados" onClick={() => setCatalogo(true)}>Publicar no catálogo</button>
+        {betaLigada() && <button onClick={() => ir({ nome: 'beta', livro: livro.id })}>Leitores beta</button>}
         <button onClick={() => { location.hash = `#/livro/${encodeURIComponent(livro.id)}/exportar`; ir({ nome: 'livro', id: livro.id }) }}>Exportar</button>
         <button className="primario" onClick={() => ir({ nome: 'livro', id: livro.id, cap: ultimoCapitulo(livro) })}>Continuar escrevendo</button>
       </div>
@@ -381,6 +383,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
         <div className="acoes">
           <button className="primario" onClick={exigirVaga(() => setNovo(true))}>Novo manuscrito</button>
           <button onClick={exigirVaga(() => docx.current?.click())}><IconeDocumento /> Importar DOCX</button>
+          {betaLigada() && <button data-novo="leitores-beta" title="Salas privadas para mostrar a obra a leitores de confiança antes de publicar" onClick={() => ir({ nome: 'beta' })}>Leitores beta</button>}
           <Menu rotulo="⋯" titulo="Backup, restauração e lixeira">
             {livros.length > 0 && <button title="Baixa um ZIP com o backup de cada livro: capítulos, fichas, enredo, mapas, capa e imagens" onClick={backupDeTudo}>Backup de tudo</button>}
             <button onClick={exigirVaga(() => backup.current?.click())}>Restaurar backup</button>
@@ -464,6 +467,7 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
                 <Menu rotulo="⋯" titulo={`Ações de ${l.titulo}`}>
                   <button onClick={() => abrirLivro(l)}>Continuar escrevendo</button>
                   <button onClick={() => setFicha(l.id)}>Ficha da obra</button>
+                  {betaLigada() && <button onClick={() => ir({ nome: 'beta', livro: l.id })}>Criar sala de leitores beta</button>}
                   <button className="perigo" onClick={() => setExcluir(l.id)}>Excluir obra</button>
                 </Menu>
               </div>
