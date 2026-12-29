@@ -7,6 +7,7 @@ import '@fontsource/eb-garamond/400.css'
 import '@fontsource/eb-garamond/700.css'
 import '../src/estilo.css'
 import { Editor } from '@tiptap/core'
+import { foraDaPagina, recuoComum, soltarMedidas, soltarNoLivro, voltarSoltos } from '../src/diagramacao'
 import { NodeSelection } from '@tiptap/pm/state'
 import { preparar } from '../src/fidelidade'
 import { extensoes } from '../src/formato'
@@ -93,6 +94,32 @@ const provas = {
     const r = [...texto.querySelectorAll<HTMLElement>('[data-ancora=pagina]')].map(e => { const y = e.getBoundingClientRect().top; let k = 0; while (k + 1 < topos.length && topos[k + 1] - g.sup <= y) k++; return { k, y: (y - topos[k]) * PT } })
     editor.destroy(); folha.remove()
     return { paginas: topos.length, soltos: r, sup: g.sup * PT, passo: g.H + 24 }
+  },
+
+  /** As folhas do editor depois de cada mudança de formatação: quantas quebras há e a altura da tira de páginas. */
+  async folhasAoFormatar(paragrafos: number) {
+    const pg = paginaDe(livroDe('')), g = geoDe(pg), folha = document.createElement('div'), texto = document.createElement('div')
+    folha.className = 'folha paginada'
+    for (const [k, v] of Object.entries(estiloFolha(pg))) if (k.startsWith('--')) folha.style.setProperty(k, String(v)); else (folha.style as any)[k] = typeof v === 'number' ? v + 'px' : v
+    texto.className = 'texto'; folha.append(texto); document.body.append(folha)
+    const margem = () => ({ numero: '', lado: 'centro' as const, cabeca: '' }), ctx = { current: { geo: g, inicio: 0, viuvas: pg.viuvas, margem, onde: 'rodape', aoPaginar() {} } as Contexto }
+    const editor = new Editor({ element: texto, extensions: [...extensoes(), Paginacao(ctx)], content: '<p>Uma linha curta.</p>'.repeat(paragrafos) })
+    const ver = async () => { for (let i = 0; i < 6; i++) await quadro(); return { quebras: texto.querySelectorAll('.pg-quebra').length, finais: texto.querySelectorAll('.pg-quebra.final').length, altura: Math.round(folha.offsetHeight) } }
+    const r = [await ver()]
+    editor.commands.selectAll()
+    // nada disto muda a altura do texto: a conta das páginas dá sempre o mesmo resultado
+    for (const at of [{ alinha: 'left' }, { alinha: 'right' }, { recuo: 1 }, { recuo: null, alinha: null }]) { editor.commands.updateAttributes('paragraph', at); r.push(await ver()) }
+    editor.destroy(); folha.remove()
+    return { r, folha: Math.round(g.H) }
+  },
+
+  /** Diagramar tira dos parágrafos as medidas do Word; o que o autor arrumou à parte fica; desfazer devolve tudo. */
+  soltar(html: string, tudo: boolean) {
+    const l = livroDe(html), original = (l.capitulos[0].avulsa = undefined, l.capitulos[0].html), fora = foraDaPagina(l), comum = recuoComum(l)
+    const s = soltarNoLivro(l, h => soltarMedidas(h, tudo ? true : comum === null ? [] : [comum], true))
+    const solto = l.capitulos[0].html, foraDepois = foraDaPagina(l)
+    voltarSoltos(l, s)
+    return { fora, comum, solto, foraDepois, voltou: l.capitulos[0].html === original }
   },
 
   /** O que o manuscrito guarda, depois de passar pelo editor. */

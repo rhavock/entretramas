@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'medidas-do-word', em: '2026-12-29', titulo: 'Livros vindos do Word seguem a página',
+    texto: 'Diagramar livro agora leva o espaço, a entrelinha e o recuo do modelo a todos os parágrafos, também aos que vieram do Word com medidas próprias. Em Página, um aviso diz quantos parágrafos não seguem os campos, e um botão resolve. A última página de cada capítulo voltou a aparecer inteira no Manuscrito.' },
   { id: 'beta-avaliacao', em: '2026-12-29', titulo: 'Pergunte aos leitores beta o que eles acharam', alvo: '[data-novo=leitores-beta]',
     texto: 'Na sala de leitores beta, monte questionários para o fim da obra ou para depois de um capítulo, com modelos prontos para terror, suspense, fantasia, romance e ficção científica. Os leitores também dão estrelas a cada capítulo e ao livro. Em Relatório, o mapa de atenção mostra onde se concentram as dúvidas e as críticas, ao lado das notas e das respostas, e tudo pode ser impresso ou salvo em PDF.' },
   { id: 'beta-paginas', em: '2026-12-29', titulo: 'Os leitores beta agora leem as suas páginas', alvo: '[data-novo=leitores-beta]',

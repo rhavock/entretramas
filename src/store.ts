@@ -300,3 +300,6 @@ export const palavrasLivro = (l: Livro) => l.capitulos.reduce((n, c) => n + pala
 
 // Em desenvolvimento, mudar este arquivo recarrega a página inteira: uma segunda cópia do estado, vazia, não pode conviver com a primeira.
 if (import.meta.hot) import.meta.hot.accept(() => location.reload())
+
+/** O texto dos capítulos mudou por fora do editor (a diagramação mexeu nos parágrafos): os que estão abertos o leem de novo, senão regravariam o antigo. */
+export const relerTextos = () => useApp.setState(s => ({ externo: s.externo + 1 }))

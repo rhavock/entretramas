@@ -4,10 +4,10 @@ import { contarNoFeed, livroAgora } from './feed'
 import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
-import { uid, useApp } from './store'
+import { relerTextos, uid, useApp } from './store'
 import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
-import { conferir, DESTINOS, MODELOS, paginaDoModelo, soltarParaVersos, soltarRecuos, type Achado } from './diagramacao'
+import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
 import { CamposPagina } from './CamposPagina'
 import { SANGRIA_MM } from './pdf'
 import { limitesDe, preparar } from './fidelidade'
@@ -37,7 +37,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
-  const desfazer = useRef<Pagina[]>([])
+  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos }[]>([])
   const [, redesenhar] = useState(0)
   const palco = useRef<HTMLDivElement>(null)
   const [escala, setEscala] = useState(1)
@@ -75,9 +75,9 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     }))
   }, [medida, atual, dupla, guias, zoom, tudo])
 
+  const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos }); if (desfazer.current.length > 60) desfazer.current.shift() }
   const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
-    desfazer.current.push(pg)
-    if (desfazer.current.length > 60) desfazer.current.shift()
+    lembrar(pg)
     editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
     redesenhar(n => n + 1)
   }
@@ -89,13 +89,17 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
       const { recuo: recuoAntigo, versos: jaVersos } = paginaDe(livro)
       mudarPagina(paginaDoModelo(livro, modelo), l => {
         l.diagrama = { destino, modelo, modo: 'auto' }
-        // recuos gravados parágrafo a parágrafo voltam a seguir a página (no edital, todos; nos outros modelos, só o padrão antigo)
         // no edital sem folha de rosto, a folha de rosto pronta sai, desde que o autor não a tenha editado
         if (modelo === 'edital' && !pecas.includes('rosto')) { const so = (h: string) => (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim(); const pronto = so(textoPeca(l, 'rosto')); l.capitulos = l.capitulos.filter(c => !(c.peca === 'rosto' && so(c.html) === pronto)) }
-        for (const c of l.capitulos) if (!c.avulsa) { let h = soltarRecuos(c.html, recuoAntigo, modelo === 'edital'); if (modelo === 'poesia' && !jaVersos) h = soltarParaVersos(h); if (h !== c.html) c.html = h }
+        // As medidas gravadas parágrafo a parágrafo voltam a seguir a página: o espaço e a entrelinha, sempre (menos na poesia,
+        // em que o espaço pode ser o da estrofe); o recuo, só o que era padrão do livro ou do arquivo do Word (no edital, todos).
+        const comum = recuoComum(l), recuos = modelo === 'edital' ? true : comum === null ? [recuoAntigo] : [recuoAntigo, comum]
+        const textos = soltarNoLivro(l, html => { const h = soltarMedidas(html, recuos, modelo !== 'poesia'); return modelo === 'poesia' && !jaVersos ? soltarParaVersos(h) : h })
+        if (textos.size) desfazer.current.at(-1)!.textos = textos
         for (const peca of pecas) if (!l.capitulos.some(c => c.peca === peca) && !(peca === 'rosto' && l.capitulos[0]?.avulsa && !l.capitulos[0].peca))
           l.capitulos.splice(lugarDaPeca(l, peca), 0, { id: uid(), titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
       })
+      if (desfazer.current.at(-1)?.textos) relerTextos()
       const novo = useApp.getState().livros.find(l => l.id === livro.id)!
       const m = await medirLivro(novo)
       const primeiro = novo.capitulos.findIndex(c => !c.avulsa)
@@ -175,10 +179,10 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               <p className="dica">Seu emblema de capítulo e o separador de cena são mantidos. A numeração é acertada para começar junto com o primeiro capítulo.</p>
             </div>
           ) : (
-            <CamposPagina livro={livro} aoMudar={antes => { const u = desfazer.current.at(-1); if (!u || !igual(u, antes)) { desfazer.current.push(antes); if (desfazer.current.length > 60) desfazer.current.shift(); redesenhar(n => n + 1) } }} />
+            <CamposPagina livro={livro} aoMudar={(antes, textos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }} />
           )}
           <div className="diag-linha">
-            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a }); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
+            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
             <button disabled={igual(pg, PAGINA_PADRAO)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(completar()); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 

@@ -250,27 +250,69 @@ export async function validarEpub(blob: Blob): Promise<string[]> {
 
 export const NOME_PECA = (p: Peca) => PECAS[p].nome
 
+type Medido = 'recuo' | 'antes' | 'depois' | 'entre'
+const CSS_DE: Record<Medido, string> = { recuo: 'text-indent', antes: 'padding-top', depois: 'padding-bottom', entre: 'line-height' }
+/** O que tem arranjo próprio e não segue o corpo do texto: verso, epígrafe, nota e o que o autor centralizou ou pôs à direita. */
+const FORA_DO_CORPO = /\sdata-(verso|epigrafe|nota-fim|pag|indice-linha)\b|\sdata-alinha="(center|right)"/
+const valorDe = (tag: string, a: Medido) => { const m = new RegExp(`\\sdata-${a}="([^"]*)"`).exec(tag); return m && m[1] !== '' && !isNaN(Number(m[1])) ? Number(m[1]) : null }
+const paragrafos = (html: string) => (html.match(/<p\b[^>]*>/g) ?? []).filter(t => !FORA_DO_CORPO.test(t))
+const corpoDe = (l: Livro) => l.capitulos.filter(c => !c.avulsa)
+
 /**
- * Tira dos parágrafos o recuo e a entrelinha gravados à mão (pelo Tab no começo do parágrafo, pela barra ou pelo Word
- * de origem), para voltarem a seguir a página. Com `tudo`, tira qualquer valor; sem ele, só o recuo igual ao da página
- * antiga, que é o "recuo padrão" congelado. O texto não muda: só esses dois atributos.
+ * O recuo gravado na maior parte dos parágrafos do livro; nulo quando a maior parte segue a página. O Word escreve o
+ * recuo em cada parágrafo, até o zero: o valor que se repete no livro inteiro é o padrão do arquivo, não uma escolha.
  */
-export function soltarRecuos(html: string, recuoAntigo: number, tudo: boolean): string {
-  if (!/data-(recuo|entre)=/.test(html)) return html
+export function recuoComum(l: Livro): number | null {
+  const conta = new Map<number | null, number>()
+  for (const c of corpoDe(l)) for (const t of paragrafos(c.html)) { const v = valorDe(t, 'recuo'); conta.set(v, (conta.get(v) ?? 0) + 1) }
+  return [...conta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
+/** Quantos parágrafos dos capítulos têm recuo, entrelinha ou espaço próprios, diferentes dos da página: mexer nos campos dela não os muda. */
+export function foraDaPagina(l: Livro): number {
+  const pg = paginaDe(l)
+  let n = 0
+  for (const c of corpoDe(l)) for (const t of paragrafos(c.html)) if ((Object.keys(CSS_DE) as Medido[]).some(a => { const v = valorDe(t, a); return v !== null && Math.abs(v - pg[a]) > 0.011 })) n++
+  return n
+}
+
+/**
+ * Tira dos parágrafos do corpo as medidas gravadas neles (pelo Tab, pela barra ou pelo Word de origem), para voltarem a
+ * seguir a página. `recuos` são os valores de recuo que saem; `true` tira qualquer um. `espacos` leva também a entrelinha
+ * e o espaço antes e depois. O texto não muda.
+ */
+export function soltarMedidas(html: string, recuos: number[] | true, espacos: boolean): string {
+  if (!/data-(recuo|entre|antes|depois)=/.test(html)) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
   let mudou = false
-  const tirar = (el: HTMLElement, dado: string, css: string) => {
-    el.removeAttribute('data-' + dado); el.style.removeProperty(css)
+  const tirar = (el: HTMLElement, a: Medido) => {
+    if (!el.hasAttribute('data-' + a)) return
+    el.removeAttribute('data-' + a); el.style.removeProperty(CSS_DE[a])
     if (!el.getAttribute('style')?.trim()) el.removeAttribute('style')
     mudou = true
   }
-  for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-recuo]')) {
-    const v = Number(el.getAttribute('data-recuo'))
-    if (el.hasAttribute('data-verso') || el.hasAttribute('data-epigrafe') || el.hasAttribute('data-nota-fim')) continue
-    if (v > 0 && (tudo || Math.abs(v - recuoAntigo) < 0.011)) tirar(el, 'recuo', 'text-indent')
+  for (const el of doc.body.querySelectorAll<HTMLElement>('p')) {
+    const tag = (el.cloneNode(false) as HTMLElement).outerHTML
+    if (FORA_DO_CORPO.test(tag)) continue
+    const v = valorDe(tag, 'recuo')
+    if (v !== null && (recuos === true || recuos.some(r => Math.abs(v - r) < 0.011))) tirar(el, 'recuo')
+    if (espacos) for (const a of ['antes', 'depois', 'entre'] as const) tirar(el, a)
   }
-  if (tudo) for (const el of doc.body.querySelectorAll<HTMLElement>('p[data-entre]')) tirar(el, 'entre', 'line-height')
   return mudou ? doc.body.innerHTML : html
+}
+
+/** Os textos em que uma diagramação mexeu, para o Desfazer devolver a formatação de cada parágrafo. */
+export type Soltos = Map<string, { antes: string; depois: string }>
+/** Muda a formatação dos capítulos do livro (as páginas avulsas ficam) e devolve o que mudou. */
+export function soltarNoLivro(l: Livro, muda: (html: string) => string): Soltos {
+  const r: Soltos = new Map()
+  for (const c of corpoDe(l)) { const h = muda(c.html); if (h !== c.html) { r.set(c.id, { antes: c.html, depois: h }); c.html = h } }
+  return r
+}
+const soLetras = (html: string) => html.replace(/<[^>]*>/g, '')
+/** Devolve a formatação de antes aos capítulos cujo texto continua o mesmo. */
+export function voltarSoltos(l: Livro, s: Soltos) {
+  for (const c of l.capitulos) { const x = s.get(c.id); if (x && soLetras(c.html) === soLetras(x.depois)) c.html = x.antes }
 }
 
 /**

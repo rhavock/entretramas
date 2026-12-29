@@ -1,10 +1,11 @@
 // Os controles da página do livro: tamanho, margens, texto padrão, abertura dos capítulos, cabeçalhos e numeração.
 // Usados na janela "Página" do Manuscrito e no modo avançado da tela Diagramar.
 import type { Livro, Pagina, TextoCabecalho } from './types'
-import { useApp } from './store'
-import { useRef } from 'react'
+import { relerTextos, useApp } from './store'
+import { useMemo, useRef } from 'react'
 import { EMB_H, entreDoWord, entreNoWord, NUM_PT, TITULO_PT, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
-import { avisar, Modal } from './ui'
+import { foraDaPagina, soltarMedidas, soltarNoLivro, type Soltos } from './diagramacao'
+import { avisar, confirmar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
 
@@ -67,7 +68,7 @@ export function EscolhaEmblema({ ab, aoMudar }: { ab: Pagina['abertura']; aoMuda
 const CABECALHOS: [TextoCabecalho, string][] = [['titulo', 'Título do livro'], ['autor', 'Nome do autor'], ['capitulo', 'Título do capítulo'], ['', 'Nada']]
 
 /** Todos os campos da página. `aoMudar` recebe a página como estava antes de cada alteração (para o desfazer de quem chama). */
-export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: Pagina): void }) {
+export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: Pagina, textos?: Soltos): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const pg = paginaDe(livro)
   const mudar = (p: Partial<Pagina>) => { aoMudar?.(pg); editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...p } }) }
@@ -76,6 +77,14 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
     const cabecalho = { ...pg.cabecalho, ...c }
     // o cabeçalho ocupa o centro do alto da página: o número, se estava ali, desce para o rodapé
     mudar(cabecalho.ativo && pg.num.onde === 'cabecalho' && pg.num.alinha === 'centro' ? { cabecalho, num: { ...pg.num, onde: 'rodape' } } : { cabecalho })
+  }
+  const fora = useMemo(() => foraDaPagina(livro), [livro.capitulos, pg.recuo, pg.antes, pg.depois, pg.entre])
+  const seguir = async () => {
+    if (!(await confirmar('Tirar o recuo, a entrelinha e o espaço próprios dos parágrafos, para seguirem os campos da página? Versos, epígrafes e o que está centralizado ou à direita ficam como estão. O texto não muda.', 'Seguir a página', false))) return
+    let textos: Soltos = new Map()
+    editarLivro(livro.id, l => { textos = soltarNoLivro(l, h => soltarMedidas(h, true, true)) })
+    if (textos.size) relerTextos()
+    aoMudar?.(pg, textos)
   }
   const formato = Object.entries(TAMANHOS).find(([, t]) => t.w === pg.largura && t.h === pg.altura)?.[0] ?? 'outro'
   /** campo numérico em centímetros para uma medida guardada em milímetros */
@@ -123,6 +132,12 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
         {num('Espaço depois (pt)', 'depois', 1, 0, 60)}
       </div>
       <p className="dica">Vale para todo o texto que não tem formatação própria. O que você formatar pela barra, em um trecho ou parágrafo, prevalece sobre o padrão.</p>
+      {!pg.versos && fora > 0 && (
+        <div className="aviso solta-medidas" role="status">
+          <span>{fora === 1 ? 'Um parágrafo tem' : `${fora.toLocaleString('pt-BR')} parágrafos têm`} recuo, entrelinha ou espaço próprios, feitos à mão ou vindos do Word, e não {fora === 1 ? 'segue' : 'seguem'} os campos acima.</span>
+          <button type="button" onClick={seguir}>Fazer {fora === 1 ? 'seguir' : 'todos seguirem'} a página</button>
+        </div>
+      )}
       <label className="check" title="Em livros, o primeiro parágrafo do capítulo costuma abrir sem recuo. Em trabalhos e editais, pede-se o recuo em todos."><input type="checkbox" checked={!!pg.recuoTodos} onChange={e => mudar({ recuoTodos: e.target.checked })} /> Recuar também o primeiro parágrafo do capítulo e o que vem depois de um subtítulo</label>
       <label className="check" title="Para livros de poesia. O texto guardado não muda: desligue e os parágrafos voltam ao normal."><input type="checkbox" checked={pg.versos} onChange={e => mudar({ versos: e.target.checked })} /> Poesia: tratar cada linha dos capítulos como verso, à esquerda e sem recuo; a estrofe que cabe em uma página não se parte. Para um trecho em prosa, justifique o parágrafo</label>
       <h4>Título do capítulo</h4>

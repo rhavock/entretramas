@@ -203,6 +203,9 @@ function desenhar(f: Faixa, c: Contexto): HTMLElement {
   return el
 }
 
+/** a medida do navegador treme na quinta casa: sem arredondar, a mesma página pareceria outra a cada volta */
+const arred = (v: number) => Math.round(v * 100) / 100
+
 function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: number } {
   const raiz = view.dom as HTMLElement
   const res = paginar(raiz, c.geo.util, c.inicio, c.viuvas, c.versos)
@@ -228,9 +231,9 @@ function calcular(view: EditorView, c: Contexto): { faixas: Faixa[]; paginas: nu
       pos = a
       esq += (q.el.getBoundingClientRect().left - esqRaiz) / escala
     }
-    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: q.resto, esq, pe: c.margem(i), topo: c.margem(i + 1), corPe: c.cor?.(i) ?? null, corTopo: c.cor?.(i + 1) ?? null })
+    faixas.push({ pos, linha: q.tipo === 'linha', final: false, resto: arred(q.resto), esq, pe: c.margem(i), topo: c.margem(i + 1), corPe: c.cor?.(i) ?? null, corTopo: c.cor?.(i + 1) ?? null })
   })
-  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: res.restoFinal, esq: c.geo.esq, pe: c.margem(res.paginas - 1), topo: SEM, corPe: c.cor?.(res.paginas - 1) ?? null, corTopo: null })
+  faixas.push({ pos: view.state.doc.content.size, linha: false, final: true, resto: arred(res.restoFinal), esq: c.geo.esq, pe: c.margem(res.paginas - 1), topo: SEM, corPe: c.cor?.(res.paginas - 1) ?? null, corTopo: null })
   return { faixas, paginas: res.paginas }
 }
 
@@ -268,7 +271,7 @@ export function Paginacao(ctx: { current: Contexto | null }) {
   return Extension.create({
     name: 'paginacao',
     addProseMirrorPlugins() {
-      let ultima = '', pedido = 0, voltas = 0
+      let ultima = '', pedido = 0, voltas = 0, postas = 0
       const refazer = (view: EditorView) => {
         cancelAnimationFrame(pedido)
         pedido = requestAnimationFrame(() => {
@@ -284,7 +287,12 @@ export function Paginacao(ctx: { current: Contexto | null }) {
           const { faixas, paginas } = calcular(view, c)
           const nova = JSON.stringify(faixas) + '|' + [c.geo.W, c.geo.sup, c.geo.inf, c.onde].join()
           c.aoPaginar(paginas)
-          if (nova === ultima) { voltas = 0; return }
+          // Mudar a formatação de um parágrafo (recuo, alinhamento, espaço) troca o nó, e o editor joga fora as faixas
+          // encostadas nele. Se a conta dá o mesmo de antes, elas precisam voltar assim mesmo: sem elas, a página
+          // termina na última linha do texto, sem o branco e sem o pé.
+          const noLugar = chave.getState(view.state)?.find() ?? []
+          const inteiras = noLugar.length === postas && faixas.every(f => noLugar.some(d => d.from === f.pos))
+          if (nova === ultima && inteiras) { voltas = 0; return }
           if (++voltas > 6) return // a medição não estabilizou; fica com o último desenho em vez de girar em falso
           ultima = nova
           const decos: Decoration[] = faixas.map(f => Decoration.widget(f.pos, () => desenhar(f, c), { side: -1, ignoreSelection: true, key: JSON.stringify(f) + c.onde + c.geo.W }))
@@ -299,7 +307,9 @@ export function Paginacao(ctx: { current: Contexto | null }) {
             if (cor && f.pos > de) decos.push(...pintar(view.state.doc, de, f.pos, cor))
             de = f.pos
           })
-          view.dispatch(view.state.tr.setMeta(chave, DecorationSet.create(view.state.doc, decos)).setMeta('addToHistory', false))
+          const desenho = DecorationSet.create(view.state.doc, decos)
+          postas = desenho.find().length
+          view.dispatch(view.state.tr.setMeta(chave, desenho).setMeta('addToHistory', false))
         })
       }
       return [new Plugin<DecorationSet>({

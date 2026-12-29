@@ -1118,7 +1118,9 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
 
   const aoPaginar = (id: string) => {
     const f = bloco(id)?.querySelector<HTMLElement>('.folha.paginada')
-    if (f) alturas.current.set(id, f.getBoundingClientRect().height / zoom)
+    // até onde o texto vai, e não a altura da folha: ela inclui o lugar reservado, e a reserva de um layout antigo nunca encolheria
+    const t = f?.querySelector<HTMLElement>(':scope > .texto')
+    if (f && t) alturas.current.set(id, (t.getBoundingClientRect().bottom - f.getBoundingClientRect().top) / zoom)
     const d = destino.current
     if (d && (d.lugar || d.id === id)) acertar()
     olhar()
