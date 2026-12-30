@@ -38,3 +38,11 @@ test('exporta o texto recém-escrito; mexer no layout não muda o texto; no modo
   const v = await chamar('edSaidas'); assert.deepEqual(v.pdf, [])
   verdadeiros(v, 'docx', 'epub', 'layout', 'cursorFica', 'aindaEscreve', 'semBotao', 'semEditor')
 })
+test('negrito, itálico e notas pela barra: no manuscrito, no Word e no EPUB, e cortar e colar não os perde', async () => {
+  const v = await chamar('edFormato'), nota = '<sup data-nota="Primeira *nota*"></sup>'
+  assert.equal(v.aceso, 'true/false'); assert.equal(v.apagado, 'false')
+  assert.equal(v.marcas, '<p>Um <strong>trecho</strong> <em>simples</em> aqui.')
+  assert.equal(v.nota.replace('<em></em>', ''), v.marcas.replace('</em>', '</em>' + nota)); assert.equal(v.lista, 'Notas1. Primeira nota')
+  assert.equal(v.abriu, 'Primeira *nota*'); assert.equal(v.desenho, 'Primeira *nota*'); assert.ok(v.mudada.includes('data-nota="Mudada"')); assert.equal(v.excluida, v.marcas); assert.deepEqual(v.pdf, [])
+  verdadeiros(v, 'volta', 'cortou', 'colou', 'esc', 'outro', 'total', 'docx', 'epub', 'desfeita')
+})

@@ -57,6 +57,7 @@ export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; 
   /** a página em que o cursor está, que pode ter acabado de nascer e ainda não estar na medida */
   const [pagViva, setPagViva] = useState(0)
   const mao = useRef<MaoDaEdicao>(null)
+  const [formato, setFormato] = useState({ negrito: false, italico: false })
   const [avisos, setAvisos] = useState<HTMLElement | null>(null)
   const salvoEm = useApp(s => s.salvoEm), erroSalvar = useApp(s => s.erro)
   const [escala, setEscala] = useState(1)
@@ -377,6 +378,9 @@ export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; 
             <div className="diag-edicao">
               <button onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.desfazer()} title="Desfazer no texto (Ctrl+Z)" aria-label="Desfazer no texto">↶</button>
               <button onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.refazer()} title="Refazer no texto (Ctrl+Y)" aria-label="Refazer no texto">↷</button>
+              <button className={formato.negrito ? 'ativo' : ''} aria-pressed={formato.negrito} onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.negrito()} title="Negrito (Ctrl+B)" aria-label="Negrito"><b>N</b></button>
+              <button className={formato.italico ? 'ativo' : ''} aria-pressed={formato.italico} onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.italico()} title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
+              <button data-novo="formato-na-pagina" onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.nota()} title="Nota do autor: um número no texto, com a nota no fim do capítulo">Nota</button>
               <span className={'diag-estado' + (erroSalvar ? ' erro' : '')} role="status">{erroSalvar ? <>Falha ao salvar. O que você escreveu continua aqui. <button className="link" onClick={() => void salvarJa().catch(() => {})}>Tentar de novo</button></> : esperando || (ultimaEdicao.id === livro.id && ultimaEdicao.t > (salvoEm ?? 0)) ? 'Salvando…' : salvoEm ? 'Alterações salvas no manuscrito' : 'Clique no texto da página e escreva'}</span>
               <button className="primario" onClick={concluir} title="Volta à visualização (Esc)">Concluir edição</button>
             </div>
@@ -387,11 +391,11 @@ export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; 
             {!medida && <p className="dica">Medindo o livro…</p>}
             <div className={'diag-palco' + (guias ? ' com-guias' : '') + (editando ? ' editando' : '')} style={{ zoom: escala }}>
               <div className="diag-folhas" ref={palco} />
-              {editando && medida && medida.caps.length === livro.capitulos.length && <EdicaoDireta ref={mao} livro={livro} pg={pg} medida={medida} vista={vista} inicial={atual} escala={escala} avisos={avisos} folhas={() => palco.current} aoAvisar={setMsg} aoEsperar={setEsperando} aoMostrar={n => { setPagViva(n); setP(n) }} />}
+              {editando && medida && medida.caps.length === livro.capitulos.length && <EdicaoDireta ref={mao} livro={livro} pg={pg} medida={medida} vista={vista} inicial={atual} escala={escala} avisos={avisos} folhas={() => palco.current} aoAvisar={setMsg} aoEsperar={setEsperando} aoFormato={f => setFormato(a => (a.negrito === f.negrito && a.italico === f.italico ? a : f))} aoMostrar={n => { setPagViva(n); setP(n) }} />}
             </div>
           </div>
           {guias && perfil && <p className="dica diag-nota"><span className="leg-texto" /> área do texto <span className="leg-seg" /> margem de segurança, 5 mm <span className="leg-corte" /> linha de corte</p>}
-          <p className="dica diag-nota">{editando ? 'O texto que você muda aqui é o do manuscrito. Tamanho, fonte, margens e recuo continuam nas configurações ao lado; notas, imagens e formatação, no Manuscrito.' : destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'}{!editando && ' Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.'}</p>
+          <p className="dica diag-nota">{editando ? 'O texto que você muda aqui é o do manuscrito. Tamanho, fonte, margens e recuo continuam nas configurações ao lado; imagens, cores e o resto da formatação, no Manuscrito. Clique no número de uma nota para mudá-la.' : destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'}{!editando && ' Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.'}</p>
         </div>
       </div>
     </Modal>

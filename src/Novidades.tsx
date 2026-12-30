@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'formato-na-pagina', em: '2026-12-30', titulo: 'Negrito, itálico e notas na página diagramada', alvo: '[data-novo=edicao-direta]',
+    texto: 'Em Diagramar livro, com Editar texto ligado, a barra ganhou Negrito, Itálico e Nota. Para mudar ou excluir uma nota, clique no número dela no texto ou na lista do fim do capítulo. O que você corta e cola dentro do livro por ali mantém a formatação e as notas.' },
   { id: 'edicao-direta', em: '2026-12-30', titulo: 'Corrija o texto na própria página diagramada', alvo: '[data-novo=edicao-direta]',
     texto: 'Em Diagramar livro, Editar texto deixa você clicar na página e escrever ali mesmo, no texto e nos títulos. O que muda vai direto para o manuscrito, as páginas são recalculadas e o cursor continua no trecho, mesmo quando ele passa para outra página. Concluir edição, ou Esc, volta à visualização.' },
   { id: 'ilustracoes-abertura', em: '2026-12-30', titulo: 'Ilustrações para abrir os capítulos', alvo: '[data-novo=ilustracoes-abertura]',

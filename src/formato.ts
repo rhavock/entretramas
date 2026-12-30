@@ -6,6 +6,7 @@ import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-s
 import { ImagemDiagramada } from './imagemDiagramada'
 import { CaixaTexto } from './caixaTexto'
 import { Plugin } from '@tiptap/pm/state'
+import type { Node as NoPM } from '@tiptap/pm/model'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { LETRA_CAPITULAR } from './pagina'
 import { Indice, Nota } from './notas'
@@ -146,9 +147,31 @@ const Tabela = Node.create({
   },
 })
 
+/** Marca o parágrafo que só carrega figura: ele não reserva a altura de uma linha de letras (.so-figura, na folha de estilo). */
+const soFiguras = (doc: NoPM) => {
+  const ds: Decoration[] = []
+  doc.descendants((no, pos) => {
+    if (!no.isTextblock) return
+    let figura = false, outra = false
+    no.forEach(f => { if (f.type.name === 'image') figura = true; else if (f.isText ? f.text!.trim() : f.type.name === 'nota') outra = true })
+    if (figura && !outra) ds.push(Decoration.node(pos, pos + no.nodeSize, { class: 'so-figura' }))
+    return false
+  })
+  return DecorationSet.create(doc, ds)
+}
+const SoFigura = Extension.create({
+  name: 'soFigura',
+  addProseMirrorPlugins() {
+    return [new Plugin<DecorationSet>({
+      state: { init: (_c, s) => soFiguras(s.doc), apply: (tr, antes) => (tr.docChanged ? soFiguras(tr.doc) : antes) },
+      props: { decorations(s) { return this.getState(s) } },
+    })]
+  },
+})
+
 export function extensoes(): Extensions {
   // sem parágrafo vazio automático no fim: o texto fica exatamente como o autor (ou o arquivo importado) o deixou
-  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, ImagemDiagramada.configure({ inline: true, allowBase64: true }), CaixaTexto, Tabela, Nota, Indice, Diagramacao, Tabulacao]
+  return [StarterKit.configure({ trailingNode: false }), TextStyle, FontFamily, FontSize, Color, ImagemDiagramada.configure({ inline: true, allowBase64: true }), CaixaTexto, Tabela, Nota, Indice, Diagramacao, Tabulacao, SoFigura]
 }
 
 /** Cor escrita no estilo de um elemento ("rgb(178, 58, 46)" ou "#b23a2e") como RRGGBB; vazio se não houver. */

@@ -13,10 +13,11 @@ import { comCorpo, Corpo } from './corpo'
 import { Capitular, extensoes, LEITURA } from './formato'
 import { guardarVersao } from './historico'
 import { automatica, naPagina, vestirFolha, type Medida } from './medir'
-import { ListaNotas } from './notas'
+import { ListaNotas, notasDe } from './notas'
 import { cabecaDe, caudaCapitular, chavePagina, comVersos, estiloFolha, estiloTitulo, geoDe, margensDe, PX_MM } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { descarregarEditores, descargas, useApp } from './store'
+import { Modal } from './ui'
 import type { Capitulo, Livro, Pagina } from './types'
 import { aoConflito } from './unir'
 
@@ -28,7 +29,11 @@ const SEM = { numero: '', lado: 'centro', cabeca: '' } as const
 interface Viva { id: string; ed: Editor; folha: HTMLElement; ctx: { current: Contexto | null }; /** o texto do capítulo como este editor e o livro o viram iguais pela última vez */ ultimo: string; espera?: ReturnType<typeof setTimeout>; em: number }
 interface Onde { cap: string; k: number }
 interface Conflito { cap: string; titulo: string; outra: string; ficou: 'esta' | 'outra' }
-export interface MaoDaEdicao { desfazer(): void; refazer(): void; /** refaz os vínculos com o desenho da prévia, que acabou de mudar */ marcar(): void }
+/** a formatação que vale onde o cursor está, para os botões da barra */
+export interface FormatoAqui { negrito: boolean; italico: boolean }
+/** a nota aberta: `pos` é o marcador que já está no texto; sem ele, a nota é nova e entra onde está o cursor */
+interface NotaAberta { cap: string; pos?: number; era: string; texto: string }
+export interface MaoDaEdicao { desfazer(): void; refazer(): void; negrito(): void; italico(): void; /** abre uma nota nova onde está o cursor */ nota(): void; /** refaz os vínculos com o desenho da prévia, que acabou de mudar */ marcar(): void }
 
 const capAgora = (livro: string, cap: string) => useApp.getState().livros.find(l => l.id === livro)?.capitulos.find(c => c.id === cap)
 /** o próximo quadro de tela; numa aba escondida ele não vem, e a espera não pode ficar presa */
@@ -61,12 +66,16 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
   /** onde a prévia desenhou as páginas */ folhas: () => HTMLElement | null
   /** o cursor foi para esta página: a prévia vai atrás */ aoMostrar(p: number): void
   aoAvisar(t: string): void; /** há letras digitadas à espera da pausa */ aoEsperar(v: boolean): void
-}>(function EdicaoDireta({ livro, pg, medida, vista, inicial, escala, avisos, folhas, aoMostrar, aoAvisar, aoEsperar }, ref) {
+  aoFormato(f: FormatoAqui): void
+}>(function EdicaoDireta({ livro, pg, medida, vista, inicial, escala, avisos, folhas, aoMostrar, aoAvisar, aoEsperar, aoFormato }, ref) {
   const editarLivro = useApp(s => s.editarLivro)
   const g = geoDe(pg)
   const vivas = useRef(new Map<string, Viva>()), mexidos = useRef(new Set<string>()), pedido = useRef(0)
   const janela = useRef<HTMLDivElement>(null)
   const [onde, setOnde] = useState<Onde | null>(null)
+  const [nota, setNota] = useState<NotaAberta | null>(null)
+  /** o que foi copiado ou cortado daqui: colado de volta, mantém a formatação e as notas */
+  const copiado = useRef<string | null>(null)
   const [conflito, setConflito] = useState<Conflito | null>(null)
   const [titulos, setTitulos] = useState<{ cap: string; campo: 'titulo' | 'sub'; i: number; x: number; y: number; w: number }[]>([])
   /** a prévia acompanha o cursor até a pessoa folhear por conta própria */
@@ -142,6 +151,26 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
     }
   }, [livro.capitulos])
 
+  // ---------- notas ----------
+  const abrirNota = (v: Viva, i: number) => {
+    const n = notasDe(v.ed.state.doc)[i]
+    if (!n) return false
+    if (n.tabela) aoAvisar('Esta nota está dentro de uma tabela que veio do Word e não se edita aqui.')
+    else setNota({ cap: v.id, pos: n.pos, era: n.texto, texto: n.texto })
+    return true
+  }
+  const refAbrirNota = useRef(abrirNota); refAbrirNota.current = abrirNota
+  const gravarNota = (excluir = false) => {
+    const v = nota && vivas.current.get(nota.cap)
+    setNota(null)
+    if (!nota || !v || v.ed.isDestroyed) return
+    const { state, view } = v.ed, texto = nota.texto.trim().replace(/\s*\n\s*/g, ' ')
+    if (nota.pos === undefined) { if (texto) v.ed.chain().focus().insertContentAt(state.selection.to, { type: 'nota', attrs: { texto } }).run(); return }
+    const no = nota.pos < state.doc.content.size ? state.doc.nodeAt(nota.pos) : null
+    if (no?.type.name !== 'nota' || no.attrs.texto !== nota.era) return aoAvisar('O capítulo mudou em outra aba enquanto a nota estava aberta. Abra a nota de novo para mudá-la.')
+    view.dispatch(excluir || !texto ? state.tr.delete(nota.pos, nota.pos + 1) : state.tr.setNodeMarkup(nota.pos, undefined, { ...no.attrs, texto }))
+  }
+
   // ---------- o editor de um capítulo ----------
   const criar = (cap: Capitulo): Viva => {
     const folha = document.createElement('div'), texto = document.createElement('div'), ctx: Viva['ctx'] = { current: contexto(cap) }
@@ -159,8 +188,18 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
         handlePaste(view, ev) {
           if (colando) return false
           const t = ev.clipboardData?.getData('text/plain') ?? ''
+          if (t.replace(/\r/g, '') === copiado.current && ev.clipboardData?.getData('text/html').includes('data-pm-slice')) return false
           if (t) { colando = true; try { view.pasteText(t, ev) } finally { colando = false } }
           return true
+        },
+        clipboardTextSerializer: fatia => (copiado.current = fatia.content.textBetween(0, fatia.content.size, '\n\n', no => (no.type.name === 'hardBreak' ? '\n' : ''))),
+        handleDOMEvents: {
+          // clicar no número da nota, ou na nota da lista do fim do capítulo, abre a nota
+          click(view, ev) {
+            const alvo = ev.target as Element | null, item = alvo?.closest?.<HTMLElement>('.notas-fim p[data-i]'), marca = alvo?.closest?.('sup[data-nota]')
+            const i = item ? Number(item.dataset.i) : marca ? [...view.dom.querySelectorAll('sup[data-nota]')].indexOf(marca) : -1
+            return refAbrirNota.current(v, i)
+          },
         },
         handleDrop: (_v, _e, _s, movendo) => !movendo,
         handleKeyDown(view, ev) {
@@ -179,6 +218,7 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
       onTransaction: ({ transaction }) => {
         const o = refOnde.current
         if (o?.cap !== v.id || !v.folha.isConnected) return
+        aoFormato({ negrito: v.ed.isActive('bold'), italico: v.ed.isActive('italic') })
         if (v.ed.view.hasFocus()) {
           const k = paginaDoCursor(v.ed)
           if (k !== o.k) { refOnde.current = { cap: v.id, k }; seguir.current = true; setOnde(refOnde.current) }
@@ -237,28 +277,35 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
 
   /** o trecho de capítulo que está nesta altura da página */
   const trechos = (p: number) => naPagina(medida, p).map(({ i, k }) => ({ i, k, topo: k ? g.sup : g.sup + medida.caps[i].inicio }))
-  const abrirPagina = (p: number, ponto?: { x: number; y: number; dy: number }, estender = false) => {
+  const abrirPagina = async (p: number, ponto?: { x: number; y: number; dy: number }, estender = false): Promise<Viva | null | void> => {
     const ts = trechos(p)
     const t = ponto ? ts.filter(t => t.topo - (t.k || livro.capitulos[t.i].avulsa ? 0 : cabecaDe(pg, livro.capitulos[t.i])) <= ponto.dy).at(-1) ?? ts[0] : ts.find(t => editavel(t.i))
     if (!t) return
     if (!editavel(t.i)) return aoAvisar('O sumário e o índice são escritos pelo livro: mude os títulos ou os termos marcados, e eles se atualizam.')
-    void ativar({ cap: livro.capitulos[t.i].id, k: t.k }, ponto ?? 'ini', estender && refOnde.current?.cap === livro.capitulos[t.i].id)
+    return ativar({ cap: livro.capitulos[t.i].id, k: t.k }, ponto ?? 'ini', estender && refOnde.current?.cap === livro.capitulos[t.i].id)
   }
   const tocar = (e: Toque<HTMLElement>, p: number) => {
     if (e.button || (e.target as Element).closest('input')) return
     const cx = e.currentTarget.getBoundingClientRect()
-    abrirPagina(p, { x: e.clientX, y: e.clientY, dy: (e.clientY - cx.top) / escala }, e.shiftKey)
-    if (e.pointerType === 'touch') return
+    // o que está desenhado neste ponto é uma nota? O número dela, e o capítulo de que ela é
+    const alvo = e.shiftKey ? undefined : document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest<HTMLElement>('.previa-janela sup[data-nota-n], .previa-janela p[data-nota-fim="1"]')).find(Boolean)
+    const num = alvo ? parseInt(alvo.dataset.notaN ?? alvo.textContent ?? '') : 0, dela = alvo?.closest<HTMLElement>('.previa-janela')?.dataset.capitulo
+    const pronto = abrirPagina(p, { x: e.clientX, y: e.clientY, dy: (e.clientY - cx.top) / escala }, e.shiftKey)
+    const toque = e.pointerType === 'touch'
     // a seleção que começa numa página ainda só desenhada continua com o mesmo arrasto
     const x0 = e.clientX, y0 = e.clientY
     const move = (m: PointerEvent) => {
       const o = refOnde.current, v = o && vivas.current.get(o.cap), j = janela.current?.getBoundingClientRect()
-      if (!v?.ed.view.hasFocus() || !j || Math.hypot(m.clientX - x0, m.clientY - y0) < 4 || m.clientX < j.left || m.clientX > j.right || m.clientY < j.top || m.clientY > j.bottom) return
+      if (toque || !v?.ed.view.hasFocus() || !j || Math.hypot(m.clientX - x0, m.clientY - y0) < 4 || m.clientX < j.left || m.clientX > j.right || m.clientY < j.top || m.clientY > j.bottom) return
       const q = v.ed.view.posAtCoords({ left: m.clientX, top: m.clientY }), st = v.ed.state
       if (q && q.pos !== st.selection.head) v.ed.view.dispatch(st.tr.setSelection(TextSelection.between(st.selection.$anchor, st.doc.resolve(q.pos))))
     }
-    const solta = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', solta) }
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', solta)
+    const solta = (f: PointerEvent) => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', solta); window.removeEventListener('pointercancel', solta)
+      // a nota abre depois de soltar: antes, o fim do clique cairia já na janela dela
+      if (num && f.type === 'pointerup' && Math.hypot(f.clientX - x0, f.clientY - y0) < 4) void pronto.then(v => { if (v && v.id === dela) setTimeout(() => refAbrirNota.current(v, num - 1)) })
+    }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', solta); window.addEventListener('pointercancel', solta)
   }
 
   // ---------- junto com a prévia ----------
@@ -307,7 +354,16 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
     if (v.id !== refOnde.current?.cap || !v.folha.isConnected) await ativar({ cap: v.id, k: 0 }, 'ini')
     v.ed.chain().focus()[qual]().run()
   }
-  useImperativeHandle(ref, () => ({ desfazer: () => void passo('undo'), refazer: () => void passo('redo'), marcar }))
+  /** o editor em que os botões da barra agem, se o cursor dele está à vista */
+  const noCursor = () => {
+    const v = onde ? vivas.current.get(onde.cap) : undefined
+    if (v && !v.ed.isDestroyed && naVista >= 0 && !document.activeElement?.closest('.ed-tit')) return v
+    aoAvisar('Clique antes no texto do capítulo, no lugar que você quer mudar.')
+  }
+  useImperativeHandle(ref, () => ({
+    negrito: () => { noCursor()?.ed.chain().focus().toggleBold().run() }, italico: () => { noCursor()?.ed.chain().focus().toggleItalic().run() },
+    nota: () => { const v = noCursor(); if (v) setNota({ cap: v.id, era: '', texto: '' }) }, desfazer: () => void passo('undo'), refazer: () => void passo('redo'), marcar,
+  }))
 
   const usarOutra = () => {
     if (!conflito) return
@@ -346,6 +402,13 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
         })}
         <div ref={janela} className="ed-janela" onPointerDownCapture={e => e.stopPropagation()} style={naVista < 0 ? { left: -99999, top: 0, width: g.W, height: g.util } : { left: naVista * (g.W + VAO_DUPLA), top: topo, width: g.W, height: Math.max(0, pe - topo), '--ed-desloc': desloc + 'px' } as React.CSSProperties} />
       </div>
+      {nota && (
+        <Modal titulo={nota.pos === undefined ? 'Nova nota' : 'Editar a nota'} onClose={() => setNota(null)}>
+          <label>Texto da nota<textarea autoFocus rows={4} value={nota.texto} onChange={e => setNota({ ...nota, texto: e.target.value })} /></label>
+          <p className="dica">O número entra no texto, onde está o cursor, e a nota sai no fim do capítulo, numerada na ordem em que aparece. No Word, vira nota de rodapé. Para destacar um trecho da nota, escreva *assim* (itálico) ou **assim** (negrito).</p>
+          <div className="rodape">{nota.pos !== undefined && <button className="link perigo" onClick={() => gravarNota(true)}>Excluir a nota</button>}<button onClick={() => setNota(null)}>Cancelar</button><button className="primario" disabled={!nota.texto.trim()} onClick={() => gravarNota()}>Salvar</button></div>
+        </Modal>
+      )}
       {conflito && avisos && createPortal(
         <div className="ed-conflito aviso" role="alert">
           <span><strong>“{conflito.titulo || 'Sem título'}” também foi mudado em outra aba ou aparelho.</strong> {conflito.ficou === 'esta' ? 'Ficou o texto que você escreveu aqui.' : 'Ficou o texto de lá, que é mais recente.'} O outro está guardado no Histórico do capítulo.</span>

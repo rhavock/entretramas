@@ -87,7 +87,7 @@ export const provasEdicao = {
   async edEncaixe() {
     const out: string[] = []
     for (const [dupla, zoom, pg] of [[true, 0, { esq: 25, dir: 15 }], [false, 1.25, { esq: 25, dir: 15 }], [false, 0.5, { capNova: false }]] as const) {
-      const v = await abrir([{ html: paragrafos(24, 'Um') }, { html: paragrafos(20, 'Dois') }], pg as Partial<Pagina>)
+      const v = await abrir([{ html: paragrafos(24, 'Um').replace('disse ela.</p>', 'disse ela.<sup data-nota="No fim."></sup></p>').replace('noite', 'noite<sup data-nota="Uma nota que ocupa mais de uma linha no fim do capítulo, para ver se a lista cai no mesmo lugar."></sup>') }, { html: paragrafos(20, 'Dois') }], pg as Partial<Pagina>)
       botao(dupla ? 'Página dupla' : 'Uma página').click()
       const z = document.querySelector<HTMLSelectElement>('[aria-label="Zoom da prévia"]')!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(z, String(zoom)); z.dispatchEvent(new Event('change', { bubbles: true })); await espera(200)
       for (const p of [1, 2, 3, 4, 5]) {
@@ -181,6 +181,49 @@ export const provasEdicao = {
     try { v.escrever('sempre '); await ate(() => /Falha ao salvar/.test(v.estado()), 'o aviso de falha'); r.fica = [v.html(), texto(v.editor().innerHTML)] } finally { IDBObjectStore.prototype.put = era }
     botao('Tentar de novo').click(); await ate(() => /salvas no manuscrito/.test(v.estado()), 'a nova tentativa')
     r.guardado = (await get('entretramas:estado')).livros.find((l: Livro) => l.id === v.id).capitulos[0].html
+    v.fim(); return r
+  },
+  /** negrito, itálico e notas pela barra, e o que eles viram no livro e nos arquivos */
+  async edFormato() {
+    const v = await abrir([{ html: '<p>Um trecho simples aqui.</p>' + paragrafos(20, 'Um') }, { html: '<p>Outro.</p>' }]), r: Record<string, unknown> = {}, h = () => v.html().split('</p>')[0]
+    const ed = () => (v.editor() as any).editor, sel = (t: string) => { let p = 0; ed().state.doc.descendants((no: any, q: number) => { if (!p && no.isText && no.text.includes(t)) p = q + no.text.indexOf(t) }); ed().chain().focus().setTextSelection({ from: p, to: p + t.length }).run() }
+    const janela = () => document.querySelector<HTMLTextAreaElement>('.modal textarea'), area = (t: string) => { const a = janela()!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(a, t); a.dispatchEvent(new Event('input', { bubbles: true })) }
+    const naJanela = async (t: string) => { await espera(30); [...janela()!.closest('.modal')!.querySelectorAll('button')].find(b => b.textContent === t)!.click(); await espera(250) }
+    await v.editar(); sel('trecho'); botao('Negrito').click(); await espera(50); r.aceso = botao('Negrito').getAttribute('aria-pressed') + '/' + botao('Itálico').getAttribute('aria-pressed')
+    sel('simples'); await espera(30); r.apagado = botao('Negrito').getAttribute('aria-pressed'); botao('Itálico').click(); await v.pausa(); r.marcas = h()
+    // nota nova, no fim da seleção; o cursor volta ao texto
+    ed().commands.setTextSelection(ed().state.selection.to); botao('Nota').click(); await ate(janela, 'a janela da nota'); area('Primeira *nota*'); await naJanela('Salvar'); await v.pausa()
+    r.nota = h(); r.volta = !!document.activeElement?.closest('.ed-janela'); r.lista = document.querySelector('.ed-janela .notas-fim')?.textContent
+    // cortar e colar aqui dentro mantém o negrito e a nota
+    const sup = () => document.querySelector<HTMLElement>('.ed-janela sup[data-nota]')!, dt = new DataTransfer(), era = h()
+    ed().commands.setTextSelection({ from: 1, to: ed().state.doc.firstChild.nodeSize - 1 })
+    v.editor().dispatchEvent(new ClipboardEvent('cut', { clipboardData: dt, bubbles: true, cancelable: true })); r.cortou = !v.editor().querySelector('sup[data-nota]')
+    v.editor().dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await v.pausa(); r.colou = h() === era || [era, h()]
+    // Esc fecha só a nota; clicar no número a abre
+    sup().click(); await ate(janela, 'a nota pelo número'); r.abriu = janela()!.value
+    janela()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await espera(150); r.esc = !janela() && !!document.querySelector('.ed-camada')
+    // pelo desenho da página, com o editor em outro capítulo
+    await v.irPara(1)
+    botao('Concluir edição').click(); await espera(300); await v.irPara(99); await v.editar(); await v.irPara(1)
+    const d = await ate(() => document.querySelector('.diag-folhas .previa-janela:not(.ed-sob, .ed-velha) sup[data-nota-n]'), 'a nota desenhada'), q = d.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2
+    r.outro = texto(v.editor().textContent!).startsWith('Outro')
+    document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: x, clientY: y, button: 0, pointerType: 'mouse' })); window.dispatchEvent(new PointerEvent('pointerup', { clientX: x, clientY: y }))
+    await ate(janela, 'a nota pelo desenho'); r.desenho = janela()!.value; area('Mudada'); await naJanela('Salvar'); await v.pausa(); r.mudada = h()
+    r.total = Number(/de (\d+)/.exec(document.querySelector('.diag-barra')!.textContent!)![1]) === (await medirLivro(v.livro(), undefined, true))!.total
+    const l = v.livro(), op = { capa: false, sangria: false, grafica: false, modo: 'novo' as const }, z = await JSZip.loadAsync((await preparar('docx', l, op)).blob)
+    r.docx = (await z.file('word/footnotes.xml')!.async('string')).includes('Mudada')
+    r.epub = /<strong>trecho<\/strong>[^]*<em>simples<\/em>[^]*Mudada/.test(await (await JSZip.loadAsync((await preparar('epub', l, op)).blob)).file('OEBPS/cap1.xhtml')!.async('string'))
+    r.pdf = (await preparar('pdf', l, op)).erros
+    sup().click(); await ate(janela, 'a nota outra vez'); await naJanela('Excluir a nota'); await v.pausa(); r.excluida = h(); botao('Desfazer no texto').click(); await v.pausa(); r.desfeita = h().includes('Mudada')
+    v.fim(); return r
+  },
+  /** nota ou figura na ponta do parágrafo não pode apagar o texto dele; o parágrafo só de figura continua sem altura de linha */
+  async edPontas() {
+    const f = '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="20" height="20">', n = '<sup data-nota="x"></sup>'
+    const v = await abrir([{ html: ['texto' + n, n + 'texto', '<strong>texto' + n + '</strong>', 'texto ' + f, f + ' texto', 'texto', f].map(h => `<p>${h}</p>`).join('') }])
+    await v.editar(); const r = [...v.editor().children].filter(e => e.tagName === 'P').map(p => parseFloat(getComputedStyle(p).fontSize) > 5)
+    // só a figura; escrever ao lado dela devolve a letra ao parágrafo
+    ;(v.editor() as any).editor.commands.focus('end'); v.escrever('a'); await espera(50); r.push(parseFloat(getComputedStyle([...v.editor().children].filter(e => e.tagName === 'P').at(-1)!).fontSize) > 5)
     v.fim(); return r
   },
   /** exporta o que acabou de ser digitado, sem esperar a pausa; no modo leitura não há edição; mexer no layout não muda o texto */

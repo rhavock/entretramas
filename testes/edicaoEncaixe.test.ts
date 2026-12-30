@@ -7,3 +7,4 @@ let pagina: Pagina
 before(async () => { pagina = await abrirPagina() }, { timeout: 120000 })
 after(async () => { await pagina?.fechar() })
 test('o editor cai em cima do desenho da página, na dupla, na simples e em outros zooms (CA09)', async () => { assert.deepEqual(await pagina.chamar('edEncaixe'), []) })
+test('nota ou figura na ponta do parágrafo não apaga o texto dele da tela', async () => { assert.deepEqual(await pagina.chamar('edPontas'), [true, true, true, true, true, true, false, true]) })

@@ -500,12 +500,10 @@ input, select, textarea { border-color: var(--borda-forte); }
    figura não pode se comportar como parágrafo: a altura de linha reservaria espaço para letras que não
    estão ali, e a figura desceria. Zerá-la é o que faz um manuscrito antigo continuar desenhado onde
    estava, ao pixel.
-   Quem diz que a figura está sozinha é o próprio ProseMirror: ele põe os seus separadores em volta de um
-   nó que não tem texto ao lado, e só nesse caso. Medido: parágrafo com texto e figura tem apenas os dois
-   pedaços de texto por filhos; parágrafo só com a figura tem separador, figura, separador e quebra. É
-   por isso que a regra pergunta pelo separador e não pelo conteúdo — perguntar "não tem texto" o CSS não
-   sabe fazer, e chutar aqui apagaria o parágrafo de quem escreveu ao lado de uma imagem. */
-.texto p:has(> img.ProseMirror-separator) { line-height: 0; font-size: 0; }
+   Quem diz que a figura está sozinha é o editor (SoFigura, em formato.ts), pelo conteúdo do parágrafo. Os
+   separadores do ProseMirror não servem de sinal: ele também os põe quando há texto e a figura, ou o número
+   de uma nota, está na ponta do parágrafo, e a regra apagava o texto da tela. */
+.texto p.so-figura { line-height: 0; font-size: 0; }
 /* No HTML guardado não há separador nenhum: lá basta a figura não ser uma palavra na linha, e então o
    parágrafo não lhe reserva linha de base. É o que a pré-visualização e o PDF leem. */
 .folha p > img:not([data-fluxo=linha]) { display: block; }
