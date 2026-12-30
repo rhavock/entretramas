@@ -155,15 +155,20 @@ export function desenharIlus(pg: Pagina, cap: Capitulo): HTMLElement | null {
   return d
 }
 
-export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
-  const host = document.createElement('div')
-  host.className = 'medicao'
-  const folha = document.createElement('div')
-  folha.className = 'folha paginada'
+/** Dá a um elemento o tamanho, as margens e as letras da folha do livro. */
+export function vestirFolha(folha: HTMLElement, pg: Pagina, versos = false) {
+  folha.className = 'folha paginada' + (versos ? ' em-versos' : '')
   for (const [k, v] of Object.entries(estiloFolha(pg))) {
     if (k.startsWith('--')) folha.style.setProperty(k, String(v))
     else (folha.style as any)[k] = typeof v === 'number' ? v + 'px' : v
   }
+}
+
+export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
+  const host = document.createElement('div')
+  host.className = 'medicao'
+  const folha = document.createElement('div')
+  vestirFolha(folha, pg)
   if (!cap.avulsa) {
     const cabeca = document.createElement('div')
     cabeca.className = 'cabeca-cap'

@@ -23,6 +23,7 @@ import { Paginacao, type Contexto } from '../src/paginar'
 import type { Livro } from '../src/types'
 import { provasBeta } from './naPaginaBeta'
 import { ajustadoDepois, comEstilo, ESTILOS, meusEstilos, semEstilo, sugeridos, visualDe, type OpcoesEstilo } from '../src/estilos'
+import { provasEdicao } from './naPaginaEdicao'
 import { provasIlus } from './naPaginaIlus'
 import { provasCapa } from './naPaginaCapa'
 import { provasAbas } from './naPaginaAbas'
@@ -49,7 +50,7 @@ const quadro = () => new Promise(r => setTimeout(r, 60))
 const noTexto = (e: Editor, t: string) => { let p = 1; e.state.doc.descendants((n, pos) => { if (n.isText && n.text!.includes(t)) p = pos + 1 + n.text!.indexOf(t) }); e.commands.setTextSelection(p) }
 
 const provas = {
-  ...provasCapa, ...provasAbas, ...provasBeta, ...provasIlus,
+  ...provasCapa, ...provasAbas, ...provasBeta, ...provasIlus, ...provasEdicao,
   /** O arquivo pronto, com o veredito da conferência que o autor vê antes de baixar. */
   async exportar(formato: 'pdf' | 'docx' | 'epub', html: string, mais?: Partial<Livro>, grafica = false) {
     const r = await preparar(formato, livroDe(html, mais), { capa: true, sangria: grafica, grafica, modo: 'novo' })

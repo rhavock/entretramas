@@ -29,6 +29,9 @@ export function iguais(a: Livro, b: Livro) {
   return true
 }
 
+/** Avisados quando o mesmo capítulo foi mudado dos dois lados com textos diferentes: um fica, o outro vai para o histórico. */
+export const aoConflito = new Set<(livro: string, ficou: Capitulo, saiu: Capitulo, qual: 'esta' | 'outra') => void>()
+
 /** Junta o livro deste aparelho (L) com o da nuvem (R), sabendo como ele estava na última sincronização (base). */
 export function juntar(L: Livro, R: Livro, base?: Base): Livro {
   const novoR = R.atualizadoEm > L.atualizadoEm
@@ -62,7 +65,10 @@ export function juntar(L: Livro, R: Livro, base?: Base): Livro {
       const hl = rCap(l), hr = rCap(r)
       const v = hl === hr ? l : hl === b ? r : hr === b ? l : (r.em ?? 0) > (l.em ?? 0) || ((r.em ?? 0) === (l.em ?? 0) && novoR) ? r : l
       // o texto que não ficou entra no histórico de versões do capítulo
-      if (l.html !== r.html) void guardarVersao(L.id, v === l ? r : l, { forcar: true })
+      if (l.html !== r.html) {
+        void guardarVersao(L.id, v === l ? r : l, { forcar: true })
+        if (hl !== b && hr !== b) aoConflito.forEach(f => f(L.id, v, v === l ? r : l, v === l ? 'esta' : 'outra'))
+      }
       fica.set(id, v)
     } else {
       const so = (l ?? r)!

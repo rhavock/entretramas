@@ -1,13 +1,15 @@
 // Diagramar livro: destino, modelo editorial, modo automático ou avançado, prévia página a página,
-// versões guardadas, conferência e exportação. Só o layout muda aqui: o texto do manuscrito fica como está.
+// versões guardadas, conferência e exportação. Na visualização só o layout muda; no modo "Editar texto" (EdicaoDireta.tsx),
+// o que se escreve na página vai para o manuscrito.
 import { contarNoFeed, livroAgora } from './feed'
 import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, PerfilUsado, VersaoDiagrama } from './types'
-import { relerTextos, salvarJa, uid, useApp } from './store'
+import { relerTextos, salvarJa, uid, ultimaEdicao, useApp } from './store'
 import { chavePagina, completar, geoDe, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
+import EdicaoDireta, { type MaoDaEdicao } from './EdicaoDireta'
 import { CamposCorpo, CamposPagina } from './CamposPagina'
 import EstilosEditoriais from './EstilosEditoriais'
 import { CampoIlustracao, porIlus, type IlusDosCaps } from './IlustracaoAbertura'
@@ -21,7 +23,7 @@ import { baixar, confirmar, Modal } from './ui'
 const igual = (a: Pagina, b: Pagina) => JSON.stringify(completar(a)) === JSON.stringify(completar(b))
 const data = (t: number) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-export default function Diagramar({ livro, onClose }: { livro: Livro; onClose(): void }) {
+export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; onClose(): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const pg = paginaDe(livro), geo = geoDe(pg)
   const destino: DestinoMiolo = livro.diagrama?.destino ?? 'impresso'
@@ -48,6 +50,15 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [estilos, setEstilos] = useState(false)
   const [, redesenhar] = useState(0)
   const palco = useRef<HTMLDivElement>(null)
+  /** modo "Editar texto": o texto da página é o do manuscrito */
+  const [querEditar, setEditando] = useState(false)
+  const editando = querEditar && !livro.somenteLeitura
+  const [esperando, setEsperando] = useState(false)
+  /** a página em que o cursor está, que pode ter acabado de nascer e ainda não estar na medida */
+  const [pagViva, setPagViva] = useState(0)
+  const mao = useRef<MaoDaEdicao>(null)
+  const [avisos, setAvisos] = useState<HTMLElement | null>(null)
+  const salvoEm = useApp(s => s.salvoEm), erroSalvar = useApp(s => s.erro)
   const [escala, setEscala] = useState(1)
   const chave = chavePagina(pg)
   const tudo = JSON.stringify(pg)
@@ -55,13 +66,13 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   // páginas do livro com o layout de agora
   useEffect(() => {
     let vivo = true
-    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 250)
+    const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, editando ? 40 : 250)
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chave, pg.capNova, tudo])
   useEffect(() => { setAchados(null); setItens(null) }, [livro.capitulos, livro.cores, tudo, destino, livro.diagrama?.kdp, livro.diagrama?.perfil, comCapa])
   useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital'); setComCapa(modelo !== 'edital') }, [modelo])
 
-  const total = medida?.total ?? 1
+  const total = Math.max(medida?.total ?? 1, editando ? pagViva : 0)
   const atual = Math.min(p, total)
   /** as páginas à vista: na dupla, a par fica à esquerda e a ímpar à direita, como no livro aberto */
   const vista: (number | null)[] = !dupla ? [atual] : atual === 1 ? [null, 1] : [atual - (atual % 2), atual - (atual % 2) + 1 <= total ? atual - (atual % 2) + 1 : null]
@@ -69,20 +80,37 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const anterior = !dupla ? atual - 1 : Math.max(1, par - 1)
   const seguinte = !dupla ? atual + 1 : atual === 1 ? 2 : par + 2
   const capAtual = medida ? medida.caps.reduce((r, c, i) => (c.pagina <= atual ? i : r), 0) : 0
-  const ir = (n: number) => setP(Math.min(Math.max(1, n), total))
+  const ir = (n: number) => { setPagViva(0); setP(Math.min(Math.max(1, n), total)) }
+
+  // ---------- editar o texto na página ----------
+  /** entrega o que foi digitado e grava; devolve o livro como está agora, ou nulo se a pessoa preferir parar porque não deu para gravar */
+  async function emDia(paraQue: string): Promise<Livro | null> {
+    try { await salvarJa() } catch { if (!(await confirmar(`As últimas alterações ainda não foram salvas neste navegador. Elas continuam nesta janela, mas se perdem se a página for fechada. ${paraQue}`, 'Continuar', false))) return null }
+    return livroAgora(livro.id) ?? livro
+  }
+  const concluir = () => { setEditando(false); setEsperando(false); setPagViva(0); setMsg(''); void salvarJa().catch(() => {}) }
+  const onClose = async () => { if (!editando && !erroSalvar) return aoFechar(); if (await emDia('Fechar assim mesmo?')) aoFechar() }
+  useEffect(() => {
+    if (!editando) return
+    // Esc sai da edição, e não da janela; vem antes do Modal, que ouve no documento
+    const tecla = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.isComposing || [...document.querySelectorAll('.modal')].at(-1) !== palco.current?.closest('.modal')) return; e.stopPropagation(); e.preventDefault(); concluir() }
+    window.addEventListener('keydown', tecla, true)
+    return () => window.removeEventListener('keydown', tecla, true)
+  }, [editando])
 
   // a prévia: as páginas desenhadas como saem no PDF
   useEffect(() => {
     const el = palco.current
     if (!el || !medida) return
-    const caixa = el.parentElement!.getBoundingClientRect()
+    const caixa = el.parentElement!.parentElement!.getBoundingClientRect()
     const k = zoom || Math.min(1.4, (caixa.width - 40) / (geo.W * vista.length + (vista.length - 1) * 2), (caixa.height - 30) / geo.H)
     setEscala(k)
     el.replaceChildren(...vista.map(n => {
       if (n === null) { const v = document.createElement('div'); v.className = 'pagina-previa vazia'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
       try { return desenharPagina(livro, medida, n, guias) } catch { const v = document.createElement('div'); v.className = 'pagina-previa'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
     }))
-  }, [medida, atual, dupla, guias, zoom, tudo, perfil?.p.id])
+    mao.current?.marcar()
+  }, [medida, atual, dupla, guias, zoom, tudo, perfil?.p.id, total, editando])
 
   /** o padrão do Entretramas, com o recuo automático ligado ou não, como está */
   const padrao = completar({ corpoAuto: pg.corpoAuto })
@@ -194,18 +222,20 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
 
   async function rodarConferencia() {
     setOcupado('Conferindo…')
-    try { setAchados(await conferir(livro, medida, destino)) } finally { setOcupado('') }
+    try { const l = await emDia('Conferir assim mesmo?'); if (l) setAchados(await conferir(l, await medirLivro(l), destino)) } finally { setOcupado('') }
   }
   /** gera o miolo e mostra a conferência, sem baixar nada */
   async function validar() {
     setOcupado('Gerando e conferindo o PDF…'); setMsg('')
     await new Promise(r => setTimeout(r, 30))
-    try { const r = await preparar('pdf', livro, { capa: comCapa, sangria: false, grafica: false, modo: 'novo' }); setItens({ v: r.itens ?? [], resumo: r.resumo }) } catch (e) { setMsg('Não foi possível validar: ' + (e as Error).message) } finally { setOcupado('') }
+    try { const l = await emDia('Validar assim mesmo?'); if (!l) return; const r = await preparar('pdf', l, { capa: comCapa, sangria: false, grafica: false, modo: 'novo' }); setItens({ v: r.itens ?? [], resumo: r.resumo }) } catch (e) { setMsg('Não foi possível validar: ' + (e as Error).message) } finally { setOcupado('') }
   }
   async function exportar(tipo: 'pdf' | 'epub') {
     setOcupado(tipo === 'pdf' ? 'Gerando o PDF…' : 'Gerando o EPUB…'); setMsg('')
     try {
-      const r = await preparar(tipo, livro, { capa: comCapa, sangria, grafica, modo: 'novo' })
+      const l = await emDia('Exportar com elas assim mesmo?')
+      if (!l) return
+      const r = await preparar(tipo, l, { capa: comCapa, sangria, grafica, modo: 'novo' })
       if (r.itens) setItens({ v: r.itens, resumo: r.resumo })
       if (r.erros.length && r.itens) { setMsg('O miolo não foi baixado: há correções obrigatórias na lista da conferência.'); return }
       if (r.erros.length) { setMsg('O arquivo não passou na conferência e não foi baixado: ' + r.erros.slice(0, 4).join('; ') + '.'); return }
@@ -222,7 +252,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
       {estilos && <EstilosEditoriais livro={livro} capInicial={livro.capitulos[capAtual]?.id} aoAplicar={aplicarEstilo} onClose={() => setEstilos(false)} />}
       <div className="diagramar-tela">
         <div className="diag-controles">
-          <p className="dica">Aqui você decide como o livro fica na página. O texto do manuscrito não é alterado: guarde quantas versões quiser e troque entre elas.</p>
+          <p className="dica">Na visualização, os ajustes de layout não alteram o manuscrito: guarde quantas versões quiser e troque entre elas. No modo Editar texto, as alterações são sincronizadas com o manuscrito.</p>
           <div className="estilo-atual">
             <button className="primario" disabled={!!ocupado} onClick={() => setEstilos(true)} data-novo="estilos-editoriais">Estilos editoriais</button>
             {livro.estilo
@@ -338,14 +368,30 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               <option value={0}>Ajustar</option>{[0.5, 0.75, 1, 1.25, 1.5].map(z => <option key={z} value={z}>{z * 100}%</option>)}
             </select>
             <label className="check"><input type="checkbox" checked={guias} onChange={e => setGuias(e.target.checked)} /> Margens</label>
+            {!livro.somenteLeitura && <span className="diag-grupo" data-novo="edicao-direta" role="group" aria-label="Modo da prévia">
+              <button className={!editando ? 'ativo' : ''} aria-pressed={!editando} onClick={() => editando && concluir()}>Visualização</button>
+              <button className={editando ? 'ativo' : ''} aria-pressed={editando} disabled={!medida || !!ocupado} onClick={() => { setMsg(''); setEditando(true) }}>Editar texto</button>
+            </span>}
           </div>
+          {editando && (
+            <div className="diag-edicao">
+              <button onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.desfazer()} title="Desfazer no texto (Ctrl+Z)" aria-label="Desfazer no texto">↶</button>
+              <button onMouseDown={e => e.preventDefault()} onClick={() => mao.current?.refazer()} title="Refazer no texto (Ctrl+Y)" aria-label="Refazer no texto">↷</button>
+              <span className={'diag-estado' + (erroSalvar ? ' erro' : '')} role="status">{erroSalvar ? <>Falha ao salvar. O que você escreveu continua aqui. <button className="link" onClick={() => void salvarJa().catch(() => {})}>Tentar de novo</button></> : esperando || (ultimaEdicao.id === livro.id && ultimaEdicao.t > (salvoEm ?? 0)) ? 'Salvando…' : salvoEm ? 'Alterações salvas no manuscrito' : 'Clique no texto da página e escreva'}</span>
+              <button className="primario" onClick={concluir} title="Volta à visualização (Esc)">Concluir edição</button>
+            </div>
+          )}
           {(msg || ocupado) && <div className="aviso" role="status">{ocupado || msg}</div>}
+          <div ref={setAvisos} />
           <div className="diag-mesa">
             {!medida && <p className="dica">Medindo o livro…</p>}
-            <div className={'diag-palco' + (guias ? ' com-guias' : '')} ref={palco} style={{ zoom: escala }} />
+            <div className={'diag-palco' + (guias ? ' com-guias' : '') + (editando ? ' editando' : '')} style={{ zoom: escala }}>
+              <div className="diag-folhas" ref={palco} />
+              {editando && medida && medida.caps.length === livro.capitulos.length && <EdicaoDireta ref={mao} livro={livro} pg={pg} medida={medida} vista={vista} inicial={atual} escala={escala} avisos={avisos} folhas={() => palco.current} aoAvisar={setMsg} aoEsperar={setEsperando} aoMostrar={n => { setPagViva(n); setP(n) }} />}
+            </div>
           </div>
           {guias && perfil && <p className="dica diag-nota"><span className="leg-texto" /> área do texto <span className="leg-seg" /> margem de segurança, 5 mm <span className="leg-corte" /> linha de corte</p>}
-          <p className="dica diag-nota">{destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'} Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.</p>
+          <p className="dica diag-nota">{editando ? 'O texto que você muda aqui é o do manuscrito. Tamanho, fonte, margens e recuo continuam nas configurações ao lado; notas, imagens e formatação, no Manuscrito.' : destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'}{!editando && ' Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.'}</p>
         </div>
       </div>
     </Modal>

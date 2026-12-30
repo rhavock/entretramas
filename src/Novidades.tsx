@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'edicao-direta', em: '2026-12-30', titulo: 'Corrija o texto na própria página diagramada', alvo: '[data-novo=edicao-direta]',
+    texto: 'Em Diagramar livro, Editar texto deixa você clicar na página e escrever ali mesmo, no texto e nos títulos. O que muda vai direto para o manuscrito, as páginas são recalculadas e o cursor continua no trecho, mesmo quando ele passa para outra página. Concluir edição, ou Esc, volta à visualização.' },
   { id: 'ilustracoes-abertura', em: '2026-12-30', titulo: 'Ilustrações para abrir os capítulos', alvo: '[data-novo=ilustracoes-abertura]',
     texto: 'São 120 desenhos originais, em oito temas, para pôr acima do título: terror, suspense, fantasia, romance, celestial, natureza, histórico e minimalista. Também dá para enviar as suas imagens, que só você vê. Escolha uma para o livro inteiro ou uma para cada capítulo, ajuste a largura, o lado e a distância até o título, e ela sai no PDF, no Word e no EPUB. O emblema sob o título continua como está.' },
   { id: 'perfis-impressao', em: '2026-12-30', titulo: 'O miolo pronto para a UICLAP e o Clube de Autores', alvo: '[data-novo=perfis-impressao]',

@@ -750,7 +750,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .diag-barra { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; padding-bottom: 8px; } .diag-barra input:not([type=checkbox]) { width: 52px; text-align: center; padding: 2px 4px; } .diag-barra select { width: auto; max-width: 180px; padding: 3px 6px; } .diag-barra .check { margin: 0; }
 .diag-barra button { padding: 3px 9px; } .diag-grupo { display: inline-flex; } .diag-grupo button { border-radius: 0; } .diag-grupo button.ativo { background: var(--vinho); color: #fff; border-color: var(--vinho); }
 .diag-mesa { flex: 1; min-height: 0; overflow: auto; background: var(--mesa); display: flex; align-items: flex-start; justify-content: center; padding: 14px 18px; border-radius: 3px; }
-.diag-palco { display: flex; gap: 2px; flex: none; }
+.diag-palco { position: relative; flex: none; } .diag-folhas { display: flex; gap: 2px; }
 .diag-nota { margin: 8px 0 0; }
 .pagina-previa { position: relative; overflow: hidden; flex: none; background: var(--papel); box-shadow: 0 1px 1px rgba(42,33,28,.08), 0 10px 26px -10px rgba(42,33,28,.35); }
 .pagina-previa.vazia { background: none; box-shadow: none; }
@@ -3200,3 +3200,18 @@ a.botao { display: inline-block; border: 1px solid var(--borda-forte); border-ra
 .ilus-onde { margin: 0; min-width: 0; padding: 6px 12px 8px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); font-size: 13px; } .ilus-onde .check { display: inline-flex; gap: 6px; align-items: center; margin: 2px 14px 2px 0; } .ilus-onde .check input { width: auto; flex: none; margin: 0; } .ilus-caps { max-height: 120px; overflow: hidden auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 2px; margin-top: 4px; justify-items: start; } .ilus-caps .check span { min-width: 0; overflow-wrap: anywhere; }
 .ilus-tela .estilos-lado label > select { width: auto; max-width: 100%; } .ilus-tela .estilos-lado { overflow: hidden auto; padding-right: 4px; } .ilus-tela .estilos-previa { flex: 1 0 300px; } .ilus-tela .estilos-acoes { position: sticky; bottom: 0; z-index: 2; padding: 8px 0; background: #fffdf7; } [data-tom=escuro] .ilus-tela .estilos-acoes { background: var(--mesa); }
 @media (max-width: 900px) { .ilus-tela .ilus-grade { flex: none; max-height: 46vh; } .ilus-tela .estilos-previa { flex: none; } .ilus-ajustes { grid-template-columns: 1fr; } .ilus-tela .estilos-lado { overflow: visible; } .ilus-caps { max-height: 240px; } }
+
+/* Editar o texto na página diagramada: o editor do capítulo, visto por uma janela do tamanho da mancha da página */
+.diag-edicao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid var(--ouro); border-radius: var(--raio-p); font-size: 13px; background: color-mix(in srgb, var(--ouro) 12%, transparent); }
+.diag-edicao .diag-estado { flex: 1; min-width: 150px; } .diag-estado.erro { color: #a3262f; font-weight: 600; } [data-tom=escuro] .diag-estado.erro { color: #ffb4ab; }
+.diag-folhas, .ed-janela { isolation: isolate; } .ed-camada { position: absolute; inset: 0; isolation: isolate; } .ed-folha { position: absolute; top: 0; cursor: text; } .ed-folha.automatica { cursor: not-allowed; }
+.editando .pagina-previa:not(.vazia) { outline: 2px solid color-mix(in srgb, var(--ouro) 55%, transparent); }
+.ed-folha.ativa { box-shadow: inset 0 0 0 2px var(--ouro); }
+.ed-entrar { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); opacity: 0; pointer-events: none; } .ed-entrar:focus-visible { opacity: 1; }
+.previa-janela.ed-sob .texto, .previa-janela.ed-sob .texto *, .previa-janela.ed-velha, .previa-janela.ed-velha * { visibility: hidden !important; }
+.ed-janela { position: absolute; overflow: clip; cursor: text; } .ed-janela .ProseMirror { outline: none !important; box-shadow: none !important; }
+.ed-janela .folha { position: absolute; left: var(--ed-desloc, 0); margin: 0; background: none; box-shadow: none; }
+.ed-janela .pg-quebra > span { background: none !important; box-shadow: none; }
+.ed-janela :is(.img-alcas, .cx-alcas, .cx-giro, .cx-pega) { display: none !important; } .ed-janela .img-caixa { pointer-events: none; }
+.ed-tit { position: absolute; margin: 0; background: none; box-shadow: none; } .ed-tit .cabeca-cap { height: auto; overflow: visible; } .ed-tit input { cursor: text; } .ed-tit input:focus { outline: 1px dashed var(--ouro); }
+.ed-conflito { position: sticky; bottom: 0; left: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .ed-conflito span { flex: 1 1 240px; }
