@@ -1,5 +1,5 @@
 // Histórico de versões dos capítulos: antes de um texto mudar, o que havia fica guardado à parte, neste navegador.
-import { del, get, set } from 'idb-keyval'
+import { del, get, set, update } from 'idb-keyval'
 import type { Capitulo, Livro } from './types'
 
 export interface Versao { id: string; capId: string; titulo: string; html: string; em: number; palavras: number; excluido?: boolean }
@@ -21,15 +21,15 @@ export function guardarVersao(livroId: string, cap: Capitulo, o: { forcar?: bool
   if (!o.forcar && agora - (ultimo.get(k) ?? 0) < INTERVALO) return fila
   ultimo.set(k, agora)
   const nova: Versao = { id: agora.toString(36) + Math.random().toString(36).slice(2, 6), capId: cap.id, titulo: cap.titulo, html: cap.html, em: agora, palavras, excluido: o.excluido }
-  fila = fila.then(async () => {
-    const v = await lerVersoes(livroId)
+  // lê e grava de uma vez: outra aba pode estar guardando uma versão do mesmo livro
+  fila = fila.then(() => update<Versao[]>('hist:' + livroId, (v = []) => {
     const igual = v.find(x => x.capId === cap.id && x.html === cap.html)
-    if (igual) { if (o.excluido && !igual.excluido) { igual.excluido = true; await set('hist:' + livroId, v) } return }
+    if (igual) { if (o.excluido) igual.excluido = true; return v }
     v.push(nova)
     const doCap = v.filter(x => x.capId === cap.id)
     const sobra = new Set(doCap.slice(0, Math.max(0, doCap.length - MAX)).map(x => x.id))
-    await set('hist:' + livroId, v.filter(x => !sobra.has(x.id)))
-  }).catch(() => {})
+    return v.filter(x => !sobra.has(x.id))
+  })).catch(() => {})
   return fila
 }
 

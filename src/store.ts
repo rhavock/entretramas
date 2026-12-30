@@ -1,10 +1,11 @@
 import { create } from 'zustand'
-import { del, get, set } from 'idb-keyval'
+import { del, get, getMany, set, setMany } from 'idb-keyval'
 import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 import { apagarVersoes, guardarVersao, vigiarPartes } from './historico'
 import { artesDoLivro } from './artes'
 import { acompanhar } from './faixasCor'
+import { baseDe, juntar as unir } from './unir'
 
 const CHAVE = 'entretramas:estado'
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -24,13 +25,15 @@ interface Estado {
   donoLocal?: string
   /** conta as vezes em que a sincronização trocou um texto por fora do editor, para ele reabrir */
   externo: number
+  /** o mesmo, capítulo a capítulo: só reabre o editor do capítulo que mudou, e o cursor dos outros fica onde está */
+  trocas: Record<string, number>
   salvoEm: number | null
   erro: string | null
   iniciar(): Promise<void>
   criarLivro(dados: Partial<Livro>): string
   inserirLivro(l: Livro): void
   /** a sincronização troca um livro pelo resultado de juntá-lo com o da nuvem */
-  aplicarSinc(l: Livro, mudouTexto: boolean): void
+  aplicarSinc(l: Livro): void
   /** manda o livro para a lixeira deste aparelho */
   excluirLivro(id: string): void
   restaurarLivro(id: string): void
@@ -76,16 +79,104 @@ function agendar() {
       useApp.setState(s => ({ livros: s.livros.map(l => { const d = l.diario?.[hoje]; if (!sujos.has(l.id) || !d) return l; const n = palavrasLivro(l); return d[1] === n ? l : { ...l, diario: { ...l.diario, [hoje]: [d[0], n] as [number, number] } } }) }))
       sujos.clear()
     }
-    const { livros, sub, config, portal, inspiracoes, pronto, donoLocal, lixeira } = useApp.getState()
-    // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
-    if (!pronto) return
-    try {
-      await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal, lixeira })
-      useApp.setState({ salvoEm: Date.now(), erro: null })
-    } catch (e) {
-      useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
-    }
+    await salvarJa().catch(() => { /* o aviso já está na tela */ })
   }, 400)
+}
+
+// ---------- várias abas ----------
+// O estado é um registro só, e cada aba tem o seu na memória. Sem cuidado, a aba parada com o texto de ontem grava por
+// cima do que foi escrito na outra. Aqui, cada gravação leva uma marca; quem vai gravar confere se a marca ainda é a que
+// conhece e, se não for, junta o que a outra aba fez antes de escrever. Quem grava avisa as demais, que se atualizam.
+const VEZ = 'entretramas:vez'
+const CAMPOS = ['livros', 'sub', 'config', 'portal', 'inspiracoes', 'donoLocal', 'lixeira'] as const
+type Foto = Pick<Estado, (typeof CAMPOS)[number]>
+const foto = (): Foto => { const { livros, sub, config, portal, inspiracoes, donoLocal, lixeira } = useApp.getState(); return { livros, sub, config, portal, inspiracoes, donoLocal, lixeira } }
+/** o registro como esta aba o leu ou gravou por último, e a marca que ele tinha */
+let visto: Foto | null = null, marca: string | undefined
+const mesmaLista = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, i) => x === b[i])
+const mesmaFoto = (a: Foto, b: Foto) => CAMPOS.every(k => { const x = a[k], y = b[k]; return x === y || (Array.isArray(x) && Array.isArray(y) && mesmaLista(x, y)) })
+const mesmo = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+/** soma um a cada capítulo cujo texto é outro nos livros que entram */
+function comTrocas(trocas: Record<string, number>, antes: Livro[], depois: Livro[]) {
+  const r = { ...trocas }
+  for (const l of depois) { const a = antes.find(x => x.id === l.id); if (a && a !== l) for (const c of l.capitulos) { const v = a.capitulos.find(x => x.id === c.id); if (v && v.html !== c.html) r[c.id] = (r[c.id] ?? 0) + 1 } }
+  return r
+}
+/** Uma gravação por vez, somadas todas as abas. */
+let filaLocal: Promise<unknown> = Promise.resolve()
+const naVez = <T,>(fn: () => Promise<T>): Promise<T> => {
+  if (navigator.locks) return navigator.locks.request('entretramas:estado', fn) as Promise<T>
+  const r = filaLocal.then(fn); filaLocal = r.catch(() => {}); return r
+}
+const canal = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('entretramas')
+
+/** os editores abertos entregam aqui o que foi digitado e ainda espera a pausa */
+export const descargas = new Set<() => void>()
+export const descarregarEditores = () => descargas.forEach(f => f())
+
+/** Traz o que outra aba gravou desde a última vez. Só roda na vez desta aba. */
+async function absorver() {
+  if (!visto || (await get<string>(VEZ)) === marca) return
+  const [lido, nova] = await getMany([CHAVE, VEZ]) as [Foto | undefined, string | undefined]
+  descarregarEditores()
+  const a = foto(), v = visto
+  if (!lido || !Array.isArray(lido.livros)) { marca = nova; return }
+  const s: Foto = { ...lido, lixeira: lido.lixeira ?? [], inspiracoes: lido.inspiracoes ?? [] }
+  if (s.donoLocal !== v.donoLocal && a.donoLocal === v.donoLocal) {
+    // na outra aba a pessoa entrou, saiu ou trocou de conta: esta recomeça com a estante que ficou
+    for (const l of a.livros) { const x = v.livros.find(y => y.id === l.id); if (x !== l) for (const c of l.capitulos) if (c.html !== x?.capitulos.find(y => y.id === c.id)?.html) await guardarVersao(l.id, c, { forcar: true }) }
+    marca = nova; visto = s
+    useApp.setState({ ...s })
+    setTimeout(() => location.reload(), 900) // a conta é gravada logo depois da estante: recarregar já leria a metade
+    return
+  }
+  // livro a livro: o que não mudou nesta aba vem da outra; o que mudou nas duas é juntado
+  const antes = new Map(v.livros.map(l => [l.id, l])), aqui = new Map(a.livros.map(l => [l.id, l])), la = new Set(s.livros.map(l => l.id))
+  s.livros = s.livros.map(r => { const l = aqui.get(r.id); return l && mesmo(l, r) ? l : r })
+  const livros: Livro[] = []
+  for (const r of s.livros) {
+    const l = aqui.get(r.id), b = antes.get(r.id)
+    if (l) livros.push(l === r || l === b ? r : b && mesmo(b, r) ? l : unir(l, r, b && baseDe(b, 0)))
+    else if (!b) livros.push(r) // criado na outra aba; o que esta excluiu não volta
+  }
+  // os que só esta aba tem: criados aqui, ou excluídos na outra depois de mexidos aqui
+  for (const l of a.livros) if (!la.has(l.id) && antes.get(l.id) !== l) livros.push(l)
+  const eraLix = new Set(v.lixeira.map(x => x.livro.id)), temLix = new Set(a.lixeira.map(x => x.livro.id)), laLix = new Set(s.lixeira.map(x => x.livro.id)), vivos = new Set(livros.map(l => l.id))
+  const lixeira = [...a.lixeira.filter(x => laLix.has(x.livro.id) || !eraLix.has(x.livro.id)), ...s.lixeira.filter(x => !temLix.has(x.livro.id) && !eraLix.has(x.livro.id))].filter(x => !vivos.has(x.livro.id))
+  const campo = <K extends 'sub' | 'config' | 'portal' | 'inspiracoes' | 'donoLocal'>(k: K): Foto[K] => { if (mesmo(a[k], s[k])) s[k] = a[k]; return a[k] === v[k] ? s[k] : a[k] }
+  const novo: Foto = { livros: mesmaLista(livros, a.livros) ? a.livros : livros, sub: campo('sub'), config: campo('config'), portal: campo('portal'), inspiracoes: campo('inspiracoes'), donoLocal: campo('donoLocal'), lixeira: mesmo(lixeira, a.lixeira) ? a.lixeira : lixeira }
+  if (mesmo(novo.lixeira, s.lixeira)) s.lixeira = novo.lixeira
+  marca = nova; visto = s
+  useApp.setState(e => ({ ...novo, trocas: comTrocas(e.trocas, a.livros, novo.livros) }))
+}
+async function gravar() {
+  // trava: um estado que ainda não leu o que está guardado nunca grava por cima dele
+  if (!useApp.getState().pronto) return
+  try {
+    await absorver()
+    const f = foto()
+    if (!visto || !mesmaFoto(f, visto)) {
+      const nova = uid()
+      // o estado e a marca entram juntos: ou os dois, ou nenhum
+      await setMany([[CHAVE, f], [VEZ, nova]])
+      visto = f; marca = nova
+      canal?.postMessage('gravou')
+      useApp.setState({ salvoEm: Date.now(), erro: null })
+    } else if (useApp.getState().erro) useApp.setState({ erro: null })
+  } catch (e) {
+    useApp.setState({ erro: 'Não foi possível salvar: ' + (e as Error).message })
+    throw e
+  }
+}
+/** Grava agora o que esta aba tem, já com o que as outras fizeram. */
+export function salvarJa(): Promise<void> { descarregarEditores(); return naVez(gravar) }
+if (canal) canal.onmessage = () => { void salvarJa().catch(() => {}) }
+if (typeof document !== 'undefined') {
+  // saiu da aba (ou vai fechá-la): grava sem esperar a pausa. Voltou: traz o que a outra aba escreveu nesse meio-tempo.
+  const ja = () => { void salvarJa().catch(() => {}) }
+  document.addEventListener('visibilitychange', ja)
+  window.addEventListener('pagehide', ja)
+  window.addEventListener('beforeunload', ja)
 }
 
 export const useApp = create<Estado>((setState, getState) => ({
@@ -98,6 +189,7 @@ export const useApp = create<Estado>((setState, getState) => ({
   inspiracoes: [],
   lixeira: [],
   externo: 0,
+  trocas: {},
   salvoEm: null,
   erro: null,
   async iniciar() {
@@ -106,14 +198,13 @@ export const useApp = create<Estado>((setState, getState) => ({
     // enquanto a leitura não dá certo, `pronto` continua falso, e a trava de agendar() impede que uma estante vazia
     // seja gravada por cima da que está guardada
     try {
-      const salvo = await get(CHAVE)
+      const [salvo, vez] = await getMany([CHAVE, VEZ])
       if (salvo && !Array.isArray(salvo.livros)) throw new Error('A estante guardada não pôde ser lida.')
       if (salvo) setState({ livros: salvo.livros, sub: salvo.sub, config: { ...getState().config, ...salvo.config }, portal: { ...getState().portal, ...salvo.portal }, inspiracoes: salvo.inspiracoes ?? [], donoLocal: salvo.donoLocal, pronto: true, lixeira: (() => { const todos: NaLixeira[] = salvo.lixeira ?? [], limite = Date.now() - DIAS_LIXEIRA * 86_400_000; todos.filter(x => x.em < limite).forEach(x => limparRestos(x.livro)); return todos.filter(x => x.em >= limite) })() })
       if (salvo) limparDescartadas([...getState().livros, ...getState().lixeira.map(x => x.livro)])
-      else {
-        setState({ pronto: true })
-        agendar()
-      }
+      else setState({ pronto: true })
+      marca = vez; visto = foto()
+      if (!salvo) agendar()
     } catch (e) { setState({ falhaAbrir: (e as Error)?.message || 'O navegador não respondeu.' }) }
   },
   criarLivro(dados) {
@@ -133,8 +224,8 @@ export const useApp = create<Estado>((setState, getState) => ({
     setState(s => ({ livros: [...s.livros, l] }))
     agendar()
   },
-  aplicarSinc(l, mudouTexto) {
-    setState(s => ({ livros: s.livros.map(x => (x.id === l.id ? l : x)), externo: s.externo + (mudouTexto ? 1 : 0) }))
+  aplicarSinc(l) {
+    setState(s => ({ livros: s.livros.map(x => (x.id === l.id ? l : x)), trocas: comTrocas(s.trocas, s.livros, [l]) }))
     agendar()
   },
   excluirLivro(id) {
@@ -220,13 +311,14 @@ const GAVETA = 'entretramas:gaveta:'
 interface Gaveta { livros: Livro[]; portal: Portal; inspiracoes: Inspiracao[] }
 const PORTAL_VAZIO: Portal = { pseudonimo: '', bio: '', trechos: [] }
 const juntar = <T extends { id: string }>(a: T[], b: T[] = []) => [...a, ...b.filter(x => !a.some(y => y.id === x.id))]
-const gravarJa = async () => { clearTimeout(timer); const { livros, sub, config, portal, inspiracoes, donoLocal, lixeira } = useApp.getState(); await set(CHAVE, { livros, sub, config, portal, inspiracoes, donoLocal, lixeira }) }
 
 /** A conta `email` entrou: traz os livros dela. Livros abertos que ainda não eram de nenhuma conta passam a ser dela. */
-export async function abrirEstanteDe(email: string) {
+export const abrirEstanteDe = (email: string) => naVez(async () => {
+  if (!useApp.getState().pronto) return
+  await gravar() // o que outra aba escreveu entra antes da troca
   const s = useApp.getState()
-  if (!s.pronto || s.donoLocal === email) return
-  if (s.donoLocal) await fecharEstante()
+  if (s.donoLocal === email) return
+  if (s.donoLocal) await fechar()
   const base = useApp.getState()
   const g = await get<Gaveta>(GAVETA + email)
   useApp.setState({
@@ -235,22 +327,23 @@ export async function abrirEstanteDe(email: string) {
     portal: g && !base.portal.trechos.length && !base.portal.pseudonimo ? g.portal : base.portal,
     donoLocal: email,
   })
-  await gravarJa()
+  await gravar()
   if (g) await del(GAVETA + email)
-}
+})
 /** A conta saiu: os livros abertos vão para a gaveta dela e a estante fica vazia para quem entrar depois. */
-export async function fecharEstante() {
+export const fecharEstante = () => naVez(async () => { await gravar(); await fechar() })
+async function fechar() {
   const s = useApp.getState()
   if (!s.pronto || !s.donoLocal) return
   const ja = await get<Gaveta>(GAVETA + s.donoLocal)
   await set(GAVETA + s.donoLocal, { livros: juntar(s.livros, ja?.livros), portal: s.portal, inspiracoes: juntar(s.inspiracoes, ja?.inspiracoes) } satisfies Gaveta)
   useApp.setState({ livros: [], portal: PORTAL_VAZIO, inspiracoes: [], donoLocal: undefined })
-  await gravarJa()
+  await gravar()
 }
 /** A conta foi excluída: os livros continuam abertos neste navegador, sem dono, até outra conta entrar. */
 export async function soltarEstante() {
   useApp.setState({ donoLocal: undefined })
-  await gravarJa()
+  await salvarJa()
 }
 
 // Imagens ficam em registros próprios do IndexedDB, fora do estado principal.

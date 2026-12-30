@@ -17,6 +17,7 @@ import { Paginacao, type Contexto } from '../src/paginar'
 import type { Livro } from '../src/types'
 import { provasBeta } from './naPaginaBeta'
 import { provasCapa } from './naPaginaCapa'
+import { provasAbas } from './naPaginaAbas'
 import { aplicarEfeito, caixaAtual, criarTexto, duplicarCaixa, moverCamada, mudarCaixa, mudarLetra, restaurarTexto } from '../src/efeitosTexto'
 
 const base64 = async (b: Blob) => { const v = new Uint8Array(await b.arrayBuffer()); let s = ''; for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000)); return btoa(s) }
@@ -40,7 +41,7 @@ const quadro = () => new Promise(r => setTimeout(r, 60))
 const noTexto = (e: Editor, t: string) => { let p = 1; e.state.doc.descendants((n, pos) => { if (n.isText && n.text!.includes(t)) p = pos + 1 + n.text!.indexOf(t) }); e.commands.setTextSelection(p) }
 
 const provas = {
-  ...provasCapa, ...provasBeta,
+  ...provasCapa, ...provasAbas, ...provasBeta,
   /** O arquivo pronto, com o veredito da conferência que o autor vê antes de baixar. */
   async exportar(formato: 'pdf' | 'docx' | 'epub', html: string, mais?: Partial<Livro>, grafica = false) {
     const r = await preparar(formato, livroDe(html, mais), { capa: true, sangria: grafica, grafica, modo: 'novo' })

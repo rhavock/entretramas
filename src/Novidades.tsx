@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'varias-abas', em: '2026-12-30', titulo: 'O livro aberto em duas abas não perde mais nada',
+    texto: 'Com o site aberto em mais de uma aba, o que você escreve ou formata em uma aparece na outra, e a que ficou parada não grava mais o texto antigo por cima. Se o mesmo capítulo mudar nas duas quase ao mesmo tempo, fica o mais recente, e o outro vai para o Histórico do capítulo.' },
   { id: 'medidas-do-word', em: '2026-12-29', titulo: 'Livros vindos do Word seguem a página',
     texto: 'Diagramar livro agora leva o espaço, a entrelinha e o recuo do modelo a todos os parágrafos, também aos que vieram do Word com medidas próprias. Em Página, um aviso diz quantos parágrafos não seguem os campos, e um botão resolve. A última página de cada capítulo voltou a aparecer inteira no Manuscrito.' },
   { id: 'beta-avaliacao', em: '2026-12-29', titulo: 'Pergunte aos leitores beta o que eles acharam', alvo: '[data-novo=leitores-beta]',

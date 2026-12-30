@@ -8,7 +8,7 @@ import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Capitulo, Ficha, Livro, Lugar, Pagina, Peca, TipoSecao } from './types'
 import { achar as acharMarca, guardarLugarAqui, guardarVista, lerVista, lugarDe, marcar } from './posicao'
-import { carregarImagem, palavras, palavrasLivro, uid, useApp } from './store'
+import { carregarImagem, descargas, palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
 import { ATRIBUTOS_PARAGRAFO, Capitular, extensoes, LEITURA } from './formato'
 import { ListaNotas, notasDe } from './notas'
@@ -206,7 +206,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     },
     onBlur({ editor }) { descarregar(); aoPousar?.(editor.state.selection.head) },
   })
-  useEffect(() => descarregar, [])
+  useEffect(() => { descargas.add(descarregar); return () => { descargas.delete(descarregar); descarregar() } }, [])
   useEffect(() => { aoCriar?.(editor); return () => aoCriar?.(null) }, [editor])
   useEffect(() => { editor?.setEditable(editavel) }, [editor, editavel])
   useEffect(() => {
@@ -855,7 +855,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
-  const externo = useApp(s => s.externo)
+  const externo = useApp(s => s.externo), trocas = useApp(s => s.trocas)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   const [medida, setMedida] = useState<Medida | null>(() => (ultimaMedida?.caps === livro.capitulos && ultimaMedida.pg === chavePagina(paginaDe(livro)) ? ultimaMedida.medida : null))
@@ -1618,7 +1618,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
             )}
             {!corrido && medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
             {montados.has(c.id)
-              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} corrido={corrido} editavel={editavel} nomes={nomes} rev={rev + externo}
+              ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} corrido={corrido} editavel={editavel} nomes={nomes} rev={rev + externo + (trocas[c.id] ?? 0)}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
                   livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
