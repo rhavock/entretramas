@@ -23,7 +23,7 @@ import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
 import { comoNaPagina } from './corpo'
-import { cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { cabecaDe, caudaCapitular, comRotulo, emblemaProprio, EMB_H, estiloFolha, familia, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
 import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
@@ -311,8 +311,10 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
         const letraCap = await capitular(el, c1)
         if (letraCap) {
           const n = pg.abertura.capitular, lin = L(tam), esc = parseFloat(String((estiloFolha(pg) as Record<string, string>)['--cap-tam'] ?? '3em'))
-          const props = [rPr({ ...letraCap.m, tam: undefined, cor: letraCap.m.cor ?? cx.cor }).replace(/<w:u [^>]*>/, ''), `<w:position w:val="-${Math.round(lin / 20 * (n - 1) * 0.2 * 2)}"/>`, `<w:sz w:val="${Math.round(tam * esc * 2)}"/>`].join('')
-          por(destino, `<w:pStyle w:val="EntreCapitular"/><w:keepNext/>${quebrar ? '<w:pageBreakBefore/>' : ''}<w:framePr w:dropCap="drop" w:lines="${n}" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:before="0" w:after="0" w:line="${lin * n}" w:lineRule="exact"/><w:ind w:firstLine="0"/>`, comR(`<w:t>${xmlSeguro(letraCap.l)}</w:t>`, props))
+          // a cauda do Q ganha uma linha a mais na moldura, e a letra continua apoiada na mesma linha
+          const linhas = caudaCapitular(letraCap.l, pg, letraCap.m.fonte && familia(letraCap.m.fonte), letraCap.m.b) === null ? n : n + 1
+          const props = [rPr({ ...letraCap.m, tam: undefined, cor: letraCap.m.cor ?? cx.cor }).replace(/<w:u [^>]*>/, ''), `<w:position w:val="${Math.round(lin / 20 * (0.8 * linhas - n + 0.2) * 2)}"/>`, `<w:sz w:val="${Math.round(tam * esc * 2)}"/>`].join('')
+          por(destino, `<w:pStyle w:val="EntreCapitular"/><w:keepNext/>${quebrar ? '<w:pageBreakBefore/>' : ''}<w:framePr w:dropCap="drop" w:lines="${linhas}" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/><w:spacing w:before="0" w:after="0" w:line="${lin * linhas}" w:lineRule="exact"/><w:ind w:firstLine="0"/>`, comR(`<w:t>${xmlSeguro(letraCap.l)}</w:t>`, props))
           letraCap.no.data = letraCap.no.data.slice(letraCap.l.length)
           r = await corridas(el, letra, c1, estado)
           o.primeira = 0

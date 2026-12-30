@@ -10,9 +10,10 @@ import { Editor } from '@tiptap/core'
 import { foraDaPagina, recuoComum, soltarMedidas, soltarNoLivro, voltarSoltos } from '../src/diagramacao'
 import { NodeSelection } from '@tiptap/pm/state'
 import { preparar } from '../src/fidelidade'
-import { extensoes } from '../src/formato'
-import { desenharPagina, medirLivro, montar, palavrasPartidas } from '../src/medir'
-import { completar, estiloFolha, geoDe, paginaDe } from '../src/pagina'
+import { Capitular, extensoes } from '../src/formato'
+import { tabsEmRecuo } from '../src/busca'
+import { desenharPagina, medirLivro, fontesProntas, montar, palavrasPartidas } from '../src/medir'
+import { caudaCapitular, completar, estiloFolha, geoDe, paginaDe } from '../src/pagina'
 import { comoNaPagina, Corpo } from '../src/corpo'
 import { gerarDocx, modoDocx } from '../src/exportar'
 import { importarDocx } from '../src/docx'
@@ -156,6 +157,27 @@ const provas = {
   },
   naPagina: (html: string, pagina: Partial<Livro['pagina']>, avulsa = false) => comoNaPagina(html, completar(pagina), { avulsa }),
   modelo: (pagina: Partial<Livro['pagina']>, m: 'romance' | 'naoficcao' | 'poesia' | 'edital') => paginaDoModelo({ ...livroDe(''), pagina: completar(pagina) }, m),
+  tabs: (html: string, recuo: number) => { const uma = tabsEmRecuo(html, recuo); return { ida: html, uma, duas: tabsEmRecuo(uma, recuo), antiga: tabsEmRecuo(html, recuo, true) } },
+  /** A capitular na prévia (a do PDF) e no editor: onde a letra está, e quanto cada linha do texto se afasta da margem, em pontos. */
+  async capitular(letra: string, pagina: Partial<Livro['pagina']>) {
+    const pg = completar(pagina), html = `<p>${letra}${'uando aqueles olhos se voltaram para mim eu soube que era o fim '.repeat(8)}</p>`
+    await fontesProntas({ ...livroDe(''), pagina: pg })
+    const ver = (raiz: HTMLElement) => {
+      const cap = raiz.querySelector<HTMLElement>('.capitular')!, o = raiz.getBoundingClientRect(), f = document.createRange()
+      f.selectNodeContents(cap); const q = f.getBoundingClientRect(), xs = new Map<number, number>()
+      f.selectNodeContents(raiz.querySelector('p')!); f.setStartAfter(cap)
+      for (const r of f.getClientRects()) if (r.width > 1) { const y = Math.round((r.top - o.top) / 4); xs.set(y, Math.min(xs.get(y) ?? 1e9, r.left - o.left)) }
+      return { desce: cap.classList.contains('desce'), y: (q.top - o.top) * PT, direita: (q.right - o.left) * PT, linhas: [...xs].sort((a, b) => a[0] - b[0]).map(l => l[1] * PT) }
+    }
+    const m = montar({ id: 'c', titulo: 'Um', html }, pg, 1), previa = ver(m.raiz); m.desmontar()
+    const folha = document.createElement('div'), texto = document.createElement('div')
+    folha.className = 'folha paginada'; folha.style.width = '500px'; for (const [k, v] of Object.entries(estiloFolha(pg))) if (k.startsWith('--')) folha.style.setProperty(k, String(v))
+    texto.className = 'texto'; folha.append(texto); document.body.append(folha)
+    const editor = new Editor({ element: texto, extensions: [...extensoes(), Capitular(() => true, (l, f, b) => caudaCapitular(l, pg, f, b))], content: html })
+    await quadro(); const noEditor = ver(editor.view.dom); editor.destroy(); folha.remove()
+    return { previa, editor: noEditor }
+  },
+
   // ---------- estilos editoriais ----------
   partidas: (l: Partial<Livro>) => palavrasPartidas(livroDe('', l)),
   catalogo: () => ESTILOS.map(e => ({ ...e, pagina: completar(e.pagina as never) })),

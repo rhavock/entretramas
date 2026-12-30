@@ -6,7 +6,7 @@ import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
 import { comoNaPagina } from './corpo'
-import { cabecaDe, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
+import { cabecaDe, caudaCapitular, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
 import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
@@ -116,7 +116,7 @@ export function ornamentoSvg(id: string) {
 }
 
 /** Marca a capitular na cópia estática do capítulo, pela mesma regra que o editor usa para desenhá-la. */
-function porCapitular(raiz: HTMLElement) {
+function porCapitular(raiz: HTMLElement, pg: Pagina) {
   const p = [...raiz.children].find(e => !(e.tagName === 'P' && e.hasAttribute('data-epigrafe')))
   if (!p || p.tagName !== 'P' || p.hasAttribute('data-verso') || /^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) return
   let n: Node | null = p.firstChild
@@ -128,6 +128,8 @@ function porCapitular(raiz: HTMLElement) {
   s.className = 'capitular'
   t.replaceWith(s)
   s.append(t)
+  const cs = getComputedStyle(s), lado = caudaCapitular(t.data, pg, cs.fontFamily, Number(cs.fontWeight) >= 600)
+  if (lado !== null) { s.classList.add('desce'); s.style.paddingRight = lado + 'em' }
   void resto
 }
 
@@ -168,7 +170,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const raiz = document.createElement('div')
   raiz.className = 'ProseMirror'
   raiz.append(sanear(comNotas(comoNaPagina(cap.html, pg, cap))))
-  if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
+  if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz, pg)
   assentarLetras(raiz)
   texto.append(raiz)
   folha.append(texto)

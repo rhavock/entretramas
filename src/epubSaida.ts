@@ -13,7 +13,7 @@ import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
 import { agrupar, comNotas } from './notas'
 import { comoNaPagina } from './corpo'
-import { comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { caudaCapitular, comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
@@ -137,7 +137,8 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
         while (no?.nodeType === 1 && /^(STRONG|B|EM|I|U|SPAN)$/.test((no as Element).tagName)) no = no.firstChild
         if (no?.nodeType === 3 && LETRA_CAPITULAR.test(no.textContent ?? '')) {
           const t = no as Text, letra = String.fromCodePoint(t.data.codePointAt(0)!), s = d.createElement('span')
-          s.className = 'capitular'; s.textContent = letra
+          const pai = t.parentElement!, lado = caudaCapitular(letra, pg, pai.closest<HTMLElement>('[style*="font-family"]')?.style.fontFamily, !!pai.closest('strong, b'))
+          s.className = lado === null ? 'capitular' : 'capitular desce'; s.textContent = letra
           t.data = t.data.slice(letra.length); t.before(s); p.classList.add('abre')
         }
       }
@@ -213,7 +214,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     `p{margin:${em(pg.antes)} 0 ${em(pg.depois)};text-indent:${cmEm(pg.recuo)};text-align:justify;white-space:pre-wrap${pg.viuvas ? ';orphans:2;widows:2' : ''}}p.abre{text-indent:0}p.sum{text-indent:0;text-align:left;margin:.4em 0}p:empty{min-height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}`,
     'p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}p[data-verso][data-alinha="center"],p[data-verso][data-alinha="right"],p.quebras[data-verso]{text-indent:0;padding-left:0}p[data-verso][data-recuo]{padding-left:0}p[data-alinha="center"][data-verso]{text-align:center}p[data-alinha="right"][data-verso]{text-align:right}p[data-junto]{page-break-before:avoid;break-before:avoid}',
     pg.corpoAuto ? `p.corpo,p[data-epigrafe]+p.corpo{margin-top:0;margin-bottom:${em(pg.corpoEspaco)};text-indent:${cmEm(pg.corpoRecuo)};text-align:${pg.corpoAlinha}}p[data-epigrafe]+p.corpo{margin-top:1.6em}p.corpo.abre,p[data-epigrafe]+p.corpo.abre{text-indent:0}` : '',
-    n ? `.capitular{float:left;font-size:${n === 3 ? 3.4 : 2.3}em;line-height:.85;padding:.04em .08em 0 0}` : '',
+    n ? `.capitular{float:left;font-size:${n === 3 ? 3.4 : 2.3}em;line-height:.85;padding:.04em .08em 0 0}.capitular.desce{padding-right:.14em;padding-bottom:.18em}` : '',
     'sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}',
     'div[data-caixa]{box-sizing:border-box;max-width:100%;margin-top:1em;margin-bottom:1em;page-break-inside:avoid;break-inside:avoid}div[data-caixa] p{text-indent:0}.folha-cor{padding:1em;margin:1em 0}',
     'img{max-width:100%;height:auto;display:block;margin:1em auto}img[data-alinhamento=esquerda]{margin-left:0}img[data-alinhamento=direita]{margin-right:0}img[data-fluxo=contorno]{float:left;max-width:50%;margin:.2em 1em .6em 0}img[data-fluxo=contorno][data-alinhamento=direita]{float:right;margin:.2em 0 .6em 1em}img[data-fluxo=linha]{display:inline;vertical-align:baseline;margin:0 .2em}',

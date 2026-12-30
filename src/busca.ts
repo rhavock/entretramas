@@ -134,9 +134,11 @@ export function trocarNoHtml(html: string, re: RegExp, por: string): { html: str
 /**
  * Tab no começo de um parágrafo vira o recuo de primeira linha (o caractere de tabulação estica nas linhas justificadas e
  * desalinha o parágrafo). Onde o parágrafo já abre recuado sozinho, o Tab só sai; nos demais entra o recuo da página.
- * Devolve o mesmo HTML quando não há o que trocar.
+ * Dois Tabs ou mais são posição escolhida à mão (um número no meio da linha, uma assinatura): ficam como estão.
+ * Devolve o mesmo HTML quando não há o que trocar, e por isso abrir o livro outra vez nunca muda mais nada.
+ * `antiga` é a regra de antes, que tirava um Tab por abertura: só serve para reconhecer os livros que passaram por ela.
  */
-export function tabsEmRecuo(html: string, recuoPg: number): string {
+export function tabsEmRecuo(html: string, recuoPg: number, antiga = false): string {
   if (!html.includes('\t')) return html
   const ed = ler()
   ed.commands.setContent(html, { emitUpdate: false, parseOptions: LEITURA })
@@ -145,9 +147,11 @@ export function tabsEmRecuo(html: string, recuoPg: number): string {
     const antes = anterior
     anterior = no.type.name
     if (no.type.name !== 'paragraph' || !no.firstChild?.isText || !no.firstChild.text!.startsWith('\t')) return
+    if (!antiga && /^\t\s*\t/.test(no.textContent)) return
     const p = tr.mapping.map(pos)
     const sozinho = recuoPg > 0 && i > 0 && antes === 'paragraph' && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right'
-    if (!sozinho && no.attrs.recuo == null) tr = tr.setNodeMarkup(p, undefined, { ...no.attrs, recuo: recuoPg > 0 ? recuoPg : 1.27 })
+    // o recuo zero que o Word escreve não vale como recuo: sem o Tab, o parágrafo perderia a abertura que tinha
+    if (no.attrs.recuo == null ? !sozinho : !antiga && no.attrs.recuo === 0) tr = tr.setNodeMarkup(p, undefined, { ...no.attrs, recuo: recuoPg > 0 ? recuoPg : 1.27 })
     tr = tr.delete(p + 1, p + 2)
     mudou = true
   })

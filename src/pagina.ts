@@ -169,7 +169,23 @@ const capitularCss = (pg: Pagina): Record<string, string> => {
   const lh = (n * L - 0.04) / escala
   // quanto a letra, centrada na caixa, fica abaixo da linha de base da última linha (em em da própria capitular)
   const sobe = (a - d) / 2 - ((n - 1) * L + a - d) / (2 * escala) - 0.02 / escala
-  return { '--cap-tam': escala.toFixed(3) + 'em', '--cap-lh': lh.toFixed(4), '--cap-sobe': (-sobe).toFixed(4) + 'em' }
+  // a letra que desce da linha (Q, J, Ç) reserva uma linha a mais, no mesmo lugar: a caixa cresce só para baixo
+  return { '--cap-tam': escala.toFixed(3) + 'em', '--cap-lh': lh.toFixed(4), '--cap-sobe': (-sobe).toFixed(4) + 'em', '--cap-lh-desce': (((n + 1) * L - 0.04) / escala).toFixed(4), '--cap-sobe-desce': (-sobe - L / (2 * escala)).toFixed(4) + 'em' }
+}
+/**
+ * A cauda da capitular chega à linha de baixo? Mede o desenho da letra na fonte dela. Devolve o respiro à direita, em em
+ * da própria letra (a cauda do Q passa da largura dela em algumas fontes), ou nulo quando a letra cabe nas suas linhas.
+ */
+export function caudaCapitular(letra: string, pg: Pagina, fonte = '', negrito = false): number | null {
+  const n = pg.abertura.capitular
+  if (!n || !letra) return null
+  const x = document.createElement('canvas').getContext('2d')
+  if (!x) return null
+  x.font = `${negrito ? 700 : 400} 100px ${fonte || familia(pg.fonte)}`
+  const m = x.measureText(letra), { c } = medidasDe(pg.fonte), escala = ((n - 1) * pg.entre + c) / c
+  // do pé da letra ao alto das maiúsculas da linha seguinte há a entrelinha menos a altura delas
+  if (m.actualBoundingBoxDescent / 100 * escala <= pg.entre - c - 0.12) return null
+  return Math.round(Math.max(0.07, (m.actualBoundingBoxRight - m.width) / 100 + 0.05) * 1000) / 1000
 }
 /** Letra que pode virar capitular: a primeira do texto, se for mesmo uma letra (um travessão de diálogo não vira). */
 export const LETRA_CAPITULAR = /^\p{L}/u

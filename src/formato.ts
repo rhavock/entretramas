@@ -182,7 +182,7 @@ export function assinar(s: string): string {
  * Capitular: a primeira letra do capítulo, grande, ocupando as primeiras linhas. É só desenho (uma decoração): o texto não muda.
  * Vale para o primeiro parágrafo de texto do capítulo, depois das epígrafes, quando ele começa por uma letra.
  */
-export function Capitular(ativa: () => boolean) {
+export function Capitular(ativa: () => boolean, cauda: (letra: string, fonte: string, negrito: boolean) => number | null = () => null) {
   return Extension.create({
     name: 'capitular',
     addProseMirrorPlugins() {
@@ -198,8 +198,9 @@ export function Capitular(ativa: () => boolean) {
               if (no.type.name === 'paragraph' && !no.attrs.verso && no.attrs.alinha !== 'center' && no.attrs.alinha !== 'right' && no.firstChild?.isText && LETRA_CAPITULAR.test(no.firstChild.text ?? '')) alvo = pos + 1
             })
             if (alvo < 0) return null
-            const letra = state.doc.textBetween(alvo, Math.min(alvo + 2, state.doc.content.size))
-            return DecorationSet.create(state.doc, [Decoration.inline(alvo, alvo + (letra.codePointAt(0)! > 0xffff ? 2 : 1), { class: 'capitular' })])
+            const inicio = state.doc.nodeAt(alvo)!, letra = String.fromCodePoint(inicio.text!.codePointAt(0)!)
+            const lado = cauda(letra, inicio.marks.find(m => m.type.name === 'textStyle')?.attrs.fontFamily ?? '', inicio.marks.some(m => m.type.name === 'bold'))
+            return DecorationSet.create(state.doc, [Decoration.inline(alvo, alvo + letra.length, { class: lado === null ? 'capitular' : 'capitular desce', ...(lado === null ? {} : { style: `padding-right: ${lado}em` }) })])
           },
         },
       })]

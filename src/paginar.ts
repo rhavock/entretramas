@@ -155,6 +155,8 @@ export interface Contexto {
   corpo?: { semPrimeiro: boolean } | null
   /** linhas da capitular deste capítulo (0 = sem) */
   capitular?: number
+  /** a letra desce até a linha de baixo? o respiro à direita dela, ou nulo */
+  cauda?(letra: string, fonte: string, negrito: boolean): number | null
   /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */
   margem(k: number): Margem
   /** a cor própria da k-ésima página deste capítulo, ou nulo quando ela segue o papel do tema */

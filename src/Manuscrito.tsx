@@ -22,7 +22,7 @@ import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, corDoPapel, variaveisCor, ty
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
 const VAZIO: Record<string, CorPagina> = {}
-import { comVersos, comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { caudaCapitular, comVersos, comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { mudarTipo, religarMetade, religarTudo, renumerar, tituloNovo, transicao, type Passo } from './capitulos'
 import { publicarTrechoDoEditor } from './Portal'
@@ -169,7 +169,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const pousada = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (pousada.current) clearTimeout(pousada.current) }, [])
   const editor = useEditor({
-    extensions: [...extensoes(), Busca, Corpo(() => ctx.current?.corpo), Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [...extensoes(), Busca, Corpo(() => ctx.current?.corpo), Capitular(() => !!ctx.current?.capitular, (l, f, b) => ctx.current?.cauda?.(l, f, b) ?? null), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     parseOptions: LEITURA,
     editable: editavel,
@@ -609,7 +609,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const ctx = useRef<Contexto | null>(null)
   const refPintar = useRef(() => {})
   ctx.current = {
-    corrido, geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), corpo: comCorpo(pg, cap) ? { semPrimeiro: pg.corpoSemPrimeiro } : null, capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
+    corrido, geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), corpo: comCorpo(pg, cap) ? { semPrimeiro: pg.corpoSemPrimeiro } : null, capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular, cauda: (l, f, b) => caudaCapitular(l, pg, f, b),
     margem: k => margemDe(livro, pg, cap, primeira, k),
     cor: k => corDaPagina(cores, cap.id, k),
     // as faixas acabaram de mudar de lugar, ou de nascer (o sumário se escreve depois da folha): a cor vai atrás delas
