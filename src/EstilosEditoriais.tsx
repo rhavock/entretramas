@@ -5,6 +5,7 @@ import { ajustesLocais, combina, comEstilo, ESTILOS, meusEstilos, mudancas, suge
 import { desenharPagina, medirLivro, palavrasPartidas } from './medir'
 import { completar, familia, fonteTitulo, FONTES, geoDe, numeroCap, ORNAMENTOS, paginaDe, temFonte } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
+import { perfilDe } from './perfisImpressao'
 import { uid, useApp } from './store'
 import type { Capitulo, Livro, MeuEstilo, VisualPagina } from './types'
 import { confirmar, Modal } from './ui'
@@ -173,7 +174,7 @@ export default function EstilosEditoriais({ livro, capInicial, aoAplicar, onClos
           {falta && <p className="aviso" role="status">A letra {pedida} não vem com o Entretramas nem está neste aparelho. Escolha a que entra no lugar: <select aria-label="Letra que entra no lugar" value={trocaFonte} onChange={e => setTrocaFonte(e.target.value)}><option value="">Escolha…</option>{FONTES.map(f => <option key={f}>{f}</option>)}</select></p>}
           {escolha && <>
             <div className="estilos-opcoes">
-              <label className="check"><input type="checkbox" checked={manter.tamanho} onChange={e => setManter({ ...manter, tamanho: e.target.checked })} /> Manter o tamanho da página e as margens atuais</label>
+              <label className="check"><input type="checkbox" checked={manter.tamanho} disabled={!!perfilDe(livro)} onChange={e => setManter({ ...manter, tamanho: e.target.checked })} /> Manter o tamanho da página e as margens {perfilDe(livro) ? `do perfil ${perfilDe(livro)!.p.nome}` : 'atuais'}</label>
               <label className="check" title="Letra e entrelinha de trechos, títulos formatados à parte e o seu emblema"><input type="checkbox" checked={manter.ajustes} onChange={e => setManter({ ...manter, ajustes: e.target.checked })} /> Preservar os meus ajustes{manter.ajustes ? '' : ': desmarcado, a letra e a entrelinha de trechos, os títulos e o emblema passam a seguir o estilo'}</label>
             </div>
             <details className="estilos-resumo"><summary>{linhas.length ? `O que muda (${linhas.length})` : 'O livro já está com este visual'}</summary><ul>{linhas.map(([r, a, b]) => <li key={r}><strong>{r}:</strong> <s>{a}</s> → {b}</li>)}</ul></details>

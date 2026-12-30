@@ -72,6 +72,9 @@ export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
 export type ModeloMiolo = 'romance' | 'contos' | 'poesia' | 'naoficcao' | 'edital'
 export type DestinoMiolo = 'impresso' | 'digital' | 'ambos'
 
+/** A plataforma de impressão escolhida para o livro, com a versão das regras em vigor quando ele foi preparado. O tamanho e as margens ficam em `pagina`. */
+export interface PerfilUsado { id: 'uiclap' | 'clube'; versao: number; /** vazio enquanto o autor não escolhe um que sirva */ papel: string; cor: 'pb' | 'cor' }
+
 /** Uma diagramação guardada: só o layout. O texto do manuscrito não é copiado nem alterado. */
 export interface VersaoDiagrama {
   id: string
@@ -80,6 +83,8 @@ export interface VersaoDiagrama {
   pagina: Pagina
   modelo?: ModeloMiolo
   destino: DestinoMiolo
+  /** o perfil de impressão em uso quando a versão foi guardada */
+  perfil?: PerfilUsado
   /** o estilo editorial em uso quando a versão foi guardada */
   estilo?: MarcaEstilo
   /** páginas do miolo quando a versão foi guardada */
@@ -557,7 +562,7 @@ export interface Livro {
   estilo?: MarcaEstilo & { antes?: EstiloAntes }
   /** estilos pessoais criados a partir deste livro; valem para todos os livros do autor */
   estilos?: MeuEstilo[]
-  diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado'; /** o livro impresso vai para a Amazon KDP: a conferência usa as regras dela */ kdp?: boolean }
+  diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado'; /** o livro impresso vai para a Amazon KDP: a conferência usa as regras dela */ kdp?: boolean; /** sem perfil: outra gráfica, com o PDF comum */ perfil?: PerfilUsado }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */
   distintas?: string[]

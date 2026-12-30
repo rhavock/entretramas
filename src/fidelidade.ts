@@ -14,12 +14,13 @@ import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, medirLivro } from './medir'
 import { avisoFontes, EMBUTIDAS, EQUIVALENTES, gerarPdf } from './pdf'
 import { assentarLetras } from './textoCurvo'
+import { conferirArquivo, conferirArte, conferirPerfil, fisicas, perfilDe, type Item } from './perfisImpressao'
 import { arquivoSeguro } from './ui'
 
 export type Formato = 'docx' | 'epub' | 'pdf'
 export interface Limite { titulo: string; texto: string; saida?: string }
-export interface Opcoes { capa: boolean; sangria: boolean; grafica: boolean; modo: ModoDocx }
-export interface Pronto { blob: Blob; nome: string; erros: string[]; avisos: string[]; resumo: string; paginas?: number }
+export interface Opcoes { capa: boolean; sangria: boolean; grafica: boolean; modo: ModoDocx; /** falso: o PDF comum, mesmo com um perfil de impressão escolhido */ perfil?: boolean }
+export interface Pronto { blob: Blob; nome: string; erros: string[]; avisos: string[]; resumo: string; paginas?: number; /** a conferência do perfil de impressão, item a item */ itens?: Item[] }
 
 const lista = (v: string[]) => (v.length < 2 ? v.join('') : v.slice(0, -1).join(', ') + ' e ' + v.at(-1))
 
@@ -177,6 +178,8 @@ export async function preparar(f: Formato, livro: Livro, o: Opcoes): Promise<Pro
     erros.push(...(await conferirEpub(blob, obra)))
     return { blob, nome: `${base}.epub`, erros, avisos, resumo: 'Estrutura, sumário, ordem de leitura, imagens e texto conferidos.' }
   }
+  const perfil = o.perfil === false ? null : perfilDe(livro)
+  if (perfil) return paraPlataforma(perfil, obra, base, erros, livro)
   const r = await gerarPdf(obra, o.sangria, o.grafica), m = await medirLivro(obra)
   const { PDFDocument } = await import('pdf-lib')
   const paginas = await PDFDocument.load(r.bytes, { updateMetadata: false }).then(d => d.getPageCount(), () => 0)
@@ -187,5 +190,26 @@ export async function preparar(f: Formato, livro: Livro, o: Opcoes): Promise<Pro
   const fontes = avisoFontes(r.substituidas, o.grafica).replace(/^\. Atenção: /, '')
   if (fontes) avisos.push(fontes)
   return { blob: new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), nome: `${base}_miolo${o.grafica ? '_grafica' : ''}.pdf`, erros, avisos, paginas, resumo: `${paginas} ${paginas === 1 ? 'página' : 'páginas'}${!o.capa && temCapa(livro) ? ', sem a capa' : ''}${o.grafica ? ', no padrão PDF/X-4 para papel não revestido' : ''}.` }
+}
+/** O miolo para uma plataforma de impressão: gera, põe a sangria só se a arte pedir, reabre e confere item a item. */
+async function paraPlataforma({ p, u }: NonNullable<ReturnType<typeof perfilDe>>, obra: Livro, base: string, antes: string[], livro: Livro): Promise<Pronto> {
+  const pg = paginaDe(obra), m = await medirLivro(obra)
+  let r = await gerarPdf(obra, false, false, true), sangria = 0
+  if (p.sangria && r.arte.borda.length) { sangria = p.sangria; r = await gerarPdf(obra, true, false, true) }
+  const itens = [...conferirPerfil(p, u, pg, m?.total ?? null), ...(await conferirArquivo(r.bytes, p, { w: pg.largura, h: pg.altura, sangria, paginas: m?.total })), ...conferirArte(p, u, r.arte, m?.total ?? r.paginas)]
+  const poe = (id: string, titulo: string, estado: Item['estado'], texto: string) => itens.push({ id, titulo, estado, texto })
+  for (const t of antes) poe('conteudo', 'Conteúdo', 'erro', t[0].toUpperCase() + t.slice(1) + '.')
+  if (r.semFigura) poe('conteudo', 'Conteúdo', 'erro', `${r.semFigura === 1 ? 'Uma imagem não entrou' : `${r.semFigura} imagens não entraram`} no arquivo.`)
+  if (r.perdidas.length) poe('letras', 'Caracteres', 'alerta', `A fonte escolhida não tem ${r.perdidas.slice(0, 12).join(' ')}: no PDF sai “?”. Troque a fonte ou o caractere.`)
+  const fontes = avisoFontes(r.substituidas, false).replace(/^\. Atenção: /, '')
+  if (fontes) poe('trocadas', 'Fonte trocada', 'alerta', fontes)
+  // a capa vai em arquivo à parte nas duas plataformas; a folha de rosto fica
+  const c = obra.capitulos[0]
+  if (c?.avulsa && !c.peca && /<img\b/.test(c.html) && !c.html.replace(/<[^>]*>|&nbsp;/g, '').trim()) poe('capa', 'Capa', 'alerta', 'A primeira página é só uma imagem. Se for a capa, tire-a do miolo: ela vai em arquivo separado.')
+  const erros = itens.filter(i => i.estado === 'erro').map(i => i.texto), n = fisicas(p, r.paginas)
+  return {
+    blob: new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), nome: `${base}_miolo_${p.id}.pdf`, itens, erros, avisos: itens.filter(i => i.estado === 'alerta').map(i => i.texto), paginas: r.paginas,
+    resumo: `PDF validado pelas regras do Entretramas para ${p.o}: ${r.paginas} páginas${n !== r.paginas ? ` (${n} impressas)` : ''}${livro !== obra ? ', sem a folha de rosto' : ''}${sangria ? `, com sangria de ${sangria} mm` : ''}. A aprovação final é da plataforma.`,
+  }
 }
 export { modoDocx, type ModoDocx }

@@ -9,6 +9,8 @@ import { desenharPagina, medirLivro } from './medir'
 import { semCapa } from './diagramacao'
 import { SANGRIA_MM } from './pdf'
 import { geoDe, numeroDe, paginaDe } from './pagina'
+import { ListaConferencia } from './PerfilImpressao'
+import { perfilDe } from './perfisImpressao'
 import { arquivoSeguro, baixar } from './ui'
 import { registrarEvento } from './central'
 import { contarNoFeed } from './feed'
@@ -20,7 +22,7 @@ const FORMATOS: { id: Formato; nome: string; para: string }[] = [
 ]
 
 export default function Exportar({ livro, editavel }: { livro: Livro; editavel: boolean }) {
-  const edital = livro.diagrama?.modelo === 'edital', pg = paginaDe(livro)
+  const edital = livro.diagrama?.modelo === 'edital', pg = paginaDe(livro), perfil = perfilDe(livro)
   const [f, setF] = useState<Formato>('docx')
   const [o, setO] = useState<Opcoes>({ capa: !edital, sangria: !edital, grafica: false, modo: 'novo' })
   const [pronto, setPronto] = useState<Pronto | null>(null)
@@ -30,9 +32,9 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
   const muda = (x: Partial<Opcoes>) => setO(v => ({ ...v, ...x }))
   useEffect(() => { let vivo = true; if (livro.docx) void modoDocx(livro).then(m => { if (vivo) muda({ modo: m }) }).catch(() => {}); return () => { vivo = false } }, [livro.id])
   // outra escolha ou outro texto: o arquivo pronto já não é o que o autor está pedindo
-  useEffect(() => { vez.current++; setPronto(null); setOcupado(''); setMsg(null) }, [f, o, livro.capitulos, livro.pagina, livro.cores, livro.titulo, livro.autor])
+  useEffect(() => { vez.current++; setPronto(null); setOcupado(''); setMsg(null) }, [f, o, livro.capitulos, livro.pagina, livro.cores, livro.titulo, livro.autor, livro.diagrama])
 
-  const limites = limitesDe(f, livro, o), nome = f.toUpperCase(), travado = f !== 'docx' && !editavel
+  const limites = limitesDe(f, livro, o), nome = f.toUpperCase(), naPlataforma = f === 'pdf' && !!perfil && o.perfil !== false, travado = f !== 'docx' && !editavel
   const gerar = async (): Promise<Pronto | null> => {
     if (pronto) return pronto
     const v = ++vez.current
@@ -77,8 +79,9 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
           )}
           {!(f === 'docx' && o.modo === 'original' && livro.docx) && <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={o.capa} onChange={e => muda({ capa: e.target.checked })} /> Incluir a capa e a folha de rosto</label>}
           {f === 'pdf' && <>
-            <label className="check"><input type="checkbox" checked={o.sangria} onChange={e => muda({ sangria: e.target.checked })} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
-            <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={o.grafica} onChange={e => muda({ grafica: e.target.checked })} /> Padrão para gráfica (PDF/X-4)</label>
+            {perfil && <label className="check"><input type="checkbox" checked={naPlataforma} onChange={e => muda({ perfil: e.target.checked })} /> Seguir o perfil {perfil.p.nome}: medidas, sangria e conferência dele</label>}
+            {!naPlataforma && <><label className="check"><input type="checkbox" checked={o.sangria} onChange={e => muda({ sangria: e.target.checked })} /> Sangria de {SANGRIA_MM} mm e marcas de corte</label>
+            <label className="check" title="Prepara o arquivo no padrão PDF/X-4: texto preto só na tinta preta, todas as fontes embutidas, caixas de corte e de sangria e perfil de impressão para papel não revestido (offset, pólen). Peça à gráfica para conferir no preflight dela."><input type="checkbox" checked={o.grafica} onChange={e => muda({ grafica: e.target.checked })} /> Padrão para gráfica (PDF/X-4)</label></>}
             <p className="dica">Página de {String(pg.largura).replace('.', ',')} × {String(pg.altura).replace('.', ',')} mm. Para mudar o layout, use Diagramar livro, no Manuscrito.</p>
             <FontesPdf livro={livro} />
           </>}
@@ -90,8 +93,9 @@ export default function Exportar({ livro, editavel }: { livro: Livro; editavel: 
             </section>
           ) : <p className="exp-ok">{f === 'pdf' ? 'Nada muda: as páginas saem como na prévia do Manuscrito.' : 'Nada desta obra se perde neste formato.'}</p>}
 
-          {pronto && pronto.erros.length > 0 && <div className="exp-erro" role="alert"><strong>O arquivo não passou na conferência e não será baixado.</strong><ul>{pronto.erros.slice(0, 6).map(e => <li key={e}>{e}</li>)}</ul></div>}
-          {pronto && !pronto.erros.length && pronto.avisos.length > 0 && <div className="exp-aviso" role="alert"><strong>Antes de baixar:</strong><ul>{pronto.avisos.map(a => <li key={a}>{a}</li>)}</ul></div>}
+          {pronto?.itens && <ListaConferencia itens={pronto.itens} resumo={pronto.resumo} />}
+          {pronto && !pronto.itens && pronto.erros.length > 0 && <div className="exp-erro" role="alert"><strong>O arquivo não passou na conferência e não será baixado.</strong><ul>{pronto.erros.slice(0, 6).map(e => <li key={e}>{e}</li>)}</ul></div>}
+          {pronto && !pronto.itens && !pronto.erros.length && pronto.avisos.length > 0 && <div className="exp-aviso" role="alert"><strong>Antes de baixar:</strong><ul>{pronto.avisos.map(a => <li key={a}>{a}</li>)}</ul></div>}
           {msg && <p className={msg.erro ? 'exp-erro' : 'aviso'} role="status">{msg.t}</p>}
           {travado && <p className="dica">PDF e EPUB voltam a ficar disponíveis com um plano ativo.</p>}
           <div className="exp-acoes">

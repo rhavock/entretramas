@@ -6,6 +6,7 @@
 import { soltarParaVersos } from './diagramacao'
 import { assinar } from './formato'
 import { completar, paginaDe } from './pagina'
+import { comFolha, perfilDe } from './perfisImpressao'
 import type { Capitulo, EstiloAntes, Livro, MeuEstilo, Pagina, VisualPagina } from './types'
 
 export interface EstiloEditorial { id: string; versao: number; nome: string; para: string; tipo: 'ficcao' | 'naoficcao'; resumo: string; pagina: VisualPagina }
@@ -131,7 +132,7 @@ function devolver(html: string, reg: EstiloAntes['paragrafos'][string]): string 
 export interface Escolhido { id: string; versao: number; nome: string; pagina: VisualPagina }
 /** O livro como fica com o estilo, inteiro e de uma vez. O original não é tocado: serve para a prévia e para aplicar. */
 export function comEstilo(l: Livro, e: Escolhido, o: OpcoesEstilo): Livro {
-  const era = paginaDe(l), pagina = paginaDoEstilo(era, e.pagina, o)
+  const era = paginaDe(l), pagina = paginaDoEstilo(era, e.pagina, perfilDe(l) ? { ...o, tamanho: true } : o) // com um perfil de impressão, a folha é dele
   const antes: EstiloAntes = { pagina: structuredClone(era), titulos: {}, paragrafos: {}, ...(l.estilo ? { estilo: { id: l.estilo.id, versao: l.estilo.versao, nome: l.estilo.nome, feito: l.estilo.feito } } : {}) }
   const capitulos = l.capitulos.map((c): Capitulo => {
     if (c.avulsa) return c
@@ -155,7 +156,7 @@ export function semEstilo(l: Livro): Livro {
     if (a.titulos[c.id] && !c.tit) novo.tit = a.titulos[c.id]
     return novo
   })
-  const r: Livro = { ...l, pagina: structuredClone(a.pagina), capitulos }
+  const r: Livro = { ...l, pagina: perfilDe(l) ? comFolha(structuredClone(a.pagina), paginaDe(l)) : structuredClone(a.pagina), capitulos }
   if (a.estilo) r.estilo = { ...a.estilo }; else delete r.estilo
   return r
 }

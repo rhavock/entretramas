@@ -761,6 +761,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .previa-margem { position: absolute; display: flex; align-items: center; justify-content: center; font: 9pt/1 var(--pg-fonte, serif); color: #1d1814; pointer-events: none; } .pagina-previa[style*='--tinta'] :is(.previa-margem, .texto, .ProseMirror) { color: inherit; }
 .previa-margem.esq { justify-content: flex-start; } .previa-margem.dir { justify-content: flex-end; } .previa-margem.corrente { font-style: italic; font-size: 8.5pt; white-space: nowrap; overflow: hidden; }
 .previa-guia { position: absolute; outline: 1px dashed rgba(163,38,47,.7); pointer-events: none; }
+.previa-seguranca { position: absolute; outline: 1px dotted #1f6fb2; pointer-events: none; }
+.leg-texto, .leg-seg, .leg-corte { display: inline-block; width: 18px; margin: 0 4px 3px 10px; border-top: 2px dashed rgba(163,38,47,.8); } .leg-texto { margin-left: 0; } .leg-seg { border-top: 2px dotted #1f6fb2; } .leg-corte { border-top: 2px solid var(--suave); }
+.perfil-imp { margin: 14px 0 4px; } .perfil-imp .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 10px 0; } .perfil-imp .grade.quatro { grid-template-columns: repeat(4, 1fr); gap: 8px; } .perfil-imp .grade .largo { grid-column: 1 / -1; } .perfil-imp label small { display: block; color: var(--suave); font-size: 11px; font-weight: 400; }
+.perfil-prop, .perfil-uso { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--borda-forte); border-radius: var(--raio-p); } .perfil-prop .aviso { margin: 0 0 8px; }
+.perfil-muda { list-style: none; margin: 8px 0; padding: 0; font-size: 13px; line-height: 1.5; } .perfil-muda li { padding-left: 88px; } .perfil-muda b { display: inline-block; width: 88px; margin-left: -88px; }
+.perfil-ok { margin: 0; font-size: 13px; color: #2c5e36; } [data-tom=escuro] .perfil-ok { color: #9fd3ab; } .perfil-fontes { font-size: 13px; } .perfil-fontes summary { cursor: pointer; } .perfil-fontes ul { margin: 4px 0 0; padding-left: 18px; }
+.perfil-imp select[aria-invalid=true] { border-color: var(--perigo); }
+.perfil-lista { margin: 8px 0; } .perfil-lista p { margin: 0 0 6px; } .diag-achados li.ok { border-color: #3c7846; } .diag-selo.alerta { background: rgba(214,142,48,.2); color: #6b3f10; } [data-tom=escuro] .diag-selo.alerta { color: #f4d9b2; }
 .com-guias .pagina-previa.impar::before, .com-guias .pagina-previa.par::before { content: 'lombada'; position: absolute; top: 4px; font: 8px var(--ui); letter-spacing: .1em; text-transform: uppercase; color: rgba(163,38,47,.8); z-index: 1; }
 .com-guias .pagina-previa.impar::before { left: 4px; } .com-guias .pagina-previa.par::before { right: 4px; }
 @media (max-width: 900px) {

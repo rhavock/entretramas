@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'perfis-impressao', em: '2026-12-30', titulo: 'O miolo pronto para a UICLAP e o Clube de Autores', alvo: '[data-novo=perfis-impressao]',
+    texto: 'Em Diagramar livro, diga onde você vai publicar: o tamanho, as margens e o papel são preenchidos com as regras de cada uma, e você confirma antes de o livro ser repaginado. Validar PDF confere o arquivo item a item e diz o que corrigir. A aprovação final continua sendo da plataforma. Os seus livros não mudam sozinhos.' },
   { id: 'estilos-editoriais', em: '2026-12-30', titulo: 'Nove estilos editoriais para o seu livro', alvo: '[data-novo=estilos-editoriais]',
     texto: 'Em Diagramar livro, Estilos editoriais traz visuais prontos: Clássico, Sombrio, Épico, Contemporâneo, Poético, Essencial, Antologia, Acadêmico e Infantojuvenil. Veja cada um com o seu próprio texto, compare com o de agora e aplique ao livro inteiro de uma vez. O tamanho da página e os seus ajustes ficam, se você quiser; o texto não muda, e dá para voltar atrás até outro dia. Salve o seu visual em Meus estilos para usar nos outros livros.' },
   { id: 'recuo-automatico', em: '2026-12-30', titulo: 'Todos os parágrafos com o mesmo recuo',

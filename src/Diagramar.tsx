@@ -3,13 +3,15 @@
 import { contarNoFeed, livroAgora } from './feed'
 import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
-import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
+import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, PerfilUsado, VersaoDiagrama } from './types'
 import { relerTextos, salvarJa, uid, useApp } from './store'
 import { chavePagina, completar, geoDe, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
 import { CamposCorpo, CamposPagina } from './CamposPagina'
 import EstilosEditoriais from './EstilosEditoriais'
+import PerfilImpressao, { ListaConferencia } from './PerfilImpressao'
+import { comFolha, perfilDe, PERFIS, type Item } from './perfisImpressao'
 import { ajustadoDepois, comEstilo, semEstilo, sugeridos, ESTILOS, type Escolhido, type OpcoesEstilo } from './estilos'
 import { SANGRIA_MM } from './pdf'
 import { limitesDe, preparar } from './fidelidade'
@@ -24,7 +26,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const destino: DestinoMiolo = livro.diagrama?.destino ?? 'impresso'
   const modelo: ModeloMiolo = livro.diagrama?.modelo ?? 'romance'
   const modo = livro.diagrama?.modo ?? 'auto'
-  const escolher = (d: Partial<NonNullable<Livro['diagrama']>>) => editarLivro(livro.id, l => { l.diagrama = { destino, modelo, modo, ...d } })
+  const escolher = (d: Partial<NonNullable<Livro['diagrama']>>) => editarLivro(livro.id, l => { l.diagrama = { ...l.diagrama, destino, modelo, modo, ...d } })
+  const perfil = perfilDe(livro)
 
   const [medida, setMedida] = useState<Medida | null>(null)
   const [p, setP] = useState(1)
@@ -34,12 +37,13 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [pecas, setPecas] = useState<Peca[]>(MODELOS[modelo].pecas)
   const [msg, setMsg] = useState('')
   const [achados, setAchados] = useState<Achado[] | null>(null)
+  const [itens, setItens] = useState<{ v: Item[]; resumo: string } | null>(null)
   const [sangria, setSangria] = useState(livro.diagrama?.modelo !== 'edital')
   const [comCapa, setComCapa] = useState(livro.diagrama?.modelo !== 'edital')
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
-  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos; /** foi um estilo que entrou: ele guarda sozinho o que havia antes */ estilo?: true }[]>([])
+  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos; /** foi um estilo que entrou: ele guarda sozinho o que havia antes */ estilo?: true; /** as escolhas de impressão de antes */ perfil?: PerfilUsado; kdp?: boolean }[]>([])
   const [estilos, setEstilos] = useState(false)
   const [, redesenhar] = useState(0)
   const palco = useRef<HTMLDivElement>(null)
@@ -53,7 +57,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     const t = setTimeout(() => { medirLivro(livro, () => vivo).then(r => { if (vivo && r) setMedida(r) }).catch(() => {}) }, 250)
     return () => { vivo = false; clearTimeout(t) }
   }, [livro.capitulos, chave, pg.capNova, tudo])
-  useEffect(() => { setAchados(null) }, [livro.capitulos, tudo, destino, livro.diagrama?.kdp])
+  useEffect(() => { setAchados(null); setItens(null) }, [livro.capitulos, livro.cores, tudo, destino, livro.diagrama?.kdp, livro.diagrama?.perfil, comCapa])
   useEffect(() => { setPecas(MODELOS[modelo].pecas); setSangria(modelo !== 'edital'); setComCapa(modelo !== 'edital') }, [modelo])
 
   const total = medida?.total ?? 1
@@ -77,17 +81,39 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
       if (n === null) { const v = document.createElement('div'); v.className = 'pagina-previa vazia'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
       try { return desenharPagina(livro, medida, n, guias) } catch { const v = document.createElement('div'); v.className = 'pagina-previa'; v.style.cssText = `width:${geo.W}px;height:${geo.H}px`; return v }
     }))
-  }, [medida, atual, dupla, guias, zoom, tudo])
+  }, [medida, atual, dupla, guias, zoom, tudo, perfil?.p.id])
 
   /** o padrão do Entretramas, com o recuo automático ligado ou não, como está */
   const padrao = completar({ corpoAuto: pg.corpoAuto })
-  const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos }); if (desfazer.current.length > 60) desfazer.current.shift() }
-  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || u.estilo || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
+  const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos, perfil: livro.diagrama?.perfil, kdp: livro.diagrama?.kdp }); if (desfazer.current.length > 60) desfazer.current.shift() }
+  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || u.estilo || u.perfil !== livro.diagrama?.perfil || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
   const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
     lembrar(pg)
     editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
     redesenhar(n => n + 1)
   }
+
+  /** grava o perfil de impressão no livro; sem ele, é "outra gráfica" */
+  const porPerfil = (l: Livro, u?: PerfilUsado) => {
+    const { perfil: _p, kdp, ...r } = l.diagrama ?? { destino, modo }
+    l.diagrama = { ...r, ...(u ? { perfil: u } : kdp ? { kdp } : {}) }
+  }
+  /** Aplica o perfil de uma vez: se não couber ou não der para gravar, tudo volta. A prévia continua no mesmo ponto da leitura. */
+  async function aplicarPerfil(u: PerfilUsado, nova: Pagina) {
+    setOcupado('Aplicando o perfil…'); setMsg('')
+    const capId = livro.capitulos[capAtual]?.id, c = medida?.caps[capAtual], onde = c ? (atual - c.pagina) / Math.max(1, c.paginas) : 0
+    const era = livro.diagrama, eraPg = pg
+    try {
+      const m = await medirLivro({ ...livro, pagina: nova })
+      if (!m) throw new Error('o livro mudou enquanto era medido')
+      mudarPagina(nova, l => porPerfil(l, u))
+      try { await salvarJa() } catch (e) { desfazer.current.pop(); editarLivro(livro.id, l => { l.pagina = eraPg; if (era) l.diagrama = era; else delete l.diagrama }); throw e }
+      const i = useApp.getState().livros.find(l => l.id === livro.id)!.capitulos.findIndex(x => x.id === capId)
+      setMedida(m); if (i >= 0 && m.caps[i]) setP(m.caps[i].pagina + Math.floor(onde * m.caps[i].paginas))
+      setMsg(`Perfil ${PERFIS[u.id].nome} aplicado: ${m.total} páginas. O texto e o estilo não mudaram. Para voltar, use Desfazer.`)
+    } catch (e) { setMsg('O perfil não foi aplicado, e o livro continua como estava: ' + (e as Error).message) } finally { setOcupado('') }
+  }
+  const sairDoPerfil = () => { mudarPagina(pg, l => porPerfil(l)); setMsg('Outra gráfica: o tamanho e as margens ficam como estão, e agora você os define no modo avançado. O PDF sai comum, sem a conferência de uma plataforma. Para voltar, use Desfazer.') }
 
   /** Aplica o estilo ao livro inteiro, de uma vez: se algo falhar antes, nada mudou. */
   async function aplicarEstilo(e: Escolhido, o: OpcoesEstilo) {
@@ -99,7 +125,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     if (mexeu) relerTextos()
     // não coube ou não deu para gravar: o layout de antes volta, e a janela diz o que houve
     try { await salvarJa() } catch (x) { tirarEstilo(false); throw x }
-    desfazer.current.push({ pagina: pg, estilo: true })
+    desfazer.current.push({ pagina: pg, estilo: true, perfil: livro.diagrama?.perfil })
     setEstilos(false)
     // a prévia continua no capítulo em que estava, mesmo que ele agora caia em outra página
     const novo = useApp.getState().livros.find(l => l.id === livro.id)!, m = await medirLivro(novo).catch(() => null), i = novo.capitulos.findIndex(c => c.id === capId)
@@ -120,8 +146,9 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     setOcupado('Diagramando…'); setMsg('')
     try {
       const { recuo: recuoAntigo, versos: jaVersos, corpoAuto } = paginaDe(livro)
-      mudarPagina(paginaDoModelo(livro, modelo), l => {
-        l.diagrama = { destino, modelo, modo: 'auto' }
+      const doModelo = paginaDoModelo(livro, modelo)
+      mudarPagina(perfil ? comFolha(doModelo, pg) : doModelo, l => { // com um perfil de impressão, o tamanho e as margens são os dele
+        l.diagrama = { ...l.diagrama, destino, modelo, modo: 'auto' }
         delete l.estilo // o modelo tem o seu próprio visual
         // no edital sem folha de rosto, a folha de rosto pronta sai, desde que o autor não a tenha editado
         if (modelo === 'edital' && !pecas.includes('rosto')) { const so = (h: string) => (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim(); const pronto = so(textoPeca(l, 'rosto')); l.capitulos = l.capitulos.filter(c => !(c.peca === 'rosto' && so(c.html) === pronto)) }
@@ -150,15 +177,15 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   }
 
   const versoes = livro.diagramas ?? []
-  const emUso = versoes.find(v => igual(v.pagina, pg))
+  const emUso = versoes.find(v => igual(v.pagina, pg) && v.perfil?.id === livro.diagrama?.perfil?.id)
   const guardar = () => {
     const nome = nomeVersao.trim() || `${MODELOS[modelo].nome} · ${pg.largura / 10} × ${pg.altura / 10} cm`
-    editarLivro(livro.id, l => { (l.diagramas ??= []).unshift({ id: uid(), nome, criadaEm: Date.now(), pagina: pg, modelo, destino, paginas: medida?.total ?? 0, ...(l.estilo ? { estilo: { id: l.estilo.id, versao: l.estilo.versao, nome: l.estilo.nome, feito: l.estilo.feito } } : {}) }) })
+    editarLivro(livro.id, l => { (l.diagramas ??= []).unshift({ id: uid(), nome, criadaEm: Date.now(), pagina: pg, modelo, destino, paginas: medida?.total ?? 0, ...(perfil ? { perfil: { ...perfil.u } } : {}), ...(l.estilo ? { estilo: { id: l.estilo.id, versao: l.estilo.versao, nome: l.estilo.nome, feito: l.estilo.feito } } : {}) }) })
     setNomeVersao(''); setMsg(`Versão “${nome}” guardada.`)
   }
   const abrir = async (v: VersaoDiagrama) => {
     if (!emUso && !(await confirmar(`A diagramação que está na tela não foi guardada como versão. Abrir “${v.nome}” no lugar dela? (Dá para voltar com Desfazer enquanto esta janela estiver aberta.)`, 'Abrir', false))) return
-    mudarPagina(completar(v.pagina), l => { l.diagrama = { destino: v.destino, modelo: v.modelo ?? modelo, modo }; if (v.estilo) l.estilo = { ...v.estilo }; else delete l.estilo })
+    mudarPagina(completar(v.pagina), l => { l.diagrama = { ...l.diagrama, destino: v.destino, modelo: v.modelo ?? modelo, modo }; porPerfil(l, v.perfil && { ...v.perfil }); if (v.estilo) l.estilo = { ...v.estilo }; else delete l.estilo })
     setMsg(`Versão “${v.nome}” aberta. O texto do manuscrito é o mesmo; só o layout mudou.`)
   }
   const duplicar = (v: VersaoDiagrama) => editarLivro(livro.id, l => { l.diagramas!.splice(l.diagramas!.findIndex(x => x.id === v.id) + 1, 0, { ...v, id: uid(), nome: v.nome + ' (cópia)', criadaEm: Date.now() }) })
@@ -168,10 +195,18 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     setOcupado('Conferindo…')
     try { setAchados(await conferir(livro, medida, destino)) } finally { setOcupado('') }
   }
+  /** gera o miolo e mostra a conferência, sem baixar nada */
+  async function validar() {
+    setOcupado('Gerando e conferindo o PDF…'); setMsg('')
+    await new Promise(r => setTimeout(r, 30))
+    try { const r = await preparar('pdf', livro, { capa: comCapa, sangria: false, grafica: false, modo: 'novo' }); setItens({ v: r.itens ?? [], resumo: r.resumo }) } catch (e) { setMsg('Não foi possível validar: ' + (e as Error).message) } finally { setOcupado('') }
+  }
   async function exportar(tipo: 'pdf' | 'epub') {
     setOcupado(tipo === 'pdf' ? 'Gerando o PDF…' : 'Gerando o EPUB…'); setMsg('')
     try {
       const r = await preparar(tipo, livro, { capa: comCapa, sangria, grafica, modo: 'novo' })
+      if (r.itens) setItens({ v: r.itens, resumo: r.resumo })
+      if (r.erros.length && r.itens) { setMsg('O miolo não foi baixado: há correções obrigatórias na lista da conferência.'); return }
       if (r.erros.length) { setMsg('O arquivo não passou na conferência e não foi baixado: ' + r.erros.slice(0, 4).join('; ') + '.'); return }
       if (r.avisos.length && !(await confirmar(r.avisos.join(' '), 'Baixar assim mesmo', false))) return
       baixar(r.blob, r.nome)
@@ -199,6 +234,9 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               <button key={d} role="radio" aria-checked={destino === d} className={destino === d ? 'ativo' : ''} onClick={() => escolher({ destino: d })}><strong>{DESTINOS[d].nome}</strong><small>{DESTINOS[d].dica}</small></button>
             ))}
           </div>
+          {destino !== 'digital' && <PerfilImpressao livro={livro} total={medida?.total ?? null} ocupado={!!ocupado} aoAplicar={aplicarPerfil} aoSair={sairDoPerfil}
+            aoMudarPagina={(x, u) => { anotar(pg); editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...x }; if (u) porPerfil(l, u) }) }}
+            aoMudarPerfil={u => mudarPagina(pg, l => porPerfil(l, u))} />}
           <h4>2. Modelo editorial</h4>
           <div className="diag-opcoes coluna" role="radiogroup" aria-label="Modelo editorial">
             {(Object.keys(MODELOS) as ModeloMiolo[]).map(m => (
@@ -213,6 +251,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
           {modo === 'auto' ? (
             <div className="diag-auto">
               <p>{MODELOS[modelo].resumo}</p>
+              {perfil && <p className="dica">O tamanho e as margens continuam os do perfil {perfil.p.nome}.</p>}
               <div className="rotulo-grupo">Páginas prontas a incluir, se o livro ainda não as tem</div>
               {(['rosto', 'sumario'] as Peca[]).map(peca => (
                 <label key={peca} className="check"><input type="checkbox" checked={pecas.includes(peca)} onChange={e => setPecas(e.target.checked ? [...pecas, peca] : pecas.filter(x => x !== peca))} /> {PECAS[peca].nome}{peca === 'sumario' ? ' automático, com os números das páginas' : ', com título e autor'}</label>
@@ -225,8 +264,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             <CamposPagina livro={livro} aoMudar={anotar} />
           )}
           <div className="diag-linha">
-            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a?.estilo) return tirarEstilo(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
-            <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(padrao, l => { delete l.estilo }); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
+            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a?.estilo) return tirarEstilo(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; porPerfil(l, a.perfil); if (a.kdp) l.diagrama!.kdp = true; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
+            <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(perfil ? comFolha(padrao, pg) : padrao, l => { delete l.estilo }); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 
           <h4>4. Versões diagramadas</h4>
@@ -251,7 +290,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
           <h4>5. Conferir e exportar</h4>
           <div className="diag-linha">
             <button onClick={rodarConferencia} disabled={!!ocupado || !medida}>Conferir o miolo</button>
-            {destino !== 'digital' && <label className="check" title="A conferência passa a aplicar as regras da Amazon KDP para livros de capa comum: tamanho, número de páginas e margens"><input type="checkbox" checked={!!livro.diagrama?.kdp} onChange={e => editarLivro(livro.id, l => { l.diagrama = { destino, modo: l.diagrama?.modo ?? 'auto', ...l.diagrama, kdp: e.target.checked || undefined } })} /> Vou imprimir pela Amazon KDP</label>}
+            {destino !== 'digital' && !perfil && <label className="check" title="A conferência passa a aplicar as regras da Amazon KDP para livros de capa comum: tamanho, número de páginas e margens"><input type="checkbox" checked={!!livro.diagrama?.kdp} onChange={e => editarLivro(livro.id, l => { l.diagrama = { destino, modo: l.diagrama?.modo ?? 'auto', ...l.diagrama, kdp: e.target.checked || undefined } })} /> Vou imprimir pela Amazon KDP</label>}
             {achados && <span className={erros ? 'diag-selo erro' : 'diag-selo ok'}>{erros ? `${erros} ${erros === 1 ? 'problema' : 'problemas'} a resolver` : achados.some(a => a.nivel === 'aviso') ? 'Sem erros; há avisos' : 'Tudo em ordem'}</span>}
           </div>
           {achados && (
@@ -260,7 +299,15 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             </ul>
           )}
           {destino !== 'digital' && <FontesPdf livro={livro} />}
-          {destino !== 'digital' && (
+          {perfil && (
+            <div className="diag-linha">
+              <button disabled={!!ocupado} onClick={validar}>Validar PDF</button>
+              <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar miolo</button>
+              <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto. A capa do livro nunca vai no miolo."><input type="checkbox" checked={comCapa} onChange={e => setComCapa(e.target.checked)} /> Incluir a folha de rosto</label>
+            </div>
+          )}
+          {perfil && itens && <ListaConferencia itens={itens.v} resumo={itens.resumo} />}
+          {destino !== 'digital' && !perfil && (
             <div className="diag-linha">
               <button className="primario" disabled={!!ocupado} onClick={() => exportar('pdf')}>Exportar PDF do miolo</button>
               <label className="check" title="Desmarque para o arquivo sair sem a folha de rosto nem a página de capa do começo do livro, como pedem editais e concursos. O livro guardado não muda."><input type="checkbox" checked={comCapa} onChange={e => setComCapa(e.target.checked)} /> Incluir a capa (folha de rosto)</label>
@@ -295,6 +342,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             {!medida && <p className="dica">Medindo o livro…</p>}
             <div className={'diag-palco' + (guias ? ' com-guias' : '')} ref={palco} style={{ zoom: escala }} />
           </div>
+          {guias && perfil && <p className="dica diag-nota"><span className="leg-texto" /> área do texto <span className="leg-seg" /> margem de segurança, 5 mm <span className="leg-corte" /> linha de corte</p>}
           <p className="dica diag-nota">{destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'} Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.</p>
         </div>
       </div>

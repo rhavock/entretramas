@@ -5,6 +5,7 @@ import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
 import { completar, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
 import { medirLivro, montar, PECAS, type Medida } from './medir'
 import { EMBUTIDAS } from './pdf'
+import { conferirPerfil, perfilDe } from './perfisImpressao'
 
 export const DESTINOS: Record<DestinoMiolo, { nome: string; dica: string }> = {
   impresso: { nome: 'Livro impresso', dica: 'PDF do miolo para gráfica ou KDP' },
@@ -145,7 +146,9 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
   })
 
   // ----- livro impresso -----
-  if (impresso && livro.diagrama?.kdp) conferirKdp(pg, medida, erro, aviso, info)
+  const perfil = perfilDe(livro)
+  if (perfil) for (const i of conferirPerfil(perfil.p, perfil.u, pg, medida?.total ?? null)) (i.estado === 'erro' ? erro : i.estado === 'alerta' ? aviso : info)(`${perfil.p.nome}: ${i.texto}`)
+  if (impresso && !perfil && livro.diagrama?.kdp) conferirKdp(pg, medida, erro, aviso, info)
   if (impresso) {
     const menor = Math.min(pg.sup, pg.inf, pg.esq, pg.dir)
     if (menor < 10) erro(`Há margem de ${cm(menor)}: o texto fica fora da área segura. Gráficas pedem pelo menos 1 cm (o KDP, 0,64 cm nas externas).`)
@@ -155,7 +158,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
       const minima = medida.total > 600 ? 22 : medida.total > 400 ? 19 : medida.total > 150 ? 16 : 12.7
       if (interna < minima) aviso(`Com ${medida.total} páginas, a margem do lado da lombada deveria ter pelo menos ${cm(minima)} (está com ${cm(interna)}): a encadernação esconde parte dela.`)
       if (!pg.espelhadas && pg.esq !== pg.dir) aviso('As margens esquerda e direita são diferentes, mas não estão espelhadas: nas páginas pares, a margem maior fica do lado de fora. Ligue “Margens espelhadas”.')
-      if (medida.total < 24 && !livro.diagrama?.kdp) aviso(`O miolo tem ${medida.total} páginas; o KDP só imprime livros com 24 ou mais.`)
+      if (medida.total < 24 && !perfil && !livro.diagrama?.kdp) aviso(`O miolo tem ${medida.total} páginas; o KDP só imprime livros com 24 ou mais.`)
       const primeiro = livro.capitulos.findIndex(c => !c.avulsa)
       const antes = primeiro > 0 ? medida.caps[primeiro].pagina - 1 : 0
       if (pg.num.ativa && primeiro > 0 && pg.num.ocultas !== antes) aviso(`O texto começa na página ${antes + 1} do arquivo, mas ${pg.num.ocultas} ${pg.num.ocultas === 1 ? 'página inicial está' : 'páginas iniciais estão'} marcada${pg.num.ocultas === 1 ? '' : 's'} ${pg.num.romanos ? 'para romanos' : 'como sem número'}. Para a numeração começar junto com o texto, use ${antes}.`)
@@ -201,7 +204,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     }
     // tabelas mais largas que a coluna
     docs.forEach((d, i) => { if (d.querySelector('div[data-tabela]')) info(`${nome(i)} tem tabela vinda do Word: confira na prévia se ela cabe na largura do texto.`) })
-    info('O PDF sai em RGB e não é PDF/X: se a gráfica exigir esse padrão, peça a conversão a ela.')
+    if (!perfil) info('O PDF sai em RGB e não é PDF/X: se a gráfica exigir esse padrão, peça a conversão a ela.')
   }
 
   // ----- e-book -----

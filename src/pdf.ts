@@ -10,6 +10,7 @@ import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
 import { arranjoDe, giroDe } from './textoCurvo'
+import { SEGURANCA_MM, type ArteVista } from './perfisImpressao'
 
 import litN from '@fontsource/literata/files/literata-latin-400-normal.woff?url'
 import litB from '@fontsource/literata/files/literata-latin-700-normal.woff?url'
@@ -117,7 +118,37 @@ export const avisoFontes = (fontes: string[], _grafica: boolean) => !fontes.leng
  * Gera o PDF do miolo. Com `grafica`, o arquivo é preparado no padrão PDF/X-4: texto preto só na tinta preta,
  * todas as fontes embutidas, caixas de corte e de sangria e a condição de impressão declarada (ver pdfx.ts).
  */
-export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[]; /** letras que nenhuma das fontes do arquivo tem: saíram como “?” */ perdidas: string[]; /** figuras que não puderam ser desenhadas */ semFigura: number }> {
+/** A figura tem cor de verdade, ou é só preto, branco e cinza? */
+const comCor = new Map<string, Promise<boolean>>()
+function temCor(src: string): Promise<boolean> {
+  let p = comCor.get(src)
+  if (!p) {
+    if (comCor.size > 60) comCor.clear()
+    comCor.set(src, p = new Promise(ok => {
+      const i = new Image()
+      i.onerror = () => ok(false)
+      i.onload = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 64
+          const g = c.getContext('2d', { willReadFrequently: true })!
+          g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 64); g.drawImage(i, 0, 0, 64, 64)
+          const d = g.getImageData(0, 0, 64, 64).data
+          let n = 0
+          for (let k = 0; k < d.length; k += 4) if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 24) n++
+          ok(n > 4)
+        } catch { ok(false) }
+      }
+      i.src = src
+    }))
+  }
+  return p
+}
+
+/**
+ * `plataforma`: o arquivo de uma plataforma de impressão. A sangria sai sem marcas de corte, a arte que chega à borda é
+ * levada até o fim dela, as caixas de corte vão em cada página e o texto preto sai só na tinta preta.
+ */
+export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false, plataforma = false): Promise<{ bytes: Uint8Array; paginas: number; substituidas: string[]; /** letras que nenhuma das fontes do arquivo tem: saíram como “?” */ perdidas: string[]; /** figuras que não puderam ser desenhadas */ semFigura: number; /** só para as plataformas: o que a arte pede da impressão */ arte: ArteVista }> {
   const pg = paginaDe(livro), g = geoDe(pg)
   // Fontes que o Entretramas não traz embutidas (Times New Roman, Arial, Georgia…): quando o navegador deixa, são
   // lidas do próprio computador do autor e vão dentro do PDF. O pedido vem antes da medição, enquanto o clique ainda vale. Sem isso, saem na fonte padrão equivalente do PDF.
@@ -133,9 +164,10 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const pdf = await PDFDocument.create()
   pdf.setTitle(livro.titulo)
   if (livro.autor) pdf.setAuthor(livro.autor)
-  const preto: Color = grafica ? grayscale(0) : rgb(0, 0, 0)
+  const cinza = grafica || plataforma
+  const preto: Color = cinza ? grayscale(0) : rgb(0, 0, 0)
   // só o que o autor coloriu leva cor; o resto (texto, títulos) sai preto puro, como sempre saiu
-  const corDe = (css: string): Color => { const h = lerCor(css); const m = h ? ['', String(h[0]), String(h[1]), String(h[2])] : /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (grafica && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
+  const corDe = (css: string): Color => { const h = lerCor(css); const m = h ? ['', String(h[0]), String(h[1]), String(h[2])] : /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css); if (!m) return preto; if (cinza && m[1] === m[2] && m[2] === m[3]) return grayscale(+m[1] / 255); return rgb(+m[1] / 255, +m[2] / 255, +m[3] / 255) }
 
   const local = async (fam: string, b: boolean, i: boolean): Promise<Uint8Array | null> => {
     // primeiro, o arquivo que o autor apontou e ficou guardado neste aparelho
@@ -203,11 +235,41 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
     while (paginas.length <= n) {
       const nova = pdf.addPage([W, H])
       paginas.push(nova)
+      const c = fundo && paginas.length - 1 === n ? lerCor(fundo) : null
+      if (c && Math.min(...c) < 250) {
+        vista.borda.add(n + 1)
+        if (Math.max(...c) - Math.min(...c) > 12) vista.cor.add(n + 1)
+        if (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114 < 90) vista.escuras.add(n + 1)
+      }
       if (fundo && paginas.length - 1 === n) nova.drawRectangle({ x: 0, y: 0, width: W, height: H, color: corDe(fundo) })
     }
     return paginas[n]
   }
   let semFigura = 0
+  // ----- o que a arte pede da impressão, anotado enquanto se desenha -----
+  const vista = { borda: new Set<number>(), giradas: new Set<number>(), perto: new Set<number>(), cortado: new Set<number>(), cor: new Set<number>(), escuras: new Set<number>() }, baixas: ArteVista['baixas'] = []
+  const Wc = W - off * 2, Hc = H - off * 2, SEG = SEGURANCA_MM * MM, TOQUE = 1.5
+  /** uma cor de letra que não é cinza nem quase preta: um azul muito escuro sai preto no papel */
+  const corCss = (c: Color) => plataforma && c.type === 'RGB' && Math.max(c.red, c.green, c.blue) - Math.min(c.red, c.green, c.blue) > 0.05 && c.red * 0.299 + c.green * 0.587 + c.blue * 0.114 > 0.16
+  const nPag = (p: PDFPage) => paginas.indexOf(p) + 1
+  const colorida = (css: string) => { const c = lerCor(css); return !!c && Math.max(...c) - Math.min(...c) > 12 }
+  /** Anota onde a caixa está em relação ao corte e, com sangria de plataforma, leva até o fim dela o lado que chega à borda. */
+  const naBorda = (d: { p: PDFPage; x: number; y: number }, w: number, h: number, girada = false) => {
+    const l = d.x - off, b = d.y - off, r = l + w, t = b + h, n = nPag(d.p), S = SANGRIA_MM * MM
+    const lados = [l <= TOQUE, b <= TOQUE, r >= Wc - TOQUE, t >= Hc - TOQUE], fim = { x: d.x, y: d.y, w, h, mudou: false }
+    if (!plataforma || r <= 0 || l >= Wc || t <= 0 || b >= Hc) return fim
+    if (lados.includes(true)) (girada ? vista.giradas : vista.borda).add(n)
+    else if (l < SEG || b < SEG || r > Wc - SEG || t > Hc - SEG) vista.perto.add(n)
+    if (!sangria || girada || !lados.includes(true)) return fim
+    const nl = lados[0] ? Math.min(l, -S) : l, nb = lados[1] ? Math.min(b, -S) : b, nr = lados[2] ? Math.max(r, Wc + S) : r, nt = lados[3] ? Math.max(t, Hc + S) : t
+    return { x: nl + off, y: nb + off, w: nr - nl, h: nt - nb, mudou: nl !== l || nb !== b || nr !== r || nt !== t }
+  }
+  const textoEm = (p: PDFPage, x: number, y: number, w: number, size: number) => {
+    if (!plataforma) return
+    const l = x - off, b = y - off - size * 0.2, r = l + w, t = y - off + size * 0.7, n = nPag(p)
+    if (l < -1 || b < -1 || r > Wc + 1 || t > Hc + 1) vista.cortado.add(n)
+    else if (l < SEG || b < SEG || r > Wc - SEG || t > Hc - SEG) vista.perto.add(n)
+  }
   const perdidas = new Set<string>()
   const imagens = new Map<string, Promise<PDFImage | null>>()
   const imagem = (src: string) => {
@@ -239,6 +301,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       /** página do capítulo (0 = a primeira) em que está a altura y, medida a partir do topo do texto */
       /** enquanto se desenha um elemento girado ou curvado, tudo dele vai para a página em que está o seu meio */
       let presa: number | null = null
+      /** dentro de uma peça girada as medidas são de antes do giro: não servem para saber se o texto está perto da borda */
+      let torta = false
       const qual = (y: number) => { if (presa !== null) return presa; let k = 0; while (k + 1 < tops.length && tops[k + 1] <= y) k++; return k }
       /** converte um ponto da medição para a página e as coordenadas do PDF */
       const ponto = (x: number, y: number, k: number) => ({ p: pagina(med.pagina - 1 + k, corPg(k)?.fundo), x: off + desloc(med.pagina - 1 + k) + (x - cx) * PT, y: H - off - (g.sup + (y - cy - tops[k])) * PT })
@@ -286,6 +350,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         // ou folgada o tanto que falta para caber no espaco dela: sem isso, uma fonte mais larga empurra cada palavra
         // por cima da seguinte e o texto sai com palavras grudadas.
         const medida = r.width * PT
+        if (!torta) textoEm(d.p, d.x, d.y, medida, size)
+        if (plataforma && e.cor === preto ? colorida(corDoPapel(corPg(k), e.papel) ?? '') : corCss(e.cor)) vista.cor.add(nPag(d.p))
         // o espaço pedido entre as letras não é folga a preencher esticando: sai como espaço, e a letra fica como é (RN03)
         const esp = e.esp * PT, vaos = esp * [...s].length
         let larg = 0
@@ -313,9 +379,10 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         const temFundo = !!el.getAttribute('data-fundo')
         const temBorda = !!el.getAttribute('data-borda')
         if (!temFundo && !temBorda) return
-        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
+        const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy)), a = naBorda(d, r.width * PT, r.height * PT, torta)
+        if (plataforma && ((temFundo && colorida(cs.backgroundColor)) || (temBorda && colorida(cs.borderTopColor)))) vista.cor.add(nPag(d.p))
         d.p.drawRectangle({
-          x: d.x, y: d.y, width: r.width * PT, height: r.height * PT,
+          x: a.x, y: a.y, width: a.w, height: a.h,
           ...(temFundo ? { color: corDe(cs.backgroundColor) } : {}),
           ...(temBorda ? { borderColor: corDe(cs.borderTopColor), borderWidth: (parseFloat(cs.borderTopWidth) || 1) * PT } : {}),
         })
@@ -379,6 +446,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
           try { larg = f.widthOfTextAtSize(s, size) } catch { /* sem medida, vale a da tela */ }
           // com outra fonte no lugar, a letra fica no meio do espaço da original, em vez de ser esticada
           const folga = (g.so * PT - larg) / 2
+          if (g.t.trim() && !torta) textoEm(d.p, d.x, d.y, 0, 0)
+          if (corCss(cor)) vista.cor.add(nPag(d.p))
           if (g.t.trim()) d.p.drawText(s, { x: d.x + folga * cos, y: d.y + folga * sen, size, font: f, color: cor, rotate: degrees(-g.ang) })
           for (const [liga, h] of [[g.u, -0.12], [g.s, 0.24]] as const) if (liga) {
             const de = { x: d.x - size * h * sen, y: d.y + size * h * cos }
@@ -401,12 +470,13 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         let folhaDela: PDFPage | null = null
         if ((giro || arranjoDe(el)) && naPagina === undefined) presa = qual((r.top + r.bottom) / 2 - cy)
         if (giro) {
+          torta = true
           // o texto foi medido reto; quem gira é o papel, em torno do meio do elemento, e no sentido contrário ao da tela
           const c = ponto((r.left + r.right) / 2, (r.top + r.bottom) / 2, presa!), t = -giro * Math.PI / 180, cos = Math.cos(t), sen = Math.sin(t)
           folhaDela = c.p
           c.p.pushOperators(pushGraphicsState(), concatTransformationMatrix(cos, sen, -sen, cos, c.x - c.x * cos + c.y * sen, c.y - c.x * sen - c.y * cos))
         }
-        try { await conteudo(el) } finally { folhaDela?.pushOperators(popGraphicsState()); presa = antes }
+        try { await conteudo(el) } finally { torta = false; folhaDela?.pushOperators(popGraphicsState()); presa = antes }
       }
       // medidos retos: com o giro posto, o retângulo de cada palavra viria como envelope
       for (const el of folha.querySelectorAll<HTMLElement>('[data-caixa][data-giro]')) el.style.transform = 'none'
@@ -503,11 +573,19 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
         // esconder parte de uma figura; a segunda vira um ângulo, com a origem corrigida à mão.
         const foco = focoDe(im)
         const fonteImg = im.getAttribute('src') ?? ''
-        const img = await imagem(foco ? await cortar(fonteImg, foco.x, foco.y, r.width, r.height) : fonteImg)
-        if (!img) return
         const d = ponto(r.left, r.bottom, qual((r.top + r.bottom) / 2 - cy))
-        const w = r.width * PT, h = r.height * PT
-        const giro = rotacaoDe(im)
+        const giro = rotacaoDe(im), a = naBorda(d, r.width * PT, r.height * PT, !!giro || torta)
+        // levada até o fim da sangria, a figura é ampliada um pouco e aparada, sem se deformar
+        const corte = foco ?? (a.mudou ? { x: 50, y: 50 } : null)
+        const img = await imagem(corte ? await cortar(fonteImg, corte.x, corte.y, a.w, a.h) : fonteImg)
+        if (!img) return
+        const w = a.w, h = a.h
+        d.x = a.x; d.y = a.y
+        if (plataforma) {
+          const n = nPag(d.p), dpi = Math.round(img.width / (w / 72))
+          if (dpi < 200) baixas.push({ pagina: n, dpi })
+          if (await temCor(fonteImg)) vista.cor.add(n)
+        }
         if (!giro) { d.p.drawImage(img, { x: d.x, y: d.y, width: w, height: h }); return }
         // O pdf-lib gira em torno do canto de baixo à esquerda e no sentido anti-horário; o CSS gira em
         // torno do centro e no horário. Então o ângulo troca de sinal e a origem anda até onde o canto
@@ -544,7 +622,8 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
       const t = [...m.cabeca].map(ch => (tem.has(ch.codePointAt(0)!) ? ch : '?')).join('')
       p.drawText(t, { x: (x0 + x1 - fcab.widthOfTextAtSize(t, size)) / 2, y: alto - size * 0.35, size, font: fcab, color: tintaPg })
     }
-    if (sangria) {
+    if (plataforma) { p.setBleedBox(0, 0, W, H); p.setTrimBox(off, off, W - off * 2, H - off * 2) }
+    else if (sangria) {
       const c = 3.5 * MM
       const marca = (x1: number, y1: number, x2: number, y2: number) => p.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.4, color: preto })
       for (const xx of [off, W - off]) { marca(xx, 0, xx, c); marca(xx, H, xx, H - c) }
@@ -558,5 +637,5 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false):
   const bytes = await pdf.save(grafica ? { useObjectStreams: false } : undefined)
   // o PDF/X-4 é PDF 1.6; a biblioteca sempre escreve 1.7 no cabeçalho, e o arquivo não usa nada além do 1.6
   if (grafica && bytes[5] === 0x31 && bytes[7] === 0x37) bytes[7] = 0x36
-  return { bytes, paginas: pdf.getPageCount(), substituidas: [...substituidas], perdidas: [...perdidas], semFigura }
+  return { bytes, paginas: pdf.getPageCount(), substituidas: [...substituidas], perdidas: [...perdidas], semFigura, arte: { ...Object.fromEntries(Object.entries(vista).map(([k, v]) => [k, [...v].sort((a, b) => a - b)])) as Omit<ArteVista, 'baixas'>, baixas } }
 }

@@ -52,7 +52,12 @@ const provas = {
   /** O arquivo pronto, com o veredito da conferência que o autor vê antes de baixar. */
   async exportar(formato: 'pdf' | 'docx' | 'epub', html: string, mais?: Partial<Livro>, grafica = false) {
     const r = await preparar(formato, livroDe(html, mais), { capa: true, sangria: grafica, grafica, modo: 'novo' })
-    return { arquivo: await base64(r.blob), erros: r.erros, avisos: r.avisos, paginas: r.paginas ?? 0 }
+    return { arquivo: await base64(r.blob), erros: r.erros, avisos: r.avisos, paginas: r.paginas ?? 0, itens: r.itens ?? null, nome: r.nome, resumo: r.resumo }
+  },
+  /** Aplicar e desfazer um estilo com um perfil de impressão em uso: a folha é a do perfil, antes e depois. */
+  comPerfil(html: string, mais: Partial<Livro>, estilo: string) {
+    const l = livroDe(html, mais), com = comEstilo(l, ESTILOS.find(e => e.id === estilo)!, { tamanho: false, ajustes: false }), sem = semEstilo({ ...com, pagina: { ...paginaDe(com), esq: 23 } })
+    return { com: paginaDe(com), sem: paginaDe(sem), era: paginaDe(l) }
   },
 
   /** Onde a prévia mostra cada letra curvada e cada palavra reta, em pontos, a partir do canto de cima da página. */

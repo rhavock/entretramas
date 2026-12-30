@@ -5,6 +5,7 @@ import type { Capitulo, Livro, Pagina, Peca } from './types'
 import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
+import { perfilDe, SEGURANCA_MM } from './perfisImpressao'
 import { comoNaPagina } from './corpo'
 import { cabecaDe, caudaCapitular, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
@@ -356,6 +357,11 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
     a.className = 'previa-guia'
     a.style.cssText = `left:${mg.esq * PX_MM}px;top:${g.sup}px;width:${(pg.largura - pg.esq - pg.dir) * PX_MM}px;height:${g.util}px`
     folhaP.append(a)
+    if (perfilDe(livro)) { // com um perfil de impressão, também o que o corte pode pegar
+      const s = document.createElement('div')
+      s.className = 'previa-seguranca'; s.style.inset = SEGURANCA_MM * PX_MM + 'px'
+      folhaP.append(s)
+    }
   }
   return folhaP
 }
