@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'lexico-na-pagina', em: '2026-12-30', titulo: 'Sinônimos também na página diagramada', alvo: '[data-novo=edicao-direta]',
+    texto: 'Em Diagramar livro, com Editar texto ligado, selecione uma palavra na página: a Biblioteca Lexical abre ali mesmo, com sinônimos, significado, antônimos e a Estrela. A troca vale só para aquela palavra, mantém a formatação e se desfaz com Ctrl+Z.' },
   { id: 'formato-na-pagina', em: '2026-12-30', titulo: 'Negrito, itálico e notas na página diagramada', alvo: '[data-novo=edicao-direta]',
     texto: 'Em Diagramar livro, com Editar texto ligado, a barra ganhou Negrito, Itálico e Nota. Para mudar ou excluir uma nota, clique no número dela no texto ou na lista do fim do capítulo. O que você corta e cola dentro do livro por ali mantém a formatação e as notas.' },
   { id: 'edicao-direta', em: '2026-12-30', titulo: 'Corrija o texto na própria página diagramada', alvo: '[data-novo=edicao-direta]',

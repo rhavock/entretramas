@@ -74,7 +74,7 @@ function volta(e: Tecla<HTMLElement>) {
   if (e.shiftKey ? i <= 0 : i === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0]?.focus() }
 }
 
-export default function Lexico({ editor, livroId, livre, aoAbrir }: { editor: Editor; livroId: string; aoAbrir(sim: boolean): void; /** nada mais aberto por cima da seleção */ livre: boolean }) {
+export default function Lexico({ editor, livroId, livre, sozinha, aoAbrir }: { editor: Editor; /** aqui não há barra de formatação flutuante para dividir o espaço */ sozinha?: boolean; livroId: string; aoAbrir(sim: boolean): void; /** nada mais aberto por cima da seleção */ livre: boolean }) {
   const [alvo, setAlvo] = useState<Alvo | null>(null)
   const [aba, setAba] = useState<Aba>('sinonimos')
   /** a seleção para a qual o autor fechou a barra com Esc: não insiste nela */
@@ -109,7 +109,7 @@ export default function Lexico({ editor, livroId, livre, aoAbrir }: { editor: Ed
   // Shift+F7, o atalho de dicionário de sinônimos do Word: sem seleção, vale a palavra do cursor. Alt+F10 leva o foco à barra.
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && aberta) { setRecusada(chave); if (barra.current?.contains(document.activeElement)) editor.commands.focus(); return }
+      if (e.key === 'Escape' && aberta) { e.preventDefault(); e.stopPropagation() /* fecha só a barra, e não a janela ou o modo em volta */; setRecusada(chave); if (barra.current?.contains(document.activeElement)) editor.commands.focus(); return }
       if (e.key === 'F10' && e.altKey && aberta) { e.preventDefault(); barra.current?.querySelector('button')?.focus(); return }
       if (e.key !== 'F7' || !e.shiftKey || !editor.isFocused || !livre) return
       e.preventDefault()
@@ -121,8 +121,8 @@ export default function Lexico({ editor, livroId, livre, aoAbrir }: { editor: Ed
       const p = palavraDe(editor)
       if (p) { setAba('sinonimos'); setAlvo(p) }
     }
-    window.addEventListener('keydown', tecla)
-    return () => window.removeEventListener('keydown', tecla)
+    window.addEventListener('keydown', tecla, true)
+    return () => window.removeEventListener('keydown', tecla, true)
   }, [editor, aberta, chave, livre])
 
   function fechar(devolver = true) {
@@ -161,7 +161,7 @@ export default function Lexico({ editor, livroId, livre, aoAbrir }: { editor: Ed
     const meia = Math.min(170, window.innerWidth / 2 - 8), x = Math.max(meia + 8, Math.min(window.innerWidth - meia - 8, a.top === b.top ? (a.left + b.right) / 2 : b.right))
     // a barra de formatação fica em cima da palavra; esta, embaixo. Perto do topo, a outra desce, e esta vai depois dela;
     // perto do pé da janela, esta sobe para cima da outra
-    const outra = document.querySelector('.bolha-formato')?.getBoundingClientRect().height ?? 40
+    const outra = sozinha ? -6 : document.querySelector('.bolha-formato')?.getBoundingClientRect().height ?? 40
     const desceu = a.top <= 120, y = b.bottom + 8 + (desceu ? outra + 6 : 0)
     if (b.bottom > 0 && a.top < window.innerHeight) caixa = y + 66 > window.innerHeight ? { x, y: a.top - 8 - outra - 6, cima: true } : { x, y, cima: false }
   } catch { /* a palavra saiu da página enquanto a barra se desenhava */ }

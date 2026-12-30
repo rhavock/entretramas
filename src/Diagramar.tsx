@@ -94,7 +94,7 @@ export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; 
   useEffect(() => {
     if (!editando) return
     // Esc sai da edição, e não da janela; vem antes do Modal, que ouve no documento
-    const tecla = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.isComposing || [...document.querySelectorAll('.modal')].at(-1) !== palco.current?.closest('.modal')) return; e.stopPropagation(); e.preventDefault(); concluir() }
+    const tecla = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.isComposing || document.querySelector('.lex-barra, .lex-janela') /* o Esc é dela primeiro */ || [...document.querySelectorAll('.modal')].at(-1) !== palco.current?.closest('.modal')) return; e.stopPropagation(); e.preventDefault(); concluir() }
     window.addEventListener('keydown', tecla, true)
     return () => window.removeEventListener('keydown', tecla, true)
   }, [editando])
@@ -395,7 +395,7 @@ export default function Diagramar({ livro, onClose: aoFechar }: { livro: Livro; 
             </div>
           </div>
           {guias && perfil && <p className="dica diag-nota"><span className="leg-texto" /> área do texto <span className="leg-seg" /> margem de segurança, 5 mm <span className="leg-corte" /> linha de corte</p>}
-          <p className="dica diag-nota">{editando ? 'O texto que você muda aqui é o do manuscrito. Tamanho, fonte, margens e recuo continuam nas configurações ao lado; imagens, cores e o resto da formatação, no Manuscrito. Clique no número de uma nota para mudá-la.' : destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'}{!editando && ' Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.'}</p>
+          <p className="dica diag-nota">{editando ? 'O texto que você muda aqui é o do manuscrito. Tamanho, fonte, margens e recuo continuam nas configurações ao lado; imagens, cores e o resto da formatação, no Manuscrito. Clique no número de uma nota para mudá-la. Selecione uma palavra para ver sinônimos, significado e antônimos.' : destino === 'digital' ? 'O e-book é fluido e não tem páginas fixas; a prévia mostra como o livro ficaria impresso com este layout.' : 'A prévia mostra cada página como sai no PDF: margens do lado certo, quebras, cabeçalho e numeração.'}{!editando && ' Para ler o livro em rolagem contínua, feche esta janela: o Manuscrito usa o mesmo layout.'}</p>
         </div>
       </div>
     </Modal>

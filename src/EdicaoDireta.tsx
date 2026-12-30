@@ -5,7 +5,7 @@
 // desenho da prévia; um clique nelas leva o editor para lá. O que se digita vai para o capítulo do livro, nunca para uma cópia.
 import { createDocument, Editor } from '@tiptap/core'
 import { Selection, TextSelection } from '@tiptap/pm/state'
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as Toque } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as Toque } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import CampoTitulo from './CampoTitulo'
 import { corDaPagina, variaveisCor } from './coresPagina'
@@ -13,6 +13,7 @@ import { comCorpo, Corpo } from './corpo'
 import { Capitular, extensoes, LEITURA } from './formato'
 import { guardarVersao } from './historico'
 import { automatica, naPagina, vestirFolha, type Medida } from './medir'
+import Lexico from './lexico/Lexico'
 import { ListaNotas, notasDe } from './notas'
 import { cabecaDe, caudaCapitular, chavePagina, comVersos, estiloFolha, estiloTitulo, geoDe, margensDe, PX_MM } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
@@ -60,6 +61,32 @@ function paginaDoCursor(ed: Editor): number {
   return faixas(ed).filter(f => f.getBoundingClientRect().top < y).length
 }
 
+const NADA = () => {}
+/** A Biblioteca Lexical sobre a página: acompanha a seleção do editor e só aparece com a palavra à vista na mesa. */
+function Palavras({ editor, livroId, livre, mesa }: { editor: Editor; livroId: string; livre: boolean; mesa(): Element | null | undefined }) {
+  const [, rever] = useReducer((n: number) => n + 1, 0), arrastando = useRef(false)
+  useEffect(() => {
+    // enquanto o mouse ainda escolhe o trecho, a barra espera
+    const desce = (e: PointerEvent) => { if ((e.target as Element).closest?.('.ed-camada')) { arrastando.current = true; rever() } }
+    const sobe = () => { if (arrastando.current) { arrastando.current = false; rever() } }
+    editor.on('transaction', rever); editor.on('focus', rever); editor.on('blur', rever)
+    window.addEventListener('pointerdown', desce, true); window.addEventListener('pointerup', sobe, true); window.addEventListener('pointercancel', sobe, true)
+    document.addEventListener('scroll', rever, true); window.addEventListener('resize', rever)
+    return () => {
+      editor.off('transaction', rever); editor.off('focus', rever); editor.off('blur', rever)
+      window.removeEventListener('pointerdown', desce, true); window.removeEventListener('pointerup', sobe, true); window.removeEventListener('pointercancel', sobe, true)
+      document.removeEventListener('scroll', rever, true); window.removeEventListener('resize', rever)
+    }
+  }, [editor])
+  if (editor.isDestroyed) return null
+  let aVista = true
+  if (livre && !editor.state.selection.empty) try {
+    const m = mesa()?.getBoundingClientRect(), r = editor.view.coordsAtPos(editor.state.selection.from, 1)
+    aVista = !m || (r.bottom > m.top && r.top < m.bottom && r.right > m.left && r.left < m.right)
+  } catch { aVista = false }
+  return <Lexico editor={editor} livroId={livroId} sozinha livre={livre && aVista && !arrastando.current} aoAbrir={NADA} />
+}
+
 const EdicaoDireta = forwardRef<MaoDaEdicao, {
   livro: Livro; pg: Pagina; medida: Medida; /** as páginas à vista, da esquerda para a direita */ vista: (number | null)[]; /** a página em que a pessoa estava ao entrar na edição */ inicial: number; escala: number
   /** onde aparecem os avisos, fora do zoom da página */ avisos: HTMLElement | null
@@ -73,6 +100,8 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
   const vivas = useRef(new Map<string, Viva>()), mexidos = useRef(new Set<string>()), pedido = useRef(0)
   const janela = useRef<HTMLDivElement>(null)
   const [onde, setOnde] = useState<Onde | null>(null)
+  /** um editor novo está de pé: a Biblioteca Lexical passa a acompanhá-lo */
+  const [, nasceu] = useReducer((n: number) => n + 1, 0)
   const [nota, setNota] = useState<NotaAberta | null>(null)
   /** o que foi copiado ou cortado daqui: colado de volta, mantém a formatação e as notas */
   const copiado = useRef<string | null>(null)
@@ -228,6 +257,7 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
       },
     })
     vivas.current.set(cap.id, v)
+    nasceu()
     return v
   }
   /** Leva o editor para uma página: com `ponto`, o cursor cai onde se clicou; sem ele, no começo ou no fim do texto da página. */
@@ -378,6 +408,7 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
   const topo = onde && !onde.k && capVivo ? g.sup + (medida.caps[indice(onde.cap)]?.inicio ?? 0) : g.sup
   const pe = prox ? prox.topo - (livro.capitulos[prox.i].avulsa ? 0 : cabecaDe(pg, livro.capitulos[prox.i])) : g.sup + g.util
   const desloc = aqui ? (margensDe(aqui, pg).esq - pg.esq) * PX_MM : 0
+  const vivo = onde ? vivas.current.get(onde.cap) : undefined
   const nada = (p: number) => !trechos(p).some(t => editavel(t.i))
   return (
     <>
@@ -402,6 +433,7 @@ const EdicaoDireta = forwardRef<MaoDaEdicao, {
         })}
         <div ref={janela} className="ed-janela" onPointerDownCapture={e => e.stopPropagation()} style={naVista < 0 ? { left: -99999, top: 0, width: g.W, height: g.util } : { left: naVista * (g.W + VAO_DUPLA), top: topo, width: g.W, height: Math.max(0, pe - topo), '--ed-desloc': desloc + 'px' } as React.CSSProperties} />
       </div>
+      {vivo && !vivo.ed.isDestroyed && <Palavras key={vivo.id} editor={vivo.ed} livroId={livro.id} livre={naVista >= 0 && !nota} mesa={() => janela.current?.closest('.diag-mesa')} />}
       {nota && (
         <Modal titulo={nota.pos === undefined ? 'Nova nota' : 'Editar a nota'} onClose={() => setNota(null)}>
           <label>Texto da nota<textarea autoFocus rows={4} value={nota.texto} onChange={e => setNota({ ...nota, texto: e.target.value })} /></label>

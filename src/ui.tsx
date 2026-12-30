@@ -62,7 +62,8 @@ export function Modal({ titulo, onClose, children, largo, classe }: { titulo: st
       const todas = document.querySelectorAll('.modal')
       if (todas[todas.length - 1] !== el) return
       if (e.key === 'Escape') { e.stopPropagation(); fechar.current(); return }
-      if (e.key !== 'Tab') return
+      // a Biblioteca Lexical abre por cima desta janela e cuida do próprio Tab
+      if (e.key !== 'Tab' || document.activeElement?.closest('.lex-janela, .lex-barra')) return
       const itens = [...el.querySelectorAll<HTMLElement>(FOCAVEIS)].filter(x => x.offsetParent !== null)
       if (!itens.length) return e.preventDefault()
       const primeiro = itens[0], ultimo = itens[itens.length - 1]

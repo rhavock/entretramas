@@ -61,7 +61,7 @@ export async function abrirPagina(raiz = process.cwd()): Promise<Pagina> {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
       return r.result.value
     }
-    await pedir('Runtime.enable'); await pedir('Page.enable')
+    await pedir('Runtime.enable'); await pedir('Page.enable'); await pedir('Emulation.setFocusEmulationEnabled', { enabled: true }) // sem janela, a página não teria o foco
     await pedir('Page.navigate', { url: endereco + 'testes/pagina.html' })
     // na primeira vez o Vite ainda prepara as bibliotecas e recarrega a página: espera-se até as provas estarem de pé
     for (const fim = Date.now() + 60000; ;) {

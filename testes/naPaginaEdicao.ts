@@ -217,6 +217,36 @@ export const provasEdicao = {
     sup().click(); await ate(janela, 'a nota outra vez'); await naJanela('Excluir a nota'); await v.pausa(); r.excluida = h(); botao('Desfazer no texto').click(); await v.pausa(); r.desfeita = h().includes('Mudada')
     v.fim(); return r
   },
+  /** a Biblioteca Lexical sobre a página: abre na palavra, troca só ela, desfaz, e o Esc e o Tab são dela enquanto está aberta */
+  async edLexico() {
+    const v = await abrir([{ html: '<p>Um <strong><em>medo</em></strong> antigo, e o medo voltou.</p>' + paragrafos(20, 'Um') }, { html: '<p>Outro medo aqui.</p>' }]), r: Record<string, unknown> = {}, h = () => v.html().split('</p>')[0]
+    const ed = () => (v.editor() as any).editor, q = <T extends Element>(s: string) => document.querySelector<T>(s), barra = () => q('.lex-barra'), janela = () => q('.lex-janela')
+    const sel = async (t: string, vez = 0) => { const ps: number[] = []; ed().state.doc.descendants((no: any, p: number) => { if (no.isText) for (let k = no.text.indexOf(t); k >= 0; k = no.text.indexOf(t, k + 1)) ps.push(p + k) }); ed().chain().focus().setTextSelection(ps[vez]).run(); await espera(40); ed().chain().focus().setTextSelection({ from: ps[vez], to: ps[vez] + t.length }).run(); await espera(60) }
+    const aba = (t: string) => [...document.querySelectorAll<HTMLButtonElement>('.lex-barra button')].find(b => b.textContent === t)!.click()
+    const troca = (t: string) => ate(() => [...document.querySelectorAll<HTMLButtonElement>('.lex-lista .troca')].find(b => b.querySelector('strong')!.textContent === t), 'a opção ' + t, 15000)
+    await v.editar(); r.semSelecao = !barra(); const antes = h()
+    await sel('medo'); r.barra = !!barra()
+    const b = barra()!.getBoundingClientRect(), p = v.lugar('medo')!; r.perto = b.top >= p.alto + p.h - 2 && b.top - p.alto < 60
+    // Esc na barra fecha só a barra
+    v.tecla('Escape'); await espera(60); r.escBarra = !barra() && !!q('.ed-camada') && v.aberta()
+    // Shift+F7 abre pela tecla; o Tab fica nela, e Esc fecha só ela
+    v.tecla('F7', { shiftKey: true }); await ate(janela, 'a janela'); await espera(80)
+    r.focoDentro = !!document.activeElement?.closest('.lex-janela'); v.tecla('Tab'); r.tab = !!document.activeElement?.closest('.lex-janela')
+    v.tecla('Escape'); await espera(80); r.escJanela = !janela() && !!q('.ed-camada') && v.aberta() && !!document.activeElement?.closest('.ed-janela'); r.intacto = v.html().startsWith(antes)
+    // troca só aquela ocorrência, com a formatação dela, e grava no manuscrito
+    await sel('medo'); aba('Sinônimos'); (await troca('pavor')).click(); await v.pausa(); r.trocou = h(); r.foco = !!document.activeElement?.closest('.ed-janela')
+    ;[...document.querySelectorAll<HTMLButtonElement>('.lex-feita button')][0].click(); await v.pausa(); r.desfez = h() === antes
+    // o gênero muda: pergunta antes de mexer no que está em volta
+    await sel('medo', 1); aba('Sinônimos'); (await troca('apreensão')).click(); await ate(() => q('.lex-acerto'), 'a pergunta da concordância'); r.pergunta = h() === antes
+    ;[...document.querySelectorAll<HTMLButtonElement>('.lex-acerto button')].find(x => x.textContent === 'Trocar e ajustar')!.click(); await v.pausa(); r.ajustou = h()
+    botao('Desfazer no texto').click(); await v.pausa(); r.desfezTudo = h() === antes
+    // com a página fora da vista, a barra não fica solta na tela; e acompanha o editor no outro capítulo
+    await sel('medo'); await v.irPara(99); r.foraDaVista = !barra()
+    await v.clicar('Outro'); await sel('medo'); r.outroCap = !!barra(); aba('Antônimos'); await troca('coragem'); r.antonimo = true
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await espera(80)
+    v.tecla('Escape'); await espera(300); r.saiu = !q('.ed-camada') && !barra() && !janela() && v.aberta()
+    v.fim(); return r
+  },
   /** nota ou figura na ponta do parágrafo não pode apagar o texto dele; o parágrafo só de figura continua sem altura de linha */
   async edPontas() {
     const f = '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="20" height="20">', n = '<sup data-nota="x"></sup>'
