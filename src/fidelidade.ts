@@ -47,6 +47,7 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
   if (f === 'docx') {
     if (o.modo === 'original') {
       const perde = [cores.length && 'cores de página, de títulos e de subtítulos', livro.capitulos.some(c => c.coresTit || c.coresSub) && 'cor aplicada no título do capítulo', caixas && 'fundo e traço das caixas de texto', (curvos || girados) && 'curva e rotação de texto', (soltos || camadas) && 'posição dos elementos fixados', contorno && 'texto em volta das imagens', conta(/data-(recorte|rotacao)=/g) && 'recorte e rotação de imagens', pg.abertura.capitular && 'capitular', ORNAMENTADO(pg.abertura.separador) && 'separador de cena desenhado', pg.cabecalho.ativo && 'cabeçalho criado aqui'].filter((x): x is string => !!x)
+      if (pg.corpoAuto && !pg.versos) out.push({ titulo: 'Recuo automático', texto: 'Por cima do arquivo original, cada parágrafo sai com o recuo, o espaço e o alinhamento que tinha no Word.', saida: 'Escolha “Versão diagramada” para levar o recuo automático.' })
       if (perde.length) out.push({ titulo: 'Diagramação feita no Entretramas', texto: `Por cima do arquivo original não ${perde.length === 1 ? 'entra' : 'entram'}: ${lista(perde)}. O texto vai inteiro.`, saida: 'Escolha “Versão diagramada” para levar tudo.' })
       return out
     }

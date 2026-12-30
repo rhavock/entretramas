@@ -1,4 +1,5 @@
 // Diagramação do miolo: modelos editoriais prontos, conferência antes de exportar e checagem do EPUB gerado.
+import { ESPACOS_CORPO, RECUO_MAX } from './corpo'
 import JSZip from 'jszip'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
 import { completar, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
@@ -79,7 +80,13 @@ export const MODELOS: Record<ModeloMiolo, { nome: string; para: string; resumo: 
 /** A página do modelo, guardando do livro o que é gosto do autor: o emblema e o separador de cena. */
 export function paginaDoModelo(l: Livro, m: ModeloMiolo): Pagina {
   const atual = paginaDe(l), p = MODELOS[m].pagina
-  return completar({ ...p, abertura: { ...atual.abertura, ...p.abertura }, num: { ...atual.num, ...p.num } } as Partial<Pagina>)
+  // o recuo automático segue ligado ou desligado, como o autor deixou, e toma do modelo o recuo e o espaço
+  const corpo = {
+    corpoAuto: atual.corpoAuto, corpoAlinha: atual.corpoAlinha, corpoSemPrimeiro: atual.corpoSemPrimeiro,
+    corpoRecuo: p.versos ? atual.corpoRecuo : Math.min(RECUO_MAX, p.recuo ?? atual.corpoRecuo),
+    corpoEspaco: ESPACOS_CORPO.includes(p.depois ?? -1) ? p.depois! : atual.corpoEspaco,
+  }
+  return completar({ ...p, ...corpo, abertura: { ...atual.abertura, ...p.abertura }, num: { ...atual.num, ...p.num } } as Partial<Pagina>)
 }
 
 // ---------- conferência ----------
@@ -271,17 +278,19 @@ export function recuoComum(l: Livro): number | null {
 /** Quantos parágrafos dos capítulos têm recuo, entrelinha ou espaço próprios, diferentes dos da página: mexer nos campos dela não os muda. */
 export function foraDaPagina(l: Livro): number {
   const pg = paginaDe(l)
+  // com o recuo automático, só a entrelinha ainda depende do parágrafo
+  const quais: Medido[] = pg.corpoAuto && !pg.versos ? ['entre'] : ['recuo', 'antes', 'depois', 'entre']
   let n = 0
-  for (const c of corpoDe(l)) for (const t of paragrafos(c.html)) if ((Object.keys(CSS_DE) as Medido[]).some(a => { const v = valorDe(t, a); return v !== null && Math.abs(v - pg[a]) > 0.011 })) n++
+  for (const c of corpoDe(l)) for (const t of paragrafos(c.html)) if (quais.some(a => { const v = valorDe(t, a); return v !== null && Math.abs(v - pg[a]) > 0.011 })) n++
   return n
 }
 
 /**
  * Tira dos parágrafos do corpo as medidas gravadas neles (pelo Tab, pela barra ou pelo Word de origem), para voltarem a
  * seguir a página. `recuos` são os valores de recuo que saem; `true` tira qualquer um. `espacos` leva também a entrelinha
- * e o espaço antes e depois. O texto não muda.
+ * e o espaço antes e depois ('entre', só a entrelinha). O texto não muda.
  */
-export function soltarMedidas(html: string, recuos: number[] | true, espacos: boolean): string {
+export function soltarMedidas(html: string, recuos: number[] | true, espacos: boolean | 'entre'): string {
   if (!/data-(recuo|entre|antes|depois)=/.test(html)) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
   let mudou = false
@@ -296,7 +305,7 @@ export function soltarMedidas(html: string, recuos: number[] | true, espacos: bo
     if (FORA_DO_CORPO.test(tag)) continue
     const v = valorDe(tag, 'recuo')
     if (v !== null && (recuos === true || recuos.some(r => Math.abs(v - r) < 0.011))) tirar(el, 'recuo')
-    if (espacos) for (const a of ['antes', 'depois', 'entre'] as const) tirar(el, a)
+    if (espacos) for (const a of espacos === 'entre' ? ['entre'] as const : ['antes', 'depois', 'entre'] as const) tirar(el, a)
   }
   return mudou ? doc.body.innerHTML : html
 }

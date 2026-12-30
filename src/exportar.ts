@@ -28,7 +28,7 @@ export async function modoDocx(livro: Livro): Promise<ModoDocx> {
 }
 /** O que o autor mudou na página e o arquivo original não tem como receber (o tamanho e as margens ele recebe). */
 function mudouPagina(livro: Livro, orig: Original): boolean {
-  const so = (p: Pagina) => { const { largura, altura, sup, inf, esq, dir, abertura, ...r } = p; void [largura, altura, sup, inf, esq, dir]; return JSON.stringify([{ ...r, num: { ...r.num, ocultas: 0 } }, abertura.capitular, abertura.separador, abertura.numero, abertura.altura]) }
+  const so = (p: Pagina) => { const { largura, altura, sup, inf, esq, dir, abertura, corpoRecuo, corpoEspaco, corpoAlinha, corpoSemPrimeiro, ...r } = p; void [largura, altura, sup, inf, esq, dir]; if (p.corpoAuto) Object.assign(r, { corpoRecuo, corpoEspaco, corpoAlinha, corpoSemPrimeiro }); return JSON.stringify([{ ...r, num: { ...r.num, ocultas: 0 } }, abertura.capitular, abertura.separador, abertura.numero, abertura.altura]) }
   return so(paginaDe(livro)) !== so(completar(orig.pagina))
 }
 

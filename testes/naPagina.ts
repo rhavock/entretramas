@@ -11,8 +11,13 @@ import { foraDaPagina, recuoComum, soltarMedidas, soltarNoLivro, voltarSoltos } 
 import { NodeSelection } from '@tiptap/pm/state'
 import { preparar } from '../src/fidelidade'
 import { extensoes } from '../src/formato'
-import { desenharPagina, medirLivro } from '../src/medir'
-import { estiloFolha, geoDe, paginaDe } from '../src/pagina'
+import { desenharPagina, medirLivro, montar } from '../src/medir'
+import { completar, estiloFolha, geoDe, paginaDe } from '../src/pagina'
+import { comoNaPagina, Corpo } from '../src/corpo'
+import { gerarDocx, modoDocx } from '../src/exportar'
+import { importarDocx } from '../src/docx'
+import { paginaDoModelo } from '../src/diagramacao'
+import { useApp } from '../src/store'
 import { Paginacao, type Contexto } from '../src/paginar'
 import type { Livro } from '../src/types'
 import { provasBeta } from './naPaginaBeta'
@@ -121,6 +126,42 @@ const provas = {
     const solto = l.capitulos[0].html, foraDepois = foraDaPagina(l)
     voltarSoltos(l, s)
     return { fora, comum, solto, foraDepois, voltou: l.capitulos[0].html === original }
+  },
+
+  /** Cada parágrafo como sai na medição (a da prévia e do PDF): recuo da primeira linha e das outras, em centímetros, alinhamento e espaço. */
+  recuos(html: string, pagina: Partial<Livro['pagina']> = {}) {
+    const pg = completar(pagina), { raiz, desmontar } = montar({ id: 'c', titulo: 'Um', html: provas.ida(html) }, pg, 1), base = raiz.getBoundingClientRect().left
+    const r = [...raiz.children].map(e => {
+      const cs = getComputedStyle(e), f = document.createRange(); f.selectNodeContents(e)
+      const linhas = new Map<number, number>()
+      for (const q of f.getClientRects()) if (q.width > 0.5) { const y = Math.round(q.top / 4); linhas.set(y, Math.min(linhas.get(y) ?? 1e9, q.left)) }
+      const xs = [...linhas].sort((a, b) => a[0] - b[0]).map(l => Math.round((l[1] - base) / 96 * 2.54 * 100) / 100)
+      return { tag: e.tagName, t: e.textContent!, recuo: xs[0] ?? 0, demais: [...new Set(xs.slice(1))], alinha: cs.textAlign, antes: parseFloat(cs.paddingTop) * PT, depois: parseFloat(cs.paddingBottom) * PT }
+    })
+    desmontar(); return r
+  },
+  /** O mesmo no editor, ligando e desligando sem recarregar; e o que ele grava, que não pode mudar. */
+  async recuoNoEditor(html: string, semPrimeiro = false) {
+    const folha = document.createElement('div'), texto = document.createElement('div')
+    folha.className = 'folha paginada'; folha.style.width = '500px'; texto.className = 'texto'; folha.append(texto); document.body.append(folha)
+    const pg = (auto: boolean) => { for (const [k, v] of Object.entries(estiloFolha(completar({ corpoAuto: auto })))) if (k.startsWith('--')) folha.style.setProperty(k, String(v)) }
+    let ligado = false
+    const editor = new Editor({ element: texto, extensions: [...extensoes(), Corpo(() => (ligado ? { semPrimeiro } : null))], content: html, parseOptions: { preserveWhitespace: 'full' } })
+    const ver = () => [...editor.view.dom.children].map(e => { const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let x = 0; for (let n; (n = w.nextNode());) { const f = document.createRange(), m = /\S/.exec((n as Text).data); if (!m) continue; f.setStart(n, m.index); f.setEnd(n, m.index + 1); x = f.getBoundingClientRect().left - e.getBoundingClientRect().left; break } return Math.round(x / 96 * 2.54 * 100) / 100 })
+    const por = async (v: boolean) => { ligado = v; pg(v); editor.view.dispatch(editor.state.tr.setMeta('x', 1)); await quadro(); return ver() }
+    const antes = editor.getHTML(), r = { antes: await por(false), ligado: await por(true), depois: await por(false), igual: false }
+    r.igual = editor.getHTML() === antes
+    editor.destroy(); folha.remove(); return r
+  },
+  naPagina: (html: string, pagina: Partial<Livro['pagina']>, avulsa = false) => comoNaPagina(html, completar(pagina), { avulsa }),
+  modelo: (pagina: Partial<Livro['pagina']>, m: 'romance' | 'naoficcao' | 'poesia' | 'edital') => paginaDoModelo({ ...livroDe(''), pagina: completar(pagina) }, m),
+  /** Um manuscrito que sai em Word, volta importado e é exportado de novo. */
+  async importado(html: string) {
+    const docx = await gerarDocx(livroDe('', { capitulos: [{ id: 'c1', titulo: 'Um', html: provas.ida(html) }] }), false), { capitulos, pagina } = await importarDocx(docx.blob, 'x.docx')
+    const { criarLivro, inserirLivro } = useApp.getState(), pega = (id: string) => useApp.getState().livros.find(l => l.id === id)!
+    const novo = pega(criarLivro({})), imp = pega(criarLivro({ capitulos, pagina: completar(pagina) }))
+    inserirLivro(livroDe('', { id: 'antigo', pagina: completar({ recuo: 0.8 }) }))
+    return { novo: novo.pagina!, imp: imp.pagina!, antigo: useApp.getState().livros.find(l => l.titulo === 'Prova')!.pagina!, html: imp.capitulos.map(c => c.html), naPagina: imp.capitulos.map(c => comoNaPagina(c.html, imp.pagina!, c)), modo: await modoDocx(imp) }
   },
 
   /** O que o manuscrito guarda, depois de passar pelo editor. */

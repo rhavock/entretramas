@@ -104,6 +104,18 @@ export interface Pagina {
   recuo: number
   /** o recuo vale também para o primeiro parágrafo do capítulo e para o que vem depois de um subtítulo (o comum em trabalhos e editais) */
   recuoTodos?: boolean
+  /**
+   * recuo automático: cada parágrafo de corpo dos capítulos abre com o recuo daqui, e não com o que está gravado nele.
+   * O texto e a formatação de origem não mudam; desligado, voltam a valer `recuo`, `antes`, `depois` e o de cada parágrafo.
+   */
+  corpoAuto: boolean
+  /** recuo da primeira linha no automático, em centímetros (0 a 1,5) */
+  corpoRecuo: number
+  /** espaço a mais depois de cada parágrafo no automático, em pontos (0, 3, 6 ou 12) */
+  corpoEspaco: number
+  corpoAlinha: 'justify' | 'left'
+  /** no automático, o primeiro parágrafo de cada capítulo abre sem recuo */
+  corpoSemPrimeiro: boolean
   /** fonte do título do capítulo: vazio = a fonte de títulos do Entretramas; 'texto' = a mesma do texto; ou o nome de uma fonte */
   tituloFonte?: string
   /** tamanho do título do capítulo, em pontos (sem valor, 19,5) */

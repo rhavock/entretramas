@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'recuo-automatico', em: '2026-12-30', titulo: 'Todos os parágrafos com o mesmo recuo',
+    texto: 'O recuo automático abre cada parágrafo e cada diálogo com o mesmo recuo, sem Tab e sem ajuste um a um, na tela, no PDF, no Word e no EPUB. Livros novos e importados já vêm com ele. Nos que você já tem, nada mudou: ligue em Diagramar livro ou em Página. O texto não é alterado, e desligar devolve a formatação de antes.' },
   { id: 'varias-abas', em: '2026-12-30', titulo: 'O livro aberto em duas abas não perde mais nada',
     texto: 'Com o site aberto em mais de uma aba, o que você escreve ou formata em uma aparece na outra, e a que ficou parada não grava mais o texto antigo por cima. Se o mesmo capítulo mudar nas duas quase ao mesmo tempo, fica o mais recente, e o outro vai para o Histórico do capítulo.' },
   { id: 'medidas-do-word', em: '2026-12-29', titulo: 'Livros vindos do Word seguem a página',

@@ -70,6 +70,8 @@ export const CORPOS = [8, 9, 10, 10.5, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36, 4
 export const PAGINA_PADRAO: Pagina = {
   largura: 140, altura: 210, sup: 20, inf: 22, esq: 18, dir: 18,
   fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true,
+  // desligado: um livro que já existe não muda sozinho. Os livros novos e os importados nascem com ele ligado
+  corpoAuto: false, corpoRecuo: 1, corpoEspaco: 0, corpoAlinha: 'justify', corpoSemPrimeiro: false,
   espelhadas: false, impar: false, viuvas: false, hifenizar: false, versos: false,
   cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
   abertura: { altura: 'alto', numero: false, capitular: 0, ornamento: 'folha', separador: 'asteriscos' },
@@ -183,14 +185,14 @@ export function estiloFolha(pg: Pagina): CSSProperties {
     ...(pg.tituloNegrito === false ? { '--pg-tit-peso': '400' } : {}), ...(pg.num.tamanho ? { '--pg-num-tam': pg.num.tamanho + 'pt' } : {}),
     // com o título ajustado pelo autor (trabalhos, editais), a linha abaixo dele acompanha o corpo do texto
     ...(fonteTitulo(pg) || pg.tituloTamanho ? { '--pg-sub-tam': Math.min(pg.tamanho, 14) + 'pt' } : {}),
-    '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
+    '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', ...(pg.corpoAuto ? { '--corpo-recuo': pg.corpoRecuo + 'cm', '--corpo-depois': pg.corpoEspaco + 'pt', '--corpo-alinha': pg.corpoAlinha } : {}), '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
     ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),
   } as CSSProperties
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos, ...(pg.corpoAuto ? [pg.corpoRecuo, pg.corpoEspaco, pg.corpoAlinha, pg.corpoSemPrimeiro] : [])].join('|')
 
 // ---------- poesia ----------
 /** Em um livro de poesia, os parágrafos que são verso. O justificado à mão fica de fora: é a prosa no meio dos poemas. A folha de estilo repete esta regra (.em-versos). */

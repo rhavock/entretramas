@@ -38,7 +38,10 @@ import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoD
 import { avisar, CELULAR, confirmar, Modal, Retrato, useImagem, useTela } from './ui'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
+import { comCorpo, Corpo } from './corpo'
 import { lugarDaSecao, SECOES, tipoDaSecao } from './secoes'
+
+const DO_LIVRO = 'O recuo automático está ligado: o recuo, o espaço e o alinhamento valem para o livro todo. Mude ou desligue em Página.'
 
 interface Nomes { re: RegExp; mapa: Map<string, { id: string; tipo: Ficha['tipo'] }> }
 
@@ -166,7 +169,7 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
   const pousada = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (pousada.current) clearTimeout(pousada.current) }, [])
   const editor = useEditor({
-    extensions: [...extensoes(), Busca, Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
+    extensions: [...extensoes(), Busca, Corpo(() => ctx.current?.corpo), Capitular(() => !!ctx.current?.capitular), ListaNotas, Paginacao(ctx), refPersonagens(refNomes, (id, r) => refClique.current(id, r))],
     content: cap.html,
     parseOptions: LEITURA,
     editable: editavel,
@@ -267,7 +270,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     const par: Record<string, unknown> = {}
     if (no.isTextblock) for (const a of ATRIBUTOS_PARAGRAFO) par[a] = no.attrs[a] ?? null
     // tabulação ou espaços no começo do parágrafo contam como recuo: copia-se o efeito, não os caracteres
-    const brancos = /^[ \t]+/.exec(no.textContent)?.[0].length ?? 0
+    const auto = $from.depth > 0 && (view.nodeDOM($from.before()) as HTMLElement | null)?.classList?.contains('corpo')
+    const brancos = auto ? 0 : /^[ \t]+/.exec(no.textContent)?.[0].length ?? 0
     if (brancos && no.isTextblock && $from.depth > 0) {
       try {
         const dom = view.nodeDOM($from.before()) as HTMLElement
@@ -314,12 +318,15 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
     const fonte = nomeFonte(ts.fontFamily), corpo = ts.fontSize ? String(parseFloat(ts.fontSize)) : ''
     const titulo = editor.isActive('heading')
     const par = editor.getAttributes(titulo ? 'heading' : 'paragraph')
-    const alinha = par.alinha ?? (titulo ? 'center' : 'justify')
+    /** com o recuo automático, o recuo, o espaço e o alinhamento do corpo são os do livro */
+    const noDom = titulo || !editor.view.dom.isConnected ? null : editor.view.domAtPos(editor.state.selection.from).node
+    const doLivro = !!(noDom instanceof Element ? noDom : noDom?.parentElement)?.closest('p.corpo')
+    const alinha = doLivro ? pg.corpoAlinha : par.alinha ?? (titulo ? 'center' : 'justify')
     /** Layout: vale para os parágrafos tocados pela seleção (ou o parágrafo do cursor). */
     const layout = (attrs: Record<string, unknown>, focar = true) => { const ch = editor.chain(); if (focar) ch.focus(); ch.updateAttributes('paragraph', attrs).updateAttributes('heading', attrs).run() }
     const campo = (a: 'recuo' | 'antes' | 'depois', rotulo: string, padrao: number, passo: number, dica: string) => (
-      <label title={dica}>{rotulo}
-        <input type="number" min={0} step={passo} value={par[a] ?? ''} placeholder={String(padrao).replace('.', ',')} onChange={e => layout({ [a]: numOuNulo(e.target.value) }, false)} />
+      <label title={doLivro ? DO_LIVRO : dica}>{rotulo}
+        <input type="number" min={0} step={passo} disabled={doLivro} value={doLivro ? '' : par[a] ?? ''} placeholder={String(padrao).replace('.', ',')} onChange={e => layout({ [a]: numOuNulo(e.target.value) }, false)} />
       </label>
     )
     const fontes = fonte && !FONTES.includes(fonte) ? [...FONTES, fonte] : FONTES
@@ -348,14 +355,14 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
         </select>
         <span className="sep" />
         {([['left', 'Esq.', 'Alinhar à esquerda'], ['center', 'Centro', 'Centralizar'], ['right', 'Dir.', 'Alinhar à direita'], ['justify', 'Just.', 'Justificar']] as const).map(([v, r, t]) => (
-          <button key={v} className={alinha === v ? 'ativo' : ''} aria-pressed={alinha === v} aria-label={t} onClick={() => layout({ alinha: v })} title={t}>{r}</button>
+          <button key={v} className={alinha === v ? 'ativo' : ''} aria-pressed={alinha === v} aria-label={t} disabled={doLivro && (v === 'left' || v === 'justify')} onClick={() => layout({ alinha: v })} title={doLivro && (v === 'left' || v === 'justify') ? DO_LIVRO : t}>{r}</button>
         ))}
         <span className="sep" />
         <span className="popover" ref={refPar}>
           <button className={parAberto ? 'ativo' : ''} aria-expanded={parAberto} onClick={() => setParAberto(!parAberto)} title="Recuo, entrelinha e espaço antes e depois do parágrafo">Parágrafo ▾</button>
           {parAberto && (
             <div>
-              {campo('recuo', 'Recuo', pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
+              {campo('recuo', 'Recuo', doLivro ? pg.corpoRecuo : pg.recuo, 0.25, 'Recuo da primeira linha, em centímetros')}
               <label title="Espaçamento entre linhas, com o mesmo número que o Word mostra no arquivo exportado">Entrelinha
           <select value={par.entre ?? ''} onChange={e => layout({ entre: numOuNulo(e.target.value) })}>
             <option value="">{String(entreNoWord(pg.entre)).replace('.', ',')}</option>
@@ -363,8 +370,8 @@ function Editor({ cap, editavel, nomes, pg, ctx, chaveCtx, barra, aoMudar, aoCli
             {par.entre != null && ![1, 1.15, 1.5, 1.7, 2].map(entreDoWord).includes(par.entre) && <option value={par.entre}>{String(entreNoWord(par.entre)).replace('.', ',')}</option>}
           </select>
               </label>
-              {campo('antes', 'Antes', pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
-              {campo('depois', 'Depois', pg.depois, 1, 'Espaço depois do parágrafo, em pontos')}
+              {campo('antes', 'Antes', doLivro ? 0 : pg.antes, 1, 'Espaço antes do parágrafo, em pontos')}
+              {campo('depois', 'Depois', doLivro ? pg.corpoEspaco : pg.depois, 1, 'Espaço depois do parágrafo, em pontos')}
             </div>
           )}
         </span>
@@ -602,7 +609,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   const ctx = useRef<Contexto | null>(null)
   const refPintar = useRef(() => {})
   ctx.current = {
-    corrido, geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
+    corrido, geo, inicio, onde: pg.num.onde, viuvas: pg.viuvas, versos: comVersos(pg, cap), corpo: comCorpo(pg, cap) ? { semPrimeiro: pg.corpoSemPrimeiro } : null, capitular: cap.avulsa || pg.versos ? 0 : pg.abertura.capitular,
     margem: k => margemDe(livro, pg, cap, primeira, k),
     cor: k => corDaPagina(cores, cap.id, k),
     // as faixas acabaram de mudar de lugar, ou de nascer (o sumário se escreve depois da folha): a cor vai atrás delas

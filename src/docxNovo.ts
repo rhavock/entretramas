@@ -22,7 +22,8 @@ import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
-import { emVersos, cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { comoNaPagina } from './corpo'
+import { cabecaDe, comRotulo, emblemaProprio, EMB_H, estiloFolha, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
 import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
@@ -169,7 +170,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   // ---------- os blocos de um capítulo ----------
   async function corpo(cap: Capitulo, c: number, doCap: Tintas): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
     const lg = lug[c], med = medida!.caps[c]
-    const doc = new DOMParser().parseFromString(emVersos(med.html ?? cap.html, pg, cap), 'text/html')
+    const doc = new DOMParser().parseFromString(comoNaPagina(med.html ?? cap.html, pg, cap), 'text/html')
     assentarLetras(doc.body)
     const todasCaixas = [...doc.body.querySelectorAll('[data-caixa]')]
     const todasImgs = [...doc.body.querySelectorAll('img')], todosSoltos = [...doc.body.querySelectorAll('[data-ancora=pagina]')], todasMarcas = [...doc.body.querySelectorAll('span[data-indice]')]
@@ -292,7 +293,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
         esq: esqBase || esq || ep || pend ? esqBase + (esq !== null ? utilTw * esq / 100 : ep ? utilTw * 0.35 : 0) + pend : undefined,
         dir: dir || i.recuoFixo ? utilTw * (dir ?? 0) / 100 + (i.recuoFixo ?? 0) : undefined,
         primeira: pend ? -pend : primeira,
-        antes: antes !== null ? antes * 20 : titulo ? tam * (tag === 'H3' ? 0.9 : 1.1) * 20 : i.aposEpigrafe && !ep ? tam * 1.6 * 20 : undefined,
+        antes: antes !== null && !(i.aposEpigrafe && el.hasAttribute('data-corpo')) ? antes * 20 : titulo ? tam * (tag === 'H3' ? 0.9 : 1.1) * 20 : i.aposEpigrafe && !ep ? tam * 1.6 * 20 : undefined,
         depois: depois !== null ? depois * 20 : titulo ? tam * (tag === 'H3' ? 0.4 : 0.5) * 20 : undefined,
         linha: titulo || ep || cx.tam !== pg.tamanho || dado(el, 'entre') !== null || estado.maior > tam ? L(Math.max(tam, estado.maior), entre) : undefined,
         livre: estado.alto,

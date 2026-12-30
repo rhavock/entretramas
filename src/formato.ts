@@ -88,6 +88,8 @@ const Tabulacao = Extension.create({
         if (empty && $from.parentOffset === 0 && $from.depth > 0 && $from.parent.type.name === 'paragraph') {
           const dom = view.nodeDOM($from.before()) as HTMLElement | null
           if (dom instanceof HTMLElement) {
+            // com o recuo automático, o parágrafo já abre recuado: o Tab não teria o que mudar
+            if (dom.classList.contains('corpo')) return true
             const cs = getComputedStyle(dom)
             if (parseFloat(cs.textIndent) > 0) return true
             const recuo = parseFloat(cs.getPropertyValue('--pg-recuo')) || 1.27
@@ -103,7 +105,7 @@ const Tabulacao = Extension.create({
         const { state, view } = this.editor
         const { from, empty, $from } = state.selection
         if (empty && from > 0 && state.doc.textBetween(from - 1, from) === '\t') view.dispatch(state.tr.delete(from - 1, from))
-        else if (empty && $from.parentOffset === 0 && $from.depth > 0 && $from.parent.attrs.recuo != null) view.dispatch(state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, recuo: null }))
+        else if (empty && $from.parentOffset === 0 && $from.depth > 0 && $from.parent.attrs.recuo != null && !(view.nodeDOM($from.before()) as HTMLElement | null)?.classList?.contains('corpo')) view.dispatch(state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, recuo: null }))
         return true
       },
     }

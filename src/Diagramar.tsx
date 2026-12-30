@@ -5,10 +5,10 @@ import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
 import { relerTextos, uid, useApp } from './store'
-import { chavePagina, completar, geoDe, PAGINA_PADRAO, paginaDe } from './pagina'
+import { chavePagina, completar, geoDe, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
-import { CamposPagina } from './CamposPagina'
+import { CamposCorpo, CamposPagina } from './CamposPagina'
 import { SANGRIA_MM } from './pdf'
 import { limitesDe, preparar } from './fidelidade'
 import { baixar, confirmar, Modal } from './ui'
@@ -75,7 +75,10 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     }))
   }, [medida, atual, dupla, guias, zoom, tudo])
 
+  /** o padrão do Entretramas, com o recuo automático ligado ou não, como está */
+  const padrao = completar({ corpoAuto: pg.corpoAuto })
   const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos }); if (desfazer.current.length > 60) desfazer.current.shift() }
+  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
   const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
     lembrar(pg)
     editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
@@ -86,15 +89,16 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   async function diagramarAuto() {
     setOcupado('Diagramando…'); setMsg('')
     try {
-      const { recuo: recuoAntigo, versos: jaVersos } = paginaDe(livro)
+      const { recuo: recuoAntigo, versos: jaVersos, corpoAuto } = paginaDe(livro)
       mudarPagina(paginaDoModelo(livro, modelo), l => {
         l.diagrama = { destino, modelo, modo: 'auto' }
         // no edital sem folha de rosto, a folha de rosto pronta sai, desde que o autor não a tenha editado
         if (modelo === 'edital' && !pecas.includes('rosto')) { const so = (h: string) => (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim(); const pronto = so(textoPeca(l, 'rosto')); l.capitulos = l.capitulos.filter(c => !(c.peca === 'rosto' && so(c.html) === pronto)) }
         // As medidas gravadas parágrafo a parágrafo voltam a seguir a página: o espaço e a entrelinha, sempre (menos na poesia,
-        // em que o espaço pode ser o da estrofe); o recuo, só o que era padrão do livro ou do arquivo do Word (no edital, todos).
+        // em que o espaço pode ser o da estrofe). Com o recuo automático basta a entrelinha: o resto ele já não
+        // leva em conta, e fica guardado para quando for desligado. Sem ele, o recuo, só o que era padrão do livro ou do arquivo do Word (no edital, todos).
         const comum = recuoComum(l), recuos = modelo === 'edital' ? true : comum === null ? [recuoAntigo] : [recuoAntigo, comum]
-        const textos = soltarNoLivro(l, html => { const h = soltarMedidas(html, recuos, modelo !== 'poesia'); return modelo === 'poesia' && !jaVersos ? soltarParaVersos(h) : h })
+        const textos = soltarNoLivro(l, html => { const h = corpoAuto && modelo !== 'poesia' ? soltarMedidas(html, [], 'entre') : soltarMedidas(html, recuos, modelo !== 'poesia'); return modelo === 'poesia' && !jaVersos ? soltarParaVersos(h) : h })
         if (textos.size) desfazer.current.at(-1)!.textos = textos
         for (const peca of pecas) if (!l.capitulos.some(c => c.peca === peca) && !(peca === 'rosto' && l.capitulos[0]?.avulsa && !l.capitulos[0].peca))
           l.capitulos.splice(lugarDaPeca(l, peca), 0, { id: uid(), titulo: PECAS[peca].nome, html: textoPeca(l, peca), avulsa: true, peca })
@@ -175,15 +179,16 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
               {(['rosto', 'sumario'] as Peca[]).map(peca => (
                 <label key={peca} className="check"><input type="checkbox" checked={pecas.includes(peca)} onChange={e => setPecas(e.target.checked ? [...pecas, peca] : pecas.filter(x => x !== peca))} /> {PECAS[peca].nome}{peca === 'sumario' ? ' automático, com os números das páginas' : ', com título e autor'}</label>
               ))}
+              {!MODELOS[modelo].pagina.versos && <CamposCorpo livro={livro} aoMudar={anotar} />}
               <button className="primario" disabled={!!ocupado} onClick={diagramarAuto}>Diagramar automaticamente</button>
               <p className="dica">Seu emblema de capítulo e o separador de cena são mantidos. A numeração é acertada para começar junto com o primeiro capítulo.</p>
             </div>
           ) : (
-            <CamposPagina livro={livro} aoMudar={(antes, textos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }} />
+            <CamposPagina livro={livro} aoMudar={anotar} />
           )}
           <div className="diag-linha">
             <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
-            <button disabled={igual(pg, PAGINA_PADRAO)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(completar()); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
+            <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(padrao); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 
           <h4>4. Versões diagramadas</h4>

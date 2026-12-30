@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { del, get, getMany, set, setMany } from 'idb-keyval'
+import { completar } from './pagina'
 import type { Assinatura, Config, Inspiracao, Livro, Portal } from './types'
 import { novaAssinatura } from './planos'
 import { apagarVersoes, guardarVersao, vigiarPartes } from './historico'
@@ -215,6 +216,8 @@ export const useApp = create<Estado>((setState, getState) => ({
       criadoEm: Date.now(), atualizadoEm: Date.now(),
       capitulos: [{ id: uid(), titulo: 'Capítulo 1', html: '<p></p>' }], fichas: [], cenas: [], relacoes: [], imagens: [],
       ...dados,
+      // livro novo ou manuscrito importado: os parágrafos já nascem com o recuo automático
+      pagina: { ...completar(dados.pagina), corpoAuto: true },
     }
     setState(s => ({ livros: [...s.livros, livro] }))
     agendar()

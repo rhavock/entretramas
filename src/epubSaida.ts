@@ -12,7 +12,8 @@ import { xmlSeguro as xml } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
 import { agrupar, comNotas } from './notas'
-import { emVersos, comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { comoNaPagina } from './corpo'
+import { comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
@@ -66,6 +67,8 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   }
   const emPt = (v: string) => { const n = parseFloat(v); return v.endsWith('px') ? n * 0.75 : v.endsWith('pt') ? n : NaN }
 
+  const cmEm = (cm: number) => Math.round(cm * 72 / 2.54 / pg.tamanho * 1000) / 1000 + 'em'
+
   /** capítulos com desenho vetorial no texto: o e-book pede que isso seja declarado */
   const comSvg = new Set<number>()
   for (const [i, c] of livro.capitulos.entries()) {
@@ -74,7 +77,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     const temCorPg = Object.keys(livro.cores ?? {}).some(k => k.startsWith(`p:${c.id}:`))
     const lg = temCorPg || c.html.includes('<img') || /data-(curva|giro)=/.test(c.html) ? await lugaresDe(livro, pg, c, medida.caps[i]) : null
     // caractere de controle, colado de outro programa, deixaria a página inteira ilegível para o leitor
-    const d = new DOMParser().parseFromString(emVersos(c.html, pg, c).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''), 'text/html')
+    const d = new DOMParser().parseFromString(comoNaPagina(c.html, pg, c).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, ''), 'text/html')
     assentarLetras(d)
     const caixas = [...d.querySelectorAll<HTMLElement>('div[data-caixa]')]
     for (const [n, img] of [...d.querySelectorAll('img')].entries()) {
@@ -116,8 +119,17 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
       if (!cx.getAttribute('data-recheio') && (cx.getAttribute('data-fundo') || cx.getAttribute('data-borda'))) cx.style.padding = '.6em'
     }
     for (const a of d.querySelectorAll('a')) { const h = a.getAttribute('href') ?? ''; if (!/^(https?:\/\/|mailto:)\S+$/i.test(h) && !(h.startsWith('#') && d.getElementById(h.slice(1)))) a.replaceWith(...a.childNodes); else for (const x of ['target', 'rel', 'class']) a.removeAttribute(x) }
+    // o recuo automático vai como estilo do livro, e não escrito em cada parágrafo: assim o leitor pode ajustá-lo
+    for (const p of d.querySelectorAll<HTMLElement>('p[data-corpo]')) {
+      p.classList.add('corpo'); if (p.getAttribute('data-corpo') === 'abre') p.classList.add('abre')
+      for (const x of ['text-indent', 'text-align', 'padding-top', 'padding-bottom']) p.style.removeProperty(x)
+      for (const a of ['corpo', 'recuo', 'alinha', 'antes', 'depois']) p.removeAttribute('data-' + a)
+      if (!p.getAttribute('style')?.trim()) p.removeAttribute('style')
+    }
+    // recuo escrito à mão: em proporção da letra, para crescer com ela
+    for (const p of d.querySelectorAll<HTMLElement>('p[style*="text-indent"]')) if (p.style.textIndent.endsWith('cm')) p.style.textIndent = cmEm(parseFloat(p.style.textIndent))
     // o primeiro parágrafo do capítulo e o que vem depois de um subtítulo ou de uma pausa não têm recuo, como na página
-    filhos.forEach((el, n) => { if (el.tagName === 'P' && !pg.recuoTodos && (!n || /^(H\d|HR)$/.test(filhos[n - 1].tagName))) el.classList.add('abre') })
+    filhos.forEach((el, n) => { if (el.tagName === 'P' && !pg.recuoTodos && !el.classList.contains('corpo') && (!n || /^(H\d|HR)$/.test(filhos[n - 1].tagName))) el.classList.add('abre') })
     if (!c.avulsa && pg.abertura.capitular) {
       const p = filhos.find(el => !el.hasAttribute('data-epigrafe'))
       if (p?.tagName === 'P' && !p.hasAttribute('data-verso') && !/^(center|right)$/.test(p.getAttribute('data-alinha') ?? '')) {
@@ -198,8 +210,9 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     `h1{font-family:"${ftit}",serif;font-size:${em(pg.tituloTamanho ?? TITULO_PT)};font-weight:${pg.tituloNegrito === false ? 'normal' : 'bold'};line-height:1.2;text-align:center;margin:${pg.abertura.altura === 'terco' ? '5em' : '2em'} 0 1.4em}h1.segue{margin-bottom:.4em}p.rotulo+h1{margin-top:.4em}`,
     `p.sub-cap{font-family:"${ftit}",serif;text-align:center;text-indent:0;font-style:italic;margin:0 0 1.6em}p.rotulo{font-family:"${ftit}",serif;text-align:center;text-indent:0;margin:${pg.abertura.altura === 'terco' ? '6em' : '3em'} 0 0;font-size:.85em;letter-spacing:.25em;text-transform:uppercase}`,
     'h2,h3,h4{text-align:center;line-height:1.25;hyphens:none}h2{font-size:1.45em;margin:1.1em 0 .5em}h3{font-size:1.2em;margin:.9em 0 .4em}h1,h2,h3,hr,.sep{clear:both}h1,h2,h3{page-break-after:avoid;break-after:avoid}',
-    `p{margin:${em(pg.antes)} 0 ${em(pg.depois)};text-indent:${pg.recuo}cm;text-align:justify;white-space:pre-wrap${pg.viuvas ? ';orphans:2;widows:2' : ''}}p.abre{text-indent:0}p.sum{text-indent:0;text-align:left;margin:.4em 0}p:empty{min-height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}`,
+    `p{margin:${em(pg.antes)} 0 ${em(pg.depois)};text-indent:${cmEm(pg.recuo)};text-align:justify;white-space:pre-wrap${pg.viuvas ? ';orphans:2;widows:2' : ''}}p.abre{text-indent:0}p.sum{text-indent:0;text-align:left;margin:.4em 0}p:empty{min-height:1.5em}p[data-alinha="center"],p[data-alinha="right"]{text-indent:0}`,
     'p[data-epigrafe]{margin-left:35%;text-align:right;text-indent:0;font-style:italic;font-size:.92em}p[data-epigrafe]+p:not([data-epigrafe]){margin-top:1.6em;text-indent:0}p[data-verso]{text-align:left;text-indent:-1.5em;padding-left:1.5em;min-height:1.5em}p[data-verso][data-alinha="center"],p[data-verso][data-alinha="right"],p.quebras[data-verso]{text-indent:0;padding-left:0}p[data-verso][data-recuo]{padding-left:0}p[data-alinha="center"][data-verso]{text-align:center}p[data-alinha="right"][data-verso]{text-align:right}p[data-junto]{page-break-before:avoid;break-before:avoid}',
+    pg.corpoAuto ? `p.corpo,p[data-epigrafe]+p.corpo{margin-top:0;margin-bottom:${em(pg.corpoEspaco)};text-indent:${cmEm(pg.corpoRecuo)};text-align:${pg.corpoAlinha}}p[data-epigrafe]+p.corpo{margin-top:1.6em}p.corpo.abre,p[data-epigrafe]+p.corpo.abre{text-indent:0}` : '',
     n ? `.capitular{float:left;font-size:${n === 3 ? 3.4 : 2.3}em;line-height:.85;padding:.04em .08em 0 0}` : '',
     'sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}',
     'div[data-caixa]{box-sizing:border-box;max-width:100%;margin-top:1em;margin-bottom:1em;page-break-inside:avoid;break-inside:avoid}div[data-caixa] p{text-indent:0}.folha-cor{padding:1em;margin:1em 0}',

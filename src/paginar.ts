@@ -151,6 +151,8 @@ export interface Contexto {
   viuvas: boolean
   /** o capítulo é de poesia: as quebras respeitam as estrofes */
   versos?: boolean
+  /** recuo automático ligado neste capítulo */
+  corpo?: { semPrimeiro: boolean } | null
   /** linhas da capitular deste capítulo (0 = sem) */
   capitular?: number
   /** o que vai nas margens da k-ésima página deste capítulo (0 = a primeira) */

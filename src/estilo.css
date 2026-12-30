@@ -272,6 +272,9 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .texto .ProseMirror { outline: none; font-family: var(--pg-fonte); font-size: var(--pg-tam); line-height: var(--pg-entre); font-weight: 400; color: #1d1814; white-space: break-spaces; overflow-wrap: break-word; tab-size: var(--pg-tab, 1.27cm); -moz-tab-size: var(--pg-tab, 1.27cm); font-variant-ligatures: none; }
 .texto p { margin: 0; padding: var(--pg-antes) 0 var(--pg-depois); text-indent: var(--pg-recuo); text-align: justify; hyphens: var(--pg-hifen, manual); -webkit-hyphens: var(--pg-hifen, manual); }
 .texto :is(h2, h3, hr) + p, .texto :is(h2, h3, hr) + .pg-quebra + p, .texto p:first-child { text-indent: var(--pg-recuo1, 0); } .texto p[data-alinha="center"], .texto p[data-alinha="right"] { text-indent: 0; }
+/* recuo automático: a medida do livro vale mais que a gravada no parágrafo (que é um estilo em linha, daí o !important) */
+.texto p.corpo { text-indent: var(--corpo-recuo) !important; text-align: var(--corpo-alinha) !important; padding-top: 0 !important; padding-bottom: var(--corpo-depois) !important; } .texto p.corpo.abre { text-indent: 0 !important; }
+.texto .recuo-digitado { display: none; }
 .texto h2, .texto h3 { margin: 0; font-family: inherit; font-weight: 700; line-height: 1.25; text-align: center; color: inherit; }
 .texto h2 { font-size: 1.45em; padding: 1.1em 0 .5em; } .texto h3 { font-size: 1.2em; padding: .9em 0 .4em; }
 .texto hr { border: 0; height: auto; margin: 0; padding: .9em 0; text-align: center; line-height: 1; color: inherit; } .texto hr::after { content: var(--pg-sep-txt, '* * *'); display: inline-block; min-width: var(--pg-sep-w, 0); height: var(--pg-sep-h, auto); background: var(--pg-sep-img, none) center / contain no-repeat; vertical-align: top; }
@@ -286,6 +289,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: 
 .pg-quebra > span { display: block; position: relative; background: var(--papel); }
 .pg-quebra > .pg-vao { background: var(--mesa); box-shadow: inset 0 7px 6px -6px rgba(42,33,28,.3), inset 0 -7px 6px -6px rgba(42,33,28,.22); }
 .pg-num { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: block; text-align: center; font: 9pt/1 var(--pg-fonte); color: #1d1814; } .pg-num.esq { text-align: left; } .pg-num.dir { text-align: right; }
+.campos-corpo { border: 1px solid var(--borda-forte); border-radius: 8px; padding: 4px 12px 10px; margin: 12px 0; min-width: 0; } .campos-corpo .grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px 14px; align-items: end; } .campos-corpo .dica { margin: 6px 0 0; }
 .solta-medidas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; } .solta-medidas span { flex: 1 1 220px; }
 .config-pagina h4 { margin: 16px 0 6px; } .config-pagina .grade { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; } .config-pagina .grade.quatro { grid-template-columns: repeat(4, 1fr); } .config-pagina .grade .largo { grid-column: 1 / -1; } .config-pagina .check { margin-top: 10px; }
 .ref-ficha { color: var(--vinho, #6b1f2a); border-bottom: 1px solid var(--ouro); cursor: pointer; } .ref-ficha:hover { background: rgba(176,141,87,.18); }

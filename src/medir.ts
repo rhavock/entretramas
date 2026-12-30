@@ -5,7 +5,8 @@ import type { Capitulo, Livro, Pagina, Peca } from './types'
 import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
-import { cabecaDe, chavePagina, comRotulo, comVersos, emVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
+import { comoNaPagina } from './corpo'
+import { cabecaDe, chavePagina, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
 import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
@@ -166,7 +167,7 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   texto.className = 'texto'
   const raiz = document.createElement('div')
   raiz.className = 'ProseMirror'
-  raiz.append(sanear(comNotas(emVersos(cap.html, pg, cap))))
+  raiz.append(sanear(comNotas(comoNaPagina(cap.html, pg, cap))))
   if (pg.abertura.capitular && !cap.avulsa) porCapitular(raiz)
   assentarLetras(raiz)
   texto.append(raiz)
