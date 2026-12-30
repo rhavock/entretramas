@@ -39,9 +39,26 @@ export interface Imagem {
 /** Um trecho colorido de uma linha: da letra `de` até antes da letra `ate`, em #rrggbb. */
 export interface FaixaCor { de: number; ate: number; cor: string }
 
+/** A ilustração acima do título de um capítulo. É só do layout: o texto e o título não sabem dela. */
+export interface IlusAbertura {
+  /** 'b:' e o nome na biblioteca, ou 'm:' e a impressão digital de uma imagem do autor */
+  arte: string
+  /** largura, em % da coluna de texto */
+  largura: number
+  alinha: 'esq' | 'centro' | 'dir'
+  /** distância até o título, em milímetros */
+  espaco: number
+  /** altura dividida pela largura: a página é medida sem precisar abrir a imagem */
+  prop: number
+}
+/** Uma imagem de abertura enviada pelo autor. O id é a impressão digital do conteúdo: a mesma imagem não entra duas vezes. */
+export interface ArteDoAutor { id: string; nome: string; src: string; w: number; h: number }
+
 export interface Capitulo {
   id: string
   titulo: string
+  /** ilustração de abertura só deste capítulo; nulo = sem ilustração; ausente = a do livro */
+  ilus?: IlusAbertura | null
   /** formatação própria do título deste capítulo; o que faltar segue o título padrão da página */
   tit?: { fonte?: string; tam?: number; b?: boolean; i?: boolean; alinha?: 'left' | 'center' | 'right' }
   /** linha abaixo do título, na abertura do capítulo: o autor do conto, um subtítulo */
@@ -177,6 +194,8 @@ export interface Pagina {
     emblema?: string
     /** separador de cena: 'asteriscos' ou um ornamento */
     separador: string
+    /** ilustração acima do título, a padrão do livro; o capítulo pode ter a sua */
+    ilus?: IlusAbertura
   }
   num: {
     ativa: boolean
@@ -562,6 +581,8 @@ export interface Livro {
   estilo?: MarcaEstilo & { antes?: EstiloAntes }
   /** estilos pessoais criados a partir deste livro; valem para todos os livros do autor */
   estilos?: MeuEstilo[]
+  /** imagens de abertura enviadas pelo autor; a galeria mostra as de todos os livros dele */
+  artes?: ArteDoAutor[]
   diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado'; /** o livro impresso vai para a Amazon KDP: a conferência usa as regras dela */ kdp?: boolean; /** sem perfil: outra gráfica, com o PDF comum */ perfil?: PerfilUsado }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */

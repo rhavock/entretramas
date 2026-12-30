@@ -6,6 +6,7 @@ import { useMemo, useRef } from 'react'
 import { EMB_H, entreDoWord, entreNoWord, NUM_PT, TITULO_PT, emblemaProprio, FONTES, ORNAMENTOS, ORN_H, ORN_W, paginaDe, TAMANHOS } from './pagina'
 import { foraDaPagina, soltarMedidas, soltarNoLivro, type Soltos } from './diagramacao'
 import { ESPACOS_CORPO, RECUO_MAX } from './corpo'
+import { CampoIlustracao, type IlusDosCaps } from './IlustracaoAbertura'
 import { avisar, confirmar, Modal } from './ui'
 
 export const numOuNulo = (v: string) => (v.trim() === '' || isNaN(Number(v.replace(',', '.'))) ? null : Number(v.replace(',', '.')))
@@ -97,7 +98,7 @@ export function CamposCorpo({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: 
 }
 
 /** Todos os campos da página. `aoMudar` recebe a página como estava antes de cada alteração (para o desfazer de quem chama). */
-export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: Pagina, textos?: Soltos): void }) {
+export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: Pagina, textos?: Soltos, ilus?: IlusDosCaps): void }) {
   const editarLivro = useApp(s => s.editarLivro)
   const pg = paginaDe(livro)
   const mudar = (p: Partial<Pagina>) => { aoMudar?.(pg); editarLivro(livro.id, l => { l.pagina = { ...paginaDe(l), ...p } }) }
@@ -208,6 +209,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       </div>
       <label className="check"><input type="checkbox" checked={pg.abertura.numero} onChange={e => mudar({ abertura: { ...pg.abertura, numero: e.target.checked } })} /> Mostrar “Capítulo 1, 2, 3…” acima do título (prólogo, interlúdio, epílogo e páginas avulsas não levam número)</label>
       <div className="rotulo-grupo">Emblema sob o título do capítulo</div>
+      <CampoIlustracao livro={livro} aoMudar={(antes, ilus) => aoMudar?.(antes, undefined, ilus)} />
       <EscolhaEmblema ab={pg.abertura} aoMudar={ab => mudar({ abertura: ab })} />
       <p className="dica">A abertura sai igual na prévia e no PDF. O separador de cena é inserido pelo botão * * * da barra.</p>
       <h4>Cabeçalho das páginas</h4>

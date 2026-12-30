@@ -10,6 +10,7 @@ import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida 
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
 import { CamposCorpo, CamposPagina } from './CamposPagina'
 import EstilosEditoriais from './EstilosEditoriais'
+import { CampoIlustracao, porIlus, type IlusDosCaps } from './IlustracaoAbertura'
 import PerfilImpressao, { ListaConferencia } from './PerfilImpressao'
 import { comFolha, perfilDe, PERFIS, type Item } from './perfisImpressao'
 import { ajustadoDepois, comEstilo, semEstilo, sugeridos, ESTILOS, type Escolhido, type OpcoesEstilo } from './estilos'
@@ -43,7 +44,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
-  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos; /** foi um estilo que entrou: ele guarda sozinho o que havia antes */ estilo?: true; /** as escolhas de impressão de antes */ perfil?: PerfilUsado; kdp?: boolean }[]>([])
+  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos; /** a ilustração de cada capítulo, quando foi ela que mudou */ ilus?: IlusDosCaps; /** foi um estilo que entrou: ele guarda sozinho o que havia antes */ estilo?: true; /** as escolhas de impressão de antes */ perfil?: PerfilUsado; kdp?: boolean }[]>([])
   const [estilos, setEstilos] = useState(false)
   const [, redesenhar] = useState(0)
   const palco = useRef<HTMLDivElement>(null)
@@ -85,8 +86,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
 
   /** o padrão do Entretramas, com o recuo automático ligado ou não, como está */
   const padrao = completar({ corpoAuto: pg.corpoAuto })
-  const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos, perfil: livro.diagrama?.perfil, kdp: livro.diagrama?.kdp }); if (desfazer.current.length > 60) desfazer.current.shift() }
-  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || u.estilo || u.perfil !== livro.diagrama?.perfil || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
+  const lembrar = (pagina: Pagina, textos?: Soltos, ilus?: IlusDosCaps) => { desfazer.current.push({ pagina, textos, ilus, perfil: livro.diagrama?.perfil, kdp: livro.diagrama?.kdp }); if (desfazer.current.length > 60) desfazer.current.shift() }
+  const anotar = (antes: Pagina, textos?: Soltos, ilus?: IlusDosCaps) => { const u = desfazer.current.at(-1); if (textos || ilus || !u || u.textos || u.ilus || u.estilo || u.perfil !== livro.diagrama?.perfil || !igual(u.pagina, antes)) { lembrar(antes, textos, ilus); redesenhar(n => n + 1) } }
   const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
     lembrar(pg)
     editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
@@ -257,6 +258,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
                 <label key={peca} className="check"><input type="checkbox" checked={pecas.includes(peca)} onChange={e => setPecas(e.target.checked ? [...pecas, peca] : pecas.filter(x => x !== peca))} /> {PECAS[peca].nome}{peca === 'sumario' ? ' automático, com os números das páginas' : ', com título e autor'}</label>
               ))}
               {!MODELOS[modelo].pagina.versos && <CamposCorpo livro={livro} aoMudar={anotar} />}
+              <CampoIlustracao livro={livro} capInicial={livro.capitulos[capAtual]?.id} aoMudar={(antes, ilus) => anotar(antes, undefined, ilus)} />
               <button className="primario" disabled={!!ocupado} onClick={diagramarAuto}>Diagramar automaticamente</button>
               <p className="dica">Seu emblema de capítulo e o separador de cena são mantidos. A numeração é acertada para começar junto com o primeiro capítulo.</p>
             </div>
@@ -264,7 +266,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             <CamposPagina livro={livro} aoMudar={anotar} />
           )}
           <div className="diag-linha">
-            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a?.estilo) return tirarEstilo(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; porPerfil(l, a.perfil); if (a.kdp) l.diagrama!.kdp = true; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
+            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a?.estilo) return tirarEstilo(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; porPerfil(l, a.perfil); if (a.kdp) l.diagrama!.kdp = true; if (a.textos) voltarSoltos(l, a.textos); if (a.ilus) porIlus(l, a.ilus) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
             <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(perfil ? comFolha(padrao, pg) : padrao, l => { delete l.estilo }); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 

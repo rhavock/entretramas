@@ -2,7 +2,7 @@
 import { ESPACOS_CORPO, RECUO_MAX } from './corpo'
 import JSZip from 'jszip'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
-import { completar, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
+import { arteDoAutor, caixaIlus, completar, ilusDe, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
 import { medirLivro, montar, PECAS, type Medida } from './medir'
 import { EMBUTIDAS } from './pdf'
 import { conferirPerfil, perfilDe } from './perfisImpressao'
@@ -178,6 +178,10 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
       if (!t) { erro(`Em ${nome(i)}, há uma imagem que não abre.`); continue }
       const dpi = Math.round(t.w / (Math.min(t.w, larguraUtil) / 96))
       if (dpi < 200) aviso(`Em ${nome(i)}, uma imagem de ${t.w} × ${t.h} px sai com ${dpi} dpi: pode ficar sem nitidez no papel (o ideal é 300).`)
+    }
+    for (const [i, c] of livro.capitulos.entries()) {
+      const m = arteDoAutor(ilusDe(pg, c)?.arte ?? ''), cx = m && caixaIlus(pg, c), dpi = m && cx ? Math.round(m.w / (cx.w / 96)) : 300
+      if (dpi < 200) aviso(`Em ${nome(i)}, a ilustração de abertura sai com ${dpi} dpi: pode ficar sem nitidez no papel (o ideal é 300). Diminua a largura ou envie uma imagem maior.`)
     }
     // títulos de capítulo que não cabem na linha
     const { folha, desmontar } = montar({ id: '-', titulo: '', html: '<p></p>' }, pg, 1)

@@ -2,12 +2,13 @@
 // Serve para contar as páginas do livro inteiro e para gerar o PDF exatamente como a prévia.
 import { agrupar, comNotas } from './notas'
 import type { Capitulo, Livro, Pagina, Peca } from './types'
+import { svgDaArte } from './ilustracoes'
 import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
 import { perfilDe, SEGURANCA_MM } from './perfisImpressao'
 import { comoNaPagina } from './corpo'
-import { cabecaDe, caudaCapitular, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
+import { arteDaBiblioteca, arteDoAutor, cabecaDe, caixaIlus, ilusDe, topoDe, caudaCapitular, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
 import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
@@ -140,6 +141,20 @@ function porLinha(el: HTMLElement, texto: string, cores: Capitulo['coresTit'], a
   for (const p of pedacos(texto, cores, aparar)) { if (!p.cor) { el.append(p.t); continue } const s = document.createElement('span'); s.style.color = p.cor; s.textContent = p.t; el.append(s) }
 }
 
+/** A ilustração de abertura, no tamanho e no lado em que sai: o desenho da biblioteca com a cor do título, ou a imagem do autor. */
+export function desenharIlus(pg: Pagina, cap: Capitulo): HTMLElement | null {
+  const i = ilusDe(pg, cap), c = caixaIlus(pg, cap)
+  if (!i || !c) return null
+  const d = document.createElement('div'), daBib = arteDaBiblioteca(i.arte)
+  d.className = 'ilus ' + c.alinha
+  d.style.cssText = `width:${c.w}px;height:${c.h}px;margin-bottom:${c.espaco}px`
+  if (daBib) d.innerHTML = svgDaArte(daBib)
+  else { const im = document.createElement('img'); im.src = arteDoAutor(i.arte)!.src; im.alt = ''; d.append(im) }
+  const e = d.firstElementChild as HTMLElement
+  e.dataset.ilus = i.arte; e.setAttribute('aria-hidden', 'true')
+  return d
+}
+
 export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
   const host = document.createElement('div')
   host.className = 'medicao'
@@ -153,7 +168,9 @@ export function montar(cap: Capitulo, pg: Pagina, numero = 0) {
     const cabeca = document.createElement('div')
     cabeca.className = 'cabeca-cap'
     cabeca.style.height = cabecaDe(pg, cap) + 'px'
-    cabeca.style.paddingTop = cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) + 'px'
+    cabeca.style.paddingTop = topoDe(pg, cap) + 'px'
+    const il = desenharIlus(pg, cap)
+    if (il) cabeca.append(il)
     if (comRotulo(pg, cap)) { const r = document.createElement('div'); r.className = 'rotulo-cap'; r.textContent = rotuloCap(numero); cabeca.append(r) }
     const t = document.createElement('div')
     t.className = 'titulo-cap'

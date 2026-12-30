@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'ilustracoes-abertura', em: '2026-12-30', titulo: 'Ilustrações para abrir os capítulos', alvo: '[data-novo=ilustracoes-abertura]',
+    texto: 'São 120 desenhos originais, em oito temas, para pôr acima do título: terror, suspense, fantasia, romance, celestial, natureza, histórico e minimalista. Também dá para enviar as suas imagens, que só você vê. Escolha uma para o livro inteiro ou uma para cada capítulo, ajuste a largura, o lado e a distância até o título, e ela sai no PDF, no Word e no EPUB. O emblema sob o título continua como está.' },
   { id: 'perfis-impressao', em: '2026-12-30', titulo: 'O miolo pronto para a UICLAP e o Clube de Autores', alvo: '[data-novo=perfis-impressao]',
     texto: 'Em Diagramar livro, diga onde você vai publicar: o tamanho, as margens e o papel são preenchidos com as regras de cada uma, e você confirma antes de o livro ser repaginado. Validar PDF confere o arquivo item a item e diz o que corrigir. A aprovação final continua sendo da plataforma. Os seus livros não mudam sozinhos.' },
   { id: 'estilos-editoriais', em: '2026-12-30', titulo: 'Nove estilos editoriais para o seu livro', alvo: '[data-novo=estilos-editoriais]',

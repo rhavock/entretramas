@@ -1,6 +1,7 @@
 // Página do livro: tamanho, margens, tipografia padrão e numeração.
 import type { CSSProperties } from 'react'
-import type { Capitulo, Pagina, Livro } from './types'
+import type { ArteDoAutor, Capitulo, IlusAbertura, Pagina, Livro } from './types'
+import { arteDoAcervo } from './ilustracoes'
 import { levaRotulo } from './secoes'
 
 export const PX_MM = 96 / 25.4
@@ -48,7 +49,40 @@ export const SUB_H = 26
 export const ENTRE_WORD = 1.15
 export const entreNoWord = (v: number) => Math.round(v / ENTRE_WORD * 100) / 100
 export const entreDoWord = (v: number) => Math.round(v * ENTRE_WORD * 10000) / 10000
-export const cabecaDe = (pg: Pagina, cap?: Pick<Capitulo, 'titulo'> & Partial<Capitulo>) => (cap?.sub?.trim() ? SUB_H : 0) + CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero && (!cap || levaRotulo(cap)) ? 26 : 0) + (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
+type Aberto = Pick<Capitulo, 'titulo'> & Partial<Capitulo>
+const tituloH = (pg: Pagina, cap?: Aberto) => (cap?.sub?.trim() ? SUB_H : 0) + CABECA + (emblemaProprio(pg) ? EMB_H - ORN_H : 0) + (pg.abertura.numero && (!cap || levaRotulo(cap)) ? 26 : 0)
+const desceDe = (pg: Pagina) => (pg.abertura.altura === 'terco' ? Math.round(geoDe(pg).util * 0.2) : 0)
+/** a ilustração ocupa o respiro do título que desce: só o que passa dele empurra o texto */
+export const cabecaDe = (pg: Pagina, cap?: Aberto) => { const b = cap && caixaIlus(pg, cap); return tituloH(pg, cap) + Math.max(desceDe(pg), b ? b.h + b.espaco : 0) }
+/** o branco acima de tudo o que abre o capítulo */
+export const topoDe = (pg: Pagina, cap?: Aberto) => { const b = cap && caixaIlus(pg, cap); return Math.max(0, desceDe(pg) - (b ? b.h + b.espaco : 0)) }
+
+// ---------- ilustração de abertura ----------
+/** as imagens do autor dos livros já abertos, pela impressão digital: quem desenha a página recebe só a `Pagina` */
+const doAutor = new Map<string, ArteDoAutor>()
+export const conhecerArtes = (artes: ArteDoAutor[] | undefined) => { for (const a of artes ?? []) if (!doAutor.has(a.id)) doAutor.set(a.id, a) }
+/** A impressão digital de uma imagem: a mesma imagem dá sempre o mesmo nome. */
+export function impressaoDigital(s: string): string {
+  let a = 0x811c9dc5, b = 0x41c6ce57, c = 0x9e3779b9
+  for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a ^ x, 16777619); b = Math.imul(b ^ x, 1597334677); c = Math.imul(c ^ (x + i), 2654435761) }
+  return [a, b, c, s.length].map(v => ((v ^ (v >>> 15)) >>> 0).toString(36)).join('')
+}
+export const arteDoAutor = (arte: string) => (arte.startsWith('m:') ? doAutor.get(arte.slice(2)) : undefined)
+export const arteDaBiblioteca = (arte: string) => (arte.startsWith('b:') ? arteDoAcervo(arte.slice(2)) : undefined)
+/** A ilustração que vale nesta abertura: a do capítulo, inclusive "sem ilustração", ganha da do livro. Página avulsa não tem abertura. */
+export function ilusDe(pg: Pagina, cap: Partial<Capitulo>): IlusAbertura | null {
+  const i = cap.avulsa ? null : cap.ilus === undefined ? pg.abertura.ilus : cap.ilus
+  return i && (arteDaBiblioteca(i.arte) || arteDoAutor(i.arte)) ? i : null
+}
+/** O tamanho em que ela sai, em px: a largura pedida, ou menos, para que o título e o começo do texto fiquem na mesma página. */
+export function caixaIlus(pg: Pagina, cap: Aberto): { w: number; h: number; espaco: number; alinha: IlusAbertura['alinha'] } | null {
+  const i = ilusDe(pg, cap)
+  if (!i) return null
+  const g = geoDe(pg), col = Math.max(20, g.W - g.esq - g.dir), prop = i.prop > 0 ? i.prop : 0.5
+  const livre = Math.max(40, g.util - tituloH(pg, cap) - 90), espaco = Math.round(Math.min(Math.max(0, i.espaco) * PX_MM, livre * 0.4))
+  const w = Math.min(col * Math.min(100, Math.max(10, i.largura)) / 100, (livre - espaco) / prop)
+  return { w: Math.floor(w * 100) / 100, h: Math.ceil(w * prop), espaco, alinha: i.alinha }
+}
 /** "CAPÍTULO 3" com as letras separadas por espaços finos: assim o espaçamento sai igual na tela e no PDF, que desenha palavra por palavra. */
 export const rotuloCap = (n: number) => [...'CAPÍTULO'].join(' ') + '  ' + [...String(n || 1)].join(' ')
 /** O rótulo sai nesta abertura? A página precisa pedir, e a parte precisa ser um capítulo que ainda não o traga escrito. */
@@ -80,7 +114,7 @@ export const PAGINA_PADRAO: Pagina = {
 
 /** Completa uma página guardada (talvez de uma versão antiga do app) com os valores padrão do que lhe falta. */
 export const completar = (p?: Partial<Pagina>): Pagina => ({ ...PAGINA_PADRAO, ...p, abertura: { ...PAGINA_PADRAO.abertura, ...p?.abertura }, num: { ...PAGINA_PADRAO.num, ...p?.num }, cabecalho: { ...PAGINA_PADRAO.cabecalho, ...p?.cabecalho } })
-export const paginaDe = (l: Livro): Pagina => completar(l.pagina)
+export const paginaDe = (l: Livro): Pagina => { conhecerArtes(l.artes); return completar(l.pagina) }
 
 /** Livres e de mesmas larguras: entram na tela no lugar destas quando o aparelho não as tem (celular, Linux). São as mesmas do PDF. */
 const DA_CASA: Record<string, string> = { arial: 'Arimo', 'times new roman': 'Tinos', georgia: 'Gelasio' }
@@ -220,7 +254,7 @@ export function estiloFolha(pg: Pagina): CSSProperties {
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos, pg.versos ? pg.estrofe : 0, ...(pg.corpoAuto ? [pg.corpoRecuo, pg.corpoEspaco, pg.corpoAlinha, pg.corpoSemPrimeiro] : [])].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos, pg.versos ? pg.estrofe : 0, ...(pg.corpoAuto ? [pg.corpoRecuo, pg.corpoEspaco, pg.corpoAlinha, pg.corpoSemPrimeiro] : []), ...(pg.abertura.ilus ? [JSON.stringify(pg.abertura.ilus)] : [])].join('|')
 
 // ---------- poesia ----------
 /** Em um livro de poesia, os parágrafos que são verso. O justificado à mão fica de fora: é a prosa no meio dos poemas. A folha de estilo repete esta regra (.em-versos). */

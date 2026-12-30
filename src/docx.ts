@@ -2,10 +2,10 @@
 // (capítulos, fontes, tamanhos, alinhamento, recuos, tabulações, espaçamentos, quebras, imagens e tabelas)
 // e anota, em cada bloco, a sua posição no arquivo original, para a exportação poder devolvê-lo intacto.
 import JSZip from 'jszip'
-import type { Capitulo, Livro, Pagina } from './types'
+import type { ArteDoAutor, Capitulo, IlusAbertura, Livro, Pagina } from './types'
 import { uid } from './store'
 import { assinar, canonizar } from './formato'
-import { PAGINA_PADRAO, paginaDe } from './pagina'
+import { arteDaBiblioteca, conhecerArtes, ilusDe, impressaoDigital, PAGINA_PADRAO, paginaDe } from './pagina'
 import { contaComoCapitulo } from './secoes'
 
 export const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -24,6 +24,16 @@ const arred = (v: number, casas = 2) => Math.round(v * 10 ** casas) / 10 ** casa
 export const MARCA_EMBLEMA = 'entretramas:emblema'
 /** O desenho que separa as cenas, a caixa de texto e a linha “Capítulo N”: ao reabrir, voltam a ser o que eram. */
 export const MARCA_SEPARADOR = 'entretramas:separador', MARCA_CAIXA = 'entretramas:caixa', MARCA_FUNDO = 'entretramas:fundo', MARCA_ROTULO = 'EntreRotulo'
+/** A ilustração de abertura leva a marca e as medidas dela, para voltar ao lugar acima do título ao reabrir. */
+const MARCA_ILUS = 'entretramas:ilustracao'
+export const marcaIlus = (i: IlusAbertura) => [MARCA_ILUS, i.arte.startsWith('b:') ? i.arte : 'm:', i.largura, i.alinha, i.espaco].join('|')
+const lerIlus = (i: { alt?: string; src: string; w: number; h: number }): IlusAbertura | null => {
+  const [marca, arte, largura, alinha, espaco] = (i.alt ?? '').split('|')
+  if (marca !== MARCA_ILUS || !arte) return null
+  const daBib = arteDaBiblioteca(arte)
+  if (!daBib && arte !== 'm:') return null
+  return { arte: daBib ? arte : 'm:' + impressaoDigital(i.src), largura: Math.min(100, Math.max(10, Number(largura) || 60)), alinha: alinha === 'esq' || alinha === 'dir' ? alinha : 'centro', espaco: Math.min(40, Math.max(0, Number(espaco) || 0)), prop: daBib ? daBib.caixa[3] / daBib.caixa[2] : i.w && i.h ? Math.round(i.h / i.w * 10000) / 10000 : 0.5 }
+}
 /**
  * O emblema que o Entretramas desenha na abertura do capítulo, quando ele volta dentro de um .docx.
  * As exportações novas vêm com a marca no texto alternativo; as antigas (e as que passaram pelo Word ou
@@ -53,7 +63,7 @@ export interface Original {
 /** Assinatura do que a exportação DOCX leva em conta. */
 export function assinaturaLivro(l: Pick<Livro, 'capitulos' | 'pagina'>): string {
   const p = paginaDe(l as Livro)
-  return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null, ...(c.sub?.trim() ? [c.sub.trim()] : [])]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
+  return assinar(JSON.stringify([l.capitulos.map(c => [c.titulo, c.html, !!c.avulsa, c.o ?? null, ...(c.sub?.trim() ? [c.sub.trim()] : []), ...(ilusDe(p, c) ? [ilusDe(p, c)] : [])]), p.largura, p.altura, p.sup, p.inf, p.esq, p.dir]))
 }
 
 interface Formato { b?: boolean; i?: boolean; u?: boolean; sz?: number; fonte?: string; /** cor do texto, em hexadecimal sem # */ cor?: string }
@@ -323,7 +333,7 @@ const paraHtml = (itens: Item[]) => itens.map(it =>
 
 const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }
 
-export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscrito.docx'): Promise<{ capitulos: Capitulo[]; imagens: number; pagina: Partial<Pagina>; original: Original }> {
+export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscrito.docx'): Promise<{ capitulos: Capitulo[]; imagens: number; pagina: Partial<Pagina>; original: Original; /** as imagens de abertura que voltaram com o arquivo */ artes?: ArteDoAutor[] }> {
   const bytes = await arquivo.arrayBuffer()
   let zip: JSZip
   try { zip = await JSZip.loadAsync(bytes) } catch { throw new Error('Este arquivo não é um DOCX válido.') }
@@ -451,10 +461,12 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   }
   const AVULSAS = /^(sinopse|resumo|dedicat[óo]ria|ep[íi]grafe|sum[áa]rio|[íi]ndice|agradecimentos?|nota d[oa]s? autor[ae]?s?|sobre [oa] autora?)( |:|$)/i
   const SECOES = /^(sinopse|resumo|dedicat[óo]ria|ep[íi]grafe|pr[óo]logo|pref[áa]cio|sum[áa]rio|[íi]ndice|agradecimentos?|apresenta[çc][ãa]o|introdu[çc][ãa]o|nota d[oa]s? autor[ae]?s?|sobre [oa] autora?|cap[íi]tulo( |$))/i
-  interface Parte { titulo: string; sub?: string; itens: Item[]; avulsa: boolean; o?: number; /** letras de texto já postas nesta parte */ chars: number; /** o título foi dado pelo app ("Capítulo N") */ alt: number; auto?: boolean; /** a linha que virou título, caso a parte se revele a capa */ cabeca?: Item }
+  interface Parte { ilus?: IlusAbertura; titulo: string; sub?: string; itens: Item[]; avulsa: boolean; o?: number; /** letras de texto já postas nesta parte */ chars: number; /** o título foi dado pelo app ("Capítulo N") */ alt: number; auto?: boolean; /** a linha que virou título, caso a parte se revele a capa */ cabeca?: Item }
   const partes: Parte[] = []
   /** parágrafos do arquivo que viraram a abertura do capítulo, e por isso não entram no texto */
   const cabecas: number[] = []
+  const artes: ArteDoAutor[] = []
+  let ilusAcima: IlusAbertura | null = null
   let atual = null as Parte | null
   let antesDoH1 = temH1, vazios = 0
   const temConteudo = (p: Parte) => p.itens.some(ehTexto)
@@ -463,6 +475,15 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     const cheio = !!b.texto || b.imagens.length > 0
     // “Capítulo N”, escrito pelo app acima do título: volta a ser gerado por ele
     if (b.estilo === MARCA_ROTULO) { cabecas.push(b.o); vazios = 0; continue }
+    // a ilustração acima do título: espera o título que vem a seguir e volta a ser a abertura dele
+    const daAbertura = !b.texto && b.imagens.length === 1 ? lerIlus(b.imagens[0]) : null
+    if (daAbertura) {
+      const im = b.imagens[0]
+      if (daAbertura.arte.startsWith('m:') && !artes.some(a => 'm:' + a.id === daAbertura.arte)) artes.push({ id: daAbertura.arte.slice(2), nome: 'Imagem do arquivo', src: im.src, w: im.w, h: im.h })
+      ilusAcima = daAbertura; cabecas.push(b.o); vazios = 0
+      if (b.quebraAntes && blocos[bi + 1]) blocos[bi + 1].quebraAntes = true
+      continue
+    }
     if (!cheio && !b.quebraAntes && !b.quebraDepois) { vazios++; if (atual) { atual.itens.push({ tipo: 'vazio', o: b.o }); atual.alt += altura(b) } continue }
     // muitos "Enter" seguidos são o jeito comum de empurrar o texto para a página seguinte
     // ...menos na página de abertura: ali as linhas em branco só afastam o título do nome e dos contatos do autor, que ficam na mesma página
@@ -472,7 +493,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     const fimDaCapa = naCapa && (!!b.paginaAntes || (vazios >= 5 && (atual!.alt >= utilPt * 0.8 || SECOES.test(b.texto))))
     const quebraAntes = b.quebraAntes || (naCapa ? fimDaCapa : vazios >= 5)
     vazios = 0
-    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false, o: b.o, chars: 0, alt: 0 }; partes.push(atual); antesDoH1 = false } continue }
+    if (temH1 && b.nivel === 1) { if (b.texto) { atual = { titulo: b.texto, itens: [], avulsa: false, o: b.o, chars: 0, alt: 0, ...(ilusAcima ? { ilus: ilusAcima } : {}) }; partes.push(atual); antesDoH1 = false; ilusAcima = null } continue }
     const porPagina = antesDoH1 || !temH1
     if (quebraAntes && atual && temConteudo(atual)) { if (porPagina) atual = null; else atual.itens.push({ tipo: 'hr', pagina: true, o: b.o }) }
     if (cheio) {
@@ -515,7 +536,8 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
   const prontas = partes.map(p => ({ ...p, itens: limpar(p.itens) })).filter(p => !p.avulsa || p.itens.length)
   if (!prontas.length) throw new Error('O arquivo não contém texto para importar.')
   const htmls = canonizar(prontas.map(p => paraHtml(p.itens) || '<p></p>'))
-  const capitulos: Capitulo[] = prontas.map((p, k) => ({ id: uid(), titulo: p.titulo, html: htmls[k], ...(p.sub ? { sub: p.sub } : {}), ...(p.avulsa ? { avulsa: true } : {}), ...(p.o != null ? { o: p.o } : {}) }))
+  const capitulos: Capitulo[] = prontas.map((p, k) => ({ id: uid(), titulo: p.titulo, html: htmls[k], ...(p.sub ? { sub: p.sub } : {}), ...(p.avulsa ? { avulsa: true } : {}), ...(p.o != null ? { o: p.o } : {}), ...(p.ilus ? { ilus: p.ilus } : {}) }))
+  conhecerArtes(artes)
 
   const ativos: Record<number, string> = {}, titulos: Record<number, string> = {}
   for (const c of capitulos) {
@@ -523,7 +545,7 @@ export async function importarDocx(arquivo: File | Blob, nomeArquivo = 'manuscri
     for (const el of blocosDe(c.html)) { const o = origemDe(el); if (o != null && el.tagName !== 'HR') ativos[o] = assinar(el.outerHTML) }
   }
   const original: Original = { nome: nomeArquivo, bytes, assinatura: assinaturaLivro({ capitulos, pagina: pagina as Pagina }), ativos, titulos, ...(cabecas.length ? { cabecas } : {}), estilosTitulo: est.titulos, pagina }
-  return { capitulos, imagens: L.imagens, pagina, original }
+  return { capitulos, imagens: L.imagens, pagina, original, ...(artes.length ? { artes } : {}) }
 }
 
 /** Blocos de primeiro nível do HTML de um capítulo. */

@@ -9,7 +9,7 @@ import type { Livro } from './types'
 import { CHAVE_LIVRO } from './coresPagina'
 import { semCapa, temCapa, validarEpub } from './diagramacao'
 import { gerarDocx, modoDocx, type ModoDocx } from './exportar'
-import { fonteTitulo, paginaDe } from './pagina'
+import { arteDoAutor, fonteTitulo, ilusDe, paginaDe } from './pagina'
 import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, medirLivro } from './medir'
 import { avisoFontes, EMBUTIDAS, EQUIVALENTES, gerarPdf } from './pdf'
@@ -99,6 +99,11 @@ function faltando(livro: Livro, texto: string): string[] {
 }
 const frase = (v: string[]) => (v.length ? [`${v.length === 1 ? 'uma passagem não foi encontrada' : `${v.length} passagens não foram encontradas`} no arquivo: ${v.slice(0, 3).join('; ')}`] : [])
 
+/** As ilustrações de abertura que deviam estar no arquivo e não estão. */
+function semIlus(livro: Livro, n: number): string[] {
+  const pg = paginaDe(livro), quer = livro.capitulos.filter(c => ilusDe(pg, c)).length
+  return n < quer ? [`${quer - n} de ${quer} ilustrações de abertura não entraram no arquivo`] : []
+}
 /** Confere um DOCX: partes obrigatórias, XML bem formado, ligações que resolvem, identificadores sem repetição, texto e figuras inteiros. */
 export async function validarDocx(blob: Blob, livro: Livro, figuras: boolean): Promise<string[]> {
   const erros: string[] = [], W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -125,37 +130,42 @@ export async function validarDocx(blob: Blob, livro: Livro, figuras: boolean): P
   const doc = docs.get('word/document.xml')
   if (!doc) return erros
   const ids = new Set([...(docs.get('word/_rels/document.xml.rels')?.getElementsByTagName('Relationship') ?? [])].map(r => r.getAttribute('Id')))
-  let nFig = 0
+  let nFig = 0, nIlus = 0
   for (const el of doc.getElementsByTagName('*')) {
     for (const a of ['r:id', 'r:embed']) { const v = el.getAttribute(a); if (v && !ids.has(v)) erros.push(`o texto usa a ligação ${v}, que não existe`) }
     if (el.localName === 'blip') nFig++
+    if (el.localName === 'docPr' && el.getAttribute('descr')?.startsWith('entretramas:ilustracao')) nIlus++
   }
   // o texto com curva ou giro vai como figura, com o que está escrito na descrição: também conta como presente
   const t = [...doc.getElementsByTagNameNS(W, 't')].map(e => e.textContent).join('') + '\n' + [...doc.getElementsByTagName('wp:docPr')].map(e => e.getAttribute('descr') ?? '').join('\n')
   erros.push(...frase(faltando(livro, t)))
   const quer = livro.capitulos.reduce((n, c) => n + (c.html.match(/<img\b/g)?.length ?? 0), 0)
-  if (figuras && nFig < quer) erros.push(`${quer - nFig} de ${quer} imagens não entraram no arquivo`)
+  if (figuras && nFig - nIlus < quer) erros.push(`${quer - nFig + nIlus} de ${quer} imagens não entraram no arquivo`)
+  erros.push(...semIlus(livro, nIlus))
   return erros
 }
 
 async function conferirEpub(blob: Blob, livro: Livro): Promise<string[]> {
   const erros = await validarEpub(blob), zip = await JSZip.loadAsync(blob)
-  let texto = '', nFig = 0
+  let texto = '', nFig = 0, nIlus = 0
   for (let i = 1; zip.file(`OEBPS/cap${i}.xhtml`); i++) {
     const d = new DOMParser().parseFromString(await zip.file(`OEBPS/cap${i}.xhtml`)!.async('string'), 'application/xhtml+xml')
     d.querySelectorAll('sup[data-nota-n]').forEach(s => s.remove())
     texto += d.querySelector('body')?.textContent ?? ''
-    nFig += d.querySelectorAll('img:not(.orn)').length
+    nFig += d.querySelectorAll(':not(.ilus) > img:not(.orn)').length
+    nIlus += d.querySelectorAll('.ilus > img').length
   }
   erros.push(...frase(faltando(livro, texto)))
   const quer = livro.capitulos.reduce((n, c) => n + (c.html.match(/<img\b/g)?.length ?? 0), 0)
   if (nFig < quer) erros.push(`${quer - nFig} de ${quer} imagens não entraram no arquivo`)
+  erros.push(...semIlus(livro, nIlus))
   return erros
 }
 
 /** As figuras do livro que nem o navegador consegue abrir: nenhum formato as levaria. */
 async function quebradas(livro: Livro): Promise<string[]> {
-  const out: string[] = []
+  const out: string[] = [], pg = paginaDe(livro)
+  for (const c of livro.capitulos) { const a = arteDoAutor(ilusDe(pg, c)?.arte ?? ''); if (a && !(await prontaPara(a.src, ['png', 'jpg', 'gif']))) out.push(c.titulo || 'sem título') }
   for (const c of livro.capitulos) for (const im of new DOMParser().parseFromString(c.html, 'text/html').querySelectorAll('img'))
     if (!(await prontaPara(im.getAttribute('src') ?? '', ['png', 'jpg', 'gif']))) out.push(c.titulo || 'sem título')
   return out

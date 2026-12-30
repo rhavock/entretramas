@@ -2,7 +2,7 @@ import { artesDoLivro } from './artes'
 import JSZip from 'jszip'
 import type { Livro, Pagina } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
-import { completar, paginaDe } from './pagina'
+import { completar, ilusDe, paginaDe } from './pagina'
 import { temCores } from './coresPagina'
 import { docxSobreOriginal } from './docxSaida'
 import { assinaturaLivro, type Original } from './docx'
@@ -21,10 +21,11 @@ export type ModoDocx = 'original' | 'novo'
 export async function modoDocx(livro: Livro): Promise<ModoDocx> {
   const orig = await carregarDocx<Original>(livro.id)
   if (!orig) return 'novo'
+  const ilustrado = livro.capitulos.some(c => ilusDe(paginaDe(livro), c)) // o arquivo antigo a recebe, mas as medidas da abertura são do documento novo
   const colorido = temCores(livro) || livro.capitulos.some(c => c.coresTit || c.coresSub)
   if (assinaturaLivro(livro) === orig.assinatura && !colorido) return mudouPagina(livro, orig) ? 'novo' : 'original'
   const elementos = livro.capitulos.some(c => /data-caixa|data-ancora="pagina"|data-fluxo="contorno"|data-camada|data-recorte|data-rotacao|data-ajuste|<(ul|ol|blockquote)\b/.test(c.html))
-  return colorido || elementos || mudouPagina(livro, orig) ? 'novo' : 'original'
+  return colorido || ilustrado || elementos || mudouPagina(livro, orig) ? 'novo' : 'original'
 }
 /** O que o autor mudou na página e o arquivo original não tem como receber (o tamanho e as margens ele recebe). */
 function mudouPagina(livro: Livro, orig: Original): boolean {

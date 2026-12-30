@@ -327,8 +327,8 @@ export default function Biblioteca({ ir }: { ir(t: Tela): void }) {
     if (!f) return
     setMsg('Importando manuscrito…')
     try {
-      const { capitulos, pagina, original } = await importarDocx(f, f.name)
-      const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos, pagina: { ...PAGINA_PADRAO, ...pagina }, docx: f.name })
+      const { capitulos, pagina, original, artes } = await importarDocx(f, f.name)
+      const id = criarLivro({ titulo: f.name.replace(/\.docx$/i, ''), capitulos, pagina: { ...PAGINA_PADRAO, ...pagina }, docx: f.name, ...(artes ? { artes } : {}) })
       await salvarDocx(id, original)
       void contarNoFeed('manuscrito', livroAgora(id))
       setMsg('')

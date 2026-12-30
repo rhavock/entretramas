@@ -20,13 +20,14 @@ import { CHAVE_LIVRO, chaveDaPagina, chaveDoCapitulo, corDaPagina, corDoPapel, t
 import { pedacos } from './faixasCor'
 import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
+import { svgDaArte } from './ilustracoes'
 import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
 import { comoNaPagina } from './corpo'
-import { cabecaDe, caudaCapitular, comRotulo, emblemaProprio, EMB_H, estiloFolha, familia, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { arteDaBiblioteca, arteDoAutor, caixaIlus, ilusDe, topoDe, cabecaDe, caudaCapitular, comRotulo, emblemaProprio, EMB_H, estiloFolha, familia, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { areaVisivel, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
-import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR } from './docx'
+import { MARCA_CAIXA, MARCA_EMBLEMA, MARCA_FUNDO, MARCA_ROTULO, MARCA_SEPARADOR, marcaIlus } from './docx'
 import { EMBUTIDAS, woffParaSfnt } from './pdf'
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"'
@@ -129,6 +130,13 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     let p = cores.get(hex)
     if (!p) { const c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d')!; x.fillStyle = hex; x.fillRect(0, 0, 8, 8); p = prontaPara(c.toDataURL('image/png'), ['png']); cores.set(hex, p) }
     return p
+  }
+  /** A ilustração acima do título, com o tamanho em que sai na página. */
+  const ilustracao = async (cap: Capitulo, cor: string) => {
+    const i = ilusDe(pg, cap), c = caixaIlus(pg, cap)
+    if (!i || !c) return null
+    const daBib = arteDaBiblioteca(i.arte), im = await prontaPara(daBib ? 'data:image/svg+xml,' + encodeURIComponent(svgDaArte(daBib, cor, 1200)) : arteDoAutor(i.arte)!.src, ['png', 'jpg', 'gif'])
+    return im && { i, im, ...c }
   }
   const vetor = (id: string, cor: string) => prontaPara('data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ORN_W} ${ORN_H}" width="${ORN_W}" height="${ORN_H}"><path d="${ORNAMENTOS[id].d}" fill="${cor}"/></svg>`), ['png'])
   const emblema = async (cor: string) => {
@@ -562,7 +570,10 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
     const marca = marcar(`cap_${c + 1}`), ancoras = k0.join('')
     if (!cap.avulsa) {
       const t = cap.tit ?? {}, ft = t.fonte || fonteTitulo(pg) || 'Cormorant Garamond', tam = t.tam ?? pg.tituloTamanho ?? TITULO_PT
-      const desce = cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }), jc = t.alinha ?? 'center'
+      const il = await ilustracao(cap, '#' + (tTopo ?? '000000'))
+      // a ilustração vem antes, com o respiro da página; o título fica preso a ela
+      if (il) topo.push({ p: `<w:keepNext/><w:spacing w:before="${twPx(topoDe(pg, cap))}" w:after="${twPx(il.espaco)}" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="${{ esq: 'left', centro: 'center', dir: 'right' }[il.alinha]}"/>`, r: desenho(ridNoTexto(il.im), il.w, il.h, marcaIlus(il.i)) })
+      const desce = il ? 0 : topoDe(pg, cap), jc = t.alinha ?? 'center'
       const fsub = fonteTitulo(pg) || 'Cormorant Garamond', tsub = fonteTitulo(pg) || pg.tituloTamanho ? Math.min(pg.tamanho, 14) : 11.25
       const emb = await emblema('#' + (tTopo ?? '000000')), sub = cap.sub?.trim()
       const sobra = 40 - (emb ? 0 : -22) // px entre o fim da abertura e o texto

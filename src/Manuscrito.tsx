@@ -22,11 +22,11 @@ import { CHAVE_LIVRO, chaveDoCapitulo, corDaPagina, corDoPapel, variaveisCor, ty
 
 /** um mapa de cores vazio, sempre o mesmo objeto: trocá-lo faria a folha se repintar à toa */
 const VAZIO: Record<string, CorPagina> = {}
-import { caudaCapitular, comVersos, comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
+import { caudaCapitular, comVersos, comRotulo, estiloTitulo, fonteTitulo, TITULO_PT, cabecaDe, topoDe, entreDoWord, entreNoWord, SUB_H, chavePagina, CORPOS, emblemaProprio, estiloFolha, familia, FONTES, geoDe, nomeFonte, numeroCap, numeroDe, paginaDe, PX_CM, rotuloCap, TAMANHOS, VAO } from './pagina'
 import { inicioDaPagina, Paginacao, repaginar, type Contexto } from './paginar'
 import { mudarTipo, religarMetade, religarTudo, renumerar, tituloNovo, transicao, type Passo } from './capitulos'
 import { publicarTrechoDoEditor } from './Portal'
-import { automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
+import { desenharIlus, automatica, lugarDaPeca, margemDe, medirLivro, PECAS, textoPeca, type Medida, type MedidaCap } from './medir'
 import { assinar, corHex } from './formato'
 import PropriedadesImagem from './PropriedadesImagem'
 import PropriedadesCaixa from './PropriedadesCaixa'
@@ -36,6 +36,7 @@ import { cobrindoTexto, descricaoDe, elementosDo, novoGrupo, sobreposicoes, type
 import { MODELOS } from './modelosPagina'
 import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoDe, trechosDe, trocarNoHtml, trocarTudo, type Trecho } from './busca'
 import { avisar, CELULAR, confirmar, Modal, Retrato, useImagem, useTela } from './ui'
+import IlustracaoAbertura from './IlustracaoAbertura'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
 import { comCorpo, Corpo } from './corpo'
@@ -562,7 +563,7 @@ function coresDoCap(c: Record<string, CorPagina>, capId: string): string {
   return meus.map(k => `${k}=${c[k].fundo ?? ''}/${(['titulo', 'subtitulo', 'texto'] as const).map(p => corDoPapel(c[k], p) ?? '').join('/')}`).join('|')
 }
 
-function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor, re, atualCab, corrido }: {
+function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, reserva, aoEditor, aoPaginar, aoNome, aoFoco, aoSair, aoEmblema, aoIlus, aoDividir, aoPousar, painelImg, aoPainelImg, aoImagem, cores, livre, semIma, marcar, aoConflito, aoCor, aoEscrever, aoVoltarCor, re, atualCab, corrido }: {
   /** texto corrido, para tela estreita: sem folha, sem margens de livro e com letra de leitura */
   corrido?: boolean
   /** a busca aberta, e qual das ocorrências do título e da linha abaixo dele é a atual (-1: nenhuma) */
@@ -572,7 +573,7 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   barra: HTMLElement | null; rev: number
   /** altura que a folha em branco deste capítulo ocupava: a folha a mantém enquanto as páginas são desenhadas, para o resto do livro não sair do lugar */
   reserva: number
-  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void; aoDividir(id: string, antes: string, depois: string, titulo: string): void
+  aoEditor(id: string, e: TEditor | null): void; aoPaginar(id: string): void; aoNome(fichaId: string): void; aoFoco(id: string): void; aoSair(id: string, d: 1 | -1): boolean; aoEmblema(): void; aoIlus(id: string): void; aoDividir(id: string, antes: string, depois: string, titulo: string): void
   /** onde o cursor pousou, para a retomada voltar ao ponto (RF05) */
   aoPousar(id: string, pos: number): void
   painelImg?: boolean; aoPainelImg?(): void; aoImagem?(e: TEditor | null): void
@@ -667,13 +668,17 @@ function FolhaCap({ livro, cap, med, pg, zoom, editavel, nomes, barra, rev, rese
   // o sumário é automático: o texto vem da medição do livro e não se edita à mão
   const sumario = automatica(cap)
   const texto = sumario ? med?.html ?? cap.html : cap.html
+  const desenhoIlus = useMemo(() => desenharIlus(pg, cap)?.outerHTML, [chavePagina(pg), cap.ilus, cap.avulsa, cap.sub, cap.titulo, cap.secao, livro.artes])
   return (
     <div ref={folhaRef} className={'folha paginada' + (corrido ? ' corrida' : '') + (comVersos(pg, cap) ? ' em-versos' : '')} data-livre={livre ? '' : undefined} data-sem-ima={semIma ? '' : undefined} data-marcar={marcar ? '' : undefined}
       style={{ ...estiloFolha(pg), ...(corrido ? { ...CORRIDA, ...(cor0?.fundo ? { background: cor0.fundo } : {}), ...(cor0?.texto ? { '--corrida-cor': cor0.texto } : {}) } : { zoom }), minHeight: solta ? undefined : reserva }} onFocusCapture={() => { setSolta(true); aoFoco(cap.id) }}>
       <div className="pg-cores" aria-hidden="true" />
       <div className="pg-topo" style={{ height: geo.sup }}>{numTopo && !corrido && <span className={'pg-num ' + m0.lado} style={{ color: cor0?.texto, padding: `0 ${geo.dir}px 0 ${geo.esq}px` }}>{numTopo}</span>}</div>
       {!cap.avulsa && (
-        <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ ...variaveisCor(cor0), height: cabecaDe(pg, cap) + (comSub && !cap.sub?.trim() ? SUB_H : 0), paddingTop: cabecaDe(pg) - cabecaDe({ ...pg, abertura: { ...pg.abertura, altura: 'alto' } }) }}>
+        <div className={'cabeca-cap' + (fmtTit ? ' formatando' : '')} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFmtTit(false) }} style={{ ...variaveisCor(cor0), height: cabecaDe(pg, cap) + (comSub && !cap.sub?.trim() ? SUB_H : 0), paddingTop: topoDe(pg, cap) }}>
+          {!desenhoIlus ? editavel && <button className="mais-sub mais-ilus" onClick={() => aoIlus(cap.id)} title="Pôr uma ilustração acima do título">+ ilustração</button>
+            : editavel ? <button className="trocar-ilus" onClick={() => aoIlus(cap.id)} title="Trocar, ajustar ou tirar a ilustração de abertura" aria-label="Trocar, ajustar ou tirar a ilustração de abertura" dangerouslySetInnerHTML={{ __html: desenhoIlus }} />
+            : <div dangerouslySetInnerHTML={{ __html: desenhoIlus }} />}
           {comRotulo(pg, cap) && <div className="rotulo-cap" aria-label={`Capítulo ${numeroCap(livro, cap.id)}`}>{rotuloCap(numeroCap(livro, cap.id))}</div>}
           {fmtTit && editavel && (
             <div className="barra-titulo" role="toolbar" aria-label={fmtTit === 'sub' ? 'Cor da linha abaixo do título' : 'Formatação do título do capítulo'} onMouseDown={e => { if ((e.target as HTMLElement).tagName !== 'SELECT') e.preventDefault() }}>
@@ -862,6 +867,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [config, setConfigAberta] = useState(false)
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
+  const [ilus, setIlus] = useState<string | null>(null)
   const externo = useApp(s => s.externo), trocas = useApp(s => s.trocas)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
@@ -1530,6 +1536,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                 {(Object.keys(SECOES) as TipoSecao[]).map(t => <option key={t} value={t}>{SECOES[t]}</option>)}
               </select>
             </label>
+            <button role="menuitem" onClick={() => { setIlus(menu.id); setMenu(null) }}><i aria-hidden="true">❦</i> Ilustração de abertura…</button>
             <hr />
           </>}
           <button role="menuitem" className="perigo" disabled={livro.capitulos.length === 1} onClick={() => { const c = livro.capitulos[iMenu]; setMenu(null); void excluir(c) }}><i aria-hidden="true">×</i> Excluir</button>
@@ -1628,7 +1635,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} corrido={corrido} editavel={editavel} nomes={nomes} rev={rev + externo + (trocas[c.id] ?? 0)}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
-                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
+                  livre={diagramacao.livre} semIma={diagramacao.semIma} marcar={painel === 'elementos'} aoConflito={anotarConflito} aoPaginar={aoPaginar} aoNome={setFichaAberta} aoFoco={id => { focado.current = id; setCapId(id) }} aoSair={aoSair} aoIlus={setIlus} aoEmblema={() => setEmblema(true)} aoDividir={dividir} aoPousar={anotarOnde} cores={coresEmVigor}
                   aoCor={corNoTitulo} aoEscrever={histCores.escreveu} aoVoltarCor={histCores.voltarSeRecente}
                   re={automatica(c) ? null : re} atualCab={atual?.id === c.id && atual.i < cabDe(c.id).length ? atual.i : -1} />
               : <div className={'folha em-branco' + (corrido ? ' corrida' : '')} aria-hidden="true" style={{ ...estiloFolha(pg), ...(corrido ? CORRIDA : { zoom }), paddingTop: 0, height: alturaDe(c, i) }}><span>{c.titulo}</span></div>}
@@ -1801,6 +1808,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <div className="rodape"><button className="link" onClick={() => abrirFicha(ficha.id)} title="Sai do manuscrito e abre a ficha na aba Universo, para editar">Editar no Universo →</button><button className="primario" onClick={() => setFichaAberta(null)}>Fechar</button></div>
         </Modal>
       )}
+      {ilus && <IlustracaoAbertura livro={livro} capInicial={ilus} onClose={() => setIlus(null)} />}
       {emblema && (
         <Modal titulo="Emblema dos capítulos" onClose={() => setEmblema(false)}>
           <p className="dica">O emblema aparece sob o título de todos os capítulos, na tela e no PDF. Escolha um desenho, importe o seu ou fique sem nenhum.</p>

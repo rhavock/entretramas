@@ -1,9 +1,10 @@
 // PDF do miolo, desenhado a partir da mesma medição que a tela usa: cada palavra vai para a página
 // e a posição em que aparece na prévia, com as mesmas quebras, margens e numeração.
 import { fonteGuardada } from './fontesLocais'
-import { PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
+import { camadasDe } from './ilustracoes'
+import { LineCapStyle, PDFDocument, concatTransformationMatrix, degrees, grayscale, popGraphicsState, pushGraphicsState, rgb, setCharacterSpacing, setLineJoin, type Color, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Livro } from './types'
-import { comVersos, fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
+import { arteDaBiblioteca, comVersos, fonteTitulo, geoDe, NUM_PT, margensDe, nomeFonte, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SANGRIA_MM, SEP_H, separadorProprio } from './pagina'
 import { corDaPagina, corDoPapel, lerCor, papelDe, type PapelTexto } from './coresPagina'
 import { assentarSoltos, paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
@@ -526,6 +527,26 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false, 
         d.p.drawSvgPath(ORNAMENTOS[id].d, { x: d.x, y: d.y, scale: (r.width * PT) / ORN_W, color: tinta(qual(yMeio - cy), papel), borderWidth: 0 })
       }
       if (!dona) for (const o of folha.querySelectorAll<SVGElement>('.cabeca-cap svg[data-orn]')) { const r = o.getBoundingClientRect(); if (r.width) ornamento(o.dataset.orn!, r, (r.top + r.bottom) / 2, 'titulo') }
+      // a ilustração acima do título: a da biblioteca em vetor, na tinta do título; a do autor como figura
+      const il = dona ? null : folha.querySelector<HTMLElement>('.cabeca-cap .ilus'), arte = il?.querySelector<HTMLElement>('[data-ilus]')
+      if (il && arte) {
+        const r = il.getBoundingClientRect(), k = qual((r.top + r.bottom) / 2 - cy), daBib = arteDaBiblioteca(arte.dataset.ilus!)
+        if (daBib) {
+          const d = ponto(r.left, r.top, k), cor = tinta(k, 'titulo'), [x0, y0, larg] = daBib.caixa, scale = r.width * PT / larg
+          d.p.pushOperators(pushGraphicsState(), setLineJoin(1))
+          for (const q of camadasDe(daBib)) d.p.drawSvgPath(q.d, { x: d.x - x0 * scale, y: d.y + y0 * scale, scale, ...(q.t ? { borderColor: cor, borderWidth: q.t, borderLineCap: LineCapStyle.Round } : { color: cor, borderWidth: 0 }) })
+          d.p.pushOperators(popGraphicsState())
+          if (plataforma && corCss(cor)) vista.cor.add(nPag(d.p))
+        } else {
+          const src = (arte as HTMLImageElement).src, fig = await imagem(src), d = ponto(r.left, r.bottom, k)
+          if (fig) d.p.drawImage(fig, { x: d.x, y: d.y, width: r.width * PT, height: r.height * PT })
+          if (fig && plataforma) {
+            const n = nPag(d.p), dpi = Math.round(fig.width / (r.width * PT / 72))
+            if (dpi < 200) baixas.push({ pagina: n, dpi })
+            if (await temCor(src)) vista.cor.add(n)
+          }
+        }
+      }
       if (!dona) for (const im of folha.querySelectorAll<HTMLImageElement>('.cabeca-cap img[data-emblema]')) {
         try { await im.decode() } catch { /* desenha com o tamanho que tiver */ }
         const r = im.getBoundingClientRect(), fig = r.width ? await imagem(im.src) : null

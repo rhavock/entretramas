@@ -10,10 +10,11 @@ import { CHAVE_LIVRO, chaveDaPagina, corDaPagina, corDoPapel, type CorPagina, ty
 import { pedacos } from './faixasCor'
 import { xmlSeguro as xml } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
+import { svgDaArte } from './ilustracoes'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
 import { agrupar, comNotas } from './notas'
 import { comoNaPagina } from './corpo'
-import { caudaCapitular, comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
+import { arteDaBiblioteca, arteDoAutor, caixaIlus, caudaCapitular, ilusDe, comRotulo, emblemaProprio, EMB_H, fonteTitulo, geoDe, LETRA_CAPITULAR, numeroCap, ORNAMENTOS, ORN_H, ORN_W, paginaDe, SEP_H, separadorProprio, TITULO_PT } from './pagina'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { assentarLetras } from './textoCurvo'
@@ -160,7 +161,12 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
       const t = c.tit, st = [t?.fonte && `font-family:"${t.fonte}",serif`, t?.tam && `font-size:${Math.round(t.tam / pg.tamanho * 100) / 100}em`, t?.b !== undefined && `font-weight:${t.b ? 'bold' : 'normal'}`, t?.i && 'font-style:italic', t?.alinha && `text-align:${t.alinha}`, corTit(corEm(0), 'titulo')].filter(Boolean).join(';')
       const sub = c.sub?.trim(), emb = await desenho(pg.abertura.ornamento, emblemaProprio(pg), EMB_H, tinta(0, 'titulo'))
       const cr = corTit(corEm(0), 'titulo'), cs = corTit(corEm(0), 'subtitulo')
-      abertura = `${comRotulo(pg, c) ? `<p class="rotulo"${cr ? ` style="${cr}"` : ''}>Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${linhaHtml(c.titulo, c.coresTit) || '…'}</h1>${sub ? `<p class="sub-cap"${cs ? ` style="${cs}"` : ''}>${linhaHtml(c.sub!, c.coresSub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
+      const pct = (w: number) => Math.round(w / (geoDe(pg).W - geoDe(pg).esq - geoDe(pg).dir) * 1000) / 10
+      const i = ilusDe(pg, c), daBib = i && arteDaBiblioteca(i.arte)
+      const fig = i && await prontaPara(daBib ? 'data:image/svg+xml,' + encodeURIComponent(svgDaArte(daBib, tinta(0, 'titulo'), 1200)) : arteDoAutor(i.arte)!.src, ['png', 'jpg', 'gif'])
+      // a largura em % acompanha a tela; a distância até o título vai em em, como as outras da abertura
+      if (fig) abertura = `<div class="ilus" style="text-align:${{ esq: 'left', centro: 'center', dir: 'right' }[i!.alinha]};margin-bottom:${cmEm(i!.espaco / 10)}"><img src="${arquivoDe(fig)}" alt="" role="presentation" style="width:${pct(caixaIlus(pg, c)!.w)}%"/></div>`
+      abertura += `${comRotulo(pg, c) ? `<p class="rotulo"${cr ? ` style="${cr}"` : ''}>Capítulo ${numeroCap(livro, c.id)}</p>` : ''}<h1${sub || emb ? ' class="segue"' : ''}${st ? ` style="${xml(st)}"` : ''}>${linhaHtml(c.titulo, c.coresTit) || '…'}</h1>${sub ? `<p class="sub-cap"${cs ? ` style="${cs}"` : ''}>${linhaHtml(c.sub!, c.coresSub)}</p>` : ''}${emb ? `<div class="emblema">${emb}</div>` : ''}`
     }
     // a cor de uma página só acompanha a passagem que estava nela
     if (lg && temCorPg) {
@@ -218,6 +224,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     'sup[data-nota-n]{font-size:.7em;line-height:0}sup a,p[data-nota-fim] a{text-decoration:none}p[data-nota-fim]{text-indent:0;text-align:left;font-size:.88em;margin:.4em 0}p[data-nota-fim="t"]{margin:2.4em 0 .6em;font-variant:small-caps;letter-spacing:.08em}',
     'div[data-caixa]{box-sizing:border-box;max-width:100%;margin-top:1em;margin-bottom:1em;page-break-inside:avoid;break-inside:avoid}div[data-caixa] p{text-indent:0}.folha-cor{padding:1em;margin:1em 0}',
     'img{max-width:100%;height:auto;display:block;margin:1em auto}img[data-alinhamento=esquerda]{margin-left:0}img[data-alinhamento=direita]{margin-right:0}img[data-fluxo=contorno]{float:left;max-width:50%;margin:.2em 1em .6em 0}img[data-fluxo=contorno][data-alinhamento=direita]{float:right;margin:.2em 0 .6em 1em}img[data-fluxo=linha]{display:inline;vertical-align:baseline;margin:0 .2em}',
+    '.ilus{margin-top:1.5em;page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid}.ilus img{display:inline-block;margin:0;height:auto}.ilus+h1{margin-top:.6em}.ilus+p.rotulo{margin-top:.6em}',
     'img.orn{display:inline-block;margin:0}.emblema{text-align:center;margin:0 0 1.8em}.sep{text-align:center;margin:1.5em 0}li p{text-indent:0}blockquote{margin:1em 2.4em}pre,code{font-family:monospace;white-space:pre-wrap}',
     'table{border-collapse:collapse;margin:1em auto;font-size:.92em}td,th{border:1px solid #8a8076;padding:.2em .5em;vertical-align:top;text-align:left}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;break-after:page;margin:0}hr[data-quebra]:after{content:""}',
   ].join('\n'))

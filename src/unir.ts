@@ -16,7 +16,7 @@ export function resumo(v: unknown) {
   return s.length.toString(36) + ':' + (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
 }
 const FORA = new Set(['id', 'capitulos', 'atualizadoEm'])
-const rCap = (c: Capitulo) => resumo([c.titulo, c.sub ?? '', c.html, !!c.avulsa, c.peca ?? '', c.o ?? null, ...(c.tit ? [c.tit] : []), ...(c.secao ? [c.secao] : []), ...(c.coresTit || c.coresSub ? [{ coresTit: c.coresTit, coresSub: c.coresSub }] : [])])
+const rCap = (c: Capitulo) => resumo([c.titulo, c.sub ?? '', c.html, !!c.avulsa, c.peca ?? '', c.o ?? null, ...(c.tit ? [c.tit] : []), ...(c.secao ? [c.secao] : []), ...(c.coresTit || c.coresSub ? [{ coresTit: c.coresTit, coresSub: c.coresSub }] : []), ...(c.ilus !== undefined ? [{ ilus: c.ilus }] : [])])
 const rCampos = (l: Livro) => { const o: Record<string, string> = {}; for (const [k, v] of Object.entries(l)) if (!FORA.has(k) && v !== undefined) o[k] = resumo(v); return o }
 export const baseDe = (l: Livro, rev: number): Base => ({ rev, em: l.atualizadoEm, caps: Object.fromEntries(l.capitulos.map(c => [c.id, rCap(c)])), ordem: l.capitulos.map(c => c.id), campos: rCampos(l) })
 const mesmaLista = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
@@ -44,6 +44,11 @@ export function juntar(L: Livro, R: Livro, base?: Base): Livro {
     if (k === 'onde' && L.onde && R.onde) { res.onde = R.onde.em > L.onde.em ? R.onde : L.onde; continue }
     const v = hl === hb ? eR[k] : hr === hb ? eL[k] : (A as unknown as Record<string, unknown>)[k]
     if (v === undefined) delete res[k]; else res[k] = v
+  }
+  // imagens de abertura: a que está em uso num dos lados não pode faltar; mexidas nos dois, ficam as dos dois
+  if (!base || (resumo(L.artes) !== base.campos.artes && resumo(R.artes) !== base.campos.artes)) {
+    const todas = new Map([...R.artes ?? [], ...L.artes ?? []].map(a => [a.id, a]))
+    if (todas.size) res.artes = [...todas.values()]
   }
   // diário de escrita: os dias dos dois aparelhos
   if (L.diario || R.diario) res.diario = { ...(novoR ? L : R).diario, ...A.diario }

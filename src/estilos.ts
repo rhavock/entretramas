@@ -58,7 +58,7 @@ export const combina = (termo: string, ...onde: string[]) => { const t = liso(te
 /** Só o visual de uma página: sem a imagem de emblema do autor e sem o que é daquele livro (páginas sem número, contagem). */
 export function visualDe(p: Pagina): VisualPagina {
   const { abertura, num, cabecalho, ...r } = completar(p)
-  const { emblema: _e, numero, ...ab } = abertura
+  const { emblema: _e, ilus: _i, numero, ...ab } = abertura // a ilustração é do livro, não do estilo
   const troca = (v: string, por: string) => (v === 'proprio' ? por : v)
   return structuredClone({ ...r, abertura: { ...ab, numero, ornamento: troca(ab.ornamento, 'nenhum'), separador: troca(ab.separador, 'asteriscos') }, num: { ativa: num.ativa, onde: num.onde, alinha: num.alinha, tamanho: num.tamanho }, cabecalho })
 }
@@ -157,6 +157,9 @@ export function semEstilo(l: Livro): Livro {
     return novo
   })
   const r: Livro = { ...l, pagina: perfilDe(l) ? comFolha(structuredClone(a.pagina), paginaDe(l)) : structuredClone(a.pagina), capitulos }
+  // a ilustração de abertura não veio do estilo: fica a de agora
+  const ab = r.pagina!.abertura = { ...completar(r.pagina).abertura }, ilus = paginaDe(l).abertura.ilus
+  if (ilus) ab.ilus = structuredClone(ilus); else delete ab.ilus
   if (a.estilo) r.estilo = { ...a.estilo }; else delete r.estilo
   return r
 }

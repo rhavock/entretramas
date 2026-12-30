@@ -234,9 +234,9 @@ export const useApp = create<Estado>((setState, getState) => ({
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     if (!livro) return
-    // os estilos pessoais guardados neste livro valem para todos: passam para outro, em vez de sumir com ele
-    const herdeiro = livro.estilos?.length ? getState().livros.find(l => l.id !== id && !l.somenteLeitura) : undefined
-    if (herdeiro) getState().editarLivro(herdeiro.id, l => { const tem = new Set(l.estilos?.map(e => e.id)); l.estilos = [...l.estilos ?? [], ...livro.estilos!.filter(e => !tem.has(e.id))] })
+    // os estilos pessoais e as imagens de abertura guardados neste livro valem para todos: passam para outro, em vez de sumir com ele
+    const herdeiro = livro.estilos?.length || livro.artes?.length ? getState().livros.find(l => l.id !== id && !l.somenteLeitura) : undefined
+    if (herdeiro) getState().editarLivro(herdeiro.id, l => { for (const k of ['estilos', 'artes'] as const) { const tem = new Set(l[k]?.map(e => e.id)), novos = (livro[k] ?? []).filter(e => !tem.has(e.id)); if (novos.length) (l[k] as unknown[]) = [...l[k] ?? [], ...novos] } })
     // nada é apagado agora: o livro, as imagens, o arquivo original e o histórico ficam até a lixeira ser esvaziada
     setState(s => ({ livros: s.livros.filter(l => l.id !== id), lixeira: [{ livro, em: Date.now(), dono: s.donoLocal }, ...s.lixeira.filter(x => x.livro.id !== id)] }))
     aoExcluirLivro.forEach(f => f(id))
@@ -274,7 +274,7 @@ export const useApp = create<Estado>((setState, getState) => ({
           }
         }
         // cada capítulo mexido leva a hora da mudança
-        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao || JSON.stringify([c.tit, c.coresTit, c.coresSub]) !== JSON.stringify([n.tit, n.coresTit, n.coresSub])) n.em = copia.atualizadoEm }
+        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao || JSON.stringify([c.tit, c.coresTit, c.coresSub, c.ilus === undefined ? 0 : c.ilus]) !== JSON.stringify([n.tit, n.coresTit, n.coresSub, n.ilus === undefined ? 0 : n.ilus])) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
         for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
         // e o mesmo para o Universo, o Enredo e a Capa

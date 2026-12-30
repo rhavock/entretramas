@@ -2,20 +2,17 @@
 // Nada é gravado no livro até "Aplicar estilo"; os estilos pessoais, sim, são guardados na hora em que o autor os salva.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ajustesLocais, combina, comEstilo, ESTILOS, meusEstilos, mudancas, sugeridos, visualDe, type Escolhido, type EstiloEditorial, type OpcoesEstilo } from './estilos'
-import { desenharPagina, medirLivro, palavrasPartidas } from './medir'
-import { completar, familia, fonteTitulo, FONTES, geoDe, numeroCap, ORNAMENTOS, paginaDe, temFonte } from './pagina'
+import { palavrasPartidas } from './medir'
+import { completar, familia, fonteTitulo, FONTES, ORNAMENTOS, paginaDe, temFonte } from './pagina'
+import { Folhas, MOSTRA, temTexto } from './PreviaPaginas'
 import { EMBUTIDAS, EQUIVALENTES } from './pdf'
 import { perfilDe } from './perfisImpressao'
 import { uid, useApp } from './store'
-import type { Capitulo, Livro, MeuEstilo, VisualPagina } from './types'
+import type { Livro, MeuEstilo, VisualPagina } from './types'
 import { confirmar, Modal } from './ui'
-
-/** Texto de mostra, escrito para isto: aparece, com aviso, quando o livro ainda não tem o que mostrar. */
-const MOSTRA: Capitulo = { id: 'mostra', titulo: 'A casa da ladeira', html: ['A chuva começou antes do anoitecer e, quando a última lamparina da rua se apagou, já não havia quem jurasse ter visto o homem subir a ladeira.', '— Ele vem todo ano — disse a velha, sem tirar os olhos da janela. — Sempre na mesma noite.', 'O menino encostou a testa no vidro. Lá fora, só o barulho da água descendo entre as pedras e, muito longe, um cão que latia para ninguém.', '— E o que ele quer?', 'Ela demorou a responder. Juntou as linhas do bordado, guardou a tesoura na caixa e fechou a tampa com cuidado, como quem encerra uma conversa antiga.'].concat(Array.from({ length: 4 }, () => 'Na manhã seguinte, a porta da casa vazia estava aberta. Havia marcas de barro no assoalho, uma cadeira voltada para o jardim e, sobre a mesa, uma chave que ninguém da família reconheceu.')).map(t => `<p>${t}</p>`).join('') }
 
 const nomeOrn = (id: string) => ORNAMENTOS[id]?.nome.toLowerCase()
 const virgula = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',')
-const temTexto = (c: Capitulo) => !c.avulsa && c.html.replace(/<[^>]*>/g, '').trim().length > 40
 const semPagina = (f: string) => !EMBUTIDAS[f.toLowerCase()] && !EQUIVALENTES[f.toLowerCase()]
 
 /** A página em miniatura: o título, o emblema e as linhas com as proporções do estilo. */
@@ -31,39 +28,6 @@ function Mini({ v }: { v: VisualPagina }) {
         {solto.map((s, i) => <i key={i} style={{ marginBottom: p.tamanho * p.entre * 0.22, marginTop: s ? esp : 0, marginLeft: s && !p.versos && p.corpoRecuo ? 8 : 0, width: p.versos ? [70, 55, 62, 48, 66, 58, 44, 60][i] + '%' : p.corpoAlinha === 'left' ? [96, 90, 60, 97, 88, 70, 94, 80][i] + '%' : s ? 'auto' : undefined, overflow: 'hidden' }} />)}
       </span>
     </span>
-  )
-}
-
-/** A abertura e a página seguinte do capítulo, desenhadas pelo mesmo motor do PDF. */
-async function duasPaginas(livro: Livro, cap: Capitulo, vivo: () => boolean) {
-  const pg = paginaDe(livro), so: Livro = { ...livro, pagina: { ...pg, num: { ...pg.num, ocultas: 0, semNumero: undefined } }, capitulos: [livro.capitulos.find(c => c.id === cap.id) ?? cap] }
-  const m = await medirLivro(so, vivo)
-  if (!m || !vivo()) return null
-  m.caps[0].numero = cap.id === 'mostra' ? 1 : numeroCap(livro, cap.id)
-  return { folhas: [1, 2].filter(p => p <= m.total).map(p => desenharPagina(so, m, p, false)), larg: geoDe(pg).W }
-}
-function Folhas({ titulo, livro, cap }: { titulo: string; livro: Livro; cap: Capitulo }) {
-  const alvo = useRef<HTMLDivElement>(null)
-  const [erro, setErro] = useState(''), [vez, setVez] = useState(0), chave = JSON.stringify(livro.pagina)
-  useEffect(() => {
-    let vivo = true
-    const t = setTimeout(() => {
-      setErro('')
-      duasPaginas(livro, cap, () => vivo).then(r => {
-        const el = alvo.current
-        if (!r || !el) return
-        const larg = el.parentElement!.clientWidth - 8, k = Math.min(0.75, larg < 420 ? larg * 0.9 / r.larg : larg / (r.larg * 2 + 8)) // na tela estreita, uma página por vez e a outra ao deslizar
-        el.style.setProperty('zoom', String(k))
-        el.replaceChildren(...r.folhas)
-      }).catch(e => { if (vivo) setErro((e as Error).message || 'A prévia não pôde ser desenhada.') })
-    }, 120)
-    return () => { vivo = false; clearTimeout(t) }
-  }, [chave, livro.capitulos, cap, vez])
-  return (
-    <figure className="estilos-par">
-      <figcaption>{titulo}</figcaption>
-      {erro ? <p className="aviso" role="alert">{erro} <button onClick={() => setVez(v => v + 1)}>Tentar de novo</button></p> : <div className="estilos-folhas" ref={alvo} />}
-    </figure>
   )
 }
 

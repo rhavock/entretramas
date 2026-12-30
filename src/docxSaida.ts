@@ -2,13 +2,15 @@
 // com edições, reescreve só os parágrafos alterados dentro da estrutura original
 // (estilos, cabeçalhos, rodapés, seções, imagens e tabelas continuam como vieram).
 import JSZip from 'jszip'
-import type { Livro, Pagina } from './types'
+import type { Capitulo, Livro, Pagina } from './types'
 import { tabsEmRecuo } from './busca'
 import { carregarDocx } from './store'
 import { assinar, corHex } from './formato'
-import { EMB_H, ENTRE_WORD, ORNAMENTOS, ORN_H, ORN_W, emblemaProprio, nomeFonte, paginaDe } from './pagina'
+import { arteDaBiblioteca, arteDoAutor, caixaIlus, EMB_H, ENTRE_WORD, ilusDe, ORNAMENTOS, ORN_H, ORN_W, emblemaProprio, nomeFonte, paginaDe } from './pagina'
+import { svgDaArte } from './ilustracoes'
+import { prontaPara } from './imagemArquivo'
 import { partesNota } from './notas'
-import { assinaturaLivro, blocosDe, importarDocx, lerNotas, MARCA_EMBLEMA, origemDe, W, type Original } from './docx'
+import { assinaturaLivro, blocosDe, importarDocx, lerNotas, MARCA_EMBLEMA, marcaIlus, origemDe, W, type Original } from './docx'
 
 /**
  * O emblema que abre os capítulos, como PNG: na tela ele é um desenho vetorial, e o Word não o mostraria.
@@ -303,6 +305,38 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
     if (emblema) { const x = figuraXml(emblema.b64, emblema.ext, emblema.w, emblema.h, MARCA_EMBLEMA); if (x) saida.push(x) }
   }
 
+  /** o estilo de parágrafo pede página nova? Segue o "baseado em" até quem disser. */
+  const estilosXml = await xmlDe('word/styles.xml'), porId = new Map([...(estilosXml?.getElementsByTagNameNS(W, 'style') ?? [])].map(e => [e.getAttributeNS(W, 'styleId') ?? e.getAttribute('w:styleId') ?? '', e]))
+  const valorDe = (e: Element) => e.getAttributeNS(W, 'val') ?? e.getAttribute('w:val')
+  const abrePagina = (pPr: Element | null): boolean => {
+    for (let p = pPr, voltas = 0; voltas < 12; voltas++) {
+      const q = p && filho(p, 'pageBreakBefore')
+      if (q) return !['0', 'false', 'off'].includes(valorDe(q) ?? '1')
+      const id = voltas ? p?.parentElement && filho(p.parentElement, 'basedOn') : p && filho(p, 'pStyle'), e = id && porId.get(valorDe(id) ?? '')
+      if (!e) return false
+      p = filho(e, 'pPr') ?? e.appendChild(e.ownerDocument.createElementNS(W, 'w:pPr'))
+    }
+    return false
+  }
+  /** O título com a ilustração acima: a quebra de página que era dele passa para a figura, e os dois ficam presos um ao outro. */
+  const comIlus = async (c: Capitulo, titulo: string): Promise<string> => {
+    const pg = paginaDe(livro), i = ilusDe(pg, c), cx = caixaIlus(pg, c)
+    if (!i || !cx) return titulo
+    const daBib = arteDaBiblioteca(i.arte), im = await prontaPara(daBib ? 'data:image/svg+xml,' + encodeURIComponent(svgDaArte(daBib, '#000000', 1200)) : arteDoAutor(i.arte)!.src, ['png', 'jpg', 'gif'])
+    let b64 = ''
+    if (im) for (let k = 0; k < im.bytes.length; k += 32768) b64 += String.fromCharCode(...im.bytes.subarray(k, k + 32768))
+    const x = im && figuraXml(btoa(b64), im.ext, cx.w, cx.h, marcaIlus(i))
+    if (!x) return titulo
+    const p = abrir(titulo), pPr = filho(p, 'pPr') ?? p.insertBefore(p.ownerDocument.createElementNS(W, 'w:pPr'), p.firstChild)
+    let nova = abrePagina(pPr)
+    if (nova) por(posto(pPr, 'pageBreakBefore', ORDEM_P), 'val', '0')
+    const texto = p.getElementsByTagNameNS(W, 't')[0]
+    for (const br of [...p.getElementsByTagNameNS(W, 'br')]) if (valorAttr(br, 'type') === 'page' && (!texto || br.compareDocumentPosition(texto) & Node.DOCUMENT_POSITION_FOLLOWING)) { br.remove(); nova = true }
+    const ppr = `<w:keepNext/>${nova ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="0" w:after="${Math.round(cx.espaco * 15)}" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${{ esq: 'left', centro: 'center', dir: 'right' }[cx.alinha]}"/>`
+    return x.replace('<w:pPr><w:jc w:val="center"/></w:pPr>', `<w:pPr>${ppr}</w:pPr>`) + serie.serializeToString(p)
+  }
+  const valorAttr = (e: Element, a: string) => e.getAttributeNS(W, a) ?? e.getAttribute('w:' + a)
+
   const presentes = new Set<number>()
   const caps = livro.capitulos.map(c => ({ c, els: blocosDe(c.html) }))
   for (const { c, els } of caps) { if (c.o != null) presentes.add(c.o); for (const el of els) if (el.tagName !== 'HR') { const o = origemDe(el); if (o != null) presentes.add(o) } }
@@ -319,12 +353,12 @@ export async function docxSobreOriginal(livro: Livro): Promise<{ blob: Blob; int
   for (const { c, els } of caps) {
     if (c.o != null && ehP(c.o)) {
       const igual = orig.titulos[c.o] === c.titulo
-      if (livre(c.o)) { ate(c.o); saida.push(igual ? filhos[c.o] : refazer(c.o, c.titulo)) }
-      else saida.push(refazer(c.o, c.titulo))
+      if (livre(c.o)) { ate(c.o); saida.push(await comIlus(c, igual ? filhos[c.o] : refazer(c.o, c.titulo))) }
+      else saida.push(await comIlus(c, refazer(c.o, c.titulo)))
       if (!c.avulsa) cabeca(c)
     } else if (!els.some(el => origemDe(el) != null)) {
       // capítulo ou página criados aqui (os que vieram do arquivo já trazem as suas quebras e títulos)
-      if (!c.avulsa) { saida.push(novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true })); cabeca(c) }
+      if (!c.avulsa) { saida.push(await comIlus(c, novo(c.titulo, { estilo: orig.estilosTitulo[1], novaPagina: true }))); cabeca(c) }
       else if (saida.length) saida.push(QUEBRA)
     }
 

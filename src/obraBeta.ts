@@ -4,11 +4,11 @@
 import { sumarioPara, type Bloco, type CapituloBeta, type DesenhoBeta, type FolhaBeta, type MedidaBeta } from './betaRegras'
 import { pedirBeta, pedirLeitura, tituloNaSala, type CapituloLido, type DesenhoLido, type SalaAberta } from './beta'
 import { fontesNoTexto, htmlSumario, medirLivro, montar, type Medida } from './medir'
-import { completar, comVersos, familia, geoDe, nomeFonte, numeroCap, PAGINA_PADRAO, paginaDe } from './pagina'
+import { arteDoAutor, conhecerArtes, ilusDe, completar, comVersos, familia, geoDe, nomeFonte, numeroCap, PAGINA_PADRAO, paginaDe } from './pagina'
 import { paginar } from './paginar'
 import { EMBUTIDAS, EQUIVALENTES, FAMILIA_PADRAO } from './pdf'
 import { faixasDe, mapear } from './textoDoDom'
-import type { Capitulo, Livro, Pagina } from './types'
+import type { IlusAbertura, Capitulo, Livro, Pagina } from './types'
 
 // ---------- fontes ----------
 const daCasa = /^(literata|eb garamond|cormorant garamond)$/
@@ -97,6 +97,14 @@ export async function congelarObra(original: Livro, escolhidos: string[] | null,
     for (const im of d.querySelectorAll('img')) try { const s = await reduzir(im.getAttribute('src') ?? ''); await deixarPronta(s); im.setAttribute('src', s) } catch { im.removeAttribute('src'); if (pode(c.id)) semImagem++ }
     c.html = d.body.innerHTML
   }
+  // a ilustração de abertura é resolvida capítulo a capítulo: a do livro não segue no desenho comum, que todos os leitores
+  // recebem. A imagem do autor passa a ter o nome que a sala dá às figuras.
+  for (const c of livro.capitulos) {
+    const i = ilusDe(pg, c), sua = i && arteDoAutor(i.arte)
+    c.ilus = i && { ...i }
+    if (sua) try { const src = await reduzir(sua.src), id = await digital(src); await deixarPronta(src); conhecerArtes([{ ...sua, id, src }]); c.ilus!.arte = 'm:' + id } catch { c.ilus = null; if (pode(c.id)) semImagem++ }
+  }
+  delete pg.abertura.ilus
   if (semImagem) avisos.push(semImagem === 1 ? 'Uma imagem não pôde ser lida e não vai aparecer na sala. Troque-a no manuscrito por um arquivo do seu computador.' : `${semImagem} imagens não puderam ser lidas e não vão aparecer na sala. Troque-as no manuscrito por arquivos do seu computador.`)
   if (pg.abertura.emblema) try { pg.abertura.emblema = await reduzir(pg.abertura.emblema); await deixarPronta(pg.abertura.emblema) } catch { pg.abertura.emblema = undefined }
   await fontesProntasDe(livro)
@@ -118,8 +126,11 @@ export async function congelarObra(original: Livro, escolhidos: string[] | null,
       for (const im of d.querySelectorAll('img')) { const s = im.getAttribute('src'); if (!s) continue; const id = await digital(s); imagens[id] = s; if (!imgs.includes(id)) imgs.push(id); im.removeAttribute('src'); im.setAttribute('data-img', id) }
       html = d.body.innerHTML
     }
+    const sua = c.ilus && arteDoAutor(c.ilus.arte)
+    if (sua) { imagens[sua.id] = sua.src; if (!imgs.includes(sua.id)) imgs.push(sua.id) }
     const lugar = { numero: numeroCap(livro, c.id), pagina: med.pagina, paginas: med.paginas, inicio: med.inicio, branca: med.branca }
-    const folha: FolhaBeta = { html, titulo: c.titulo, sub: c.sub ?? '', avulsa: !!c.avulsa, peca: c.peca ?? '', secao: c.secao ?? '', tit: c.tit, coresTit: c.coresTit, coresSub: c.coresSub, imgs, ...lugar }
+    const folha: FolhaBeta = { html, titulo: c.titulo, sub: c.sub ?? '', avulsa: !!c.avulsa, peca: c.peca ?? '', secao: c.secao ?? '', tit: c.ilus ? { ...c.tit, ilus: c.ilus } : c.tit, // vai junto da formatação do título, que o serviço guarda como veio
+      coresTit: c.coresTit, coresSub: c.coresSub, imgs, ...lugar }
     capitulos.push({ id: c.id, titulo: tituloNaSala(original, original.capitulos[i]), sub: c.sub ?? '', blocos, folha }); medidas.push({ id: c.id, ...lugar })
   }
   // as chaves de cor levam o nome do capítulo: as dos que não vão ficam aqui
@@ -188,6 +199,14 @@ const conferirCores = (v: Record<string, unknown>) => Object.fromEntries(Object.
 const conferirFaixas = (v: unknown) => (Array.isArray(v) ? v.filter(f => f && typeof f === 'object' && Object.values(f).every(y => typeof y === 'number' || cor(y))) : undefined) as Capitulo['coresTit']
 const conferirTit = (v: unknown) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, y]) => typeof y === 'number' || typeof y === 'boolean' || (typeof y === 'string' && y.length < 100 && !perigoso(y)))) : undefined) as Capitulo['tit']
 
+const conferirIlus = (t: unknown, imagem: (id: string) => string | undefined): IlusAbertura | null => {
+  const v = (t && typeof t === 'object' ? (t as Record<string, unknown>).ilus : null) as Record<string, unknown> | null
+  const n = (x: unknown, min: number, max: number) => typeof x === 'number' && x >= min && x <= max
+  if (!v || typeof v !== 'object' || typeof v.arte !== 'string' || !n(v.largura, 1, 100) || !n(v.espaco, 0, 200) || !n(v.prop, 0.01, 20)) return null
+  if (v.arte.startsWith('m:')) { const id = v.arte.slice(2), src = imagem(id); if (!src || !/^data:image\//.test(src)) return null; conhecerArtes([{ id, nome: '', src, w: 0, h: 0 }]) }
+  return { arte: v.arte, largura: v.largura as number, espaco: v.espaco as number, prop: v.prop as number, alinha: v.alinha === 'esq' || v.alinha === 'dir' ? v.alinha : 'centro' }
+}
+
 /** De onde vêm as partes da obra: do serviço, para quem lê e para o autor na sala; ou da memória, na prévia antes de enviar. */
 export interface FonteDaObra { desenho(): Promise<DesenhoLido>; capitulo(id: string): Promise<CapituloLido>; imagem(cap: string, img: string): Promise<string> }
 export const fonteCongelada = (o: ObraCongelada): FonteDaObra => ({
@@ -228,7 +247,7 @@ export class ObraAberta {
     if (!f) throw new Error('Este capítulo não tem a diagramação do autor.')
     const imgs = new Map(await Promise.all(f.imgs.map(async i => { const s = await this.guardar(this.figuras, i, () => this.fonte.imagem(id, i)); return [i, s] as const })))
     for (const s of imgs.values()) await deixarPronta(s).catch(() => { throw new Error('Uma imagem desta página não abriu. Tente de novo.') })
-    return { id, html: limparHtml(f.html, i => imgs.get(i)), titulo: f.titulo, sub: f.sub || undefined, avulsa: f.avulsa || undefined, peca: (f.peca || undefined) as Capitulo['peca'], secao: (f.secao || undefined) as Capitulo['secao'], tit: conferirTit(f.tit), coresTit: conferirFaixas(f.coresTit), coresSub: conferirFaixas(f.coresSub) }
+    return { id, html: limparHtml(f.html, i => imgs.get(i)), titulo: f.titulo, sub: f.sub || undefined, avulsa: f.avulsa || undefined, peca: (f.peca || undefined) as Capitulo['peca'], secao: (f.secao || undefined) as Capitulo['secao'], tit: conferirTit(f.tit), ilus: conferirIlus(f.tit, i => imgs.get(i)), coresTit: conferirFaixas(f.coresTit), coresSub: conferirFaixas(f.coresSub) }
   })
   /** O livro com os capítulos pedidos já dentro, as fontes e as figuras deles prontas. */
   async com(ids: string[]): Promise<Livro> {
