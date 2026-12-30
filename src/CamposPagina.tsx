@@ -82,7 +82,7 @@ export function CamposCorpo({ livro, aoMudar }: { livro: Livro; aoMudar?(antes: 
               <input type="number" step={0.1} min={0} max={RECUO_MAX} value={pg.corpoRecuo} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= 0 && v <= RECUO_MAX) mudar({ corpoRecuo: v }) }} />
             </label>
             <label>Espaço entre parágrafos
-              <select value={pg.corpoEspaco} onChange={e => mudar({ corpoEspaco: Number(e.target.value) })}>{ESPACOS_CORPO.map(v => <option key={v} value={v}>{v ? v + ' pt' : 'Nenhum'}</option>)}</select>
+              <select value={pg.corpoEspaco} onChange={e => mudar({ corpoEspaco: Number(e.target.value) })}>{[...new Set([...ESPACOS_CORPO, pg.corpoEspaco])].sort((a, b) => a - b).map(v => <option key={v} value={v}>{v ? v + ' pt' : 'Nenhum'}</option>)}</select>
             </label>
             <label>Alinhamento
               <select value={pg.corpoAlinha} onChange={e => mudar({ corpoAlinha: e.target.value as Pagina['corpoAlinha'] })}><option value="justify">Justificado</option><option value="left">À esquerda</option></select>
@@ -124,7 +124,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       <input type="number" step={0.1} min={min} max={max} value={pg[k] / 10} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: Math.round(v * 100) / 10 }) }} />
     </label>
   )
-  const num = (rotulo: string, k: 'tamanho' | 'entre' | 'recuo' | 'antes' | 'depois', passo: number, min: number, max: number) => (
+  const num = (rotulo: string, k: 'tamanho' | 'entre' | 'recuo' | 'antes' | 'depois' | 'estrofe', passo: number, min: number, max: number) => (
     <label>{rotulo}
       <input type="number" step={passo} min={min} max={max} value={pg[k]} onChange={e => { const v = numOuNulo(e.target.value); if (v !== null && v >= min && v <= max) mudar({ [k]: v }) }} />
     </label>
@@ -174,6 +174,7 @@ export function CamposPagina({ livro, aoMudar }: { livro: Livro; aoMudar?(antes:
       )}
       {!auto && <label className="check" title="Em livros, o primeiro parágrafo do capítulo costuma abrir sem recuo. Em trabalhos e editais, pede-se o recuo em todos."><input type="checkbox" checked={!!pg.recuoTodos} onChange={e => mudar({ recuoTodos: e.target.checked })} /> Recuar também o primeiro parágrafo do capítulo e o que vem depois de um subtítulo</label>}
       <label className="check" title="Para livros de poesia. O texto guardado não muda: desligue e os parágrafos voltam ao normal."><input type="checkbox" checked={pg.versos} onChange={e => mudar({ versos: e.target.checked })} /> Poesia: tratar cada linha dos capítulos como verso, à esquerda e sem recuo; a estrofe que cabe em uma página não se parte. Para um trecho em prosa, justifique o parágrafo</label>
+      {pg.versos && <div className="grade">{num('Espaço entre estrofes (pt)', 'estrofe', 1, 0, 60)}</div>}
       <h4>Título do capítulo</h4>
       <div className="grade">
         <label className="largo">Fonte

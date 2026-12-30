@@ -4,11 +4,13 @@ import { contarNoFeed, livroAgora } from './feed'
 import { FontesPdf } from './FontesPdf'
 import { useEffect, useRef, useState } from 'react'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca, VersaoDiagrama } from './types'
-import { relerTextos, uid, useApp } from './store'
+import { relerTextos, salvarJa, uid, useApp } from './store'
 import { chavePagina, completar, geoDe, paginaDe } from './pagina'
 import { desenharPagina, lugarDaPeca, medirLivro, PECAS, textoPeca, type Medida } from './medir'
 import { conferir, DESTINOS, MODELOS, paginaDoModelo, recuoComum, soltarMedidas, soltarNoLivro, soltarParaVersos, voltarSoltos, type Achado, type Soltos } from './diagramacao'
 import { CamposCorpo, CamposPagina } from './CamposPagina'
+import EstilosEditoriais from './EstilosEditoriais'
+import { ajustadoDepois, comEstilo, semEstilo, sugeridos, ESTILOS, type Escolhido, type OpcoesEstilo } from './estilos'
 import { SANGRIA_MM } from './pdf'
 import { limitesDe, preparar } from './fidelidade'
 import { baixar, confirmar, Modal } from './ui'
@@ -37,7 +39,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const [grafica, setGrafica] = useState(false)
   const [nomeVersao, setNomeVersao] = useState('')
   const [ocupado, setOcupado] = useState('')
-  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos }[]>([])
+  const desfazer = useRef<{ pagina: Pagina; textos?: Soltos; /** foi um estilo que entrou: ele guarda sozinho o que havia antes */ estilo?: true }[]>([])
+  const [estilos, setEstilos] = useState(false)
   const [, redesenhar] = useState(0)
   const palco = useRef<HTMLDivElement>(null)
   const [escala, setEscala] = useState(1)
@@ -60,6 +63,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const par = atual - (atual % 2) // a página par da dupla à vista
   const anterior = !dupla ? atual - 1 : Math.max(1, par - 1)
   const seguinte = !dupla ? atual + 1 : atual === 1 ? 2 : par + 2
+  const capAtual = medida ? medida.caps.reduce((r, c, i) => (c.pagina <= atual ? i : r), 0) : 0
   const ir = (n: number) => setP(Math.min(Math.max(1, n), total))
 
   // a prévia: as páginas desenhadas como saem no PDF
@@ -78,11 +82,37 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   /** o padrão do Entretramas, com o recuo automático ligado ou não, como está */
   const padrao = completar({ corpoAuto: pg.corpoAuto })
   const lembrar = (pagina: Pagina, textos?: Soltos) => { desfazer.current.push({ pagina, textos }); if (desfazer.current.length > 60) desfazer.current.shift() }
-  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
+  const anotar = (antes: Pagina, textos?: Soltos) => { const u = desfazer.current.at(-1); if (textos || !u || u.textos || u.estilo || !igual(u.pagina, antes)) { lembrar(antes, textos); redesenhar(n => n + 1) } }
   const mudarPagina = (nova: Pagina, extra?: (l: Livro) => void) => {
     lembrar(pg)
     editarLivro(livro.id, l => { l.pagina = nova; extra?.(l) })
     redesenhar(n => n + 1)
+  }
+
+  /** Aplica o estilo ao livro inteiro, de uma vez: se algo falhar antes, nada mudou. */
+  async function aplicarEstilo(e: Escolhido, o: OpcoesEstilo) {
+    const capId = livro.capitulos[capAtual]?.id
+    const teste = comEstilo(useApp.getState().livros.find(l => l.id === livro.id)!, e, o)
+    if (!(await medirLivro(teste))) throw new Error('O livro mudou enquanto era medido.')
+    let mexeu = false
+    editarLivro(livro.id, l => { const novo = comEstilo(l, e, o); mexeu = novo.capitulos.some((c, i) => c.html !== l.capitulos[i].html); Object.assign(l, novo) })
+    if (mexeu) relerTextos()
+    // não coube ou não deu para gravar: o layout de antes volta, e a janela diz o que houve
+    try { await salvarJa() } catch (x) { tirarEstilo(false); throw x }
+    desfazer.current.push({ pagina: pg, estilo: true })
+    setEstilos(false)
+    // a prévia continua no capítulo em que estava, mesmo que ele agora caia em outra página
+    const novo = useApp.getState().livros.find(l => l.id === livro.id)!, m = await medirLivro(novo).catch(() => null), i = novo.capitulos.findIndex(c => c.id === capId)
+    if (m) { setMedida(m); if (i >= 0) setP(m.caps[i].pagina) }
+    setMsg(`Estilo “${e.nome}” aplicado ao livro inteiro${m ? `: ${m.total} páginas` : ''}. O texto não mudou. Para voltar, use Desfazer estilo, agora ou outro dia.`)
+  }
+  const tirarEstilo = (avisa = true) => {
+    let mexeu = false
+    editarLivro(livro.id, l => { const era = semEstilo(l); mexeu = era.capitulos.some((c, i) => c.html !== l.capitulos[i].html); const { estilo, ...r } = era; delete l.estilo; Object.assign(l, r, estilo ? { estilo } : {}) })
+    if (mexeu) relerTextos()
+    if (!avisa) return
+    desfazer.current = []; redesenhar(n => n + 1)
+    setMsg('O layout voltou ao que era antes do estilo. O que você escreveu depois continua aqui.')
   }
 
   /** Modo automático: aplica o modelo, acrescenta as páginas prontas que faltam e acerta a numeração para começar junto com o texto. */
@@ -92,6 +122,7 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
       const { recuo: recuoAntigo, versos: jaVersos, corpoAuto } = paginaDe(livro)
       mudarPagina(paginaDoModelo(livro, modelo), l => {
         l.diagrama = { destino, modelo, modo: 'auto' }
+        delete l.estilo // o modelo tem o seu próprio visual
         // no edital sem folha de rosto, a folha de rosto pronta sai, desde que o autor não a tenha editado
         if (modelo === 'edital' && !pecas.includes('rosto')) { const so = (h: string) => (new DOMParser().parseFromString(h, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim(); const pronto = so(textoPeca(l, 'rosto')); l.capitulos = l.capitulos.filter(c => !(c.peca === 'rosto' && so(c.html) === pronto)) }
         // As medidas gravadas parágrafo a parágrafo voltam a seguir a página: o espaço e a entrelinha, sempre (menos na poesia,
@@ -122,12 +153,12 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
   const emUso = versoes.find(v => igual(v.pagina, pg))
   const guardar = () => {
     const nome = nomeVersao.trim() || `${MODELOS[modelo].nome} · ${pg.largura / 10} × ${pg.altura / 10} cm`
-    editarLivro(livro.id, l => { (l.diagramas ??= []).unshift({ id: uid(), nome, criadaEm: Date.now(), pagina: pg, modelo, destino, paginas: medida?.total ?? 0 }) })
+    editarLivro(livro.id, l => { (l.diagramas ??= []).unshift({ id: uid(), nome, criadaEm: Date.now(), pagina: pg, modelo, destino, paginas: medida?.total ?? 0, ...(l.estilo ? { estilo: { id: l.estilo.id, versao: l.estilo.versao, nome: l.estilo.nome, feito: l.estilo.feito } } : {}) }) })
     setNomeVersao(''); setMsg(`Versão “${nome}” guardada.`)
   }
   const abrir = async (v: VersaoDiagrama) => {
     if (!emUso && !(await confirmar(`A diagramação que está na tela não foi guardada como versão. Abrir “${v.nome}” no lugar dela? (Dá para voltar com Desfazer enquanto esta janela estiver aberta.)`, 'Abrir', false))) return
-    mudarPagina(completar(v.pagina), l => { l.diagrama = { destino: v.destino, modelo: v.modelo ?? modelo, modo } })
+    mudarPagina(completar(v.pagina), l => { l.diagrama = { destino: v.destino, modelo: v.modelo ?? modelo, modo }; if (v.estilo) l.estilo = { ...v.estilo }; else delete l.estilo })
     setMsg(`Versão “${v.nome}” aberta. O texto do manuscrito é o mesmo; só o layout mudou.`)
   }
   const duplicar = (v: VersaoDiagrama) => editarLivro(livro.id, l => { l.diagramas!.splice(l.diagramas!.findIndex(x => x.id === v.id) + 1, 0, { ...v, id: uid(), nome: v.nome + ' (cópia)', criadaEm: Date.now() }) })
@@ -148,13 +179,20 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
     } catch (e) { setMsg('Falha ao exportar: ' + (e as Error).message) } finally { setOcupado('') }
   }
 
+  const sugestao = ESTILOS.find(e => e.id === sugeridos(livro.genero)[0])?.nome
   const erros = achados?.filter(a => a.nivel === 'erro').length ?? 0
-  const capAtual = medida ? medida.caps.reduce((r, c, i) => (c.pagina <= atual ? i : r), 0) : 0
   return (
     <Modal titulo="Diagramar livro" onClose={onClose} largo>
+      {estilos && <EstilosEditoriais livro={livro} capInicial={livro.capitulos[capAtual]?.id} aoAplicar={aplicarEstilo} onClose={() => setEstilos(false)} />}
       <div className="diagramar-tela">
         <div className="diag-controles">
           <p className="dica">Aqui você decide como o livro fica na página. O texto do manuscrito não é alterado: guarde quantas versões quiser e troque entre elas.</p>
+          <div className="estilo-atual">
+            <button className="primario" disabled={!!ocupado} onClick={() => setEstilos(true)} data-novo="estilos-editoriais">Estilos editoriais</button>
+            {livro.estilo
+              ? <span>Em uso: <strong>{livro.estilo.nome}</strong>{ajustadoDepois(livro) ? ', com ajustes seus' : ''}{livro.estilo.antes && <button className="link" onClick={async () => { if (await confirmar('Voltar o layout ao que era antes deste estilo, com os ajustes de layout feitos depois dele? O texto não muda, nem o que você escreveu desde então.', 'Desfazer estilo', false)) tirarEstilo() }}>Desfazer estilo</button>}</span>
+              : <span>{sugestao ? <>Para {livro.genero.trim().toLowerCase()}, experimente o <strong>{sugestao}</strong>.</> : 'Nove visuais prontos, com prévia do seu texto.'}</span>}
+          </div>
           <h4>1. Para onde vai o livro</h4>
           <div className="diag-opcoes" role="radiogroup" aria-label="Destino do livro">
             {(Object.keys(DESTINOS) as DestinoMiolo[]).map(d => (
@@ -187,8 +225,8 @@ export default function Diagramar({ livro, onClose }: { livro: Livro; onClose():
             <CamposPagina livro={livro} aoMudar={anotar} />
           )}
           <div className="diag-linha">
-            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
-            <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(padrao); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
+            <button disabled={!desfazer.current.length} onClick={() => { const a = desfazer.current.pop(); if (a?.estilo) return tirarEstilo(); if (a) { editarLivro(livro.id, l => { l.pagina = a.pagina; if (a.textos) voltarSoltos(l, a.textos) }); if (a.textos) relerTextos(); redesenhar(n => n + 1); setMsg('Alteração de layout desfeita.') } }} title="Volta o layout ao que era antes da última alteração feita nesta janela">↶ Desfazer</button>
+            <button disabled={igual(pg, padrao)} onClick={async () => { if (await confirmar('Voltar a página, as margens, o texto padrão, os cabeçalhos e a numeração ao padrão do Entretramas? O texto do livro não muda.', 'Restaurar', false)) { mudarPagina(padrao, l => { delete l.estilo }); setMsg('Layout restaurado ao padrão.') } }}>Restaurar o padrão</button>
           </div>
 
           <h4>4. Versões diagramadas</h4>

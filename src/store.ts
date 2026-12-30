@@ -234,6 +234,9 @@ export const useApp = create<Estado>((setState, getState) => ({
   excluirLivro(id) {
     const livro = getState().livros.find(l => l.id === id)
     if (!livro) return
+    // os estilos pessoais guardados neste livro valem para todos: passam para outro, em vez de sumir com ele
+    const herdeiro = livro.estilos?.length ? getState().livros.find(l => l.id !== id && !l.somenteLeitura) : undefined
+    if (herdeiro) getState().editarLivro(herdeiro.id, l => { const tem = new Set(l.estilos?.map(e => e.id)); l.estilos = [...l.estilos ?? [], ...livro.estilos!.filter(e => !tem.has(e.id))] })
     // nada é apagado agora: o livro, as imagens, o arquivo original e o histórico ficam até a lixeira ser esvaziada
     setState(s => ({ livros: s.livros.filter(l => l.id !== id), lixeira: [{ livro, em: Date.now(), dono: s.donoLocal }, ...s.lixeira.filter(x => x.livro.id !== id)] }))
     aoExcluirLivro.forEach(f => f(id))

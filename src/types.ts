@@ -80,9 +80,26 @@ export interface VersaoDiagrama {
   pagina: Pagina
   modelo?: ModeloMiolo
   destino: DestinoMiolo
+  /** o estilo editorial em uso quando a versão foi guardada */
+  estilo?: MarcaEstilo
   /** páginas do miolo quando a versão foi guardada */
   paginas: number
 }
+
+/** O visual de uma página, sem o que é só de um livro. */
+export type VisualPagina = Omit<Partial<Pagina>, 'abertura' | 'num' | 'cabecalho'> & { abertura?: Partial<Pagina['abertura']>; num?: Partial<Pagina['num']>; cabecalho?: Partial<Pagina['cabecalho']> }
+/** Qual estilo editorial foi aplicado. `feito` é a marca do visual no momento em que ele entrou. */
+export interface MarcaEstilo { id: string; versao: number; nome: string; feito: string }
+/** O layout de antes de um estilo, para voltar atrás sem mexer no que se escreveu depois. */
+export interface EstiloAntes {
+  pagina: Pagina
+  estilo?: MarcaEstilo
+  titulos: Record<string, NonNullable<Capitulo['tit']>>
+  /** por capítulo, os parágrafos mudados: assinatura do texto, atributos e, quando a letra mudou, o que havia dentro */
+  paragrafos: Record<string, { t: string; a: Record<string, string>; d?: string }[]>
+}
+/** Estilo guardado pelo autor. Só o visual: nenhum texto, imagem ou dado do livro de origem. */
+export interface MeuEstilo { id: string; versao: number; nome: string; criadoEm: number; pagina: VisualPagina }
 
 /** Página do livro e tipografia padrão do manuscrito. */
 import type { CorPagina } from './coresPagina'
@@ -137,6 +154,8 @@ export interface Pagina {
   viuvas: boolean
   /** livro de poesia: cada parágrafo dos capítulos é um verso, e a estrofe que cabe em uma página não se parte. Parágrafo justificado à mão continua prosa */
   versos: boolean
+  /** na poesia, espaço a mais depois de cada estrofe escrita em um só parágrafo, em pontos; não entra entre os versos */
+  estrofe: number
   /** cabeçalho corrente: um texto nas páginas pares e outro nas ímpares */
   cabecalho: { ativo: boolean; par: TextoCabecalho; impar: TextoCabecalho }
   /** como cada capítulo abre */
@@ -534,6 +553,10 @@ export interface Livro {
   capaOficial?: { impressa?: string; digital?: string }
   /** diagramações guardadas e as escolhas da tela Diagramar */
   diagramas?: VersaoDiagrama[]
+  /** o estilo editorial aplicado e o que havia antes dele; os valores em uso estão em `pagina` */
+  estilo?: MarcaEstilo & { antes?: EstiloAntes }
+  /** estilos pessoais criados a partir deste livro; valem para todos os livros do autor */
+  estilos?: MeuEstilo[]
   diagrama?: { destino: DestinoMiolo; modelo?: ModeloMiolo; modo: 'auto' | 'avancado'; /** o livro impresso vai para a Amazon KDP: a conferência usa as regras dela */ kdp?: boolean }
   mapas?: Mapa[]
   /** pares de fichas ("idA|idB") que o autor disse serem coisas diferentes, apesar do nome parecido */

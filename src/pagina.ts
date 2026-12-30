@@ -72,7 +72,7 @@ export const PAGINA_PADRAO: Pagina = {
   fonte: 'Literata', tamanho: 11, entre: 1.45, recuo: 0.6, antes: 0, depois: 0, capNova: true,
   // desligado: um livro que já existe não muda sozinho. Os livros novos e os importados nascem com ele ligado
   corpoAuto: false, corpoRecuo: 1, corpoEspaco: 0, corpoAlinha: 'justify', corpoSemPrimeiro: false,
-  espelhadas: false, impar: false, viuvas: false, hifenizar: false, versos: false,
+  espelhadas: false, impar: false, viuvas: false, hifenizar: false, versos: false, estrofe: 0,
   cabecalho: { ativo: false, par: 'autor', impar: 'titulo' },
   abertura: { altura: 'alto', numero: false, capitular: 0, ornamento: 'folha', separador: 'asteriscos' },
   num: { ativa: true, onde: 'rodape', alinha: 'centro', inicio: 1, ocultas: 1, contar: true, romanos: false },
@@ -82,10 +82,22 @@ export const PAGINA_PADRAO: Pagina = {
 export const completar = (p?: Partial<Pagina>): Pagina => ({ ...PAGINA_PADRAO, ...p, abertura: { ...PAGINA_PADRAO.abertura, ...p?.abertura }, num: { ...PAGINA_PADRAO.num, ...p?.num }, cabecalho: { ...PAGINA_PADRAO.cabecalho, ...p?.cabecalho } })
 export const paginaDe = (l: Livro): Pagina => completar(l.pagina)
 
+/** Livres e de mesmas larguras: entram na tela no lugar destas quando o aparelho não as tem (celular, Linux). São as mesmas do PDF. */
+const DA_CASA: Record<string, string> = { arial: 'Arimo', 'times new roman': 'Tinos', georgia: 'Gelasio' }
+/** Este aparelho tem a fonte? Compara a largura de um texto com ela e sem ela. */
+export function temFonte(nome: string): boolean {
+  const x = document.createElement('canvas').getContext('2d')
+  if (!x) return true
+  const larg = (f: string) => { x.font = `72px ${f}`; return x.measureText('mmmMWiil0Qg').width }
+  return ['monospace', 'serif'].some(g => larg(`"${nome.replace(/["\\]/g, '')}", ${g}`) !== larg(g))
+}
+/** O nome da reserva, só quando é ela que vai aparecer. */
+export const reservaDe = (nome: string) => { const r = DA_CASA[nome.toLowerCase()]; return r && !temFonte(nome) ? r : '' }
 /** Pilha CSS de uma fonte pelo nome, com a família genérica certa de reserva. */
 export const familia = (nome: string) => {
   const n = nome.replace(/["';{}<>]/g, '').trim()
-  return `"${n}", ${/arial|helvet|calibri|verdana|tahoma|sans/i.test(n) ? 'sans-serif' : /courier|mono|consolas/i.test(n) ? 'monospace' : 'serif'}`
+  const casa = DA_CASA[n.toLowerCase()]
+  return `"${n}", ${casa ? `"${casa}", ` : ''}${/arial|helvet|calibri|verdana|tahoma|sans/i.test(n) ? 'sans-serif' : /courier|mono|consolas/i.test(n) ? 'monospace' : 'serif'}`
 }
 export const nomeFonte = (css: string | null | undefined) => (css ?? '').split(',')[0].replace(/["']/g, '').trim()
 
@@ -185,14 +197,14 @@ export function estiloFolha(pg: Pagina): CSSProperties {
     ...(pg.tituloNegrito === false ? { '--pg-tit-peso': '400' } : {}), ...(pg.num.tamanho ? { '--pg-num-tam': pg.num.tamanho + 'pt' } : {}),
     // com o título ajustado pelo autor (trabalhos, editais), a linha abaixo dele acompanha o corpo do texto
     ...(fonteTitulo(pg) || pg.tituloTamanho ? { '--pg-sub-tam': Math.min(pg.tamanho, 14) + 'pt' } : {}),
-    '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', ...(pg.corpoAuto ? { '--corpo-recuo': pg.corpoRecuo + 'cm', '--corpo-depois': pg.corpoEspaco + 'pt', '--corpo-alinha': pg.corpoAlinha } : {}), '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
+    '--pg-tab': (pg.recuo > 0 ? pg.recuo : 1.27) + 'cm', '--pg-antes': pg.antes + 'pt', '--pg-depois': pg.depois + 'pt', ...(pg.versos && pg.estrofe ? { '--pg-estrofe': pg.estrofe + 'pt' } : {}), ...(pg.corpoAuto ? { '--corpo-recuo': pg.corpoRecuo + 'cm', '--corpo-depois': pg.corpoEspaco + 'pt', '--corpo-alinha': pg.corpoAlinha } : {}), '--pg-hifen': pg.hifenizar ? 'auto' : 'manual', ...capitularCss(pg),
     ...(separadorProprio(pg) ? { '--pg-sep-txt': "''", '--pg-sep-img': `url("${separadorProprio(pg)}")`, '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': SEP_H + 'px' } : {}),
     ...(ORNAMENTOS[pg.abertura.separador] ? { '--pg-sep-txt': "''", '--pg-sep-img': ornUrl(pg.abertura.separador), '--pg-sep-w': ORN_W + 'px', '--pg-sep-h': ORN_H + 'px' } : {}),
   } as CSSProperties
 }
 
 /** Tudo o que muda a paginação, em uma chave só. */
-export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos, ...(pg.corpoAuto ? [pg.corpoRecuo, pg.corpoEspaco, pg.corpoAlinha, pg.corpoSemPrimeiro] : [])].join('|')
+export const chavePagina = (pg: Pagina) => [pg.largura, pg.altura, pg.sup, pg.inf, pg.esq, pg.dir, pg.fonte, pg.tamanho, pg.entre, pg.recuo, pg.antes, pg.depois, pg.abertura.altura, pg.abertura.numero, pg.abertura.ornamento, pg.abertura.separador, pg.viuvas, pg.impar, pg.hifenizar, pg.abertura.capitular, pg.recuoTodos, fonteTitulo(pg), pg.tituloTamanho, pg.versos, pg.versos ? pg.estrofe : 0, ...(pg.corpoAuto ? [pg.corpoRecuo, pg.corpoEspaco, pg.corpoAlinha, pg.corpoSemPrimeiro] : [])].join('|')
 
 // ---------- poesia ----------
 /** Em um livro de poesia, os parágrafos que são verso. O justificado à mão fica de fora: é a prosa no meio dos poemas. A folha de estilo repete esta regra (.em-versos). */
@@ -211,6 +223,7 @@ export function emVersos(html: string, pg: Pagina, cap: Pick<Capitulo, 'avulsa'>
   filhos.forEach((e, i) => {
     if (!ehVerso(e)) return
     e.setAttribute('data-verso', '1')
+    if (pg.estrofe && e.querySelector('br') && !e.hasAttribute('data-depois')) { e.setAttribute('data-depois', String(pg.estrofe)); e.style.paddingBottom = pg.estrofe + 'pt' }
     if (!linhaVazia(e) && ehVerso(filhos[i - 1]) && !linhaVazia(filhos[i - 1])) e.setAttribute('data-junto', '1')
   })
   return d.body.innerHTML

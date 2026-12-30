@@ -6,7 +6,7 @@ import { corDaPagina, corDoPapel, variaveisCor } from './coresPagina'
 import { COM_COR } from './coresManuais'
 import { pedacos } from './faixasCor'
 import { comoNaPagina } from './corpo'
-import { cabecaDe, chavePagina, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
+import { cabecaDe, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
 import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
@@ -187,10 +187,31 @@ export function fontesNoTexto(livro: Livro) {
 
 /** Garante que as fontes do livro já carregaram antes de medir. */
 export async function fontesProntas(livro: Livro) {
-  const usadas = new Set([paginaDe(livro).fonte, 'Cormorant Garamond', ...fontesNoTexto(livro)])
+  const pg = paginaDe(livro), nomes = [pg.fonte, fonteTitulo(pg), 'Cormorant Garamond', ...fontesNoTexto(livro)].filter(Boolean)
+  const usadas = new Set([...nomes, ...nomes.map(reservaDe).filter(Boolean)])
   const pedidos = [...usadas].flatMap(f => ['400', '700', 'italic 400', 'italic 700', '600'].map(v => document.fonts.load(`${v} 16px "${f}"`).catch(() => [])))
   await Promise.all(pedidos)
   await document.fonts.ready
+}
+
+/**
+ * As palavras que não cabem na largura da página e quebram no meio, nos títulos e nas páginas avulsas (capa, rosto,
+ * dedicatória): é onde a letra é grande, e onde trocar a fonte do livro estraga sem o autor perceber.
+ */
+export async function palavrasPartidas(livro: Livro): Promise<{ onde: string; palavra: string }[]> {
+  const pg = paginaDe(livro), r: { onde: string; palavra: string }[] = [], faixa = document.createRange()
+  await fontesProntas(livro)
+  for (const c of livro.capitulos) {
+    const html = c.avulsa ? c.html : (c.html.match(/<h[1-3]\b[^]*?<\/h[1-3]>/g) ?? []).join('')
+    const { folha, desmontar } = montar({ ...c, html }, pg, 1), tw = document.createTreeWalker(folha, NodeFilter.SHOW_TEXT)
+    for (let n: Node | null; (n = tw.nextNode());) for (const w of n.textContent!.matchAll(/[\p{L}\p{N}]{2,}/gu)) {
+      faixa.setStart(n, w.index); faixa.setEnd(n, w.index + w[0].length)
+      const q = [...faixa.getClientRects()].filter(x => x.width > 0.5)
+      if (q.length > 1 && q.at(-1)!.top - q[0].top > q[0].height / 2) r.push({ onde: c.titulo.replace(/\s+/g, ' ').trim(), palavra: w[0] })
+    }
+    desmontar()
+  }
+  return r
 }
 
 export interface MedidaCap {

@@ -11,7 +11,7 @@ import { foraDaPagina, recuoComum, soltarMedidas, soltarNoLivro, voltarSoltos } 
 import { NodeSelection } from '@tiptap/pm/state'
 import { preparar } from '../src/fidelidade'
 import { extensoes } from '../src/formato'
-import { desenharPagina, medirLivro, montar } from '../src/medir'
+import { desenharPagina, medirLivro, montar, palavrasPartidas } from '../src/medir'
 import { completar, estiloFolha, geoDe, paginaDe } from '../src/pagina'
 import { comoNaPagina, Corpo } from '../src/corpo'
 import { gerarDocx, modoDocx } from '../src/exportar'
@@ -21,6 +21,7 @@ import { useApp } from '../src/store'
 import { Paginacao, type Contexto } from '../src/paginar'
 import type { Livro } from '../src/types'
 import { provasBeta } from './naPaginaBeta'
+import { ajustadoDepois, comEstilo, ESTILOS, meusEstilos, semEstilo, sugeridos, visualDe, type OpcoesEstilo } from '../src/estilos'
 import { provasCapa } from './naPaginaCapa'
 import { provasAbas } from './naPaginaAbas'
 import { aplicarEfeito, caixaAtual, criarTexto, duplicarCaixa, moverCamada, mudarCaixa, mudarLetra, restaurarTexto } from '../src/efeitosTexto'
@@ -155,6 +156,31 @@ const provas = {
   },
   naPagina: (html: string, pagina: Partial<Livro['pagina']>, avulsa = false) => comoNaPagina(html, completar(pagina), { avulsa }),
   modelo: (pagina: Partial<Livro['pagina']>, m: 'romance' | 'naoficcao' | 'poesia' | 'edital') => paginaDoModelo({ ...livroDe(''), pagina: completar(pagina) }, m),
+  // ---------- estilos editoriais ----------
+  partidas: (l: Partial<Livro>) => palavrasPartidas(livroDe('', l)),
+  catalogo: () => ESTILOS.map(e => ({ ...e, pagina: completar(e.pagina as never) })),
+  sugestao: (g: string) => sugeridos(g),
+  /** O livro com o estilo, o que foi escrito depois e o que sobra ao desfazer. */
+  estilo(livro: Partial<Livro>, id: string, o: OpcoesEstilo, escreverDepois = '') {
+    const l = livroDe('', livro), antes = JSON.stringify(l)
+    l.capitulos = l.capitulos.map(c => ({ ...c, html: provas.ida(c.html) }))
+    const era = structuredClone(l), com = comEstilo(l, ESTILOS.find(e => e.id === id)!, o), intacto = JSON.stringify(l) === JSON.stringify(era)
+    const escrito = structuredClone(com)
+    if (escreverDepois) escrito.capitulos[0].html += escreverDepois
+    return { antes, era, com, intacto, voltou: semEstilo(escrito), ajustado: ajustadoDepois(com), mexido: ajustadoDepois({ ...com, pagina: { ...com.pagina!, corpoRecuo: 1.3 } }) }
+  },
+  async paginasCom(livro: Partial<Livro>, id: string, tamanho: boolean) { const l = comEstilo(livroDe('', livro), ESTILOS.find(e => e.id === id)!, { tamanho, ajustes: true }); return (await medirLivro(l))!.total },
+  /** O visual de um livro cheio de coisas do autor, guardado e aplicado a outro. */
+  meuEstilo(livro: Partial<Livro>, outro: Partial<Livro>) {
+    const l = livroDe('', livro), e = { id: 'm1', versao: 1, nome: 'Sombra de Abaddon', criadoEm: 1, pagina: visualDe(paginaDe(l)) }
+    l.estilos = [e]
+    const st = useApp.getState(), a = st.criarLivro({ titulo: 'dono' }), b = st.criarLivro({ titulo: 'fica' })
+    st.editarLivro(a, x => { x.estilos = [e] }); st.excluirLivro(a)
+    const depois = meusEstilos(useApp.getState().livros).map(x => x.nome)
+    st.excluirLivro(b)
+    return { e, achados: meusEstilos([l, livroDe('')]).map(x => x.nome), no: comEstilo(livroDe('', outro), e, { tamanho: false, ajustes: true }), depois }
+  },
+
   /** Um manuscrito que sai em Word, volta importado e é exportado de novo. */
   async importado(html: string) {
     const docx = await gerarDocx(livroDe('', { capitulos: [{ id: 'c1', titulo: 'Um', html: provas.ida(html) }] }), false), { capitulos, pagina } = await importarDocx(docx.blob, 'x.docx')

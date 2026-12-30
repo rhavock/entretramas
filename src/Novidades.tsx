@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'estilos-editoriais', em: '2026-12-30', titulo: 'Nove estilos editoriais para o seu livro', alvo: '[data-novo=estilos-editoriais]',
+    texto: 'Em Diagramar livro, Estilos editoriais traz visuais prontos: Clássico, Sombrio, Épico, Contemporâneo, Poético, Essencial, Antologia, Acadêmico e Infantojuvenil. Veja cada um com o seu próprio texto, compare com o de agora e aplique ao livro inteiro de uma vez. O tamanho da página e os seus ajustes ficam, se você quiser; o texto não muda, e dá para voltar atrás até outro dia. Salve o seu visual em Meus estilos para usar nos outros livros.' },
   { id: 'recuo-automatico', em: '2026-12-30', titulo: 'Todos os parágrafos com o mesmo recuo',
     texto: 'O recuo automático abre cada parágrafo e cada diálogo com o mesmo recuo, sem Tab e sem ajuste um a um, na tela, no PDF, no Word e no EPUB. Livros novos e importados já vêm com ele. Nos que você já tem, nada mudou: ligue em Diagramar livro ou em Página. O texto não é alterado, e desligar devolve a formatação de antes.' },
   { id: 'varias-abas', em: '2026-12-30', titulo: 'O livro aberto em duas abas não perde mais nada',
