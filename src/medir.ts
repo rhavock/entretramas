@@ -10,6 +10,7 @@ import { perfilDe, SEGURANCA_MM } from './perfisImpressao'
 import { comoNaPagina } from './corpo'
 import { arteDaBiblioteca, arteDoAutor, cabecaDe, caixaIlus, ilusDe, topoDe, caudaCapitular, chavePagina, fonteTitulo, reservaDe, comRotulo, comVersos, estiloFolha, geoDe, ladoDe, margensDe, numeroCap, numeroDe, emblemaProprio, LETRA_CAPITULAR, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_MM, rotuloCap, estiloTitulo } from './pagina'
 import { assentarSoltos, paginar, type Margem } from './paginar'
+import { descricaoDoMapa, folhasDoMapa, letraDoMapa, paginasDoMapa } from './mapaPagina'
 import { arranjoDe, assentarLetras, comoFigura, curvarTudo, desenharCurva, giroDe, reto, svgDe } from './textoCurvo'
 
 // ---------- peças prontas do livro ----------
@@ -25,6 +26,7 @@ export const PECAS: Record<Peca, { nome: string; antes: boolean }> = {
   bibliografia: { nome: 'Bibliografia', antes: false },
   autor: { nome: 'Sobre o autor', antes: false },
   indice: { nome: 'Índice remissivo', antes: false },
+  mapa: { nome: 'Mapa cartográfico', antes: false },
 }
 const ORDEM = Object.keys(PECAS) as Peca[]
 /** peças de abertura que não levam número nem cabeçalho */
@@ -61,10 +63,10 @@ export function lugarDaPeca(l: Livro, peca: Peca): number {
   return i
 }
 /** Entra no sumário: os capítulos e as peças que têm título próprio. */
-export const noSumario = (c: Capitulo) => !c.avulsa || (!!c.peca && !MUDAS.includes(c.peca) && c.peca !== 'sumario')
+export const noSumario = (c: Capitulo) => !c.avulsa || (!!c.peca && !MUDAS.includes(c.peca) && c.peca !== 'sumario' && c.peca !== 'mapa')
 export const tituloNoSumario = (c: Capitulo) => (c.peca ? PECAS[c.peca].nome : c.titulo || 'Sem título')
-/** Peças que o livro escreve sozinho: o autor não edita o texto delas. */
-export const automatica = (c: Capitulo) => c.peca === 'sumario' || c.peca === 'indice'
+/** Peças sem texto do autor: as que o livro escreve sozinho e a página de mapa. */
+export const automatica = (c: Capitulo) => c.peca === 'sumario' || c.peca === 'indice' || c.peca === 'mapa'
 /** Índice remissivo: cada termo marcado no texto, em ordem alfabética, com as páginas impressas em que aparece. */
 export function htmlIndice(entradas: { termo: string; pagina: number }[], pg: Pagina): string {
   const linhas = agrupar(entradas.map(e => ({ termo: e.termo, onde: e.pagina }))).map(t => { const ps = [...new Set(t.onde.sort((a, b) => a - b).map(p => numeroDe(p, pg)).filter(Boolean))]; return `<p data-indice-linha="1">${xml(t.termo)}${ps.length ? ', ' + ps.join(', ') : ''}</p>` })
@@ -78,7 +80,7 @@ export function htmlSumario(l: Livro, pg: Pagina, caps?: MedidaCap[], comId = fa
 /** Número e cabeçalho corrente da k-ésima página de um capítulo que começa na página física `primeira`. */
 export function margemDe(l: Livro, pg: Pagina, cap: Capitulo, primeira: number, k: number): Margem {
   const p = primeira + k
-  if (cap.peca && MUDAS.includes(cap.peca)) return { numero: '', lado: 'centro', cabeca: '' }
+  if (cap.mapa ? !cap.mapa.numero : cap.peca && MUDAS.includes(cap.peca)) return { numero: '', lado: 'centro', cabeca: '' }
   let cabeca = ''
   if (pg.cabecalho.ativo && !cap.avulsa && k > 0 && p > pg.num.ocultas) {
     const t = p % 2 ? pg.cabecalho.impar : pg.cabecalho.par
@@ -216,6 +218,7 @@ export async function fontesProntas(livro: Livro) {
   const usadas = new Set([...nomes, ...nomes.map(reservaDe).filter(Boolean)])
   const pedidos = [...usadas].flatMap(f => ['400', '700', 'italic 400', 'italic 700', '600'].map(v => document.fonts.load(`${v} 16px "${f}"`).catch(() => [])))
   await Promise.all(pedidos)
+  if (livro.capitulos.some(c => c.mapa)) await letraDoMapa()
   await document.fonts.ready
 }
 
@@ -246,7 +249,7 @@ export interface MedidaCap {
   paginas: number
   /** altura já ocupada no alto da sua primeira página */
   inicio: number
-  /** há uma página em branco antes dele, para que abra em página ímpar */
+  /** há uma página em branco antes dele, para que abra em página ímpar (ou par, no mapa de página dupla) */
   branca: boolean
   /** texto usado na medição quando não é o que está guardado (o sumário automático) */
   html?: string
@@ -255,7 +258,7 @@ export interface MedidaCap {
 }
 export interface Medida { caps: MedidaCap[]; total: number }
 /** Abre em página ímpar quando a opção está ligada: os capítulos e as peças, menos os créditos (que ficam no verso do rosto). */
-export const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos')
+export const abreImpar = (c: Capitulo) => !c.avulsa || (!!c.peca && c.peca !== 'creditos' && c.peca !== 'mapa')
 
 const memo = new Map<string, { paginas: number; restoFinal: number; marcas: { termo: string; k: number }[] }>()
 
@@ -269,6 +272,13 @@ export async function medirLivro(livro: Livro, vivo: () => boolean = () => true,
   const termos: { termo: string; pagina: number }[] = []
   for (const cap of livro.capitulos) {
     if (!vivo()) return null
+    if (cap.mapa) {
+      // as metades do mapa de página dupla só se encontram se a primeira cair do lado esquerdo do livro aberto
+      const branca = cap.mapa.modelo === 'dupla' && prox % 2 === 1, pagina = branca ? prox + 1 : prox, paginas = paginasDoMapa(cap.mapa)
+      caps.push({ pagina, paginas, inicio: 0, branca })
+      prox = pagina + paginas; usado = util; antAvulsa = true
+      continue
+    }
     const fluir = !pg.capNova && !cap.avulsa && !antAvulsa && usado > 0 && util - usado >= cabecaDe(pg, cap) + 90
     const inicio = (fluir ? usado : 0) + (cap.avulsa ? 0 : cabecaDe(pg, cap))
     // o sumário é medido com as suas linhas de agora; os números não mudam a altura
@@ -318,6 +328,16 @@ export function desenharPagina(livro: Livro, medida: Medida, p: number, guias: b
   let margem: Margem | null = null
   for (const { i, k } of naPagina(medida, p)) {
     const cap = livro.capitulos[i], med = medida.caps[i]
+    if (cap.mapa) {
+      const f = folhasDoMapa(cap.mapa, pg, livro, med.pagina)[k], im = document.createElement('img'), cor = corDaPagina(livro.cores, cap.id, k)
+      im.className = 'previa-mapa'; im.src = f.src; im.alt = k ? '' : descricaoDoMapa(cap.mapa); im.draggable = false
+      im.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`
+      if (cor?.fundo) folhaP.style.backgroundColor = cor.fundo
+      if (cor?.texto) folhaP.style.color = cor.texto
+      folhaP.append(im)
+      margem = margemDe(livro, pg, cap, med.pagina, k)
+      continue
+    }
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, med.numero ?? numeroCap(livro, cap.id))
     try {
       const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes

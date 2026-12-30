@@ -4,6 +4,7 @@ import JSZip from 'jszip'
 import type { DestinoMiolo, Livro, ModeloMiolo, Pagina, Peca } from './types'
 import { arteDoAutor, caixaIlus, completar, ilusDe, nomeFonte, paginaDe, PX_MM, ENTRE_WORD } from './pagina'
 import { medirLivro, montar, PECAS, type Medida } from './medir'
+import { LETRA_MINIMA, margemDoMapa, menorLetra, temAtualizacao } from './mapaPagina'
 import { EMBUTIDAS } from './pdf'
 import { conferirPerfil, perfilDe } from './perfisImpressao'
 
@@ -134,6 +135,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     if (!c.avulsa && !c.titulo.trim()) erro(`O ${i + 1}º item da lista de capítulos está sem título: ele aparece vazio no sumário.`)
     if (!c.avulsa && !docs[i].body.textContent?.trim() && !docs[i].querySelector('img')) aviso(`O capítulo ${nome(i)} está vazio.`)
   })
+  livro.capitulos.forEach((c, i) => { if (c.mapa && temAtualizacao(c.mapa, livro.mapas?.find(m => m.id === c.mapa!.de))) aviso(`O mapa original de ${nome(i)} mudou depois que a página foi feita. Para levar as mudanças, use “Atualizar” na página, no Manuscrito.`) })
   if (!livro.autor.trim()) aviso('O livro está sem nome de autor (ele vai na folha de rosto, no cabeçalho e nos dados do e-book). Preencha em Minhas Obras, em Editar.')
   // links
   docs.forEach((d, i) => {
@@ -162,7 +164,7 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
       const primeiro = livro.capitulos.findIndex(c => !c.avulsa)
       const antes = primeiro > 0 ? medida.caps[primeiro].pagina - 1 : 0
       if (pg.num.ativa && primeiro > 0 && pg.num.ocultas !== antes) aviso(`O texto começa na página ${antes + 1} do arquivo, mas ${pg.num.ocultas} ${pg.num.ocultas === 1 ? 'página inicial está' : 'páginas iniciais estão'} marcada${pg.num.ocultas === 1 ? '' : 's'} ${pg.num.romanos ? 'para romanos' : 'como sem número'}. Para a numeração começar junto com o texto, use ${antes}.`)
-      if (pg.impar && medida.caps.some(c => c.branca)) info(`${medida.caps.filter(c => c.branca).length} páginas ficam em branco de propósito, para os capítulos abrirem em página ímpar.`)
+      if (medida.caps.some(c => c.branca)) info(`${medida.caps.filter(c => c.branca).length} páginas ficam em branco de propósito, para os capítulos abrirem em página ímpar${livro.capitulos.some(c => c.mapa?.modelo === 'dupla') ? ' e os mapas de página dupla, em página par' : ''}.`)
     }
     if (pg.cabecalho.ativo && [pg.cabecalho.par, pg.cabecalho.impar].includes('autor') && !livro.autor.trim()) erro('O cabeçalho pede o nome do autor, mas o livro está sem autor.')
     // fontes que não vão embutidas
@@ -182,6 +184,12 @@ export async function conferir(livro: Livro, medida: Medida | null, destino: Des
     for (const [i, c] of livro.capitulos.entries()) {
       const m = arteDoAutor(ilusDe(pg, c)?.arte ?? ''), cx = m && caixaIlus(pg, c), dpi = m && cx ? Math.round(m.w / (cx.w / 96)) : 300
       if (dpi < 200) aviso(`Em ${nome(i)}, a ilustração de abertura sai com ${dpi} dpi: pode ficar sem nitidez no papel (o ideal é 300). Diminua a largura ou envie uma imagem maior.`)
+    }
+    // páginas de mapa
+    for (const [i, c] of livro.capitulos.entries()) if (c.mapa) {
+      const pt = menorLetra(c.mapa, pg, livro)
+      if (pt !== null && pt < LETRA_MINIMA) aviso(`Em ${nome(i)}, os menores nomes do mapa saem com ${pt.toFixed(1).replace('.', ',')} pt: podem ficar difíceis de ler no papel. Deite o mapa, use a página dupla ou aumente a escala.`)
+      if (!perfil && margemDoMapa(c.mapa, livro) === 0) info(`${nome(i)} vai até a borda da folha: exporte com sangria, para o corte não deixar um filete branco.`)
     }
     // títulos de capítulo que não cabem na linha
     const { folha, desmontar } = montar({ id: '-', titulo: '', html: '<p></p>' }, pg, 1)

@@ -6,7 +6,7 @@ import Historico from './TelaHistorico'
 import { Extension, getHTMLFromFragment } from '@tiptap/core'
 import { NodeSelection, Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import type { Capitulo, Ficha, Livro, Lugar, Pagina, Peca, TipoSecao } from './types'
+import type { Capitulo, Ficha, Livro, Lugar, Pagina, PaginaMapa, Peca, TipoSecao } from './types'
 import { achar as acharMarca, guardarLugarAqui, guardarVista, lerVista, lugarDe, marcar } from './posicao'
 import { carregarImagem, descargas, palavras, palavrasLivro, uid, useApp } from './store'
 import { inconsistencias, nomesDe, regexNomes, revisar, TRACOS } from './analise'
@@ -37,6 +37,7 @@ import { MODELOS } from './modelosPagina'
 import { achar, acharEm, Busca, chaveBusca, docDe, regexDe, tabsEmRecuo, trechoDe, trechosDe, trocarNoHtml, trocarTudo, type Trecho } from './busca'
 import { avisar, CELULAR, confirmar, Modal, Retrato, useImagem, useTela } from './ui'
 import IlustracaoAbertura from './IlustracaoAbertura'
+import MapaCartografico, { FolhaMapa } from './PaginaDeMapa'
 import { ConfigPagina, desenhoEmblema, EscolhaEmblema, numOuNulo } from './CamposPagina'
 import Diagramar from './Diagramar'
 import { comCorpo, Corpo } from './corpo'
@@ -868,6 +869,8 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
   const [historico, setHistorico] = useState(false)
   const [emblema, setEmblema] = useState(false)
   const [ilus, setIlus] = useState<string | null>(null)
+  /** a janela da página de mapa: o id da que se edita, ou 'nova' */
+  const [mapaAberto, setMapaAberto] = useState<string | null>(null)
   const externo = useApp(s => s.externo), trocas = useApp(s => s.trocas)
   const [rev, setRev] = useState(0) // muda quando o texto é trocado por fora do editor (restauração), para ele reabrir
   const [barra, setBarra] = useState<HTMLElement | null>(null)
@@ -1397,6 +1400,23 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     })
     irDepois(id)
   }
+  /** Onde a página de mapa nova entra: depois da parte em que o autor está. */
+  const lugarDoMapa = cap ? livro.capitulos.indexOf(cap) + 1 : livro.capitulos.length
+  /** O nome na lista acompanha o do mapa, enquanto o autor não der outro. */
+  const trocarMapa = (l: Livro, id: string, mp: PaginaMapa) => {
+    const c = l.capitulos.find(x => x.id === id)
+    if (!c?.mapa) return
+    if (c.titulo === (c.mapa.mapa.nome.trim() || PECAS.mapa.nome)) c.titulo = mp.mapa.nome.trim() || PECAS.mapa.nome
+    c.mapa = mp
+  }
+  const porMapa = (mp: PaginaMapa) => {
+    const id = mapaAberto
+    setMapaAberto(null)
+    if (id && id !== 'nova') return estrutura('personalizar a página de mapa', l => trocarMapa(l, id, mp))
+    const novo = uid()
+    estrutura('acrescentar página de mapa', l => { l.capitulos.splice(lugarDoMapa, 0, { id: novo, titulo: mp.mapa.nome.trim() || PECAS.mapa.nome, html: '', avulsa: true, peca: 'mapa', mapa: mp }) })
+    irDepois(novo)
+  }
   /** Uma parte do texto que não é capítulo: prólogo, interlúdio, epílogo. Nasce com o nome dela e sem número (US05). */
   const novaSecao = (tipo: TipoSecao) => {
     const id = uid()
@@ -1421,7 +1441,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
     irDepois(id)
   }
   const excluir = async (c: Capitulo) => {
-    if (await confirmar(`Excluir “${c.titulo}” e todo o seu texto? Dá para desfazer logo em seguida, na lista de capítulos; depois disso, ele continua guardado no Histórico deste navegador.`))
+    if (await confirmar(c.mapa ? `Excluir a página “${c.titulo}”? O mapa original continua na aba Mapas, e dá para desfazer na lista de capítulos.` : `Excluir “${c.titulo}” e todo o seu texto? Dá para desfazer logo em seguida, na lista de capítulos; depois disso, ele continua guardado no Histórico deste navegador.`))
       estrutura('excluir capítulo', l => { l.capitulos = l.capitulos.filter(x => x.id !== c.id) })
   }
   /** O capítulo `capId` fica com `antes`; `depois` vira um capítulo novo, logo em seguida. */
@@ -1497,19 +1517,20 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
                   ? <input className="renomear-cap" autoFocus defaultValue={c.titulo} maxLength={160} aria-label="Novo nome do capítulo" onFocus={e => e.target.select()}
                       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { (e.target as HTMLInputElement).value = c.titulo; (e.target as HTMLInputElement).blur() } }}
                       onBlur={e => { const t = e.target.value.trim(); setRenomear(null); if (t && t !== c.titulo) editarLivro(livro.id, l => { const x = l.capitulos.find(y => y.id === c.id); if (x) x.titulo = t }) }} />
-                  : <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => { setGaveta(false); ir(c.id) }} onDoubleClick={() => editavel && setRenomear(c.id)} title="Ir para este capítulo (dois cliques para renomear)">{c.titulo || 'Sem título'}<small>{automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : tipoDaSecao(c) !== 'capitulo' ? 'sem número · ' : ''}{palavras(c.html).toLocaleString('pt-BR')} palavras{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>}
+                  : <button className="nome" aria-current={c.id === cap?.id ? 'true' : undefined} onClick={() => { setGaveta(false); ir(c.id) }} onDoubleClick={() => editavel && setRenomear(c.id)} title="Ir para este capítulo (dois cliques para renomear)">{c.titulo || 'Sem título'}<small>{c.mapa ? 'mapa' : (automatica(c) ? 'automático · ' : c.avulsa ? 'página avulsa · ' : tipoDaSecao(c) !== 'capitulo' ? 'sem número · ' : '') + palavras(c.html).toLocaleString('pt-BR') + ' palavras'}{medida?.caps[i] ? ` · pág. ${medida.caps[i].pagina}` : ''}</small></button>}
                 {editavel && <button className={'mais' + (menu?.id === c.id ? ' ativo' : '')} aria-haspopup="menu" aria-expanded={menu?.id === c.id} aria-label={`Opções de “${c.titulo || 'Sem título'}”`} title="Inserir acima ou abaixo, renomear, duplicar, mover, excluir" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu(menu?.id === c.id ? null : { id: c.id, x: r.left, y: r.bottom + 4 }) }}>···</button>}
               </li>
             ))}
           </ol>
           {editavel && <button onClick={() => inserir()}>+ Novo capítulo</button>}
           {editavel && (
-            <select className="nova-peca" value="" aria-label="Acrescentar uma página pronta" title="Folha de rosto, sumário automático, dedicatória e outras páginas que não são capítulos" onChange={e => { const v = e.target.value; if (v.startsWith('secao:')) novaSecao(v.slice(6) as TipoSecao); else if (v) novaPeca(v as Peca | 'avulsa') }}>
+            <select className="nova-peca" value="" aria-label="Acrescentar uma página pronta" title="Folha de rosto, sumário automático, dedicatória e outras páginas que não são capítulos" onChange={e => { const v = e.target.value; if (v === 'mapa') setMapaAberto('nova'); else if (v.startsWith('secao:')) novaSecao(v.slice(6) as TipoSecao); else if (v) novaPeca(v as Peca | 'avulsa') }}>
               <option value="">+ Página pronta…</option>
               <option value="avulsa">Página avulsa em branco</option>
+              <option value="mapa">Mapa cartográfico…</option>
               <optgroup label="Partes do texto, sem número">{(['prologo', 'introducao', 'interludio', 'epilogo', 'posfacio'] as const).map(t => <option key={t} value={'secao:' + t}>{SECOES[t]}</option>)}</optgroup>
               <optgroup label="Antes do texto">{(Object.keys(PECAS) as Peca[]).filter(p => PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'sumario' && livro.capitulos.some(c => c.peca === 'sumario')}>{PECAS[p].nome}{p === 'sumario' ? ' (automático)' : ''}</option>)}</optgroup>
-              <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes).map(p => <option key={p} value={p} disabled={p === 'indice' && livro.capitulos.some(c => c.peca === 'indice')}>{PECAS[p].nome}{p === 'indice' ? ' (automático)' : ''}</option>)}</optgroup>
+              <optgroup label="Depois do texto">{(Object.keys(PECAS) as Peca[]).filter(p => !PECAS[p].antes && p !== 'mapa').map(p => <option key={p} value={p} disabled={p === 'indice' && livro.capitulos.some(c => c.peca === 'indice')}>{PECAS[p].nome}{p === 'indice' ? ' (automático)' : ''}</option>)}</optgroup>
             </select>
           )}
           {editavel && (
@@ -1526,7 +1547,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
           <button role="menuitem" onClick={() => { setMenu(null); inserir(iMenu + 1) }}><i aria-hidden="true">↓</i> Inserir capítulo abaixo</button>
           <hr />
           <button role="menuitem" onClick={() => { setRenomear(menu.id); setMenu(null) }}><i aria-hidden="true">✎</i> Renomear</button>
-          <button role="menuitem" disabled={automatica(livro.capitulos[iMenu])} onClick={() => { setMenu(null); duplicar(iMenu) }}><i aria-hidden="true">+</i> Duplicar</button>
+          <button role="menuitem" disabled={automatica(livro.capitulos[iMenu]) && !livro.capitulos[iMenu].mapa} onClick={() => { setMenu(null); duplicar(iMenu) }}><i aria-hidden="true">+</i> Duplicar</button>
           <button role="menuitem" disabled={iMenu === 0} onClick={() => { setMenu(null); mover(iMenu, iMenu - 1) }}><i aria-hidden="true">⇡</i> Mover para cima</button>
           <button role="menuitem" disabled={iMenu === livro.capitulos.length - 1} onClick={() => { setMenu(null); mover(iMenu, iMenu + 1) }}><i aria-hidden="true">⇣</i> Mover para baixo</button>
           <hr />
@@ -1630,8 +1651,10 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
               <input className="rotulo-avulsa" title="Página avulsa: este nome aparece só na lista ao lado, não no livro" value={c.titulo} disabled={!editavel} aria-label="Nome da página avulsa"
                 onChange={e => editarLivro(livro.id, l => { l.capitulos.find(x => x.id === c.id)!.titulo = e.target.value })} />
             )}
-            {!corrido && medida?.caps[i]?.branca && <div className="pagina-branca" aria-label="Página em branco, para o capítulo abrir em página ímpar" style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
-            {montados.has(c.id)
+            {!corrido && medida?.caps[i]?.branca && <div className="pagina-branca" aria-label={c.mapa ? 'Página em branco, para o mapa começar à esquerda' : 'Página em branco, para o capítulo abrir em página ímpar'} style={{ width: geo.W, height: geo.H, zoom }}><span>página em branco</span></div>}
+            {c.mapa
+              ? <FolhaMapa livro={livro} cap={c} pagina={medida?.caps[i]?.pagina ?? 1} zoom={zoom} vao={VAO} corrido={corrido} editavel={editavel} aoEditar={() => setMapaAberto(c.id)} aoAtualizar={mp => estrutura('atualizar o mapa da página', l => trocarMapa(l, c.id, mp))} aoFoco={() => { focado.current = c.id; setCapId(c.id) }} />
+              : montados.has(c.id)
               ? <FolhaCap livro={livro} cap={c} med={medida?.caps[i]} pg={pg} zoom={zoom} corrido={corrido} editavel={editavel} nomes={nomes} rev={rev + externo + (trocas[c.id] ?? 0)}
                   barra={c.id === cap?.id ? barra : null} reserva={alturaDe(c, i)} aoEditor={aoEditor}
                   painelImg={painel === 'elementos'} aoPainelImg={() => setPainel(painel === 'elementos' ? null : 'elementos')} aoImagem={e => { setImgEditor(e); setImgVez(v => v + 1) }}
@@ -1809,6 +1832,7 @@ export default function Manuscrito({ livro, editavel, foco, setFoco, abrirFicha,
         </Modal>
       )}
       {ilus && <IlustracaoAbertura livro={livro} capInicial={ilus} onClose={() => setIlus(null)} />}
+      {mapaAberto && <MapaCartografico key={mapaAberto} livro={livro} cap={livro.capitulos.find(c => c.id === mapaAberto)} pagina={medida?.caps[mapaAberto === 'nova' ? -1 : livro.capitulos.findIndex(c => c.id === mapaAberto)]?.pagina ?? (medida?.caps[lugarDoMapa - 1] ? medida.caps[lugarDoMapa - 1].pagina + medida.caps[lugarDoMapa - 1].paginas : 1)} onClose={() => setMapaAberto(null)} aoConfirmar={porMapa} />}
       {emblema && (
         <Modal titulo="Emblema dos capítulos" onClose={() => setEmblema(false)}>
           <p className="dica">O emblema aparece sob o título de todos os capítulos, na tela e no PDF. Escolha um desenho, importe o seu ou fique sem nenhum.</p>

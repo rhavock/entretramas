@@ -4,8 +4,10 @@ import type { Livro, Pagina } from './types'
 import { apagarImagem, carregarDocx, carregarImagem, salvarDocx, salvarImagem, uid } from './store'
 import { completar, ilusDe, paginaDe } from './pagina'
 import { temCores } from './coresPagina'
+import { prontaPara } from './imagemArquivo'
 import { docxSobreOriginal } from './docxSaida'
 import { assinaturaLivro, type Original } from './docx'
+import { descricaoDoMapa, imagemUnica, letraDoMapa } from './mapaPagina'
 import { arquivoSeguro } from './ui'
 
 // ---------- DOCX ----------
@@ -20,7 +22,7 @@ export type ModoDocx = 'original' | 'novo'
  */
 export async function modoDocx(livro: Livro): Promise<ModoDocx> {
   const orig = await carregarDocx<Original>(livro.id)
-  if (!orig) return 'novo'
+  if (!orig || livro.capitulos.some(c => c.mapa)) return 'novo' // a página de mapa tem lugar certo na folha
   const ilustrado = livro.capitulos.some(c => ilusDe(paginaDe(livro), c)) // o arquivo antigo a recebe, mas as medidas da abertura são do documento novo
   const colorido = temCores(livro) || livro.capitulos.some(c => c.coresTit || c.coresSub)
   if (assinaturaLivro(livro) === orig.assinatura && !colorido) return mudouPagina(livro, orig) ? 'novo' : 'original'
@@ -33,9 +35,26 @@ function mudouPagina(livro: Livro, orig: Original): boolean {
   return so(paginaDe(livro)) !== so(completar(orig.pagina))
 }
 
+/** No arquivo original não há folha marcada: cada mapa entra como uma figura na fila do texto. */
+async function comMapasNoTexto(livro: Livro): Promise<Livro> {
+  if (!livro.capitulos.some(c => c.mapa)) return livro
+  await letraDoMapa()
+  const pg = paginaDe(livro), capitulos: Livro['capitulos'] = []
+  for (const c of livro.capitulos) {
+    const im = c.mapa && await prontaPara(imagemUnica(c.mapa, pg, livro), ['png'])
+    if (!c.mapa || !im) { capitulos.push(c); continue }
+    const el = document.createElement('img')
+    let s = ''
+    for (let i = 0; i < im.bytes.length; i += 0x8000) s += String.fromCharCode(...im.bytes.subarray(i, i + 0x8000))
+    el.src = 'data:image/png;base64,' + btoa(s); el.alt = descricaoDoMapa(c.mapa)
+    capitulos.push({ ...c, html: `<p>${el.outerHTML}</p>` })
+  }
+  return { ...livro, capitulos }
+}
+
 /** DOCX do livro. Sobre o original, sai o arquivo do autor (idêntico, se nada mudou); no modo novo, a versão diagramada. */
 export async function gerarDocx(livro: Livro, rosto = true, modo: ModoDocx = 'novo'): Promise<{ blob: Blob; intacto: boolean }> {
-  const sobre = modo === 'original' ? await docxSobreOriginal(livro) : null
+  const sobre = modo === 'original' ? await docxSobreOriginal(await comMapasNoTexto(livro)) : null
   if (sobre) return sobre
   const { docxNovo } = await import('./docxNovo')
   return { blob: await docxNovo(livro, rosto), intacto: false }

@@ -9,6 +9,7 @@ import { corDaPagina, corDoPapel, lerCor, papelDe, type PapelTexto } from './cor
 import { assentarSoltos, paginar } from './paginar'
 import { cortar, focoDe, rotacaoDe } from './recorteImagem'
 import { prontaPara } from './imagemArquivo'
+import { folhasDoMapa } from './mapaPagina'
 import { fontesNoTexto, margemDe, medirLivro, montar, naPagina } from './medir'
 import { arranjoDe, giroDe } from './textoCurvo'
 import { SEGURANCA_MM, type ArteVista } from './perfisImpressao'
@@ -290,6 +291,17 @@ export async function gerarPdf(livro: Livro, sangria: boolean, grafica = false, 
 
   for (let c = 0; c < livro.capitulos.length; c++) {
     const cap = livro.capitulos[c], med = medida.caps[c]
+    if (cap.mapa) {
+      for (const [k, f] of folhasDoMapa(cap.mapa, pg, livro, med.pagina).entries()) {
+        const p = pagina(med.pagina - 1 + k, corDaPagina(livro.cores, cap.id, k)?.fundo), fig = await imagem(f.src), n = med.pagina + k
+        if (!fig) continue
+        p.drawImage(fig, { x: off + f.x * PT, y: H - off - (f.y + f.h) * PT, width: f.w * PT, height: f.h * PT })
+        if (f.sangra) vista.borda.add(n)
+        else if (Math.min(f.x, f.y, g.W - f.x - f.w, g.H - f.y - f.h) * PT < SEG - 0.1) vista.perto.add(n)
+        if (plataforma && await temCor(f.src)) vista.cor.add(n)
+      }
+      continue
+    }
     const { folha, raiz, desmontar } = montar({ ...cap, html: med.html ?? cap.html }, pg, numeroCap(livro, cap.id))
     try {
       const cortes = paginar(raiz, g.util, med.inicio, pg.viuvas, comVersos(pg, cap)), { tops } = cortes

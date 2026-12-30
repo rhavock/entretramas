@@ -4,6 +4,7 @@
 import { sumarioPara, type Bloco, type CapituloBeta, type DesenhoBeta, type FolhaBeta, type MedidaBeta } from './betaRegras'
 import { pedirBeta, pedirLeitura, tituloNaSala, type CapituloLido, type DesenhoLido, type SalaAberta } from './beta'
 import { fontesNoTexto, htmlSumario, medirLivro, montar, type Medida } from './medir'
+import { conferirMapa, letraDoMapa, margemDoMapa, soVisivel } from './mapaPagina'
 import { arteDoAutor, conhecerArtes, ilusDe, completar, comVersos, familia, geoDe, nomeFonte, numeroCap, PAGINA_PADRAO, paginaDe } from './pagina'
 import { paginar } from './paginar'
 import { EMBUTIDAS, EQUIVALENTES, FAMILIA_PADRAO } from './pdf'
@@ -24,6 +25,7 @@ function fontesDaObra(l: Livro) {
  */
 export async function fontesProntasDe(l: Livro) {
   const nomes = [...fontesDaObra(l), 'Cormorant Garamond']
+  if (l.capitulos.some(c => c.mapa)) await letraDoMapa()
   await Promise.all(nomes.map(async nome => {
     const k = nome.toLowerCase(), arq = EMBUTIDAS[k] ?? EMBUTIDAS[EQUIVALENTES[k] ?? '']
     const registrar = () => {
@@ -107,6 +109,8 @@ export async function congelarObra(original: Livro, escolhidos: string[] | null,
   delete pg.abertura.ilus
   if (semImagem) avisos.push(semImagem === 1 ? 'Uma imagem não pôde ser lida e não vai aparecer na sala. Troque-a no manuscrito por um arquivo do seu computador.' : `${semImagem} imagens não puderam ser lidas e não vão aparecer na sala. Troque-as no manuscrito por arquivos do seu computador.`)
   if (pg.abertura.emblema) try { pg.abertura.emblema = await reduzir(pg.abertura.emblema); await deixarPronta(pg.abertura.emblema) } catch { pg.abertura.emblema = undefined }
+  // o mapa vai em vetor, só com o que está à vista, e com a margem já resolvida: o perfil de impressão não segue com a obra
+  for (const c of livro.capitulos) if (c.mapa) { const m = margemDoMapa(c.mapa, original); c.mapa = { ...soVisivel(c.mapa), de: '' }; if (m !== null) c.mapa.margem = m }
   await fontesProntasDe(livro)
   passo('Compondo as páginas…')
   const medida = (await medirLivro(livro, () => true, true))!
@@ -129,7 +133,7 @@ export async function congelarObra(original: Livro, escolhidos: string[] | null,
     const sua = c.ilus && arteDoAutor(c.ilus.arte)
     if (sua) { imagens[sua.id] = sua.src; if (!imgs.includes(sua.id)) imgs.push(sua.id) }
     const lugar = { numero: numeroCap(livro, c.id), pagina: med.pagina, paginas: med.paginas, inicio: med.inicio, branca: med.branca }
-    const folha: FolhaBeta = { html, titulo: c.titulo, sub: c.sub ?? '', avulsa: !!c.avulsa, peca: c.peca ?? '', secao: c.secao ?? '', tit: c.ilus ? { ...c.tit, ilus: c.ilus } : c.tit, // vai junto da formatação do título, que o serviço guarda como veio
+    const folha: FolhaBeta = { html, titulo: c.titulo, sub: c.sub ?? '', avulsa: !!c.avulsa, peca: c.peca ?? '', secao: c.secao ?? '', tit: c.ilus || c.mapa ? { ...c.tit, ...(c.ilus ? { ilus: c.ilus } : {}), ...(c.mapa ? { mapa: c.mapa } : {}) } as unknown as Capitulo['tit'] : c.tit, // vai junto da formatação do título, que o serviço guarda como veio
       coresTit: c.coresTit, coresSub: c.coresSub, imgs, ...lugar }
     capitulos.push({ id: c.id, titulo: tituloNaSala(original, original.capitulos[i]), sub: c.sub ?? '', blocos, folha }); medidas.push({ id: c.id, ...lugar })
   }
@@ -246,8 +250,9 @@ export class ObraAberta {
     const c = await this.texto(id), f = c.folha
     if (!f) throw new Error('Este capítulo não tem a diagramação do autor.')
     const imgs = new Map(await Promise.all(f.imgs.map(async i => { const s = await this.guardar(this.figuras, i, () => this.fonte.imagem(id, i)); return [i, s] as const })))
+    const mapa = f.peca === 'mapa' ? conferirMapa((f.tit as { mapa?: unknown } | undefined)?.mapa) : null
     for (const s of imgs.values()) await deixarPronta(s).catch(() => { throw new Error('Uma imagem desta página não abriu. Tente de novo.') })
-    return { id, html: limparHtml(f.html, i => imgs.get(i)), titulo: f.titulo, sub: f.sub || undefined, avulsa: f.avulsa || undefined, peca: (f.peca || undefined) as Capitulo['peca'], secao: (f.secao || undefined) as Capitulo['secao'], tit: conferirTit(f.tit), ilus: conferirIlus(f.tit, i => imgs.get(i)), coresTit: conferirFaixas(f.coresTit), coresSub: conferirFaixas(f.coresSub) }
+    return { id, html: limparHtml(f.html, i => imgs.get(i)), titulo: f.titulo, sub: f.sub || undefined, avulsa: f.avulsa || undefined, peca: (f.peca || undefined) as Capitulo['peca'], ...(mapa ? { mapa } : {}), secao: (f.secao || undefined) as Capitulo['secao'], tit: conferirTit(f.tit), ilus: conferirIlus(f.tit, i => imgs.get(i)), coresTit: conferirFaixas(f.coresTit), coresSub: conferirFaixas(f.coresSub) }
   })
   /** O livro com os capítulos pedidos já dentro, as fontes e as figuras deles prontas. */
   async com(ids: string[]): Promise<Livro> {

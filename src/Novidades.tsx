@@ -9,6 +9,8 @@ export interface Novidade { id: string; /** data em que chegou (AAAA-MM-DD) */ e
 
 /** As mais recentes primeiro. */
 export const NOVIDADES: Novidade[] = [
+  { id: 'pagina-de-mapa', em: '2026-12-30', titulo: 'Os seus mapas dentro do livro', alvo: '.nova-peca',
+    texto: 'No Manuscrito, em Página pronta, escolha Mapa cartográfico para pôr no livro um mapa que você desenhou no Entretramas: em uma página, em duas lado a lado ou na folha inteira. Ajuste o estilo, as cores, a legenda, as camadas e o enquadramento, e veja a página como ela sai. Se o mapa mudar depois, um aviso oferece a atualização. No mapa, marque como “Só para mim” o que não deve ser publicado.' },
   { id: 'lexico-na-pagina', em: '2026-12-30', titulo: 'Sinônimos também na página diagramada', alvo: '[data-novo=edicao-direta]',
     texto: 'Em Diagramar livro, com Editar texto ligado, selecione uma palavra na página: a Biblioteca Lexical abre ali mesmo, com sinônimos, significado, antônimos e a Estrela. A troca vale só para aquela palavra, mantém a formatação e se desfaz com Ctrl+Z.' },
   { id: 'formato-na-pagina', em: '2026-12-30', titulo: 'Negrito, itálico e notas na página diagramada', alvo: '[data-novo=edicao-direta]',

@@ -12,6 +12,7 @@ import { gerarDocx, modoDocx, type ModoDocx } from './exportar'
 import { arteDoAutor, fonteTitulo, ilusDe, paginaDe } from './pagina'
 import { prontaPara } from './imagemArquivo'
 import { fontesNoTexto, medirLivro } from './medir'
+import { paginasDoMapa } from './mapaPagina'
 import { avisoFontes, EMBUTIDAS, EQUIVALENTES, gerarPdf } from './pdf'
 import { assentarLetras } from './textoCurvo'
 import { conferirArquivo, conferirArte, conferirPerfil, fisicas, perfilDe, type Item } from './perfisImpressao'
@@ -36,6 +37,8 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
   const NO_PDF = 'No PDF ela sai exatamente como na tela.'
 
   if (f === 'epub') {
+    const dupla = livro.capitulos.some(c => c.mapa?.modelo === 'dupla'), deitado = livro.capitulos.some(c => c.mapa?.giro)
+    if (dupla || deitado) out.push({ titulo: 'Páginas de mapa', texto: `No e-book não há folha: ${[dupla && 'o mapa de página dupla vai inteiro numa imagem só', deitado && 'o mapa deitado vai em pé'].filter(Boolean).join(', e ')}.`, saida: NO_PDF })
     out.push({ titulo: 'Páginas, margens e numeração', texto: `O e-book não tem página fixa: o aparelho repagina pela tela e pela letra de quem lê. Margens${pg.cabecalho.ativo ? ', cabeçalho' : ''}${pg.num.ativa ? ', número de página' : ''} e quebras de linha não acompanham o arquivo.`, saida: 'Para páginas idênticas às da tela, exporte em PDF.' })
     if (corLivro || corCap || corPagina) out.push({ titulo: 'Cor de fundo', texto: `As cores vão no arquivo, mas o leitor pode substituir a cor de fundo, sobretudo no modo noturno.${corPagina ? ' A cor de uma página só acompanha a passagem que estava nela, como um bloco colorido.' : ''}`, saida: 'Confira se o texto continua legível sem a cor.' })
     if (soltos) out.push({ titulo: `${soltos} ${soltos === 1 ? 'elemento fixado na página' : 'elementos fixados na página'}`, texto: 'Sem página não há ponto exato onde ficar: voltam ao fluxo, no lugar em que estão no texto.', saida: NO_PDF })
@@ -47,6 +50,7 @@ export function limitesDe(f: Formato, livro: Livro, o: Pick<Opcoes, 'modo'>): Li
 
   if (f === 'docx') {
     if (o.modo === 'original') {
+      if (livro.capitulos.some(c => c.mapa)) out.push({ titulo: 'Páginas de mapa', texto: 'Por cima do arquivo original, cada mapa entra como uma figura no meio do texto, sem ocupar a folha.', saida: 'Escolha “Versão diagramada” para levar as páginas de mapa.' })
       const perde = [cores.length && 'cores de página, de títulos e de subtítulos', livro.capitulos.some(c => c.coresTit || c.coresSub) && 'cor aplicada no título do capítulo', caixas && 'fundo e traço das caixas de texto', (curvos || girados) && 'curva e rotação de texto', (soltos || camadas) && 'posição dos elementos fixados', contorno && 'texto em volta das imagens', conta(/data-(recorte|rotacao)=/g) && 'recorte e rotação de imagens', pg.abertura.capitular && 'capitular', ORNAMENTADO(pg.abertura.separador) && 'separador de cena desenhado', pg.cabecalho.ativo && 'cabeçalho criado aqui'].filter((x): x is string => !!x)
       if (pg.corpoAuto && !pg.versos) out.push({ titulo: 'Recuo automático', texto: 'Por cima do arquivo original, cada parágrafo sai com o recuo, o espaço e o alinhamento que tinha no Word.', saida: 'Escolha “Versão diagramada” para levar o recuo automático.' })
       if (perde.length) out.push({ titulo: 'Diagramação feita no Entretramas', texto: `Por cima do arquivo original não ${perde.length === 1 ? 'entra' : 'entram'}: ${lista(perde)}. O texto vai inteiro.`, saida: 'Escolha “Versão diagramada” para levar tudo.' })
@@ -139,7 +143,7 @@ export async function validarDocx(blob: Blob, livro: Livro, figuras: boolean): P
   // o texto com curva ou giro vai como figura, com o que está escrito na descrição: também conta como presente
   const t = [...doc.getElementsByTagNameNS(W, 't')].map(e => e.textContent).join('') + '\n' + [...doc.getElementsByTagName('wp:docPr')].map(e => e.getAttribute('descr') ?? '').join('\n')
   erros.push(...frase(faltando(livro, t)))
-  const quer = livro.capitulos.reduce((n, c) => n + (c.html.match(/<img\b/g)?.length ?? 0), 0)
+  const quer = livro.capitulos.reduce((n, c) => n + (c.mapa ? paginasDoMapa(c.mapa) : c.html.match(/<img\b/g)?.length ?? 0), 0)
   if (figuras && nFig - nIlus < quer) erros.push(`${quer - nFig + nIlus} de ${quer} imagens não entraram no arquivo`)
   erros.push(...semIlus(livro, nIlus))
   return erros
@@ -156,7 +160,7 @@ async function conferirEpub(blob: Blob, livro: Livro): Promise<string[]> {
     nIlus += d.querySelectorAll('.ilus > img').length
   }
   erros.push(...frase(faltando(livro, texto)))
-  const quer = livro.capitulos.reduce((n, c) => n + (c.html.match(/<img\b/g)?.length ?? 0), 0)
+  const quer = livro.capitulos.reduce((n, c) => n + (c.mapa ? 1 : c.html.match(/<img\b/g)?.length ?? 0), 0)
   if (nFig < quer) erros.push(`${quer - nFig} de ${quer} imagens não entraram no arquivo`)
   erros.push(...semIlus(livro, nIlus))
   return erros

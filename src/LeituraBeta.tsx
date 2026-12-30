@@ -354,6 +354,7 @@ function Sala({ codigo, sala, aplicar, abrir, fechou, sair, caiu }: { codigo: st
               {cap && <>
                 <h1>{cap.titulo}</h1>
                 {cap.sub && <p className="b-sub">{cap.sub}</p>}
+                {cap.folha?.peca === 'mapa' && <p>Esta parte é um mapa. Para vê-lo, volte às páginas do autor.</p>}
                 <TextoBeta blocos={cap.blocos} marcas={doTexto} aoTocar={tocar} aoComentar={podeTrecho && !escritaSozinha(cap.folha?.peca) ? noCorrido : undefined} />
                 {fim}
               </>}

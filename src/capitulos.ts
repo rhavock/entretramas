@@ -78,6 +78,7 @@ export function transicao(atual: Capitulo[], de: Capitulo[], para: Capitulo[], j
     if (d.titulo !== p.titulo && c.titulo === d.titulo) n = { ...n, titulo: p.titulo }
     if (d.sub !== p.sub && c.sub === d.sub) { n = { ...n, sub: p.sub }; if (p.sub === undefined) delete n.sub }
     if (d.secao !== p.secao && c.secao === d.secao) n = { ...n, secao: p.secao }
+    if (p.mapa && JSON.stringify(d.mapa) !== JSON.stringify(p.mapa) && JSON.stringify(c.mapa) === JSON.stringify(d.mapa)) n = { ...n, mapa: p.mapa }
     res.push(n)
   }
   // capítulos criados depois, por fora desta operação: ficam, logo após o vizinho que tinham

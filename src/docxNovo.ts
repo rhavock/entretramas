@@ -21,7 +21,8 @@ import { pedacos } from './faixasCor'
 import { corHex, xmlSeguro } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { svgDaArte } from './ilustracoes'
-import { abreImpar, automatica, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
+import { descricaoDoMapa, folhasDoMapa } from './mapaPagina'
+import { abreImpar, margemDe, lugaresDe, medirLivro, noSumario, type Lugar, type MedidaCap } from './medir'
 import { agrupar, partesNota } from './notas'
 import { comoNaPagina } from './corpo'
 import { arteDaBiblioteca, arteDoAutor, caixaIlus, ilusDe, topoDe, cabecaDe, caudaCapitular, comRotulo, emblemaProprio, EMB_H, estiloFolha, familia, fonteTitulo, geoDe, ladoDe, LETRA_CAPITULAR, nomeFonte, NUM_PT, numeroCap, numeroDe, ORNAMENTOS, ORN_H, ORN_W, paginaDe, PX_CM, rotuloCap, SANGRIA_MM, SEP_H, separadorProprio, TITULO_PT } from './pagina'
@@ -158,7 +159,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
 
   // ---------- a medição de um capítulo ----------
   const lugares = async (cap: Capitulo, med: MedidaCap): Promise<Lugar | null> => {
-    if (cap.peca === 'indice') return null // é refeito com marcas do Word, e não a partir do HTML
+    if (cap.peca === 'indice' || cap.mapa) return null // é refeito com marcas do Word, e não a partir do HTML
     return lugaresDe(livro, pg, cap, med, true)
   }
 
@@ -178,6 +179,15 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
   // ---------- os blocos de um capítulo ----------
   async function corpo(cap: Capitulo, c: number, doCap: Tintas): Promise<{ pecas: Peca[]; k0: string[]; antes0: string[] }> {
     const lg = lug[c], med = medida!.caps[c]
+    if (cap.mapa) {
+      // cada folha é uma imagem presa ao papel, atrás do número da página
+      const pecas: Peca[] = []
+      for (const [k, f] of folhasDoMapa(cap.mapa, pg, livro, med.pagina).entries()) {
+        const im = await prontaPara(f.src, ['png'])
+        if (im) pecas.push({ p: `${k ? '<w:pageBreakBefore/>' : ''}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:ind w:firstLine="0"/>`, r: desenho(ridNoTexto(im), f.w, f.h, `${descricaoDoMapa(cap.mapa)}${k ? ' (continuação)' : ''}`, { pos: { solta: { x: f.x, y: f.y, atras: true, ordem: 1 } } }) })
+      }
+      return { pecas, k0: [], antes0: [] }
+    }
     const doc = new DOMParser().parseFromString(comoNaPagina(med.html ?? cap.html, pg, cap), 'text/html')
     assentarLetras(doc.body)
     const todasCaixas = [...doc.body.querySelectorAll('[data-caixa]')]
@@ -538,7 +548,7 @@ export async function docxNovo(livro: Livro, rosto: boolean): Promise<Blob> {
       inicio = contando && formato === fmt ? '' : ` w:start="${Math.max(0, v)}"`
       if (inicio || contando) { inicio = `<w:pgNumType w:fmt="${fmt}"${inicio}/>`; contando = true; formato = fmt }
     }
-    const tipo = primeiraDoLivro ? '' : `<w:type w:val="${pg.impar && abreImpar(cap) ? 'oddPage' : 'nextPage'}"/>`
+    const tipo = primeiraDoLivro ? '' : `<w:type w:val="${cap.mapa?.modelo === 'dupla' ? 'evenPage' : pg.impar && abreImpar(cap) ? 'oddPage' : 'nextPage'}"/>`
     return `<w:sectPr>${refs.join('')}${tipo}<w:pgSz w:w="${twMm(pg.largura)}" w:h="${twMm(pg.altura)}"/><w:pgMar w:top="${twMm(pg.sup)}" w:right="${twMm(pg.dir)}" w:bottom="${twMm(pg.inf)}" w:left="${twMm(pg.esq)}" w:header="${Math.max(100, Math.round(twMm(pg.sup) / 2 - 90))}" w:footer="${Math.max(100, Math.round(twMm(pg.inf) / 2 - 90))}" w:gutter="0"/>${inicio}<w:titlePg/></w:sectPr>`
   }
 

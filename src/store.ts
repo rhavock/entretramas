@@ -274,9 +274,9 @@ export const useApp = create<Estado>((setState, getState) => ({
           }
         }
         // cada capítulo mexido leva a hora da mudança
-        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao || JSON.stringify([c.tit, c.coresTit, c.coresSub, c.ilus === undefined ? 0 : c.ilus]) !== JSON.stringify([n.tit, n.coresTit, n.coresSub, n.ilus === undefined ? 0 : n.ilus])) n.em = copia.atualizadoEm }
+        for (const n of copia.capitulos) { const c = l.capitulos.find(x => x.id === n.id); if (!c || c.html !== n.html || c.titulo !== n.titulo || c.sub !== n.sub || c.avulsa !== n.avulsa || c.peca !== n.peca || c.secao !== n.secao || JSON.stringify([c.tit, c.coresTit, c.coresSub, c.ilus === undefined ? 0 : c.ilus, c.mapa]) !== JSON.stringify([n.tit, n.coresTit, n.coresSub, n.ilus === undefined ? 0 : n.ilus, n.mapa])) n.em = copia.atualizadoEm }
         // histórico: antes de um capítulo mudar (ou sumir), o texto que ele tinha fica guardado
-        for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
+        for (const c of l.capitulos) { const n = copia.capitulos.find(x => x.id === c.id); if (c.mapa) continue; if (!n) guardarVersao(id, c, { forcar: true, excluido: true }); else if (n.html !== c.html) guardarVersao(id, c) }
         // e o mesmo para o Universo, o Enredo e a Capa
         vigiarPartes(l, copia)
         const hoje = diaDe()

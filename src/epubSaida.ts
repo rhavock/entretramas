@@ -11,6 +11,7 @@ import { pedacos } from './faixasCor'
 import { xmlSeguro as xml } from './formato'
 import { prontaPara, type ImagemPronta } from './imagemArquivo'
 import { svgDaArte } from './ilustracoes'
+import { descricaoDoMapa, imagemUnica } from './mapaPagina'
 import { fontesNoTexto, lugaresDe, medirLivro, noSumario, tituloNoSumario } from './medir'
 import { agrupar, comNotas } from './notas'
 import { comoNaPagina } from './corpo'
@@ -73,6 +74,11 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
   /** capítulos com desenho vetorial no texto: o e-book pede que isso seja declarado */
   const comSvg = new Set<number>()
   for (const [i, c] of livro.capitulos.entries()) {
+    if (c.mapa) {
+      const im = await prontaPara(imagemUnica(c.mapa, pg, livro), ['png'])
+      zip.file(`OEBPS/cap${i + 1}.xhtml`, pagina(c.titulo, im ? `<div class="mapa"><img src="${arquivoDe(im)}" alt="${xml(descricaoDoMapa(c.mapa))}"/></div>` : '<p></p>', corCss(corDaPagina(livro.cores, c.id, -1))))
+      continue
+    }
     const corLiv = livro.cores?.[CHAVE_LIVRO], corCap = corDaPagina(livro.cores, c.id, -1), corEm = (k: number) => corDaPagina(livro.cores, c.id, k)
     const tinta = (k: number, papel: PapelTexto = 'texto') => corDoPapel(corEm(k), papel) ?? '#000000'
     const temCorPg = Object.keys(livro.cores ?? {}).some(k => k.startsWith(`p:${c.id}:`))
@@ -225,6 +231,7 @@ export async function gerarEpub(livro: Livro, comCapa = true): Promise<Blob> {
     'div[data-caixa]{box-sizing:border-box;max-width:100%;margin-top:1em;margin-bottom:1em;page-break-inside:avoid;break-inside:avoid}div[data-caixa] p{text-indent:0}.folha-cor{padding:1em;margin:1em 0}',
     'img{max-width:100%;height:auto;display:block;margin:1em auto}img[data-alinhamento=esquerda]{margin-left:0}img[data-alinhamento=direita]{margin-right:0}img[data-fluxo=contorno]{float:left;max-width:50%;margin:.2em 1em .6em 0}img[data-fluxo=contorno][data-alinhamento=direita]{float:right;margin:.2em 0 .6em 1em}img[data-fluxo=linha]{display:inline;vertical-align:baseline;margin:0 .2em}',
     '.ilus{margin-top:1.5em;page-break-inside:avoid;break-inside:avoid;page-break-after:avoid;break-after:avoid}.ilus img{display:inline-block;margin:0;height:auto}.ilus+h1{margin-top:.6em}.ilus+p.rotulo{margin-top:.6em}',
+    '.mapa{text-align:center;page-break-inside:avoid;break-inside:avoid}.mapa img{max-width:100%;max-height:95vh;margin:0 auto}',
     'img.orn{display:inline-block;margin:0}.emblema{text-align:center;margin:0 0 1.8em}.sep{text-align:center;margin:1.5em 0}li p{text-indent:0}blockquote{margin:1em 2.4em}pre,code{font-family:monospace;white-space:pre-wrap}',
     'table{border-collapse:collapse;margin:1em auto;font-size:.92em}td,th{border:1px solid #8a8076;padding:.2em .5em;vertical-align:top;text-align:left}hr{border:0;margin:1.5em 0;text-align:center}hr:after{content:"* * *"}hr[data-quebra]{page-break-after:always;break-after:page;margin:0}hr[data-quebra]:after{content:""}',
   ].join('\n'))

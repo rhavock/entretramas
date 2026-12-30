@@ -76,6 +76,8 @@ export interface Capitulo {
   o?: number
   /** peça pronta do livro (folha de rosto, sumário, agradecimentos…): uma página avulsa com papel conhecido */
   peca?: Peca
+  /** a página cartográfica (peca = 'mapa'): a cópia publicável do mapa e como ela sai */
+  mapa?: PaginaMapa
   /** quando o capítulo foi mexido pela última vez (a sincronização usa para saber qual versão é a mais recente) */
   em?: number
 }
@@ -83,7 +85,7 @@ export interface Capitulo {
 /** Tipos editoriais das partes do manuscrito (US05). Só 'capitulo' recebe número. */
 export type TipoSecao = 'capitulo' | 'prologo' | 'prefacio' | 'introducao' | 'interludio' | 'epilogo' | 'posfacio' | 'dedicatoria' | 'agradecimentos' | 'outra'
 
-export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice'
+export type Peca = 'rosto' | 'creditos' | 'dedicatoria' | 'epigrafe' | 'sumario' | 'prefacio' | 'agradecimentos' | 'glossario' | 'bibliografia' | 'autor' | 'indice' | 'mapa'
 /** o que vai escrito no cabeçalho corrente de uma página */
 export type TextoCabecalho = '' | 'titulo' | 'autor' | 'capitulo'
 export type ModeloMiolo = 'romance' | 'contos' | 'poesia' | 'naoficcao' | 'edital'
@@ -342,8 +344,35 @@ export interface Mapa {
   terras: { id: string; pontos: [number, number][] }[]
   rios: { id: string; pontos: [number, number][] }[]
   estradas: { id: string; pontos: [number, number][] }[]
-  simbolos: { id: string; tipo: string; x: number; y: number; rotulo: string; tam: number; fichaId?: string }[]
-  textos: { id: string; x: number; y: number; texto: string; tam: number; agua: boolean }[]
+  simbolos: { id: string; tipo: string; x: number; y: number; rotulo: string; tam: number; fichaId?: string; /** só para o autor: não sai no livro nem na imagem exportada */ privado?: boolean }[]
+  textos: { id: string; x: number; y: number; texto: string; tam: number; agua: boolean; privado?: boolean }[]
+}
+export type CamadaMapa = 'terras' | 'rios' | 'estradas' | 'simbolos' | 'nomes' | 'textos'
+/** Uma página de mapa no manuscrito (RF15). */
+export interface PaginaMapa {
+  /** o mapa original, para saber se ele mudou; pode ser de outro livro do escritor, ou já ter sido excluído */
+  de: string
+  /** a cópia publicável, de quando a página foi feita ou atualizada */
+  mapa: Mapa
+  modelo: 'simples' | 'dupla' | 'inteira'
+  /** ausente = o estilo do próprio mapa */
+  estilo?: Mapa['estilo']
+  /** horizontal: o mapa sai deitado, e o leitor vira o livro */
+  giro: boolean
+  titulo: boolean
+  legenda: boolean
+  rosa: boolean
+  /** mostra o número da página */
+  numero: boolean
+  ocultas: CamadaMapa[]
+  /** em mm, dos quatro lados; ausente = o padrão do modelo */
+  margem?: number
+  /** 1 = o mapa inteiro à vista */
+  escala: number
+  /** o ponto do mapa que fica à vista, de 0 a 1 */
+  fx: number
+  fy: number
+  cor: 'cor' | 'pb' | 'sepia'
 }
 
 export interface MarcaPagina {

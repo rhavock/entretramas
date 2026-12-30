@@ -1,63 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as PE } from 'react'
 import type { Livro, Mapa } from './types'
+import { caminho, ESTILOS_MAPA as ESTILOS, FONTE_MAPA as fonte, fontesEmbutidas, MAPA_H as H, MAPA_W as W, SIMBOLOS, type Ponto } from './mapaPagina'
 import { uid, useApp } from './store'
 import { arquivoSeguro, baixar, confirmar } from './ui'
 
-type Ponto = [number, number]
 type Ferramenta = 'mover' | 'terra' | 'rio' | 'estrada' | 'simbolo' | 'texto'
 type Sel = { tipo: 'terra' | 'rio' | 'estrada' | 'simbolo' | 'texto'; id: string } | null
 
-const W = 1600, H = 1100
-/** Símbolos de mapa, desenhados em uma caixa de 40 × 40 centrada na origem. O conteúdo é fixo (não vem do autor). */
-const SIMBOLOS: Record<string, { nome: string; svg: string; cor: string }> = {
-  cidade: { nome: 'Cidade', cor: '#d9b98a', svg: '<path d="M-16 12V0l6-6 6 6v12Z M-4 12V-6l7-8 7 8v18Z M10 12V2l4-4 4 4v10Z"/><path d="M-19 12H20" fill="none"/>' },
-  vila: { nome: 'Vila', cor: '#d9b98a', svg: '<path d="M-9 10V-1l9-9 9 9v11Z"/><path d="M-3 10V3h6v7" fill="none"/>' },
-  castelo: { nome: 'Castelo', cor: '#c9c2b4', svg: '<path d="M-14 12V-8h3v3h3v-3h3v3h4v-9h3v3h3v-3h3v24Z"/><path d="M-4 12V5a3 3 0 0 1 6 0V12" fill="none"/>' },
-  torre: { nome: 'Torre', cor: '#c9c2b4', svg: '<path d="M-5 12V-8H-7V-13H-4V-10H-1.5V-13H1.5V-10H4V-13H7V-8H5V12Z"/><path d="M-1.5 12V6H1.5V12" fill="none"/>' },
-  montanha: { nome: 'Montanhas', cor: '#b9ad9a', svg: '<path d="M-20 12L-6 -12L2 0L7 -7L20 12Z"/><path d="M-6 -12L-3 0L-7 5 M7 -7L9 2" fill="none"/>' },
-  colinas: { nome: 'Colinas', cor: '#c7cf9a', svg: '<path d="M-20 10Q-12 -6 -3 10Z M-6 10Q3 -10 13 10Z M8 10Q14 0 20 10Z"/>' },
-  floresta: { nome: 'Floresta', cor: '#8fae6b', svg: '<path d="M-10 12V5M2 12V3M13 12V6" fill="none"/><ellipse cx="-10" cy="-2" rx="6" ry="7"/><ellipse cx="2" cy="-5" rx="7" ry="8"/><ellipse cx="13" cy="0" rx="5" ry="6"/>' },
-  pinheiros: { nome: 'Pinheiros', cor: '#6f9463', svg: '<path d="M-8 12V8M8 12V9" fill="none"/><path d="M-14 8L-8 -10L-2 8Z M3 9L8 -5L13 9Z"/>' },
-  porto: { nome: 'Porto', cor: '#9fc3d6', svg: '<circle cx="0" cy="-10" r="3"/><path d="M0 -7V12 M-7 -2H7 M-11 4Q-10 12 0 12Q10 12 11 4" fill="none"/>' },
-  ruina: { nome: 'Ruínas', cor: '#c9c2b4', svg: '<path d="M-12 12V-6L-6 -10V12 M4 12V-2 M10 12V2 M-16 12H16" fill="none"/>' },
-  caverna: { nome: 'Caverna', cor: '#a8998a', svg: '<path d="M-14 12Q-14 -10 0 -10Q14 -10 14 12Z"/><path d="M-6 12Q-6 0 0 0Q6 0 6 12Z" fill="#3a2f28"/>' },
-  acampamento: { nome: 'Acampamento', cor: '#e0c9a0', svg: '<path d="M-12 12L0 -10L12 12Z"/><path d="M0 -10V-14 M-3 12L0 2L3 12" fill="none"/>' },
-  marco: { nome: 'Marco (X)', cor: '#b8402e', svg: '<path d="M-7 -7L7 7 M7 -7L-7 7" fill="none" stroke-width="3"/>' },
-}
-const ESTILOS = {
-  pena: { nome: 'À pena', mar: '#efe3c8', terra: '#f7eeda', tinta: '#3a2f28', costa: '#3a2f28', rio: '#3a2f28', estrada: '#6b5a4a', agua: '#4a5a66' },
-  colorido: { nome: 'Colorido', mar: '#bcd9e6', terra: '#d5e2ae', tinta: '#3a2f28', costa: '#6c8f9e', rio: '#4f8fb3', estrada: '#8a5a2b', agua: '#2f6f8f' },
-}
-
 const novoMapa = (nome: string): Mapa => ({ id: uid(), nome, estilo: 'pena', rosa: true, terras: [], rios: [], estradas: [], simbolos: [], textos: [] })
-/** Traço à mão livre suavizado: passa pelos pontos médios, com cada ponto como controle. */
-function caminho(p: Ponto[], fechado: boolean) {
-  if (p.length < 2) return ''
-  const m = (a: Ponto, b: Ponto) => `${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2).toFixed(1)}`
-  if (!fechado) return `M${p[0][0]} ${p[0][1]}` + p.slice(1, -1).map((q, i) => `Q${q[0]} ${q[1]} ${m(q, p[i + 2])}`).join('') + `L${p[p.length - 1][0]} ${p[p.length - 1][1]}`
-  return `M${m(p[p.length - 1], p[0])}` + p.map((q, i) => `Q${q[0]} ${q[1]} ${m(q, p[(i + 1) % p.length])}`).join('') + 'Z'
-}
-
-/** Regras @font-face da fonte dos rótulos com os arquivos embutidos, para o PNG sair com a mesma letra da tela. */
-async function fontesEmbutidas(familia: string) {
-  const regras: CSSFontFaceRule[] = []
-  for (const folha of document.styleSheets) {
-    let lista: CSSRuleList
-    try { lista = folha.cssRules } catch { continue }
-    for (const r of lista) if (r instanceof CSSFontFaceRule && r.style.getPropertyValue('font-family').includes(familia) && /^(500|600)$/.test(r.style.getPropertyValue('font-weight')) && /^U\+0{0,3}0-(?:00)?FF|^U\+0?100-/i.test(r.style.getPropertyValue('unicode-range').trim())) regras.push(r)
-  }
-  const partes = await Promise.all(regras.map(async r => {
-    const url = r.style.getPropertyValue('src').match(/url\(["']?([^"')]+\.woff2)["']?\)/)?.[1]
-    if (!url) return ''
-    try {
-      const bytes = new Uint8Array(await (await fetch(new URL(url, r.parentStyleSheet?.href ?? location.href))).arrayBuffer())
-      let bin = ''
-      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-      return `@font-face{font-family:"${familia}";font-style:${r.style.getPropertyValue('font-style')};font-weight:${r.style.getPropertyValue('font-weight')};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2");unicode-range:${r.style.getPropertyValue('unicode-range')}}`
-    } catch { return '' }
-  }))
-  return partes.join('')
-}
 
 export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; editavel: boolean; abrirFicha(id: string): void }) {
   const editarLivro = useApp(s => s.editarLivro)
@@ -162,7 +112,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
     setMsg('Gerando a imagem…')
     try {
       const copia = svg.current.cloneNode(true) as SVGSVGElement
-      copia.querySelectorAll('[data-ui]').forEach(n => n.remove())
+      copia.querySelectorAll('[data-ui], [data-privado]').forEach(n => n.remove())
       copia.setAttribute('width', String(W))
       copia.setAttribute('height', String(H))
       const estilo = document.createElementNS('http://www.w3.org/2000/svg', 'style')
@@ -182,7 +132,6 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
 
   const simSel = sel?.tipo === 'simbolo' ? mapa?.simbolos.find(s => s.id === sel.id) : undefined
   const txtSel = sel?.tipo === 'texto' ? mapa?.textos.find(t => t.id === sel.id) : undefined
-  const fonte = '"Cormorant Garamond", Georgia, serif'
 
   return (
     <div className="universo mapas">
@@ -203,6 +152,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
                 </label>
                 <label>Nome no mapa<input value={simSel.rotulo} disabled={!editavel} placeholder="Sem rótulo" onChange={e => mudar(m => { m.simbolos.find(s => s.id === simSel.id)!.rotulo = e.target.value }, false)} /></label>
                 <label>Tamanho<input type="range" min={0.6} max={3} step={0.1} value={simSel.tam} disabled={!editavel} onChange={e => mudar(m => { m.simbolos.find(s => s.id === simSel.id)!.tam = Number(e.target.value) }, false)} /></label>
+                <label className="check" title="Continua à vista aqui, mais claro, e fica fora do livro e da imagem exportada"><input type="checkbox" checked={!!simSel.privado} disabled={!editavel} onChange={e => mudar(m => { const s = m.simbolos.find(x => x.id === simSel.id)!; if (e.target.checked) s.privado = true; else delete s.privado })} /> Só para mim: não sai no livro</label>
                 {simSel.fichaId && livro.fichas.some(f => f.id === simSel.fichaId) && <button className="link" onClick={() => abrirFicha(simSel.fichaId!)}>Abrir a ficha →</button>}
               </>
             )}
@@ -212,6 +162,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
                 <label>Texto<input value={txtSel.texto} disabled={!editavel} onChange={e => mudar(m => { m.textos.find(t => t.id === txtSel.id)!.texto = e.target.value }, false)} /></label>
                 <label>Tamanho<input type="range" min={16} max={90} step={2} value={txtSel.tam} disabled={!editavel} onChange={e => mudar(m => { m.textos.find(t => t.id === txtSel.id)!.tam = Number(e.target.value) }, false)} /></label>
                 <label className="check"><input type="checkbox" checked={txtSel.agua} disabled={!editavel} onChange={e => mudar(m => { m.textos.find(t => t.id === txtSel.id)!.agua = e.target.checked })} /> Nome de mar, lago ou rio (itálico)</label>
+                <label className="check" title="Continua à vista aqui, mais claro, e fica fora do livro e da imagem exportada"><input type="checkbox" checked={!!txtSel.privado} disabled={!editavel} onChange={e => mudar(m => { const t = m.textos.find(x => x.id === txtSel.id)!; if (e.target.checked) t.privado = true; else delete t.privado })} /> Só para mim: não sai no livro</label>
               </>
             )}
             {sel && editavel && <button className="link perigo" onClick={apagarSel}>Apagar o item selecionado</button>}
@@ -221,7 +172,7 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
                 <label>Nome<input value={mapa.nome} disabled={!editavel} onChange={e => mudar(m => { m.nome = e.target.value }, false)} /></label>
                 <label>Estilo<select value={mapa.estilo} disabled={!editavel} onChange={e => mudar(m => { m.estilo = e.target.value as Mapa['estilo'] })}>{Object.entries(ESTILOS).map(([k, s]) => <option key={k} value={k}>{s.nome}</option>)}</select></label>
                 <label className="check"><input type="checkbox" checked={mapa.rosa} disabled={!editavel} onChange={e => mudar(m => { m.rosa = e.target.checked })} /> Rosa dos ventos e título</label>
-                {editavel && <button className="link perigo" onClick={async () => { if (await confirmar(`Excluir o mapa “${mapa.nome}”? Isso não pode ser desfeito.`)) { editarLivro(livro.id, l => { l.mapas = l.mapas?.filter(m => m.id !== mapa.id) }); setAtual(null); setSel(null) } }}>Excluir este mapa</button>}
+                {editavel && <button className="link perigo" onClick={async () => { if (await confirmar(`Excluir o mapa “${mapa.nome}”? Isso não pode ser desfeito.${livro.capitulos.some(c => c.mapa?.de === mapa.id) ? ' As páginas do manuscrito que o usam continuam como estão.' : ''}`)) { editarLivro(livro.id, l => { l.mapas = l.mapas?.filter(m => m.id !== mapa.id) }); setAtual(null); setSel(null) } }}>Excluir este mapa</button>}
               </>
             )}
           </div>
@@ -262,14 +213,14 @@ export default function Mapas({ livro, editavel, abrirFicha }: { livro: Livro; e
               {mapa.simbolos.map(s => {
                 const def = SIMBOLOS[s.tipo] ?? SIMBOLOS.marco
                 return (
-                  <g key={s.id} data-tipo="simbolo" data-id={s.id} transform={`${desl('simbolo', s.id) ?? ''} translate(${s.x} ${s.y})`}>
+                  <g key={s.id} data-privado={s.privado ? '' : undefined} opacity={s.privado ? 0.45 : undefined} data-tipo="simbolo" data-id={s.id} transform={`${desl('simbolo', s.id) ?? ''} translate(${s.x} ${s.y})`}>
                     <rect x={-22 * s.tam} y={-22 * s.tam} width={44 * s.tam} height={44 * s.tam} fill="transparent" />
                     <g transform={`scale(${s.tam * 1.25})`} fill={mapa.estilo === 'pena' ? est.terra : def.cor} stroke={s.tipo === 'marco' ? def.cor : est.tinta} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" dangerouslySetInnerHTML={{ __html: def.svg }} />
                     {s.rotulo.trim() && <text y={24 * s.tam * 1.25 + 14} textAnchor="middle" fontFamily={fonte} fontWeight="600" fontSize={Math.round(17 + s.tam * 5)} fill={est.tinta} stroke="#fffaf0" strokeOpacity=".7" strokeWidth="5" strokeLinejoin="round" paintOrder="stroke">{s.rotulo}</text>}
                   </g>
                 )
               })}
-              {mapa.textos.map(t => <text key={t.id} data-tipo="texto" data-id={t.id} transform={desl('texto', t.id)} x={t.x} y={t.y} textAnchor="middle" fontFamily={fonte} fontWeight={t.agua ? 500 : 600} fontStyle={t.agua ? 'italic' : 'normal'} fontSize={t.tam} letterSpacing={t.agua ? t.tam * 0.06 : t.tam * 0.16} fill={t.agua ? est.agua : est.tinta} opacity=".88">{t.agua ? t.texto : t.texto.toUpperCase()}</text>)}
+              {mapa.textos.map(t => <text key={t.id} data-privado={t.privado ? '' : undefined} data-tipo="texto" data-id={t.id} transform={desl('texto', t.id)} x={t.x} y={t.y} textAnchor="middle" fontFamily={fonte} fontWeight={t.agua ? 500 : 600} fontStyle={t.agua ? 'italic' : 'normal'} fontSize={t.tam} letterSpacing={t.agua ? t.tam * 0.06 : t.tam * 0.16} fill={t.agua ? est.agua : est.tinta} opacity={t.privado ? 0.4 : 0.88}>{t.agua ? t.texto : t.texto.toUpperCase()}</text>)}
               {mapa.rosa && (
                 <>
                   <g transform={`translate(${W - 130} 135)`} stroke={est.tinta} strokeWidth="1.6" fill={est.terra}>
